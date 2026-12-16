@@ -1562,17 +1562,25 @@ def run_tree_chopping_loop(
 ) -> TreeChoppingResult:
     """Run one auto tree-chopping route; a manual stop always ends as `stopped`, never as success.
 
-    `route_style`: `"line"` follows the 绿茵场 white line on 耕种土路 (`tree_chopping_line_route`), `"tiles"`
-    the colored road tiles (`tile_preset`).
+    `route_style`: `"line"` follows the 绿茵场 white line on 耕种土路 (`tree_chopping_line_route`; with
+    `line_walk="side"` sideways, every tree on the `tree_side` side: `tree_chopping_side`), `"tiles"` the colored
+    road tiles (`tile_preset`).
 
     Stopping can also surface inside a step as an ordinary-looking outcome (an eat cut short reads as
     "no stamina", a capture as an empty frame), so the final result is re-checked against the stop flag.
     """
     if route_style == ROUTE_STYLE_LINE:
-        from .tree_chopping_line_route import run_line_route
-
         kwargs.pop("tile_preset", None)
-        result = run_line_route(runtime, adapter, vision, **kwargs)
+        line_walk = str(kwargs.pop("line_walk", None) or "forward").strip().lower()
+        tree_side = kwargs.pop("tree_side", "left")
+        if line_walk == "side":
+            from .tree_chopping_side import run_side_route
+
+            result = run_side_route(runtime, adapter, vision, tree_side=tree_side, **kwargs)
+        else:
+            from .tree_chopping_line_route import run_line_route
+
+            result = run_line_route(runtime, adapter, vision, **kwargs)
     else:
         result = _run_tree_chopping_route(runtime, adapter, vision, **kwargs)
     if runtime.stopped:
@@ -2441,6 +2449,8 @@ class TreeChoppingAction(CustomAction):
                 "sunrise_h": sunrise,
                 "sunset_h": sunset,
                 "line_detector": line_detector,
+                "line_walk": "side" if str(params.get("line_walk") or "").strip().lower() == "side" else "forward",
+                "tree_side": "right" if str(params.get("tree_side") or "").strip().lower() == "right" else "left",
             }
         pickup_hold_s = max(0.20, float(params.get("pickup_hold_s", DEFAULT_PICKUP_HOLD_S)))
         walk_step_s = max(0.08, float(params.get("walk_step_s", DEFAULT_WALK_STEP_S)))
@@ -2483,6 +2493,7 @@ class TreeChoppingAction(CustomAction):
 
         record_task_metrics(
             route_style=route_style,
+            line_walk=line_kwargs.get("line_walk"),
             trees_chopped=int(getattr(result, "trees_chopped", 0)),
             grid_steps=int(getattr(result, "grid_steps", 0)),
             eats=int(getattr(result, "food_eaten", 0)),
