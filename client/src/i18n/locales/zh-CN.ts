@@ -651,7 +651,11 @@ export default {
       "succeeded": "已到达 {{target}} 的星球，可直接在游戏中操作。",
       "cancelled": "已取消星空码拜访。",
       "timeout": "等待拜访结果超时，请检查游戏内提示，未重复发起请求。",
-      "failedFallback": "星空码拜访未完成，请检查游戏内提示后重试。"
+      "failedFallback": "星空码拜访未完成，请检查游戏内提示后重试。",
+      "copyConfirmTitle": "将覆盖剪贴板",
+      "copyConfirmMessage": "「一键前往」会把星空码 {{code}} 复制到剪贴板，剪贴板里原有的内容（包括图片和文件）会被替换。",
+      "copyConfirmSkipToday": "今日内不再提示",
+      "copyFailed": "星空码未能复制到剪贴板，仍会尝试拜访。"
     },
     "mine": "本人发布",
     "search": "搜索频道",

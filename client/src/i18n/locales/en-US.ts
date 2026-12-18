@@ -651,7 +651,11 @@ export default {
       "succeeded": "Arrived at {{target}}'s planet. You can now continue in-game.",
       "cancelled": "Star Code visit cancelled.",
       "timeout": "Timed out waiting for visit confirmation. Check in-game prompts; no duplicate request was sent.",
-      "failedFallback": "Star Code visit did not complete. Check in-game prompts and try again."
+      "failedFallback": "Star Code visit did not complete. Check in-game prompts and try again.",
+      "copyConfirmTitle": "Overwrite the clipboard?",
+      "copyConfirmMessage": "Visit will copy Star Code {{code}} to the clipboard and replace anything already there, including images and files.",
+      "copyConfirmSkipToday": "Don't ask again today",
+      "copyFailed": "Could not copy the Star Code to the clipboard. The visit will still be attempted."
     },
     "mine": "Your post",
     "search": "Search channel",
