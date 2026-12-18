@@ -2436,8 +2436,9 @@ class TreeChoppingAction(CustomAction):
         if route_style == ROUTE_STYLE_LINE:
             from maapetit.agent.tree_chopping_line import parse_sun_hours
 
+            line_walk = "side" if str(params.get("line_walk") or "").strip().lower() == "side" else "forward"
             sunrise, sunset, sun_ok = parse_sun_hours(params.get("sunrise"), params.get("sunset"))
-            if not sun_ok:
+            if not sun_ok and line_walk == "forward":  # The sideways walk reads the light off the line itself.
                 runtime.log(
                     f"游戏日照设置无效（日出 {params.get('sunrise')!s}，日落 {params.get('sunset')!s}；"
                     "日落要晚于日出，白昼和夜晚都至少 6 小时），按游戏默认日出 07:00、日落 16:00 识别。"
@@ -2449,7 +2450,7 @@ class TreeChoppingAction(CustomAction):
                 "sunrise_h": sunrise,
                 "sunset_h": sunset,
                 "line_detector": line_detector,
-                "line_walk": "side" if str(params.get("line_walk") or "").strip().lower() == "side" else "forward",
+                "line_walk": line_walk,
                 "tree_side": "right" if str(params.get("tree_side") or "").strip().lower() == "right" else "left",
             }
         pickup_hold_s = max(0.20, float(params.get("pickup_hold_s", DEFAULT_PICKUP_HOLD_S)))

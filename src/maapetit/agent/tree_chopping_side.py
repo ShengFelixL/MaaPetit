@@ -433,7 +433,8 @@ def line_color(lab: Frame, road: SideRoad) -> Frame | None:
     ok = (ys >= 1) & (ys < lab.shape[0] - 1)
     if ok.sum() < 6:
         return None
-    v = np.concatenate([lab[ys[ok] + d, np.minimum(xs[ok] + k, W - 1)] for d in (-1, 0, 1) for k in (2, 4, 6)])
+    # The points are bin centers: sample around them, not into the next bin (which may touch the character box).
+    v = np.concatenate([lab[ys[ok] + d, np.clip(xs[ok] + k, 0, W - 1)] for d in (-1, 0, 1) for k in (-2, 0, 2)])
     return np.median(v.astype(np.float32), axis=0)
 
 
@@ -525,6 +526,17 @@ class SideSight:
 
     def tiles_on(self, side: int = 1) -> list[SideTile]:
         return sorted((t for t in self.tiles if t.side == side), key=lambda t: t.x)
+
+
+def forward_road(img: Frame) -> bool:
+    """The forward view (the camera looks along the road): a road runs up the screen from above the character.
+
+    Read like the vertical road at a corner (its own soil-line-soil profile), so it needs no daylight hours.
+    """
+    if img.shape[:2] != (H, W):
+        img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)
+    frac, xm = vertical_road(lab_of(img), OX - 110, OX + 110, CHAR_BOX[1] - 4, CHAR_BOX[1] - 204)
+    return frac >= VERT_MIN_FRAC and xm is not None
 
 
 def see(img: Frame) -> SideSight:
@@ -710,6 +722,7 @@ TILE_N_MAX = 8
 END_MATCH_PX = 60.0
 CONFIRM = 2
 PASS_MARGIN_PX = 80.0
+PASS_BEHIND_PX = 40.0  # A corner at the feet or just walked past still counts the road seen running on past it.
 BLIND_FIRST_PX = 90.0  # A tile first seen this far behind was under the character before (start, after a turn).
 BLIND_BACK_PX = 420.0  # Such a tile is walked back to from this far.
 NEAR_ONCE_PX = 160.0  # A tile seen once still counts this close ahead (a piece beside the box is hidden next).
@@ -750,10 +763,22 @@ class EndRec:
     passes: int = 0
     obs: list[tuple[float, float, int]] = field(default_factory=list)  # (u, distance when seen, step)
     last_step: int = 0
+    looks: int = 0  # Frames spent standing on it to see it again (while seen only once).
+
+    @property
+    def overruled(self) -> bool:
+        """The road was seen running on past it at least as often as it was seen: misread."""
+        return self.passes >= max(2, self.seen)
 
     @property
     def ok(self) -> bool:
-        return self.seen >= CONFIRM and self.passes < max(2, self.seen)
+        """Confirmed: seen twice and not overruled."""
+        return self.seen >= CONFIRM and not self.overruled
+
+    @property
+    def unsure(self) -> bool:
+        """Seen once and not overruled: worth walking to for a second look."""
+        return self.seen < CONFIRM and not self.overruled
 
     def brief(self, s: float) -> str:
         zh = {"up": "上拐", "down": "下拐", "stop": "尽头"}[self.kind]
@@ -876,9 +901,12 @@ class LegTrack:
         self.ends.append(EndRec(u, kind, 1, 0, [(u, dist, step)], step))
 
     def _passes(self, u_road: float) -> None:
-        """The road is seen going on to `u_road`: corners and ends well before it do not hold."""
+        """The road is seen going on to `u_road`: corners and ends well before it do not hold.
+
+        Records at the feet or just walked past count too: one misread there would otherwise never be overruled.
+        """
         for r in self.ends:
-            if self.fwd(u_road) - self.fwd(r.u) >= PASS_MARGIN_PX and self.fwd(r.u) > 0:
+            if self.fwd(u_road) - self.fwd(r.u) >= PASS_MARGIN_PX and self.fwd(r.u) > -PASS_BEHIND_PX:
                 r.passes += 1
 
     def stop_at(self) -> EndRec | None:
@@ -887,7 +915,7 @@ class LegTrack:
         if not cands:  # Overshot: a confirmed corner not far behind is walked back to.
             cands = [r for r in self.ends if r.ok and r.kind != "stop" and self.fwd(r.u) > -BEHIND_FAR_PX]
             cands = sorted(cands, key=lambda r: -self.fwd(r.u))[:1]
-        turns = [r for r in self.ends if r.kind != "stop" and r.passes < max(2, r.seen)]
+        turns = [r for r in self.ends if r.kind != "stop" and not r.overruled]
         cands = [r for r in cands if r.kind != "stop" or not any(abs(t.u - r.u) <= 2 * END_MATCH_PX for t in turns)]
         return min(cands, key=lambda r: self.fwd(r.u)) if cands else None
 
@@ -900,7 +928,7 @@ class LegTrack:
     def target(self, limit: EndRec | None, back_px: float) -> TileRec | None:
         """The next tile to chop: not chopped, ahead (or overshot by `back_px`), before the corner / end."""
         cands = []
-        corners = [e.u for e in self.ends if e.kind != "stop" and e.passes < max(2, e.seen)]
+        corners = [e.u for e in self.ends if e.kind != "stop" and not e.overruled]
         for r in self.tiles:
             if any(abs(r.u - c) <= CORNER_NO_TILE_PX for c in corners):
                 continue

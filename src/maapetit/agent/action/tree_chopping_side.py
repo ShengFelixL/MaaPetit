@@ -11,10 +11,11 @@ Every step looks at one frame and does one thing, checked in this order:
     camera yawed                 -> straighten it
     just turned                  -> the road at the feet must go on ahead, otherwise turn back and drop the corner
     off the road (up / down)     -> step back onto it
-    next tile within +-15 px     -> step toward it, face the tree, chop, pick up, back onto the road
+    next tile within +-25 px     -> step onto it, face the tree, chop, pick up, back onto the road
     tile ahead                   -> walk to it (only those before the next corner / end)
     corner reached               -> camera 90 deg, a new leg
     end reached                  -> done
+    corner seen once close ahead -> walk to it and look again (a few frames at most; not if the road runs on past it)
     otherwise                    -> walk on
 
 Positions come from how far the ground moved between frames while walking (`ground_shift`), corrected on the tiles
@@ -25,15 +26,12 @@ costs a few seconds, and the swing snaps to the nearest choppable tree.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import time
 from typing import Any, Callable, assert_never
 
 from maapetit.agent import tree_chopping_line as tl
 from maapetit.agent import tree_chopping_side as sv
 from maapetit.agent.daily.exploration import DialogueDetector, PickupDetector
 from maapetit.agent.daily.runtime import Runtime
-from maapetit.agent.fishing_vision import dismiss_fishing_blocking_popup
-from maapetit.agent.food_vision import FoodVision
 from maapetit.agent.game_view import RATIO_TOLERANCE
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation import line_route as lr
@@ -46,7 +44,10 @@ from maapetit.agent.network_recovery import (
     NetworkRecovered,
     NetworkStopped,
 )
+from maapetit.agent.stamina import FoodVision
+from maapetit.agent.task_control import task_time
 from maapetit.agent.tree_chopping_vision import TreeChoppingVision, ensure_axe_equipped
+from maapetit.agent.ui_overlays import dismiss_blocking_popup
 
 from . import tree_chopping as tc
 
@@ -89,6 +90,7 @@ CORNER_SHORT_PX = 60.0  # A corner seen from afar: stop this far before it and l
 END_NEAR_PX = 160.0
 END_CONFIRM = 3
 END_WAIT_MAX = 3  # Frames standing still to see the end again before moving on a bit.
+UNSURE_LOOKS = 3  # Frames standing on a corner seen once to see it again before walking on.
 TURN_VERIFY_FRAMES = 3
 TURN_AHEAD_PX = 150.0  # After a turn the road at the feet goes on at least this far, or the turn was wrong.
 LOST_STOP = 4
@@ -105,6 +107,7 @@ STEP_FIRST_S = 0.20  # First press toward a tile: ~50 px at most (moving or faci
 LEARN_MIN_S = 0.35  # Only presses this long calibrate the walking speed...
 LEARN_MIN_FRAC = 0.6  # ...and only when they moved this share of the estimate (not blocked).
 LEARN_MAX_STEP = 0.15  # One calibration changes the speed by at most this share.
+LAT_SPEED_RANGE = (120.0, 500.0)  # A / D screen speed the calibration stays within (300 px/s at the start).
 
 
 @dataclass(frozen=True)
@@ -130,35 +133,42 @@ def _hold(adapter: ForegroundInput, key: str, seconds: float) -> float:
     return float(seconds)
 
 
-def _hold_watch(adapter: ForegroundInput, key: str, seconds: float, poll: Callable[[], None]) -> float:
-    """Hold `key` for `seconds`, calling `poll()` (a capture) while held. Returns how long it was held.
+def _hold_watch(
+    adapter: ForegroundInput, key: str, seconds: float, poll: Callable[[], None]
+) -> tuple[float, bool]:
+    """Hold `key` for `seconds`, calling `poll()` (a capture) while held.
 
-    No capture is started when the rest of the press is shorter than the last capture took, so the press does not
-    run long. The key is released however the press ends.
+    Returns (how long it was held, whether a pause cut the press short). Timed on the task clock, which stands still
+    while the task is paused (game window not in front): the pause releases the key and bumps `adapter.generation`,
+    so the press ends there instead of waiting out a rest that no longer moves the character. No capture is started
+    when the rest of the press is shorter than the last capture took, so the press does not run long. The key is
+    released however the press ends.
     """
     dur = float(seconds)
     if dur <= 0.0:
-        return 0.0
-    t0 = time.monotonic()
+        return 0.0, False
+    generation = adapter.generation
+    t0 = task_time.monotonic()
     poll_s = 0.0
     with adapter.pressed(key):
-        while True:
-            left = dur - (time.monotonic() - t0)
+        while adapter.generation == generation:
+            left = dur - (task_time.monotonic() - t0)
             if left <= 0.0:
                 break
             if left > max(WATCH_MIN_LEFT_S, poll_s + 0.02):
                 adapter.check()
-                tp = time.monotonic()
+                tp = task_time.monotonic()
                 poll()
-                poll_s = time.monotonic() - tp
+                poll_s = task_time.monotonic() - tp
                 rest = WATCH_INTERVAL_S - poll_s
-                left = dur - (time.monotonic() - t0)
-                if rest > 0.005 and left > 0.0:
+                left = dur - (task_time.monotonic() - t0)
+                if rest > 0.005 and left > 0.0 and adapter.generation == generation:
                     adapter.wait(min(rest, left), restore=False)
                 continue
             adapter.wait(left, restore=False)
             break
-    return time.monotonic() - t0
+        held = task_time.monotonic() - t0
+    return held, bool(adapter.generation != generation)
 
 
 @dataclass
@@ -181,6 +191,7 @@ class _Mover:
         self.vert_speed = VERT_SPEED_INIT
         self.last: _LastMove | None = None
         self.watch: Callable[[], None] | None = None  # Called while a left / right press is held.
+        self.interrupted = False  # The last press was cut short by a pause: its travel is unknown.
 
     @property
     def fwd_key(self) -> str:
@@ -192,9 +203,12 @@ class _Mover:
 
     def hold(self, key: str, seconds: float) -> float:
         if self.watch is not None and seconds >= WATCH_MIN_HOLD_S and key in ("left", "right"):
-            actual = float(_hold_watch(self.adapter, key, float(seconds), self.watch))
+            actual, self.interrupted = _hold_watch(self.adapter, key, float(seconds), self.watch)
         else:
+            generation = getattr(self.adapter, "generation", 0)
             actual = float(_hold(self.adapter, key, float(seconds)))
+            # The plain press waits out its time even when a pause released the key part way.
+            self.interrupted = bool(getattr(self.adapter, "generation", 0) != generation)
         self.facing = key
         return actual
 
@@ -220,7 +234,7 @@ class _Mover:
             dur = max(TAP_S, turn + tc.WALK_DEAD_S + (dist - glide) / self.lat_speed)
             moved = min(dist, glide + self.lat_speed * max(0.0, dur - tc.WALK_DEAD_S - turn))
         actual = self.hold(key, dur)
-        if actual > dur + 0.02 and dist >= glide:
+        if actual > dur + 0.02 and dist >= glide and not self.interrupted:
             moved += self.lat_speed * (actual - dur)
         signed = moved if route_px >= 0 else -moved
         self.last = _LastMove(signed, actual, turn > 0.0)
@@ -317,7 +331,8 @@ class _SideRoute:
         self.walk_dir = 0
         self.walk_turn_s = 0.0
         self.walk_from: tuple[float, _LastMove | None] | None = None
-        self.no_tile_px = 0.0
+        self.no_tile_px = 0.0  # Travel measured since a tile was last seen.
+        self.walk_mark: tuple[sv.LegTrack | None, float] = (None, 0.0)  # Where that count last read `walked`.
         # Decision state.
         self.last_skew: float | None = None
         self.last_rail = 0.0
@@ -325,6 +340,7 @@ class _SideRoute:
         self.stuck = 0
         self.turn_d = 0.0
         self.end_waits = 0
+        self.end_wait_kept = False  # This frame stood still to see the end again (so `end_waits` carries on).
         self.align_tries = 0
         self.corner_tries = 0
         self.pending_turn: tuple[sv.LegTrack, sv.EndRec, int] | None = None
@@ -426,22 +442,24 @@ class _SideRoute:
         tc._save_trace_snapshot("side_00_start", frame)
         sight = sv.see(frame)
         self.log(f"侧向平移启动画面：{self.sight_log(sight)}")
-        if not self._side_start_ok(sight):
-            fwd = tl.observe_line_route(frame)
-            if fwd.rail_x is not None and fwd.leg_rows >= 14 and fwd.ahead_px >= 75:
-                # Still the forward view (the line runs up the screen from the feet): turn the camera to the trees.
+        for _ in range(4):
+            if self._side_start_ok(sight):
+                break
+            if sv.forward_road(frame):
+                # Still the forward view (the road runs up the screen from the feet): turn the camera to the trees.
                 k = -1 if self.opt.tree_side == "left" else +1
-                self.log(f"白线朝屏幕上方延伸（镜头朝前），镜头向{'左' if k < 0 else '右'}转 90°，让树到屏幕上方。", show=True)
+                self.log(f"路朝屏幕上方延伸（镜头朝前），镜头向{'左' if k < 0 else '右'}转 90°，让树到屏幕上方。", show=True)
                 self.mover.quarter_turn(k)
-            else:
-                for _ in range(4):  # Camera at an angle: straighten it on the road grid first (+-45 deg).
-                    yaw = tl.estimate_route_yaw_deg(frame)
-                    if yaw is None or abs(yaw) <= 4.0:
-                        break
-                    self.log(f"镜头与路网偏 {yaw:+.1f}°，先转正。")
-                    self.mover.drag_yaw_deg(yaw, damped=False)
-                    frame = self.capture()
-            self.break_vo()
+                break
+            # Camera at an angle: straighten it on the road grid (+-45 deg), then look again (it may now face forward).
+            yaw = tl.estimate_route_yaw_deg(frame)
+            if yaw is None or abs(yaw) <= 4.0:
+                break
+            self.log(f"镜头与路网偏 {yaw:+.1f}°，先转正。")
+            self.mover.drag_yaw_deg(yaw, damped=False)
+            frame = self.capture()
+            sight = sv.see(frame)
+        self.break_vo()
         sight = self.align_yaw(6)
         if sight is not None:
             self.track.observe(sight, 0)
@@ -524,7 +542,7 @@ class _SideRoute:
             and not self.vision.is_tool_visible(frame, runtime=rt)
             and callable(getattr(rt, "ocr", None))
         ):
-            cleared, refreshed = dismiss_fishing_blocking_popup(rt, frame)
+            cleared, refreshed = dismiss_blocking_popup(rt, frame)
             if cleared and refreshed is not None:
                 frame = refreshed
         if tc._has_vitality_exhausted_toast(rt, frame):
@@ -578,8 +596,12 @@ class _SideRoute:
         _, sight = self.look(frame)
         self._learn_speed()
         info = self.track.observe(sight, self.steps)
+        self._count_walked()
         if any(t.last_step == self.steps for t in self.track.tiles):
             self.no_tile_px = 0.0
+        elif self.no_tile_px > NO_TILE_STOP_PX:
+            raise _Stop(True, "no_more_trees",
+                        f"侧向平移：走了 {self.no_tile_px / 100:.0f} 格都没看到砍树点，按路线走完处理（共砍了 {self.trees} 处）。")
         tc._save_trace_step(self.steps, frame)
         decision = self.decide()
         fix = f" 校正{info['fix']:+.0f}" if info.get("fix") else ""
@@ -615,7 +637,16 @@ class _SideRoute:
         sample = (moved - tc.STAND_LATERAL_GLIDE_PX) / max(0.05, last.seconds - tc.WALK_DEAD_S - turn_s)
         old = self.mover.lat_speed
         new = 0.7 * old + 0.3 * sample
-        self.mover.lat_speed = max(old * (1 - LEARN_MAX_STEP), min(old * (1 + LEARN_MAX_STEP), new))
+        new = max(old * (1 - LEARN_MAX_STEP), min(old * (1 + LEARN_MAX_STEP), new))
+        self.mover.lat_speed = max(LAT_SPEED_RANGE[0], min(LAT_SPEED_RANGE[1], new))
+
+    def _count_walked(self) -> None:
+        """Add the travel measured since the last step (ground shift, not the walks asked for) to `no_tile_px`:
+        blocked on a road without tiles, the character does not run up the count."""
+        tr = self.track
+        base = self.walk_mark[1] if self.walk_mark[0] is tr else 0.0
+        self.no_tile_px += max(0.0, tr.walked - base)
+        self.walk_mark = (tr, tr.walked)
 
     def walk(self, px: float) -> None:
         """Walk `px` along the screen (right positive). Forward walks stop short of a tile seen only once."""
@@ -625,22 +656,25 @@ class _SideRoute:
             if pend:
                 px = self.ahead * min(abs(px), min(pend) - UNSURE_LOOK_PX)
         s0 = tr.s
-        self.no_tile_px += abs(px)
-        if self.no_tile_px > NO_TILE_STOP_PX:
-            raise _Stop(True, "no_more_trees",
-                        f"侧向平移：走了 {self.no_tile_px / 100:.0f} 格都没看到砍树点，按路线走完处理（共砍了 {self.trees} 处）。")
         self.vo_bad = self.vo_good = self.vo_tile = 0
         self.vo_good_px = 0.0
         self.walk_dir = 1 if px > 0 else -1 if px < 0 else 0
         mv_key = self.mover.fwd_key if px * self.ahead >= 0 else self.mover.back_key
         self.walk_turn_s = self.mover.turn_cost(mv_key)
         self.mover.walk(px * self.ahead)
-        self.walk_from = (s0, self.mover.last)
+        if self.mover.interrupted:
+            # Paused mid-press (the game window left the front): how far it went is unknown, so neither fill in
+            # unmeasured frames nor calibrate from it; the next frame starts a fresh ground-shift comparison.
+            self.break_vo()
+            self.log("这一步按键途中任务暂停（游戏窗口不在前台），不用它估算位移、不拿它校准走路速度。")
+        else:
+            self.walk_from = (s0, self.mover.last)
         self.mover.settle(0.06)
 
     def decide(self) -> str:
+        self.end_wait_kept = False
         decision = self._decide()
-        if "再看一眼" not in decision or not decision.startswith("尽头"):
+        if not self.end_wait_kept:
             self.end_waits = 0
         return decision
 
@@ -752,6 +786,7 @@ class _SideRoute:
                     self.end_waits = 0
                     self.walk(CREEP_PX * self.ahead)
                     return f"尽头 {tr.fwd(stop.u):+.0f}px 连着几帧都没再看到，往前挪 {CREEP_PX:.0f}px 再看"
+                self.end_wait_kept = True
                 mv.settle(0.15)
                 return f"尽头 {tr.fwd(stop.u):+.0f}px，再看一眼"
             # Blocked on the way, with the vertical road that way right at the feet: the corner is here.
@@ -784,14 +819,19 @@ class _SideRoute:
             return f"走向{'上' if stop.kind == 'up' else '下'}拐的拐角 {d * self.ahead:+.0f}px"
         self.corner_tries = 0
 
-        # 6. A corner seen once not far ahead: walk there and look again, not past it.
-        unsure = [e for e in tr.ends if not e.ok and e.kind != "stop" and -150.0 <= tr.fwd(e.u) <= CRUISE_PX + 100.0]
+        # 6. A corner seen once not far ahead: walk there and look again, not past it. One the road was seen running
+        #    on past (overruled) is not walked back to, and one stood on for a few frames without seeing it again
+        #    is left: walking on, a real corner is seen again and confirmed, a misread one is passed.
+        unsure = [e for e in tr.ends if e.unsure and e.kind != "stop" and e.looks < UNSURE_LOOKS
+                  and -150.0 <= tr.fwd(e.u) <= CRUISE_PX + 100.0]
         if unsure:
             e = min(unsure, key=lambda r: abs(tr.fwd(r.u)))
             d = e.u - tr.s
             if abs(d) <= CORNER_TOL_PX:
+                e.looks += 1
                 mv.settle(0.15)
-                return f"脚下像是{'上' if e.kind == 'up' else '下'}拐的拐角（只看到一次），停一下再看"
+                return (f"脚下像是{'上' if e.kind == 'up' else '下'}拐的拐角（只看到一次），"
+                        f"停一下再看（{e.looks}/{UNSURE_LOOKS}）")
             self.walk(max(-WALK_CAP_PX, min(WALK_CAP_PX, d)))
             return f"走向只看到一次的拐角 {d * self.ahead:+.0f}px，再看一眼"
 
@@ -818,6 +858,7 @@ class _SideRoute:
         self._facing_after_turn(k)
         self.break_vo()
         self.track = sv.LegTrack(self.ahead)
+        self.walk_mark = (self.track, 0.0)
         self.align_yaw(6)
         return f"转弯 k={k:+d}"
 
@@ -855,6 +896,7 @@ class _SideRoute:
         else:
             self.log(f"刚才转弯时离拐角还有 {self.turn_d * self.ahead:+.0f}px（不是在拐角上转的），拐角留着。")
         self.track = old
+        self.walk_mark = (old, old.walked)
         self.align_yaw(6)
         return f"转回来 k={-k:+d}（拐角作废）"
 
@@ -925,7 +967,7 @@ class _SideRoute:
         mv = self.mover
         trail: list[str] = []
         prev_dy = last_cmd = None
-        last_turned = False
+        skip_learn = False  # The last press turned the character first or was cut by a pause.
         for _ in range(6):
             if self.runtime.stopped:
                 return False
@@ -933,7 +975,7 @@ class _SideRoute:
             sg = sv.see(frame)
             dy = None if sg.road is None else sg.road.dy
             trail.append("无路" if dy is None else f"{dy:+.0f}")
-            if dy is not None and prev_dy is not None and last_cmd is not None and not last_turned:
+            if dy is not None and prev_dy is not None and last_cmd is not None and not skip_learn:
                 mv.learn_vertical(last_cmd, prev_dy - dy)
             if dy is not None and abs(dy) <= RETURN_TOL_PX:
                 self.log(f"回到路上（{' → '.join(trail)}）。")
@@ -944,7 +986,8 @@ class _SideRoute:
                 trail.append("S")
                 prev_dy = last_cmd = None
             else:
-                dur, last_turned = mv.vertical(-dy, hi=0.5)
+                dur, turned = mv.vertical(-dy, hi=0.5)
+                skip_learn = turned or mv.interrupted
                 trail.append(f"{'W' if dy < 0 else 'S'}{dur:.2f}")
                 prev_dy, last_cmd = dy, -dy
             mv.settle(0.12)

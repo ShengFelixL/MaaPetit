@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import math
 import unittest
+from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -10,7 +12,8 @@ import numpy as np
 
 from maapetit.agent import tree_chopping_side as sv
 from maapetit.agent.action import tree_chopping_side as side
-from maapetit.agent.action.tree_chopping import TreeChoppingResult, run_tree_chopping_loop
+from maapetit.agent.action.tree_chopping import TreeChoppingAction, TreeChoppingResult, run_tree_chopping_loop
+from maapetit.agent.game_keys import GameKeys
 from maapetit.agent.tree_chopping_vision import TreeChoppingVision
 
 from .test_tree_chopping import _VirtualTileWorld, _install_swing_recorder
@@ -303,7 +306,7 @@ def _side_sim(world: _VirtualTileWorld):
                 left -= d
                 if left > side.WATCH_MIN_LEFT_S:
                     poll()
-        return float(seconds)
+        return float(seconds), False
 
     with (
         _patched_camera(world),
@@ -381,3 +384,245 @@ class SideRouteLoopTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _decider(track: sv.LegTrack, sight: sv.SideSight) -> tuple[side._SideRoute, list[float]]:
+    """A route that only decides: walks are recorded, nothing is pressed."""
+    route = object.__new__(side._SideRoute)
+    walks: list[float] = []
+    route.ahead = track.ahead
+    route.track = track
+    route.sight = sight
+    route.mover = SimpleNamespace(settle=lambda s=0.0: None, lat_speed=300.0)
+    route.walk = walks.append
+    route.log = lambda text, show=False: None
+    route.trees = route.steps = 0
+    route.no_road = route.yaw_flips = route.stuck = route.align_tries = route.corner_tries = route.end_waits = 0
+    route.last_skew = None
+    route.last_rail = 0.0
+    route.pending_turn = None
+    route.end_wait_kept = False
+    return route, walks
+
+
+class CornerSeenOnceTests(unittest.TestCase):
+    """A corner seen only once is walked to and looked at again, but never one the road was seen running on past
+    (it would be walked back to and waited at until the step budget ran out), and only for a few frames."""
+
+    def test_overruled_corner_is_not_walked_back_to(self) -> None:
+        tr = sv.LegTrack(+1)
+        tr.s = 500.0
+        tr.ends.append(sv.EndRec(480.0, "up", seen=1, passes=2))  # Just walked past; the road runs on beyond it.
+        route, walks = _decider(tr, _sight())
+        decision = route.decide()
+        self.assertNotIn("只看到一次", decision)
+        self.assertEqual(walks, [side.CRUISE_PX])
+
+    def test_a_corner_just_walked_past_can_still_be_overruled(self) -> None:
+        tr = sv.LegTrack(+1)
+        tr.s = 500.0
+        rec = sv.EndRec(480.0, "up")
+        tr.ends.append(rec)
+        for _ in range(2):
+            tr._passes(tr.s + 300.0)
+        self.assertTrue(rec.overruled)
+        self.assertFalse(rec.unsure)
+
+    def test_waits_on_a_corner_seen_once_a_few_frames_then_walks_on(self) -> None:
+        tr = sv.LegTrack(+1)
+        tr.s = 500.0
+        tr.ends.append(sv.EndRec(505.0, "down"))
+        route, walks = _decider(tr, _sight())
+        decisions = [route.decide() for _ in range(side.UNSURE_LOOKS + 1)]
+        self.assertTrue(all("停一下再看" in d for d in decisions[:-1]), decisions)
+        self.assertEqual(walks, [side.CRUISE_PX])
+        self.assertNotIn("只看到一次", decisions[-1])
+
+    def test_end_wait_counter_survives_only_end_waits(self) -> None:
+        tr = sv.LegTrack(+1)
+        tr.s = 500.0
+        route, _ = _decider(tr, _sight())
+        route.end_waits = 2
+        route.decide()  # Walks on: not a wait at the end.
+        self.assertEqual(route.end_waits, 0)
+
+
+class _PauseAdapter:
+    """A foreground input on a fake task clock; `pause_after` polls the session bumps the generation (a pause)."""
+
+    def __init__(self, clock: list[float], pause_after: int | None) -> None:
+        self.clock = clock
+        self.pause_after = pause_after
+        self.generation = 0
+        self.polls = 0
+        self.waits: list[float] = []
+
+    @contextmanager
+    def pressed(self, key: str):
+        yield
+
+    def check(self) -> None:
+        pass
+
+    def wait(self, seconds: float, *, restore: bool = True) -> None:
+        self.waits.append(seconds)
+        self.clock[0] += seconds
+
+    def poll(self) -> None:
+        self.polls += 1
+        self.clock[0] += 0.03
+        if self.pause_after is not None and self.polls >= self.pause_after:
+            self.generation += 1
+
+
+class PausedPressTests(unittest.TestCase):
+    """A pause (game window left the front) mid-press: the task clock stops, the session releases the key; the press
+    ends there and its travel is neither filled in nor used to calibrate the walking speed."""
+
+    def _hold(self, pause_after: int | None) -> tuple[float, bool, _PauseAdapter]:
+        clock = [0.0]
+        adapter = _PauseAdapter(clock, pause_after)
+        with patch.object(side, "task_time", SimpleNamespace(monotonic=lambda: clock[0])):
+            held, cut = side._hold_watch(adapter, "right", 0.6, adapter.poll)  # type: ignore[arg-type]
+        return held, cut, adapter
+
+    def test_uninterrupted_press_runs_its_length(self) -> None:
+        held, cut, adapter = self._hold(None)
+        self.assertFalse(cut)
+        self.assertAlmostEqual(held, 0.6, delta=0.05)
+        self.assertGreater(adapter.polls, 2)
+
+    def test_pause_ends_the_press(self) -> None:
+        held, cut, adapter = self._hold(1)
+        self.assertTrue(cut)
+        self.assertLess(held, 0.1)
+        self.assertEqual(adapter.waits, [])  # The rest of the press is not waited out.
+
+    def test_cut_press_adds_no_overrun_travel(self) -> None:
+        for cut, extra in ((False, True), (True, False)):
+            with self.subTest(cut=cut):
+                mover = side._Mover(SimpleNamespace(), SimpleNamespace(), +1)  # type: ignore[arg-type]
+                mover.watch = lambda: None
+                with patch.object(side, "_hold_watch", side_effect=lambda a, k, s, p: (s + 3.0, cut)):
+                    moved = mover.walk(400.0)
+                self.assertEqual(moved > 400.0, extra)
+                self.assertIs(mover.interrupted, cut)
+
+    def test_plain_press_cut_by_a_pause_is_flagged(self) -> None:
+        adapter = SimpleNamespace(generation=0)
+        mover = side._Mover(SimpleNamespace(), adapter, +1)  # type: ignore[arg-type]
+
+        def paused(a, key, seconds):
+            adapter.generation += 1
+            return seconds
+
+        with patch.object(side, "_hold", side_effect=paused):
+            mover.vertical(80.0)
+        self.assertTrue(mover.interrupted)
+        with patch.object(side, "_hold", side_effect=lambda a, k, s: s):
+            mover.vertical(80.0)
+        self.assertFalse(mover.interrupted)
+
+    def test_route_drops_a_cut_walk(self) -> None:
+        tr = sv.LegTrack(+1)
+        route, _ = _decider(tr, _sight())
+        broke: list[bool] = []
+        route.walk = side._SideRoute.walk.__get__(route)
+        route.tiles = []
+        route.vo_bad = route.vo_good = route.vo_tile = 0
+        route.vo_good_px = 0.0
+        route.break_vo = lambda: broke.append(True)
+        logs: list[str] = []
+        route.log = lambda text, show=False: logs.append(text)
+
+        def walk(px: float) -> float:
+            route.mover.interrupted = True
+            route.mover.last = side._LastMove(px, 9.0, False)
+            return px
+
+        route.mover = SimpleNamespace(fwd_key="right", back_key="left", turn_cost=lambda k: 0.0, walk=walk,
+                                      settle=lambda s=0.0: None, interrupted=False, last=None)
+        route.walk_from = None
+        route.walk(300.0)
+        self.assertEqual(broke, [True])
+        self.assertIsNone(route.walk_from)
+        self.assertTrue(any("暂停" in t for t in logs))
+
+
+class MeasuredTravelTests(unittest.TestCase):
+    def test_no_tile_count_follows_measured_travel(self) -> None:
+        route = object.__new__(side._SideRoute)
+        route.track = sv.LegTrack(+1)
+        route.no_tile_px = 0.0
+        route.walk_mark = (None, 0.0)
+        route.track.moved(150.0)
+        route._count_walked()
+        route._count_walked()  # Blocked: nothing measured, nothing added.
+        self.assertEqual(route.no_tile_px, 150.0)
+        route.track = sv.LegTrack(+1)  # A new leg after a turn.
+        route.walk_mark = (route.track, 0.0)
+        route.track.moved(-40.0)
+        route._count_walked()
+        self.assertEqual(route.no_tile_px, 190.0)
+
+    def test_walking_speed_calibration_stays_in_range(self) -> None:
+        route = object.__new__(side._SideRoute)
+        route.ahead = 1
+        route.track = sv.LegTrack(+1)
+        route.track.moved(1500.0)
+        route.mover = SimpleNamespace(lat_speed=490.0)
+        route.walk_from = (0.0, side._LastMove(1500.0, 1.0, False))
+        route.vo_bad = route.vo_good = route.stuck = 0
+        route.vo_good_px = 0.0
+        route.walk_turn_s = 0.0
+        route._learn_speed()
+        self.assertEqual(route.mover.lat_speed, side.LAT_SPEED_RANGE[1])
+
+
+class ForwardViewTests(unittest.TestCase):
+    def test_forward_view_is_told_from_the_side_view_by_day_and_night(self) -> None:
+        cells = {(0, y): "path" for y in range(0, -12, -1)}
+        spurs = {(-1, y): (-2, y) for y in (-2, -4, -6)}
+        cells.update({sp: "chop" for sp in spurs})
+        for lighting in ("day", "night"):
+            for yaw, forward in ((0.0, True), (90.0, False), (-90.0, False), (30.0, False)):
+                with self.subTest(lighting=lighting, yaw=yaw):
+                    world = _line_world(cells, spurs, lighting=lighting)
+                    world.camera_yaw_deg = yaw
+                    self.assertIs(sv.forward_road(world.capture()), forward)
+
+
+class SunHoursWarningTests(unittest.TestCase):
+    """The sideways walk reads the light off the white line: a leftover invalid daylight setting is not warned about."""
+
+    def _run(self, line_walk: str) -> tuple[list[str], dict[str, object]]:
+        captured: dict[str, object] = {}
+        logs: list[str] = []
+        ctx = SimpleNamespace(
+            tasker=SimpleNamespace(controller=SimpleNamespace(info={"type": "linux"})),
+            get_node_data=lambda name: {},
+        )
+        argv = SimpleNamespace(node_name="MaaPetit_TreeChopping", custom_action_param=json.dumps(
+            {"route_style": "line", "line_walk": line_walk, "sunrise": "18:00", "sunset": "06:00"}))
+        runtime = SimpleNamespace(
+            log=lambda msg, *a, **k: logs.append(msg), context=ctx, controller=SimpleNamespace(info={"type": "linux"}),
+            stopped=False, capture_vertical_scale=1.0, game_keys=GameKeys(), _foreground_input=lambda: SimpleNamespace(),
+        )
+
+        def loop(runtime, adapter, vision, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(succeeded=True)
+
+        with (
+            patch("maapetit.agent.action.tree_chopping.Runtime", return_value=runtime),
+            patch("maapetit.agent.action.tree_chopping.run_tree_chopping_loop", side_effect=loop),
+        ):
+            TreeChoppingAction.run.__wrapped__(TreeChoppingAction(), ctx, argv)
+        return logs, captured
+
+    def test_only_the_forward_walk_warns(self) -> None:
+        for line_walk, warned in (("side", False), ("forward", True)):
+            with self.subTest(line_walk=line_walk):
+                logs, captured = self._run(line_walk)
+                self.assertEqual(captured["line_walk"], line_walk)
+                self.assertIs(any("日照设置无效" in m for m in logs), warned)
