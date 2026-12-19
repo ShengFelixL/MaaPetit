@@ -9,6 +9,9 @@ import {
   resolveAlbumItemId,
   type CreatureTab,
   planAlbumSync,
+  prepareDishProgress,
+  readAlbumProgress,
+  setDishProgressStorage,
   type AlbumResults,
   type AlbumSectionKey,
   type AlbumSyncPlan,
@@ -19,6 +22,18 @@ import { recallChoices, rememberChoices } from '@/utils/albumCorrections';
 import { apiGet } from '@/utils/backendApi';
 import i18n from '@/i18n';
 import { isTauri } from '@/utils/paths';
+import { syncCollectedIngredients } from '@/services/cuisineCollectedSync';
+import { cuisineDishProgressStorage } from '@/stores/cuisineRecordStore';
+
+// 菜品收集写进料理食谱工作台当前账号的记录，和工作台里的勾选是同一份
+setDishProgressStorage(cuisineDishProgressStorage);
+
+/** Commit album progress, then mirror the collected ingredients into the cooking record for the inventory scan. */
+function commitAndRecordAlbum(plan: AlbumSyncPlan): string {
+  const message = commitAlbumSync(plan);
+  void syncCollectedIngredients();
+  return message;
+}
 
 const INSTANCE_ID = 'maapetit-album-sync';
 const LAST_SESSION_KEY = 'maapetit-album-session-v1';
@@ -248,7 +263,7 @@ export function applyAlbumChoices(
   try {
     if (review.report.status === 'failed') {
       const plan = planAlbumSync(selected, false);
-      const message = commitAlbumSync(plan);
+      const message = commitAndRecordAlbum(plan);
       const rows = review.rows
         .filter((_, index) => !choices.has(index))
         .map((row) => ({
@@ -298,7 +313,7 @@ export function applyAlbumPlan(
     notifyToast('warning', notice);
     return;
   }
-  const message = commitAlbumSync(plan);
+  const message = commitAndRecordAlbum(plan);
   useAlbum.setState((state) => ({
     lines: [...(reportLines ?? state.lines), message],
     lastPlan: plan,
@@ -314,7 +329,7 @@ export function confirmPendingAlbumOverwrite(): void {
   try {
     const snapshots = pendingPlan.groupSnapshots ?? pendingPlan.changes;
     const drifted = snapshots.some(
-      (snapshot) => localStorage.getItem(snapshot.key) !== snapshot.before,
+      (snapshot) => readAlbumProgress(snapshot.key) !== snapshot.before,
     );
     if (drifted) {
       if (lastReportResults) {
@@ -328,7 +343,7 @@ export function confirmPendingAlbumOverwrite(): void {
           notifyToast('warning', notice);
           return;
         }
-        const message = commitAlbumSync(refreshed);
+        const message = commitAndRecordAlbum(refreshed);
         lastReportResults = null;
         useAlbum.setState((state) => ({
           lines: [...state.lines, message],
@@ -345,7 +360,7 @@ export function confirmPendingAlbumOverwrite(): void {
       return;
     }
 
-    const message = commitAlbumSync(pendingPlan);
+    const message = commitAndRecordAlbum(pendingPlan);
     lastReportResults = null;
     useAlbum.setState((state) => ({
       lines: [...state.lines, message],
@@ -382,6 +397,7 @@ export async function retryAlbum(): Promise<void> {
     }
     const report = session ? await readAlbumReport(session) : null;
     if (!report?.results) throw new Error(i18n.t('album.noCache'));
+    await prepareDishProgress();
     const { overwrite } = useAlbum.getState();
     if (report.status === 'running' || (overwrite && report.status !== 'succeeded')) {
       const reportLines = safeReportLines(report);
@@ -471,7 +487,11 @@ export async function startAlbum(): Promise<void> {
       failureDetail: async () => {
         finished = true;
         const report = await readAlbumReport(session).catch(() => null);
-        if (report && !signal.aborted) reviewFailedScan(report, overwrite);
+        if (report && !signal.aborted) {
+          // 失败时可能还会在纠错框里保存部分菜品，先加载料理记录
+          await prepareDishProgress();
+          reviewFailedScan(report, overwrite);
+        }
         const lines = safeReportLines(report);
         if (lines.length) {
           useAlbum.setState({ lines });
@@ -488,6 +508,8 @@ export async function startAlbum(): Promise<void> {
         const lines = safeReportLines(report);
         if (report) useAlbum.setState({ lines });
         if (!report?.results || report.status !== 'succeeded') throw new Error(i18n.t('album.failed'));
+        await prepareDishProgress();
+        if (signal.aborted) throw new Error(i18n.t('album.stopped'));
         applyReport(report, overwrite);
       },
       onError: (message, aborted) => {
