@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { Check, PackageOpen, Pencil, ScanLine, Square } from 'lucide-react';
+import { Check, Loader2, PackageOpen, Pencil, ScanLine, Square } from 'lucide-react';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { SearchInput } from './ui/SearchInput';
 import { Segmented } from './ui/Segmented';
@@ -85,10 +85,10 @@ function ScanInventoryButton() {
           type="button"
           onClick={stopCuisineScan}
           disabled={stopping}
-          className="mp-btn mp-btn-sm shrink-0 whitespace-nowrap border-error/30 bg-error/10 text-error disabled:cursor-not-allowed disabled:opacity-55"
+          className={clsx('mp-btn mp-btn-sm shrink-0', stopping ? 'mp-btn-warn' : 'mp-btn-danger')}
           data-cooking-inventory-scan="running"
         >
-          <Square className="w-3.5 h-3.5 shrink-0" />
+          {stopping ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" /> : <Square className="w-3.5 h-3.5 shrink-0" />}
           {stopping ? t('taskList.stoppingTasks') : t('cookingWorkbench.inventoryScanStop')}
         </button>
       ) : (
@@ -96,15 +96,15 @@ function ScanInventoryButton() {
           type="button"
           onClick={() => void startInventoryScan()}
           disabled={!available || kind !== null}
-          title={t('cookingWorkbench.inventoryScanHint')}
-          className="mp-btn mp-btn-sm shrink-0 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-55"
+          data-mp-tooltip={t('cookingWorkbench.inventoryScanHint')}
+          className="mp-btn mp-btn-sm shrink-0"
           data-cooking-inventory-scan
         >
           <ScanLine className="w-3.5 h-3.5 shrink-0 text-accent" />
           {t('cookingWorkbench.inventoryScan')}
         </button>
       )}
-      {note && <span className="text-[11px] text-text-muted" role="status">{note}</span>}
+      {note && <span className="text-caption text-text-muted" role="status">{note}</span>}
     </span>
   );
 }

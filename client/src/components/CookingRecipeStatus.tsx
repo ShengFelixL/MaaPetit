@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { ChefHat, ChevronDown, Lock, Square } from 'lucide-react';
+import { ChefHat, ChevronDown, Loader2, Lock, Square } from 'lucide-react';
 import { SelectDropdown, type SelectDropdownOption } from './ui/SelectDropdown';
 import { HandbookFilterRow } from './handbook/HandbookUI';
 import { DisclosureChevron } from './ui/Disclosure';
@@ -450,16 +450,16 @@ export function SyncCookingStationButton() {
   const note = !available ? t('cookingWorkbench.inventoryScanDesktopOnly') : message;
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      {note && <span className="text-[11px] text-text-muted" role="status">{note}</span>}
+      {note && <span className="text-caption text-text-muted" role="status">{note}</span>}
       {kind === 'recipes' ? (
         <button
           type="button"
           onClick={stopCuisineScan}
           disabled={stopping}
-          className="mp-btn mp-btn-sm shrink-0 whitespace-nowrap border-error/30 bg-error/10 text-error disabled:cursor-not-allowed disabled:opacity-55"
+          className={clsx('mp-btn mp-btn-sm shrink-0', stopping ? 'mp-btn-warn' : 'mp-btn-danger')}
           data-cooking-sync-station="running"
         >
-          <Square className="w-3.5 h-3.5 shrink-0" />
+          {stopping ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" /> : <Square className="w-3.5 h-3.5 shrink-0" />}
           {stopping ? t('taskList.stoppingTasks') : t('cookingWorkbench.syncStationStop')}
         </button>
       ) : (
@@ -467,8 +467,8 @@ export function SyncCookingStationButton() {
           type="button"
           onClick={() => void startRecipeScan()}
           disabled={!available || kind !== null}
-          title={t('cookingWorkbench.syncStationTooltip')}
-          className="mp-btn mp-btn-sm shrink-0 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-55"
+          data-mp-tooltip={t('cookingWorkbench.syncStationTooltip')}
+          className="mp-btn mp-btn-sm shrink-0"
           data-cooking-sync-station
         >
           <ChefHat className="w-3.5 h-3.5 shrink-0 text-accent" />
