@@ -2,26 +2,32 @@
 
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import cv2
 import numpy as np
 
+from maapetit.agent import cuisine_record
 from maapetit.agent.cuisine_record import (
     Collected,
     CuisineRecordError,
     MaterialIndex,
     carried_counts,
+    clean_unresolved,
     default_account_key,
     read_collected,
     read_record,
     record_path,
     replace_inventory,
 )
-from maapetit.agent.next.l1 import Observation, TextHit
-from maapetit.agent.next.l1.overlay import MAX_PICTURES, _thumbnails
+from maapetit.agent.game_view import hud_x
+from maapetit.agent.next.l1 import Command, Observation, Sent, TextHit
+from maapetit.agent.next.l1.overlay import MAX_PICTURES, _thumbnails, guarded
 from maapetit.agent.next.l2 import Cell, CookingInventoryVision, DetectionFailed, PageCells, RankMatcher
 from maapetit.agent.next.l2.cooking_inventory import (
     COLUMN_X,
@@ -29,6 +35,7 @@ from maapetit.agent.next.l2.cooking_inventory import (
     LIST_BACKGROUND,
     MAX_PAGE_SHIFT,
     PAGE_SHIFT,
+    CATALOG_ROI,
     RING_RADIUS,
     ROW_PITCH,
     SCROLL_VIEW,
@@ -217,6 +224,19 @@ class DigitReaderTest(unittest.TestCase):
         self.assertEqual(self.reader.read(blank, None), 1)
         self.assertIsNone(self.reader.read(blank, True))
 
+    def test_refuses_numbers_no_stack_shows(self):
+        # One unit shows no number, and no count starts with a zero.
+        self.assertIsNone(self.reader.read(count_crop("05"), True))
+        self.assertIsNone(self.reader.read(count_crop("1"), True))
+        self.assertIsNone(self.reader.read(count_crop("0"), True))
+        self.assertEqual(self.reader.read(count_crop("10"), True), 10)
+
+    def test_learns_nothing_from_a_number_no_stack_shows(self):
+        reader = DigitReader()
+        for value in (0, 1, 100, 5):
+            reader.learn(count_crop(str(value)), value)
+        self.assertEqual({digit: len(samples) for digit, samples in reader._samples.items() if samples}, {"5": 1})
+
     def test_waits_until_every_digit_was_seen(self):
         reader = DigitReader()
         reader.learn(count_crop("7"), 7)
@@ -288,6 +308,14 @@ class RecordTest(unittest.TestCase):
         inventory = read_record(key, self.root)["inventory"]
         self.assertEqual(set(inventory), {"items", "source", "updated_at"})
 
+    def test_empty_parts_of_the_inventory_are_left_out(self):
+        # Like cuisine.rs: unresolved, carried and carried_at are written only when they hold something.
+        key = "CN:123456789"
+        replace_inventory(key, {"41002": [1]}, root=self.root, unresolved=[])
+        self.assertEqual(set(read_record(key, self.root)["inventory"]), {"items", "source", "updated_at"})
+        replace_inventory(key, {"41002": [2]}, root=self.root, complete=False)  # nothing else to carry
+        self.assertEqual(set(read_record(key, self.root)["inventory"]), {"items", "source", "updated_at", "coverage"})
+
     def test_carried_counts_skip_bad_or_mismatched_entries(self):
         previous = {"items": {"41002": [1, 2, 3], "x": [1], "30001": [1, 2]}, "updated_at": "2026-12-01T00:00:00Z"}
         self.assertEqual(carried_counts(previous, {"30001": [9]}), ({"41002": [1, 2, 3]}, "2026-12-01T00:00:00Z"))
@@ -302,6 +330,63 @@ class RecordTest(unittest.TestCase):
                     {"rank": 0, "stars": 0, "count": None, "name": ""}):
             with self.assertRaises(CuisineRecordError, msg=str(bad)):
                 replace_inventory("CN:123456789", {}, root=self.root, unresolved=[bad])
+        self.assertFalse(record_path("CN:123456789", self.root).exists())
+
+    def test_an_unread_stack_that_is_not_an_object_is_refused(self):
+        for bad in (123, "bad", None, ["rank", 0]):
+            with self.subTest(bad=bad), self.assertRaises(CuisineRecordError):
+                clean_unresolved([{"rank": 0, "stars": 0, "count": None}, bad])  # type: ignore[list-item]
+        with self.assertRaises(CuisineRecordError):
+            replace_inventory("CN:123456789", {}, root=self.root, unresolved=[123])  # type: ignore[list-item]
+        self.assertFalse(record_path("CN:123456789", self.root).exists())
+
+
+class FakeMsvcrt:
+    """``msvcrt.locking`` as Windows does it, next to a client that may hold the lock: each call
+    is recorded with the file position and size it saw. A held lock makes ``LK_LOCK`` give up
+    (after its 10 tries) with ``OSError``; the real Rust lock would also refuse any write."""
+
+    LK_UNLCK, LK_LOCK, LK_NBLCK, LK_RLCK, LK_NBRLCK = range(5)
+
+    def __init__(self, *, held=False):
+        self.held = held
+        self.calls = []
+
+    def locking(self, fd, mode, nbytes):
+        self.calls.append((mode, nbytes, os.lseek(fd, 0, os.SEEK_CUR), os.fstat(fd).st_size))
+        if mode == self.LK_LOCK and self.held:
+            raise OSError(36, "Resource deadlock avoided")
+
+
+class StoreLockTest(unittest.TestCase):
+    """The lock order on Windows, with ``msvcrt`` simulated (Linux cannot take a Windows lock)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+        self.lock = self.root / "config/cuisine/store.lock"
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def write(self, fake):
+        with patch.object(cuisine_record, "_WINDOWS", True), patch.dict(sys.modules, {"msvcrt": fake}):
+            return replace_inventory("CN:123456789", {"41002": [1]}, root=self.root)
+
+    def test_byte_zero_is_locked_before_the_file_is_touched(self):
+        fake = FakeMsvcrt()
+        self.write(fake)
+        # Lock and unlock one byte at offset 0 of the client's empty lock file, never writing to it.
+        self.assertEqual(fake.calls, [(FakeMsvcrt.LK_LOCK, 1, 0, 0), (FakeMsvcrt.LK_UNLCK, 1, 0, 0)])
+        self.assertEqual(self.lock.stat().st_size, 0)
+        self.assertEqual(read_record("CN:123456789", self.root)["inventory"]["items"], {"41002": [1]})
+
+    def test_a_lock_the_client_keeps_refuses_the_write(self):
+        fake = FakeMsvcrt(held=True)
+        with self.assertRaises(CuisineRecordError) as raised:
+            self.write(fake)
+        self.assertIn("10 秒", str(raised.exception))
+        self.assertEqual([call[0] for call in fake.calls], [FakeMsvcrt.LK_LOCK])  # nothing to unlock
         self.assertFalse(record_path("CN:123456789", self.root).exists())
 
     def test_collected_list_is_read_and_kept_by_inventory_writes(self):
@@ -598,31 +683,38 @@ class AlignmentTest(unittest.TestCase):
 class FakeOps:
     """A scripted L1: frames to observe, texts to read, and what each input returns.
 
-    ``results`` maps an input name to what it returns (True by default); ``stop_after`` names
-    an input after which a stop arrives, as when the user stops during the input's wait."""
+    ``results`` maps an input name to the ``Sent`` state of its ``Command`` (``Sent.SENT`` by
+    default), or to a list of states used in turn; ``stop_after`` names an input after which
+    a stop arrives, as when the user stops during the input's wait."""
 
     stopped = False
 
-    def __init__(self, frames, texts=(), *, results=None, stop_after=None, stop_on_wait=False):
+    def __init__(self, frames, texts=(), *, results=None, stop_after=None, stop_on_wait=False, scales=(1.0, 1.0)):
         self.frames = list(frames)
         self.texts = list(texts)
-        self.results = results or {}
+        self.results = dict(results or {})
         self.stop_after = stop_after
         self.stop_on_wait = stop_on_wait
+        self.scales = scales
         self.sent = []
         self.logs = []
+        self.rois = []
 
     def _send(self, name, *details):
         self.sent.append((name, *details))
         if name == self.stop_after:
             self.stopped = True
-        return self.results.get(name, True)
+        state = self.results.get(name, Sent.SENT)
+        if isinstance(state, list):
+            state = state.pop(0) if len(state) > 1 else state[0]
+        return Command(state)
 
     def observe(self):
         frame = self.frames.pop(0) if len(self.frames) > 1 else self.frames[0]
-        return Observation(frame)
+        return Observation(frame, self.scales)
 
     def read(self, image, roi, **kwargs):
+        self.rois.append(roi)
         return [TextHit(self.texts.pop(0), 0.99)] if self.texts else []
 
     def native_wheel(self, x, y, *, delta):
@@ -656,15 +748,16 @@ def list_frame(thumb):
     return frame
 
 
-def short_list(rows, *, columns=4, track=False):
-    """A free-cooking panel with ``rows`` full rows of stacks and no scroll thumb; the cells it shows."""
+def short_list(rows, *, columns=4, track=False, dx=0):
+    """A free-cooking panel with ``rows`` full rows of stacks and no scroll thumb; the cells it shows.
+    ``dx`` moves every stack right, as a recording can be a pixel or two off the measured grid."""
     frame = np.full((720, 1280, 3), LIST_BACKGROUND, np.uint8)
     if track:
         frame[140:617, TRACK_X] = (204, 225, 228)
     cells = []
     for row in range(rows):
         for column in range(columns if row == rows - 1 else 4):
-            center = (COLUMN_X[column], round(171 + row * ROW_PITCH))
+            center = (COLUMN_X[column] + dx, round(171 + row * ROW_PITCH))
             cv2.circle(frame, center, RING_RADIUS, SWATCHES[1], -1)
             cells.append(Cell(1, "小麦", 0, 2, center))
     return frame, cells
@@ -708,6 +801,34 @@ class VisionTest(unittest.TestCase):
         self.assertEqual(thumbs[0].shape, (45, 45, 4))
         self.assertEqual(int(thumbs[-1][0, 0, 0]), MAX_PICTURES + 1)
 
+    def test_an_overlay_that_cannot_draw_is_hidden_and_logged_once(self):
+        class Broken:
+            hidden = 0
+
+            def show(self, hwnd, text, images):
+                raise RuntimeError("无法提交进度窗口画面。")
+
+            def hide(self):
+                self.hidden += 1
+
+        logs = []
+        overlay = Broken()
+        show = guarded(SimpleNamespace(log=logs.append), overlay, 1, service=lambda: None, foreground=lambda hwnd: True)
+        show("第 1 屏")
+        show("第 2 屏")
+        self.assertEqual(overlay.hidden, 2)
+        self.assertEqual(len(logs), 1)
+        self.assertIn("任务照常进行", logs[0])
+
+    def test_a_stop_is_never_taken_for_a_drawing_failure(self):
+        def stopped(hwnd):
+            raise TaskStopped("任务已停止")  # a ValueError, like many drawing failures
+
+        show = guarded(SimpleNamespace(log=print), SimpleNamespace(hide=lambda: None), 1,
+                       service=lambda: None, foreground=stopped)
+        with self.assertRaises(TaskStopped):
+            show("第 1 屏")
+
     def test_thumb(self):
         self.assertEqual(inventory_thumb(list_frame((200, 255))), (200, 255))
         self.assertIsNone(inventory_thumb(list_frame(None)))
@@ -745,23 +866,64 @@ class VisionTest(unittest.TestCase):
         self.assertIsNotNone(vision.scroll(Observation(list_frame((175, 230)))))
         self.assertEqual([call[0] for call in ops.sent], ["wheel"])  # no second try of the drag
 
-    def test_a_scroll_reported_unsent_is_checked_before_another_method(self):
+    def test_an_uncertain_scroll_is_checked_before_another_method(self):
         # 004: a wheel can fail after some ticks took effect. The thumb moved: take the page.
-        ops = FakeOps([list_frame((175, 230))], results={"drag": False})
+        ops = FakeOps([list_frame((175, 230))], results={"drag": Sent.UNCERTAIN})
         vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(Observation(list_frame((140, 195)))))
         self.assertEqual([call[0] for call in ops.sent], ["drag"])
 
-    def test_an_unsent_scroll_that_left_the_list_still_tries_the_next_method(self):
+    def test_an_uncertain_scroll_that_left_the_list_still_tries_the_next_method(self):
         still = list_frame((140, 195))
-        ops = FakeOps([still, still, list_frame((175, 230))], results={"drag": False})
+        ops = FakeOps([still, still, list_frame((175, 230))], results={"drag": Sent.UNCERTAIN})
         vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(Observation(still)))
         self.assertEqual([call[0] for call in ops.sent], ["drag", "wheel"])
         self.assertIn("输入没有确认发出", ops.logs[0])
 
+    def test_a_scroll_that_was_not_sent_goes_straight_to_the_next_method(self):
+        ops = FakeOps([list_frame((175, 230))], results={"drag": Sent.NOT_SENT})
+        vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+        self.assertIsNotNone(vision.scroll(Observation(list_frame((140, 195)))))
+        self.assertEqual([call[0] for call in ops.sent], ["drag", "wheel"])
+        self.assertIn("没有发出", ops.logs[0])
+
+    def test_a_short_thumb_is_dragged_no_further_than_one_screen_minus_a_row(self):
+        # A long list has a short thumb: each thumb pixel moves about 40 px of content.
+        class Following(FakeOps):
+            def drag(self, start, end, *, duration_ms, end_hold_ms=0):
+                top, bottom = self.thumb
+                moved = end[1] - start[1]
+                self.frames = [list_frame((top + moved, bottom + moved))]
+                return super().drag(start, end, duration_ms=duration_ms, end_hold_ms=end_hold_ms)
+
+        for length in (12, 13, 14, 15, 63):
+            with self.subTest(length=length):
+                ops = Following([list_frame(None)])
+                ops.thumb = (300, 300 + length - 1)
+                vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+                self.assertIsNotNone(vision.scroll(Observation(list_frame(ops.thumb))))
+                (_, start, end), = ops.sent
+                self.assertLessEqual((end[1] - start[1] + 1) * SCROLL_VIEW / length, MAX_PAGE_SHIFT)
+
+    def test_an_uncertain_foreground_click_on_a_category_is_retried_only_if_nothing_changed(self):
+        frame = list_frame((140, 195))
+        # (header reads, foreground click result, inputs expected)
+        cases = (
+            (["水果类"] * 4 + ["全部"], Sent.UNCERTAIN, ["click", "native_click", "click"]),
+            (["水果类"] * 3 + ["全部"] * 2, Sent.UNCERTAIN, ["click", "native_click"]),
+            (["水果类"] * 3 + ["全部"], Sent.NOT_SENT, ["click", "native_click", "click"]),
+            (["水果类"] * 3 + ["全部"], Sent.SENT, ["click", "native_click"]),
+        )
+        for texts, state, expected in cases:
+            with self.subTest(state=state, texts=texts):
+                ops = FakeOps([frame], texts=texts, results={"native_click": state})
+                vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+                vision.select_category(0, "全部")
+                self.assertEqual([call[0] for call in ops.sent], expected)
+
     def test_a_stop_during_a_scroll_sends_nothing_more(self):
-        ops = FakeOps([list_frame((140, 195))], results={"drag": False}, stop_after="drag")
+        ops = FakeOps([list_frame((140, 195))], results={"drag": Sent.UNCERTAIN}, stop_after="drag")
         vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
         with self.assertRaises(TaskStopped):
             vision.scroll(Observation(list_frame((140, 195))))
@@ -809,6 +971,13 @@ class VisionTest(unittest.TestCase):
         clipped = [*cells[:-1], Cell(1, "小麦", 0, 2, cells[-1].center, "bottom")]
         self.assertFalse(vision.fits_one_screen(Observation(short_list(2, columns=2)[0]), clipped))
 
+    def test_a_short_list_whose_last_row_is_full_fits_even_a_little_off_the_grid(self):
+        vision = CookingInventoryVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), atlas=None)  # type: ignore[arg-type]
+        for dx in (0, 2, 4):
+            with self.subTest(dx=dx):
+                frame, cells = short_list(2, dx=dx)
+                self.assertTrue(vision.fits_one_screen(Observation(frame), cells))
+
     def test_the_grid_places_recorded_rows(self):
         cells = [Cell(2, None, 1, 1, (x, y), None) for y in (171, 241, 310, 380, 449, 519) for x in COLUMN_X]
         grid = PageGrid.of(cells)
@@ -824,6 +993,27 @@ class VisionTest(unittest.TestCase):
         frame = np.zeros((720, 1280, 3), np.uint8)
         self.assertEqual(CookingInventoryVision(FakeOps([frame], ["退出自由烹饪"]), None).mode(Observation(frame)), "free")  # type: ignore[arg-type]
         self.assertEqual(CookingInventoryVision(FakeOps([frame], ["切换至自由烹饪"]), None).mode(Observation(frame)), "catalog")  # type: ignore[arg-type]
+
+    def test_mode_reads_the_top_right_label_where_an_ultrawide_screen_puts_it(self):
+        frame = np.zeros((720, 1280, 3), np.uint8)
+        scale = 0.762  # 21:9: the HUD keeps its distance to the right edge
+        ops = FakeOps([frame], ["", "烹饪能力"])
+        vision = CookingInventoryVision(ops, None)  # type: ignore[arg-type]
+        self.assertEqual(vision.mode(Observation(frame, (scale, 1.0))), "catalog")
+        x, y, w, h = CATALOG_ROI
+        self.assertEqual(ops.rois[1], (hud_x(x, scale), y, round(w * scale), h))
+        self.assertGreater(ops.rois[1][0] + ops.rois[1][2], 1150)
+
+    def test_backup_ocr_takes_only_counts_a_stack_can_show(self):
+        panel = np.full((720, 1280, 3), LIST_BACKGROUND, np.uint8)
+        center = (COLUMN_X[1], 241)
+        cv2.circle(panel, center, RING_RADIUS, SWATCHES[0], -1)
+        x, y = center
+        panel[y - CROP:y + CROP, x - CROP:x + CROP] = count_crop("7")  # ink where the count goes
+        for read, expected in (("7", 7), ("46", 46), ("1", None), ("0", None), ("05", None), ("120", None)):
+            with self.subTest(read=read):
+                vision = CookingInventoryVision(FakeOps([panel], [read] * 3), atlas=None)  # type: ignore[arg-type]
+                self.assertEqual(vision.count_at(panel, center, 1.0), expected)
 
 
 @unittest.skipUnless(os.environ.get("MAAPETIT_TEST_FRAMES"), "needs recorded free-cooking frames (UID masked)")

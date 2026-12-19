@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+import math
 from pathlib import Path
 from typing import cast
 
@@ -25,6 +26,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.diagnostics import diagnostic_image
+from maapetit.agent.game_view import hud_x
 from maapetit.agent.img_types import Frame
 
 from maapetit.agent.next.l1 import BasicOps, Command, Observation
@@ -41,7 +43,7 @@ CLIP_BOTTOM = TRACK_BOTTOM - 16  # a ring reaching below this line is cut by the
 STRIP_TOP, STRIP_BOTTOM, STRIP_FIRST, STRIP_STEP = 133, 596, 180, 65
 CATEGORY_ROI = (99, 111, 145, 29)
 MODE_ROI = (65, 654, 153, 44)  # bottom-left button text, HUD anchored
-CATALOG_ROI = (1038, 12, 115, 35)  # 烹饪能力, top right
+CATALOG_ROI = (1038, 12, 115, 35)  # 烹饪能力, top right, HUD anchored
 TOGGLE_POINT = (36, 34)  # x, distance from the bottom edge
 ALL_CATEGORY = "全部"
 GIANT_WORDS = ("巨型", "巨大", "特大")
@@ -66,6 +68,28 @@ TRACK_COLOR, THUMB_COLOR = (204, 225, 228), (184, 207, 212)
 WHOLE_SPAN = VIEW_BOTTOM - VIEW_TOP - 2 * RING_RADIUS
 MAX_PAGE_SHIFT = WHOLE_SPAN - ROW_PITCH
 PAGE_SHIFT = MAX_PAGE_SHIFT - ROW_PITCH / 2
+MIN_THUMB_DRAG = 10  # thumb px: shorter drags may not register
+# The most units one stack shows. The recorded lists have many stacks at 99 (several
+# ingredients) and none above; one unit shows no number at all, so a count drawn on a stack
+# is 2 to 99 without a leading zero.
+MAX_STACK = 99
+
+
+def shown_count(text: str) -> int | None:
+    """The count a stack's number says, or None when the game never draws that number."""
+    if text.isascii() and text.isdecimal() and not text.startswith("0") and 2 <= int(text) <= MAX_STACK:
+        return int(text)
+    return None
+
+
+def thumb_step(length: int) -> int:
+    """How far to drag a thumb ``length`` px long for one page down.
+
+    Aims at ``PAGE_SHIFT`` and drags at least ``MIN_THUMB_DRAG``, but never so far that the
+    content could move more than ``MAX_PAGE_SHIFT`` with the thumb read a pixel off: a short
+    thumb (a long list) moves a lot of content per pixel."""
+    aim = max(MIN_THUMB_DRAG, round(PAGE_SHIFT * length / SCROLL_VIEW))
+    return max(1, min(aim, math.floor(MAX_PAGE_SHIFT * length / SCROLL_VIEW) - 1))
 
 
 class DetectionFailed(RuntimeError):
@@ -351,8 +375,8 @@ class DigitReader:
 
     def learn(self, crop: Frame, count: int) -> None:
         digits = str(count)
-        if len(digits) > 2:
-            return
+        if shown_count(digits) is None:
+            return  # no stack shows this number: a misread, not a sample
         gray = self._gray(crop)
         spots = (self.SINGLE,) if len(digits) == 1 else (self.TENS, self.UNITS)
         for digit, spot in zip(digits, spots):
@@ -383,7 +407,9 @@ class DigitReader:
         return best
 
     def read(self, crop: Frame, has_digit: bool | None) -> int | None:
-        """The count, 1 for a stack with no digits, or None when unsure."""
+        """The count, 1 for a stack with no digits, or None when unsure.
+
+        A reading the game never draws (a leading zero, a lone 0 or 1) is a misread: None."""
         if not self.ready():
             return None
         gray = self._gray(crop)
@@ -391,9 +417,9 @@ class DigitReader:
         tens, tens_score = self._best(gray, self.TENS)
         units, units_score = self._best(gray, self.UNITS)
         if tens_score >= 0.65 and units_score >= 0.65:
-            return int(tens + units)
+            return shown_count(tens + units)
         if single_score >= 0.8 and tens_score < 0.55:
-            return int(single)
+            return shown_count(single)
         # Single items show no number. Only when nothing there looks like a digit.
         if has_digit is not True and single_score < 0.68 and tens_score < 0.5 and units_score < 0.68:
             return 1
@@ -437,20 +463,25 @@ class CookingInventoryVision:
         return self._ops.account_key(observation)
 
     # ── detections ──────────────────────────────────────────────────────
-    def _text(self, observation: Observation, roi: tuple[int, int, int, int], *, hud: bool = False) -> list[str]:
+    def _text(self, observation: Observation, roi: tuple[int, int, int, int], *, hud: str | None = None) -> list[str]:
+        """OCR a reference ROI; ``hud`` is "bottom_left" or "top_right" for HUD-anchored text."""
         x, y, w, h = roi
         sx, sy = observation.scales
-        if hud:
-            # Bottom-left HUD: x from the left edge, y from the bottom edge.
+        if hud == "bottom_left":
+            # x from the left edge, y from the bottom edge.
             roi = (round(x * sx), 720 - round((720 - y) * sy), round(w * sx), round(h * sy))
+        elif hud == "top_right":
+            # x from the right edge (``hud_x``), y from the top edge.
+            roi = (hud_x(x, sx), round(y * sy), round(w * sx), round(h * sy))
         return [text_key(hit.text) for hit in self._ops.read(observation.frame, roi)]
 
     def mode(self, observation: Observation) -> str | None:
         """``"free"`` in free cooking, ``"catalog"`` on the recipe list, else None."""
-        texts = self._text(observation, MODE_ROI, hud=True)
+        texts = self._text(observation, MODE_ROI, hud="bottom_left")
         if any("退出自由烹饪" in text for text in texts):
             return "free"
-        if any("自由烹饪" in text for text in texts) or any("烹饪能力" in t for t in self._text(observation, CATALOG_ROI)):
+        if any("自由烹饪" in text for text in texts) or any(
+                "烹饪能力" in text for text in self._text(observation, CATALOG_ROI, hud="top_right")):
             return "catalog"
         return None
 
@@ -490,9 +521,10 @@ class CookingInventoryVision:
         last = max(cells, key=lambda cell: (cell.center[1] // 20, cell.center[0]))
         x, y = last.center
         below = y + RING_RADIUS + 4
-        return (below + ROW_PITCH <= VIEW_BOTTOM
-                and blank(panel, left, below, right, round(below + ROW_PITCH))
-                and blank(panel, x + RING_RADIUS + 4, y - RING_RADIUS, right, y + RING_RADIUS))
+        if not (below + ROW_PITCH <= VIEW_BOTTOM and blank(panel, left, below, right, round(below + ROW_PITCH))):
+            return False
+        # A last row that fills all four columns leaves no room on the right to look at.
+        return grid_column(x) == len(COLUMN_X) - 1 or blank(panel, x + RING_RADIUS + 4, y - RING_RADIUS, right, y + RING_RADIUS)
 
     def _count(self, panel: Frame, center: tuple[int, int], width_scale: float) -> tuple[int | None, bool | None, bool]:
         """Stack size, the no-digit check and whether OCR read the number outright.
@@ -501,23 +533,28 @@ class CookingInventoryVision:
         can read a crab leg in the count area as a digit.
         """
 
+        texts: list[str] = []
+
         def read(image: Frame, roi: tuple[int, int, int, int]) -> str:
             hits = self._ops.read(image, roi, zoom=2.0, width_scale=width_scale)
-            return next((text_key(hit.text) for hit in hits), "")
+            texts.append(next((text_key(hit.text) for hit in hits), ""))
+            return texts[-1]
 
         has_digit = cast(bool | None, quantity_has_digit(panel, center))
         if has_digit is False:
             return 1, has_digit, False
         count = int(stack_count(panel, center, read, unreadable=-1))
-        if count >= 0:
+        # A number no stack shows (0, 1, a leading zero, more than MAX_STACK) is a misread.
+        if count >= 0 and shown_count(texts[-1]) == count:
             return count, has_digit, True
         if has_digit is None:
             return None, has_digit, False
         # The icon can intrude on the crop. Keep the tens digit and need two crops to agree.
         x, y = center
         first = read(panel, (x + 11, y + 8, 22, 18))
-        if first and first.isdecimal() and len(first) <= 2 and first == read(panel, (x + 12, y + 8, 21, 18)):
-            return int(first), has_digit, False
+        value = shown_count(first)
+        if value is not None and first == read(panel, (x + 12, y + 8, 21, 18)):
+            return value, has_digit, False
         return None, has_digit, False
 
     def count_at(self, panel: Frame, center: tuple[int, int], width_scale: float) -> int | None:
@@ -583,9 +620,19 @@ class CookingInventoryVision:
                 observation = self._ops.observe()
                 continue
             x, y = observation.panel_point(63, y)
-            if attempt % 2 == 0 or not self._ops.native_click(x, y):
-                if self._ops.stopped:
-                    raise TaskStopped("任务已停止")
+            if attempt % 2:
+                # Every other try goes through the foreground click (the stable edition's retry).
+                command = self._ops.native_click(x, y)
+                if command.uncertain:
+                    # It may have landed: click again only if the header shows it did not.
+                    observation = self._ops.observe()
+                    if self.category(observation) != current_label:
+                        continue  # something changed: decide again from this picture
+                if not command.sent:
+                    if self._ops.stopped:
+                        raise TaskStopped("任务已停止")
+                    self._ops.click(x, y)
+            else:
                 self._ops.click(x, y)
             observation = self._ops.observe()
             if shows(self.category(observation)):
@@ -615,8 +662,7 @@ class CookingInventoryVision:
         if not upward and hi >= TRACK_BOTTOM - 2:
             return None
         mid = (lo + hi) // 2
-        step = max(10, round(PAGE_SHIFT * (hi - lo + 1) / SCROLL_VIEW))
-        end = TRACK_TOP - 5 if upward else min(TRACK_BOTTOM, mid + step)
+        end = TRACK_TOP - 5 if upward else min(TRACK_BOTTOM, mid + thumb_step(hi - lo + 1))
         dy = 120 if upward else -120
         # Three ticks: the stable edition's four keep a row of overlap, not a whole row on both pages.
         ticks = 8 if upward else 3
@@ -636,12 +682,15 @@ class CookingInventoryVision:
         for method, move in attempts:
             if self._ops.stopped:
                 raise TaskStopped("任务已停止")
-            # False does not prove nothing was sent: a wheel sends tick by tick and can fail
-            # after some ticks took effect. Look at the thumb either way, and change method
-            # only once it is seen to stand still.
-            sent = move()
+            command = move()
             if self._ops.stopped:
                 raise TaskStopped("任务已停止")
+            if command.not_sent:
+                self._ops.log(f"食材列表{method}没有发出，换一种方式。")
+                continue
+            # Uncertain is not "nothing happened": a wheel sends tick by tick and can fail after
+            # some ticks took effect. Look at the thumb, and change method only once it is seen
+            # to stand still. Should both move after all, the shift check below refuses the page.
             refreshed = self._ops.observe()
             after = self.thumb(refreshed)
             # At an edge the thumb can briefly shrink before the list springs back.
@@ -661,6 +710,6 @@ class CookingInventoryVision:
                 return refreshed
             if delta:
                 raise DetectionFailed("食材列表向反方向移动。")
-            note = "" if sent else "（输入没有确认发出）"
+            note = "" if command.sent else "（输入没有确认发出）"
             self._ops.log(f"食材列表{method}没有滚动{note}，换一种方式。")
         raise DetectionFailed(f"食材列表未滚动（滑块 {lo}–{hi}），尚未查完。请保持游戏在前台。")

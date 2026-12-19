@@ -9,6 +9,7 @@
 - Wiring imports only construction interfaces: the layers, the host registration and
   parameter decoding, and resource loaders. It never reaches ``Runtime`` directly.
 - L2 to L4 never reach ``Runtime``; side services never import a behaviour layer.
+- Nothing in the new package takes a ``Command``'s truth value: callers decide on its state.
 """
 
 import ast
@@ -87,6 +88,55 @@ def _own(path: Path) -> str:
     return path.relative_to(NEXT).parts[0]
 
 
+# L1's commands (``BasicOps``); functions annotated to return a Command are added from the source.
+L1_COMMANDS = {"click", "click_panel", "press", "native_click", "wheel", "native_wheel", "drag", "move"}
+
+
+def _returns_command(node: ast.AST) -> bool:
+    returns = getattr(node, "returns", None)
+    return returns is not None and "Command" in ast.unparse(returns)
+
+
+def _command_names() -> set[str]:
+    names = set(L1_COMMANDS)
+    for path in NEXT.rglob("*.py"):
+        tree, _ = _parse(path)
+        names |= {node.name for node in ast.walk(tree)
+                  if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _returns_command(node)}
+    return names
+
+
+def _truth_tests(tree: ast.AST, commands: set[str]) -> list[int]:
+    """Lines that take the truth value of a command call, or of a name bound to one in the same function."""
+    def is_call(node: ast.AST) -> bool:
+        if not isinstance(node, ast.Call):
+            return False
+        func = node.func
+        return (isinstance(func, ast.Attribute) and func.attr in commands) or (
+            isinstance(func, ast.Name) and func.id in commands)
+
+    lines = []
+    scopes = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))]
+    for scope in [tree, *scopes]:
+        bound = {target.id for node in ast.walk(scope) if isinstance(node, ast.Assign) and is_call(node.value)
+                 for target in node.targets if isinstance(target, ast.Name)}
+        tested: list[ast.AST] = []
+        for node in ast.walk(scope):
+            if isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
+                tested.append(node.test)
+            elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+                tested.append(node.operand)
+            elif isinstance(node, ast.BoolOp):
+                tested.extend(node.values)
+            elif isinstance(node, ast.comprehension):
+                tested.extend(node.ifs)
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "bool":
+                tested.extend(node.args)
+        lines += [node.lineno for node in tested
+                  if is_call(node) or (isinstance(node, ast.Name) and node.id in bound)]
+    return sorted(set(lines))
+
+
 class NextLayerImportTest(unittest.TestCase):
     def test_existing_code_does_not_import_the_new_package(self):
         offenders = []
@@ -149,6 +199,30 @@ class NextLayerImportTest(unittest.TestCase):
         for layer in ("l2", "l3", "l4"):
             for path in (NEXT / layer).rglob("*.py"):
                 self.assertNotIn(RUNTIME, _imports(path), path)
+
+    def test_no_layer_takes_the_truth_value_of_a_command(self):
+        # Command.__bool__ raises: "uncertain" is neither yes nor no, so callers read the state.
+        commands = _command_names()
+        self.assertIn("toggle_mode", commands)
+        problems = []
+        for path in NEXT.rglob("*.py"):
+            tree, _ = _parse(path)
+            problems += [f"{path.relative_to(ROOT)}:{line}" for line in _truth_tests(tree, commands)]
+        self.assertEqual(problems, [])
+
+    def test_the_truth_value_check_finds_the_usual_forms(self):
+        source = (
+            "def f(ops, move):\n"
+            "    if not ops.click(1, 2):\n"
+            "        pass\n"
+            "    sent = move()\n"
+            "    note = '' if sent else 'x'\n"
+            "    ok = ops.drag(a, b) and ops.press(1)\n"
+            "    command = ops.native_click(1, 2)\n"
+            "    if command.not_sent:\n"
+            "        pass\n"
+        )
+        self.assertEqual(_truth_tests(ast.parse(source), {"click", "drag", "press", "native_click", "move"}), [2, 5, 6])
 
     def test_side_services_do_not_import_behaviour(self):
         for name in _imports(AGENT / "cuisine_record.py"):

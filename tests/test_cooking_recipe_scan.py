@@ -4,14 +4,15 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import cv2
 import numpy as np
 
 from maapetit.agent.cuisine_record import CuisineRecordError, apply_recipe_scan, read_record, record_path
-from maapetit.agent.next.l1 import Observation
-from maapetit.agent.next.l2 import PENDING, CatalogCard, CatalogPage
-from maapetit.agent.next.l2.cooking_catalog import DishAtlas, DishGuess
+from maapetit.agent.next.l1 import Command, Observation, Sent
+from maapetit.agent.next.l2 import PENDING, CatalogCard, CatalogPage, CookingCatalogVision, DetectionFailed
+from maapetit.agent.next.l2.cooking_catalog import THUMB_BOTTOM, DishAtlas, DishGuess
 from maapetit.agent.next.l2.cooking_catalog import card_tier, parse_count
 from maapetit.agent.next.l3 import MacroFailed, RecipeCatalogMacros, TabReading
 from maapetit.agent.next.l4.cooking_recipe_scan import load_categories, recipe_changes
@@ -109,13 +110,18 @@ class ParseCountTest(unittest.TestCase):
 
 class TabReadingTest(unittest.TestCase):
     def test_complete_needs_the_header_and_every_name(self):
-        reading = TabReading(0, "简单", "simple", (2, 44), {"甲": 1, "乙": 4, "丙": PENDING})
+        reading = TabReading(0, "简单", "simple", (2, 44), {"甲": 1, "乙": 4, "丙": PENDING}, ended=True)
         self.assertEqual(reading.mastered, 2)
         self.assertTrue(reading.complete)
         reading.missed = 1
         self.assertFalse(reading.complete)
         self.assertFalse(TabReading(3, "秘制", "secret", None, {"甲": 1}).complete)
-        self.assertFalse(TabReading(0, "简单", "simple", (3, 44), {"甲": 1, "乙": 2}).complete)
+        self.assertFalse(TabReading(0, "简单", "simple", (3, 44), {"甲": 1, "乙": 2}, ended=True).complete)
+
+    def test_a_matching_count_without_the_end_is_not_complete(self):
+        # The count leaves out 待掌握 cards: a walk that stopped early may not have reached them.
+        reading = TabReading(0, "简单", "simple", (2, 44), {"甲": 1, "乙": 4})
+        self.assertFalse(reading.complete)
 
     def test_secret_tab_lists_only_learned_recipes_so_reading_it_to_the_end_completes_it(self):
         self.assertTrue(TabReading(3, "秘制", "secret", None, {"甲": 1}, ended=True).complete)
@@ -129,7 +135,7 @@ class RecipeChangesTest(unittest.TestCase):
 
     def test_complete_tab_locks_the_unread_and_pending_is_tier_zero(self):
         readings = [
-            TabReading(0, "简单", "simple", (2, 4), {"甲": 1, "乙": None, "丙": PENDING}),
+            TabReading(0, "简单", "simple", (2, 4), {"甲": 1, "乙": None, "丙": PENDING}, ended=True),
             TabReading(3, "秘制", "secret", None, {"戊": 4}),
         ]
         unlocked, locked, notes = recipe_changes(readings, self.CATEGORIES)
@@ -144,11 +150,17 @@ class RecipeChangesTest(unittest.TestCase):
         self.assertEqual((unlocked, locked, notes), ({"戊": 4}, ["己"], []))
 
     def test_incomplete_tab_leaves_the_unread_alone(self):
-        readings = [TabReading(0, "简单", "simple", (3, 4), {"甲": 1, "乙": 2}, missed=1)]
+        readings = [TabReading(0, "简单", "simple", (3, 4), {"甲": 1, "乙": 2}, missed=1, ended=True)]
         unlocked, locked, notes = recipe_changes(readings, self.CATEGORIES)
         self.assertEqual(unlocked, {"甲": 1, "乙": 2})
         self.assertEqual(locked, [])
         self.assertIn("2/3", notes[0])
+
+    def test_a_tab_not_read_to_its_end_locks_nothing(self):
+        readings = [TabReading(0, "简单", "simple", (2, 4), {"甲": 1, "乙": 2})]
+        unlocked, locked, notes = recipe_changes(readings, self.CATEGORIES)
+        self.assertEqual((unlocked, locked), ({"甲": 1, "乙": 2}, []))
+        self.assertIn("没有翻到列表底部", notes[0])
 
     def test_categories_match_the_tab_counts(self):
         categories = load_categories()
@@ -242,6 +254,9 @@ class FakeCatalog:
     def page(self, observation):
         cards = tuple(CatalogCard(center, tier, False) for center, _, tier in self.pages[self.index])
         return CatalogPage(cards, 0, (100, 200))
+
+    def thumb(self, observation):
+        return self.page(observation).thumb
 
     def overlap(self, observation, page, previous, anchor, prior_thumb, names):
         if self.index == 0:
@@ -356,12 +371,123 @@ class ReadTabTest(unittest.TestCase):
         self.assertEqual(catalog.clicked, [(190, 170)])
         self.assertEqual(catalog.selected, "丁")
 
+    def test_a_walk_that_cannot_reach_the_top_does_not_start_halfway(self):
+        class Endless(FakeCatalog):
+            def scroll(self, observation, *, upward=False):
+                return self.observe()  # always "moved", never at the top
+
+        with self.assertRaises(MacroFailed):
+            RecipeCatalogMacros(Endless(self.PAGES, (3, 44)), None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda r: None)
+
+    def test_a_list_that_does_not_move_fails_the_tab(self):
+        class Stuck(FakeCatalog):
+            def scroll(self, observation, *, upward=False):
+                if upward:
+                    return None
+                raise DetectionFailed("菜谱列表向下翻不动")
+
+        with self.assertRaises(MacroFailed):
+            RecipeCatalogMacros(Stuck(self.PAGES, (3, 44)), None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda r: None)
+
+    def test_the_end_is_judged_on_the_picture_the_scroll_looked_at(self):
+        class Flicker(FakeCatalog):
+            # The settled page showed a thumb; the picture the scroll looked at did not.
+            def thumb(self, observation):
+                return None
+
+        catalog = Flicker(self.PAGES, (3, 44))
+        reading = RecipeCatalogMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda r: None)
+        self.assertFalse(reading.ended)
+        self.assertFalse(reading.complete)
+
     def test_stop_propagates_and_is_not_read_as_a_failure(self):
         from maapetit.agent.task_control import TaskStopped
         catalog = FakeCatalog(self.PAGES, (3, 44))
         catalog.stopped = True
         with self.assertRaises(TaskStopped):
             RecipeCatalogMacros(catalog, None).read_tab(0, {"甲"}, lambda reading: None)
+
+
+
+class CatalogOps:
+    """A scripted L1 for the recipe list: each input returns a ``Command`` in the state given."""
+
+    stopped = False
+
+    def __init__(self, **results):
+        self.results = results
+        self.sent = []
+
+    def _send(self, name):
+        self.sent.append(name)
+        return Command(self.results.get(name, Sent.SENT))
+
+    def observe(self):
+        return Observation(np.zeros((720, 1280, 3), np.uint8))
+
+    def drag(self, start, end, **kwargs):
+        return self._send("drag")
+
+    def native_wheel(self, x, y, *, delta):
+        return self._send("native_wheel")
+
+    def click(self, x, y, **kwargs):
+        return self._send("click")
+
+    def wait(self, seconds):
+        pass
+
+
+class CatalogScrollTest(unittest.TestCase):
+    MODULE = "maapetit.agent.next.l2.cooking_catalog"
+
+    def scroll(self, ops, thumb, moves, *, upward=False):
+        """``moves``: what each look after an input shows (moved or not); then nothing moves."""
+        looks = iter(moves)
+        with patch(f"{self.MODULE}.catalog_thumb", return_value=thumb), \
+                patch(f"{self.MODULE}.catalog_moved", side_effect=lambda *a: next(looks, False)):
+            vision = CookingCatalogVision(ops)  # type: ignore[arg-type]
+            return vision.scroll(vision.observe(), upward=upward)
+
+    def test_a_list_short_of_its_end_that_does_not_move_is_not_the_end(self):
+        for state in Sent:
+            with self.subTest(state=state):
+                ops = CatalogOps(drag=state, native_wheel=state)
+                with self.assertRaises(DetectionFailed):
+                    self.scroll(ops, (300, 360), [False, False])
+                with self.assertRaises(DetectionFailed):
+                    self.scroll(CatalogOps(drag=state, native_wheel=state), (300, 360), [False, False], upward=True)
+
+    def test_the_thumb_at_the_end_is_the_end(self):
+        ops = CatalogOps()
+        self.assertIsNone(self.scroll(ops, (THUMB_BOTTOM - 60, THUMB_BOTTOM), []))
+        self.assertEqual(ops.sent, [])
+
+    def test_an_uncertain_drag_that_moved_late_is_taken(self):
+        ops = CatalogOps(drag=Sent.UNCERTAIN)
+        self.assertIsNotNone(self.scroll(ops, (300, 360), [False, True]))  # the second look sees it
+        self.assertEqual(ops.sent, ["drag"])
+
+    def test_an_uncertain_or_unsent_drag_falls_back_to_the_wheel(self):
+        for state, looks in ((Sent.UNCERTAIN, [False, False, True]), (Sent.NOT_SENT, [True])):
+            for thumb in ((300, 360), None):
+                with self.subTest(state=state, thumb=thumb):
+                    ops = CatalogOps(drag=state)
+                    self.assertIsNotNone(self.scroll(ops, thumb, looks))
+                    self.assertEqual(ops.sent, ["drag", "native_wheel"])
+
+    def test_a_short_list_a_sent_drag_did_not_move_has_nothing_more(self):
+        ops = CatalogOps()
+        self.assertIsNone(self.scroll(ops, None, [False]))
+        self.assertEqual(ops.sent, ["drag"])
+
+    def test_select_gives_up_only_on_a_click_that_was_not_sent(self):
+        card = CatalogCard((200, 300), 1, False)
+        with patch(f"{self.MODULE}.card_selected", return_value=True):
+            self.assertIsNone(CookingCatalogVision(CatalogOps(click=Sent.NOT_SENT)).select(CatalogOps().observe(), card))  # type: ignore[arg-type]
+            ops = CatalogOps(click=Sent.UNCERTAIN)
+            self.assertIsNotNone(CookingCatalogVision(ops).select(ops.observe(), card))  # type: ignore[arg-type]
+            self.assertEqual(ops.sent, ["click"])  # it landed: no second click
 
 
 if __name__ == "__main__":

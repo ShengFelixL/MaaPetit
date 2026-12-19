@@ -242,6 +242,10 @@ class CookingCatalogVision:
         counts = next(filter(None, map(parse_count, self._read(observation, roi(COUNT_ROI)))), None)
         return is_open, counts
 
+    def thumb(self, observation: Observation) -> tuple[int, int] | None:
+        """The list's scroll thumb (top, bottom) in reference y, or None when none shows."""
+        return cast(tuple[int, int] | None, catalog_thumb(observation.frame, observation.scales))
+
     def page(self, observation: Observation) -> CatalogPage:
         frame, scales = observation.frame, observation.scales
         bright = catalog_cards(frame, scales, include_dimmed=False)
@@ -319,7 +323,7 @@ class CookingCatalogVision:
         for _ in range(2):
             if self._ops.stopped:
                 raise TaskStopped("任务已停止")
-            if not self._ops.click(x, y, post_delay=0.32):
+            if self._ops.click(x, y, post_delay=0.32).not_sent:
                 return None
             for check in range(2):
                 if check:
@@ -338,24 +342,47 @@ class CookingCatalogVision:
         return lowest + round((CARD_ROW_PITCH + CARD_BELOW_CENTER) * scales[1]) <= 720 - round(LIST_BOTTOM_MARGIN * scales[1])
 
     def scroll(self, observation: Observation, *, upward: bool = False) -> Observation | None:
-        """Move the list one page; None at the end (or the top when ``upward``)."""
+        """Move the list one page and return the new observation.
+
+        None means the end (the top when ``upward``) of the list in ``observation``: its thumb
+        is at that end of the track, or it has no thumb and a drag that went out did not move
+        it (a short list: nothing more to see, though its end was not seen). A list whose
+        thumb is short of the end and that no attempt moved raises ``DetectionFailed``: that
+        is not the end. Ask ``thumb(observation)`` to tell the two kinds of None apart.
+        """
         thumb = catalog_thumb(observation.frame, observation.scales)
         if thumb and (thumb[0] <= THUMB_TOP if upward else thumb[1] >= THUMB_BOTTOM):
             return None
         start, end = (180, 562) if upward else (535, 260)
         attempts = (
-            lambda: self._ops.drag(observation.panel_point(163, start), observation.panel_point(163, end),
-                                   duration_ms=310, end_hold_ms=120),
-            lambda: self._ops.native_wheel(*observation.panel_point(230, 375), delta=480 if upward else -480),
+            ("拖动列表", lambda: self._ops.drag(observation.panel_point(163, start), observation.panel_point(163, end),
+                                            duration_ms=310, end_hold_ms=120)),
+            ("前台滚轮", lambda: self._ops.native_wheel(*observation.panel_point(230, 375), delta=480 if upward else -480)),
         )
-        for move in attempts:
+        tried = []
+        for method, move in attempts:
             if self._ops.stopped:
                 raise TaskStopped("任务已停止")  # a stop is not the end of the list
-            if not move():
+            command = move()
+            if command.not_sent:
+                tried.append(f"{method}没有发出")
                 continue
+            # Sent or uncertain: the screen says whether the list moved. If it did not, the next
+            # way is safe to try, since it is checked the same way.
             current = self._ops.observe()
-            if catalog_moved(observation.frame, current.frame, not upward, current.scales):
+            moved = catalog_moved(observation.frame, current.frame, not upward, current.scales)
+            if not moved and command.uncertain:
+                # A drag refused midway can still be moving the list: look once more first.
+                self._ops.wait(0.2)
+                current = self._ops.observe()
+                moved = catalog_moved(observation.frame, current.frame, not upward, current.scales)
+            if moved:
                 return current
-            if thumb is None:
+            if thumb is None and command.sent:
                 return None  # a short list without a thumb: nothing more to see
-        return None
+            tried.append(f"{method}没有滚动" + ("" if command.sent else "（输入没有确认发出）"))
+        if thumb is None:
+            return None
+        direction = "向上" if upward else "向下"
+        raise DetectionFailed(f"菜谱列表{direction}翻不动（滑块 {thumb[0]}–{thumb[1]}，{'、'.join(tried)}），"
+                              "没有读完。请保持游戏在前台。")

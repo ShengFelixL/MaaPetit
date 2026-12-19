@@ -43,15 +43,17 @@ class TabReading:
 
     @property
     def complete(self) -> bool:
-        """Every card that is not level-locked was read: the header's mastered count matches
-        and no name was missed. Only then may the rest of the tab be recorded as locked.
+        """Every card that is not level-locked was read: the walk went from the top to a seen
+        end, no name was missed and the header's mastered count matches. Only then may the
+        rest of the tab be recorded as locked. The count alone is not enough: it leaves out
+        the 待掌握 cards, which a walk that stopped early may not have reached.
 
         The Secret tab has no count, but it lists only the secret recipes already learned (no
         locked cards): read to a seen end with no name missed, it is complete too."""
-        if self.missed:
+        if self.missed or not self.ended:
             return False
         if self.counts is None:
-            return self.category == "secret" and self.ended and not self.padlocks
+            return self.category == "secret" and not self.padlocks
         return self.mastered == self.counts[0]
 
 
@@ -128,11 +130,15 @@ class RecipeCatalogMacros:
         try:
             observation = catalog.open_tab(index)
             reading = TabReading(index, label, category, catalog.tab_header(observation, index)[1])
+            # To the top: scroll() returns None only there (or for a list with no thumb) and
+            # raises when the list does not move, so the walk never starts halfway down.
             for _ in range(MAX_PAGES):
                 upper = catalog.scroll(observation, upward=True)
                 if upper is None:
                     break
                 observation = upper
+            else:
+                raise MacroFailed(f"「{label}」没能回到列表顶部。")
             previous: dict[tuple[int, int], tuple[str, bool]] = {}
             anchor: tuple[int, int, str] | None = None
             prior_thumb: tuple[int, int] | None = None
@@ -185,9 +191,12 @@ class RecipeCatalogMacros:
                 if stalls >= 2:
                     catalog.log(f"「{label}」翻页没有新的菜，停止翻页（没看到列表底部）。")
                     return reading
-                following = catalog.scroll(catalog.observe())
+                current = catalog.observe()
+                following = catalog.scroll(current)
                 if following is None:
-                    reading.ended = page.thumb is not None  # the thumb reached the bottom
+                    # With a thumb, None means it is at the bottom. Without one, the list did not
+                    # move: nothing more shows, but its end was not seen.
+                    reading.ended = catalog.thumb(current) is not None
                     return reading
                 observation = following
             if stop_early:
