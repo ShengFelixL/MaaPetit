@@ -154,6 +154,61 @@ Tests: recognition uses screenshots or synthetic frames; macros and tasks use a 
 
 - Inventory scan: for a short list without a scrollbar, the color threshold and the blank height of the end check (a blank row below the last stacks) are not yet checked against a real screenshot; when unsure, the scan is only marked partial.
 
+## Old Code That Can Go Once the Refactored Edition Is Adopted
+
+The cooking refactor is incremental: the refactored tasks run next to the stable ones, and no old code has been deleted. This section is only a list of the old code that can go once the refactored edition is adopted, and of what has to happen first. The actual deletions wait until the author and the maintainers decide to promote the refactored edition and its tasks have run stably for more than a week, and then come in separate PRs.
+
+The "Before deleting" column of the three tables below lists only what each item needs; every item first needs these:
+
+- The author and the maintainers decide to promote the refactored edition, and the promoted tasks run stably for more than a week. Only the code the old workbench left does not wait for promotion; see the table.
+- The main cases of the feature being removed have been run on a real game. Not yet run on a real game: unlocking first, the reserve, star tiers, starting Auto-Cooking (Refactored) from the task options in the task flow, and 16:10.
+- Published task entries and option keys are not renamed. Removing a published task, option, or option value is visible to users: the client migrates the tasks and options users saved (`legacyFishingOptions` in `appStore.ts`, written when the fishing task was removed, is a model), and the release notes say so.
+- Existing code never imports the new package (`tests/test_next_layers.py`), so a function the old code still uses cannot move into `next` first: the move and the removal of its old callers go in the same PR.
+- Old data in the user's folder (`config/recipe_history/`, `config/cuisine-custom.json`) is no longer read, but is not deleted.
+
+### Can Go Directly
+
+The new code does not import it, and its feature has been replaced.
+
+| Old code | Replaced by | Before deleting |
+| --- | --- | --- |
+| `action/cooking.py`: the stable Auto-Cooking (`maapetit.auto_cook`) | Auto-Cooking (Refactored): `next/l4/cooking_auto_cook.py` and the L3 and L2 under it | The refactored edition supports only Windows for now, while the stable one also supports Linux (gamescope, portal) and macOS, so the refactored edition is tested on those controllers first. The replay cases in `tests/test_cooking_vision.py` that drive `run_auto_cook_loop` run against the refactored edition only, and `tests/test_cooking_auto_cook_next.py` drops the comparison with the stable one; the recognition cases stay. `main.py` drops the import |
+| The Auto-Cooking task definition: `auto_cook` and `AutoCook_*` in `tasks/Cooking.json`, `MaaPetit_AutoCook` in `resource/pipeline/common.json`, and its strings in `resource/i18n` | Not removed: the refactored edition takes over the entry | Promotion decides which task name stays. The goals keep published entries and option keys, so the suggestion is to keep `auto_cook`, `MaaPetit_AutoCook`, and `AutoCook_*`, point the node to the refactored edition, and fold the experimental `auto_cook_next` and `AutoCookNext_*` into it. To migrate: `auto_cook_next` in users' task lists, and `AutoCook_MaxRounds`, which counts rounds while the refactored edition counts portions (up to 5 per round). The defaults differ in the three ways the user manual lists (a round counts once the cooking screen is back, a full backpack stops the task, Esc is pressed when the skip button is not recognized), which go into the release notes. The strings of `AutoCook_MaxQuality`, `AutoCook_MaxBatch`, and `AutoCook_MiracleFeastScreenshot*` are also used by the refactored options and stay. The `AutoCook` preset, the built-in task table in `submitted.rs`, `docsLinks.ts`, `screenshotFolder.ts` (its open folder button knows only `AutoCook_MiracleFeastScreenshotDir` today), the user manual, and the protocol pages follow |
+| Client code the old workbench left: `cuisineCustomService.ts`, `cuisineCustomStore.ts`, and `client/tests/cuisineCustom.test.ts`; `CookingSlotPicker.tsx` and the slot picking props of `CookingHandbookDetail`; the Pantry Matcher and cost functions in `cuisineRecipes.ts` (such as `findCraftableRecipes`, `getRecipeMaterialCost`, and `getStaminaPerCoin`) and the cases that test only them; about 40 `cookingWorkbench` strings nothing refers to; the Pantry Matcher screenshots `docs/images/cooking-pantry.png` and `cooking-pantry-en.png`, which no page uses any more | The workbench now has the Recipes, Inventory, and Auto-Cook tabs: the Pantry Matcher became **In stock** on the Recipes tab, and choosing an ingredient per slot moved to the Auto-Cook tab. Cards no longer show the material cost or stamina per coin, and `config/cuisine-custom.json` is no longer read | Does not wait for promotion: it can go once the split series is merged and has run stably for more than a week. Check each item with `tsc` and grep; the price and stamina-per-coin branches of `sortRecipes` go with them |
+
+### Move Part First
+
+The new code still uses some of its functions, and those move into `next`. The rest of the file is used only by the automatic modes of Recipe discovery and hints and goes with them (see the next section).
+
+| Old code | Replaced by | Before deleting |
+| --- | --- | --- |
+| `action/recipe_explore.py` | Reading the recipe list: Scan Cooking Recipes (Refactored). Unlocking: the Unlock first step of Auto-Cooking (Refactored), which replaces only part of it, see the next section | The new code still uses `catalog_cards`, `catalog_thumb`, `catalog_moved`, `catalog_overlap`, `card_selected`, `locked_rows`, and `_dimmed_catalog_cards` for the recipe list (L2), and `native_inventory_input` for foreground clicks and wheel ticks (L1). They move with the small helpers they need (about 200 lines) into `next/l2/cooking_catalog.py` and `next/l1`, their tests move out of `tests/test_recipe_hint.py`, and `tests/test_next_layers.py` drops the exception for L1 borrowing from a stable action module. The registration of `maapetit.recipe_explore` moves to `recipe_hint.py`, which keeps only Overlay only |
+| `recipe_vision.py` | Recognition of the ingredient and slot lists: `next/l2/cooking_inventory.py` and `next/l2/cooking_picker.py` | The new code still uses `IngredientAtlas`, `SWATCHES`, `minus_centers`, `quantity_has_digit`, and `stack_stars`, and the moved `recipe_explore` functions need `_color_mask` (about 140 of 331 lines). They move into `next/l2`; the wiring allow list in `tests/test_next_layers.py` drops `recipe_vision`, and `tests/test_cooking_inventory_scan.py` imports from the new place |
+| `recipe_inventory.py` | The refactored edition's own picking and unlock rules: `next/l3/cooking_free.py` and `next/l4/cooking_unlock.py` (the rules of `slot_ranks` and `alternative_recipes` are already ported) | The new code still uses `INVENTORY_TABS`, `category_index`, and `stack_count` (about 20 of 187 lines), which move into `next/l2` |
+
+### Cannot Go Yet
+
+Nothing replaces it, or the new code and other features depend on the whole of it.
+
+| Old code | Replaced by | Before deleting |
+| --- | --- | --- |
+| Overlay only of Recipe discovery and hints: `action/recipe_hint.py` (`maapetit.recipe_hint`) and `recipe_survey.py` | Nothing: the workbench shows recipe details, but not over the game screen | Keep the `recipe_explore` task, `MaaPetit_RecipeExplore`, and `RecipeExplore_Mode`, whose default is Overlay only. Dropping the overlay later first needs a decision on how this published task is retired, and `recipe_key` and `dish_title_roi`, which the new code uses, move out first |
+| The three automatic modes of Recipe discovery and hints (Unlock selected recipe, Unlock recipes in batches, Batch free cooking): `_ExploreSession` and the rest in `action/recipe_explore.py`, `recipe_result.py`, `recipe_history.py`, and the rest of `recipe_vision.py` and `recipe_inventory.py` | The Unlock first step of Auto-Cooking (Refactored), which replaces only part of it | Three things are missing: four-slot dishes (the refactored edition skips them; the stable one cooks them through the explore button in the recipe list); free-cook-only dishes that are not in the recipe list (Batch free cooking tries them, the refactored edition never does); and unlocking in batches (Unlock first is set dish by dish on dishes picked into the list, while Unlock recipes in batches walks the whole list for dishes to master). They go only once these are filled in or the author and the maintainers decide to drop them. Then `RecipeExplore_Mode` loses these three values, saved values move to the default Overlay only and the release notes say so, and the other five `RecipeExplore_*` options, used only by these modes, go with their strings. `config/recipe_history/` is not migrated: the refactored recipe scan reads unlock states and proficiency from the game |
+| `cooking_vision.py` | Nothing: it is shared cooking recognition | The refactored stove recognition is built on it and uses nearly all of it (`CookingVision`, `CookStartButton`, `HighQualityWarningHit`, `CookingSkipController`, `SlotSafetyReport` and more, about 1400 of 1537 lines); Shop Bulk Buy, `crafting_vision.py`, and the resident Cooking Assist use it too. It can move into L2 or be renamed later, but stays |
+| `recipe_hint_window.py` | Nothing: it is the shared Windows overlay | The refactored `next/l1/overlay.py`, `progress_overlay.py` (used by recipe discovery and orchard tree chopping), and Overlay only all use it. It can get a name without "recipe" later, but stays |
+| Data files and images: `cuisine_recipes.json`, `cuisine_slot_items.json`, `cuisine_unlocks.json`, `material_prices.json`, `cooking_ingredients.json`, `cuisine_ingredient_icons.npz`, and `resource/image/cooking/` | Nothing | The game catalog, the refactored tasks, the client, and other features read them (see #817 in the next section); they stay |
+| Migrating the old local checkmarks in `maapetit-cuisine-owned-v1`: `readLegacyOwnedRecipes` in `cuisineOwnedRecipes.ts`, `migrateLegacyOwned` in `cuisineRecordStore.ts`, and the `maapetit-cuisine-owned-migrated-v1` marker | The collection is saved per account in the record; the old key is read only to migrate it | Keep it for some releases so that most users open the workbench once on the new version; the maintainers decide how long. Once it goes, marks not migrated yet are no longer read, and **Sync Collection** reads them from the game again. `albumProgress.ts` still uses the key name for the dish group (reads and writes go to the record); that is not migration code and stays. The table in "Local Progress & Save Warnings" of the user manual follows |
+
+When deleting, this order is suggested, one PR per step, with the full checks after each:
+
+1. The client code the old workbench left. It does not wait for promotion, so it can go first.
+2. Promote Auto-Cooking: `auto_cook` runs the refactored edition, and users' tasks and options are migrated. This step changes task definitions and deletes no code.
+3. After more than a week of stable running, delete `action/cooking.py` and its replay cases.
+4. Once the gaps of the three automatic modes of Recipe discovery and hints are filled in or the modes are dropped, delete them, and in the same PR move the functions the new code uses into `next`.
+5. Delete the migration of the old local checkmarks on its own, once it has been kept long enough.
+
+Overlay only, `cooking_vision.py`, `recipe_hint_window.py`, and the data files are not part of the cleanup.
+
 ## Related Work
 
 - [#822](https://github.com/architect9331/MaaPetit/pull/822) (merged): better recipe scanning and ingredient recognition; the inventory scan reuses its recognition code.
