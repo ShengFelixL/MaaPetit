@@ -60,7 +60,7 @@ function Invalid({ label, error, disabled, onClear }: { label: ReactNode; error:
         type="button"
         disabled={disabled}
         onClick={onClear}
-        className="inline-flex min-h-8 items-center rounded-lg border border-border px-3 text-xs text-text-secondary hover:border-accent hover:text-accent disabled:opacity-40"
+        className="mp-btn mp-btn-sm"
       >
         {t('cookingPlanOption.clear')}
       </button>

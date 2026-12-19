@@ -22,12 +22,12 @@ function RunButton() {
   const note = !available ? t('cookingWorkbench.autoCookDesktopOnly') : message;
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      {note && <span className="text-[11px] text-text-muted" role="status">{note}</span>}
+      {note && <span className="text-caption text-text-muted" role="status">{note}</span>}
       {kind === 'autoCook' ? (
         <button
           type="button"
           onClick={stopCuisineScan}
-          className="mp-btn mp-btn-sm shrink-0 whitespace-nowrap border-error/30 bg-error/10 text-error"
+          className="mp-btn mp-btn-sm mp-btn-danger shrink-0"
           data-autocook-run="running"
         >
           <Square className="h-3.5 w-3.5 shrink-0" />
@@ -38,8 +38,8 @@ function RunButton() {
           type="button"
           onClick={() => void startAutoCook(autoCookParams(plan))}
           disabled={!available || kind !== null || plan.entries.length === 0}
-          title={t('cookingWorkbench.autoCookStartHint')}
-          className="mp-btn mp-btn-sm mp-btn-primary shrink-0 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-55"
+          data-mp-tooltip={t('cookingWorkbench.autoCookStartHint')}
+          className="mp-btn mp-btn-sm mp-btn-primary shrink-0"
           data-autocook-run
         >
           <Flame className="h-3.5 w-3.5 shrink-0" />
@@ -92,9 +92,10 @@ export function CookingAutoCookPanel({
             onChange={(value) => setQuality(value as typeof plan.maxQuality)}
             ariaLabel={t('cookingWorkbench.autoCookQuality')}
             minMenuWidth={150}
+            triggerClassName="mp-control-sm"
           />
         </label>
-        <label className="inline-flex items-center gap-2" title={t('cookingWorkbench.autoCookStarsHint')}>
+        <label className="inline-flex items-center gap-2" data-mp-tooltip={t('cookingWorkbench.autoCookStarsHint')}>
           {t('cookingWorkbench.autoCookStars')}
           <SelectDropdown
             value={String(plan.maxStars)}
@@ -102,14 +103,15 @@ export function CookingAutoCookPanel({
             onChange={(value) => setStars(Number(value) as typeof plan.maxStars)}
             ariaLabel={t('cookingWorkbench.autoCookStars')}
             minMenuWidth={150}
+            triggerClassName="mp-control-sm"
           />
         </label>
-        <label className="inline-flex cursor-pointer items-center gap-1.5" title={t('cookingWorkbench.autoCookStopWhenFullHint')}>
+        <label className="inline-flex cursor-pointer items-center gap-1.5" data-mp-tooltip={t('cookingWorkbench.autoCookStopWhenFullHint')}>
           <input type="checkbox" checked={plan.stopWhenFull} onChange={(event) => setStopWhenFull(event.target.checked)} />
           {t('cookingWorkbench.autoCookStopWhenFull')}
         </label>
         {plan.entries.length > 0 && (
-          <button type="button" onClick={clear} className="ml-auto text-text-muted hover:text-error">
+          <button type="button" onClick={clear} className="mp-btn mp-btn-sm mp-btn-ghost mp-btn-destructive ml-auto">
             {t('cookingWorkbench.autoCookClear')}
           </button>
         )}
@@ -120,7 +122,7 @@ export function CookingAutoCookPanel({
         inventory={inventory}
         onChange={setReserveAll}
         label={
-          <span className="cursor-help" title={t('cookingWorkbench.autoCookReserveHint')}>
+          <span className="cursor-help" data-mp-tooltip={t('cookingWorkbench.autoCookReserveHint')}>
             {t('cookingWorkbench.autoCookReserve')}
           </span>
         }
@@ -134,7 +136,7 @@ export function CookingAutoCookPanel({
         onChange={setEntries}
         emptyText={t('cookingWorkbench.autoCookEmpty')}
       />
-      <p className="text-[11px] text-text-muted">{t('cookingWorkbench.autoCookNote')}</p>
+      <p className="text-caption text-text-muted">{t('cookingWorkbench.autoCookNote')}</p>
     </section>
   );
 }
