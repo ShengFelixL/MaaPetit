@@ -55,13 +55,13 @@ export class AlbumMismatchError extends Error {
   }
 }
 
-/** 一组收集进度的读写接口，形状和 localStorage 一样，值是 id 数组的 JSON */
-export type ProgressStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-
-/** 菜品收集存在当前账号的料理记录里，由料理记录 store 提供读写 */
-export interface DishProgressStorage extends ProgressStorage {
-  /** 同步前调用，确保读到当前账号最新的记录 */
-  prepare?: () => Promise<void>;
+/** 菜品收集存在游戏当前账号的料理记录里，由料理记录 store 提供读写；值是菜谱 id 数组的 JSON */
+export interface DishProgressStorage {
+  /** 同步前调用：对齐到游戏当前账号并读到最新的记录，返回这个账号；记录读不到时为 null */
+  prepare?: () => Promise<string | null>;
+  getItem: (key: string) => string | null;
+  /** 写入菜品收集；返回 Promise 时等它写完，写盘失败时 reject */
+  setItem: (key: string, value: string) => void | Promise<void>;
 }
 
 /** 菜品收集组的键沿用旧的 localStorage 键名，但读写走 DishProgressStorage */
@@ -72,26 +72,15 @@ export function setDishProgressStorage(storage: DishProgressStorage | null): voi
   dishStorage = storage;
 }
 
-const missingDishStorage: ProgressStorage = {
-  getItem: () => null,
-  setItem: () => {
-    throw new Error(i18n.t('album.dishRecordUnavailable'));
-  },
-  removeItem: () => {},
-};
-
-function progressStorage(key: string): ProgressStorage {
-  return key === DISH_PROGRESS_KEY ? (dishStorage ?? missingDishStorage) : localStorage;
-}
-
 /** 读一组收集进度的原始值（用于同步前后比对） */
 export function readAlbumProgress(key: string): string | null {
-  return progressStorage(key).getItem(key);
+  if (key === DISH_PROGRESS_KEY) return dishStorage?.getItem(key) ?? null;
+  return localStorage.getItem(key);
 }
 
-/** 同步前刷新菜品收集所在的账号记录 */
-export async function prepareDishProgress(): Promise<void> {
-  await dishStorage?.prepare?.();
+/** 同步前把菜品收集对齐到游戏当前账号，返回这个账号（食材收集也写进它）；读不到记录时为 null */
+export async function prepareDishProgress(): Promise<string | null> {
+  return (await dishStorage?.prepare?.()) ?? null;
 }
 
 export interface AlbumStorageChange {
@@ -579,20 +568,25 @@ export function planAlbumSync(results: AlbumResults, overwrite: boolean): AlbumS
 }
 
 /**
- * Commit a computed `AlbumSyncPlan` atomically and notify all workbenches. Dishes go to the
- * cooking record last, so a refused record write rolls back the `localStorage` groups.
+ * Commit a computed `AlbumSyncPlan` atomically and notify all workbenches. The `localStorage`
+ * groups are written first; the dishes go to the cooking record last and are awaited, so a refused
+ * or failed record write rolls the `localStorage` groups back and rejects without notifying anyone.
  */
-export function commitAlbumSync(plan: AlbumSyncPlan): string {
+export async function commitAlbumSync(plan: AlbumSyncPlan): Promise<string> {
+  const dish = plan.changes.find((change) => change.key === DISH_PROGRESS_KEY);
   const written: AlbumStorageChange[] = [];
   try {
+    if (dish && !dishStorage) throw new Error(i18n.t('album.dishRecordUnavailable'));
     for (const change of plan.changes) {
-      progressStorage(change.key).setItem(change.key, JSON.stringify(change.next));
+      if (change === dish) continue;
+      localStorage.setItem(change.key, JSON.stringify(change.next));
       written.push(change);
     }
+    if (dish) await dishStorage!.setItem(dish.key, JSON.stringify(dish.next));
   } catch (error) {
     for (const { key, before } of written) {
-      if (before === null) progressStorage(key).removeItem(key);
-      else progressStorage(key).setItem(key, before);
+      if (before === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, before);
     }
     throw error;
   }
@@ -633,11 +627,11 @@ export function formatAlbumSyncMessage(plan: AlbumSyncPlan): string {
 }
 
 /** Direct helper for non-interactive callers/tests; refuses unconfirmed destructive removals. */
-export function saveAlbum(
+export async function saveAlbum(
   results: AlbumResults,
   overwrite: boolean,
   allowRemovals = false,
-): string {
+): Promise<string> {
   const plan = planAlbumSync(results, overwrite);
   if (plan.totalRemoved > 0 && !allowRemovals) {
     throw new Error(i18n.t('album.cancelled'));

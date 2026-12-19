@@ -3,6 +3,7 @@ import i18n from '@/i18n';
 import {
   fetchCuisineRecord,
   updateCuisineRecord,
+  type CuisineInventory,
   type CuisineRecordPatch,
   type CuisineRecordView,
   type RecipeStateChange,
@@ -32,12 +33,27 @@ interface CuisineRecordState {
   setInventoryItem: (materialId: string, counts: number[] | null) => Promise<void>;
   /** 勾选或取消图鉴收集：菜谱 id -> 是否已收集 */
   setRecipesCollected: (changes: Record<string, boolean>) => Promise<void>;
+  /** 同 setRecipesCollected，但写盘失败时抛错（撤回同样会做），给要等写盘结果的「同步万象收藏」用 */
+  saveRecipesCollected: (changes: Record<string, boolean>) => Promise<void>;
 }
 
 let unwatch: (() => void) | null = null;
 let loadSeq = 0;
 /** 正在迁移旧勾选的账号，避免几处同时加载时重复迁移 */
 const migrating = new Set<string>();
+
+/**
+ * 读写记录的请求按发出的先后编号。同一个账号的视图只换成比它所依据的请求更晚发出的结果：
+ * 保存已经返回后，更早发出的重新加载（可能读在保存之前）不会把它盖掉。
+ */
+let requestSeq = 0;
+let viewSeq = 0;
+/** 当前视图是不是在跟随游戏账号（没有手动选账号）时加载的 */
+let viewFollowsGame = false;
+/** 还没被后端确认的修改：后端返回或重新加载的视图要再套上它们，较新的乐观修改不会被旧回复撤掉 */
+const unconfirmed: { key: string; patch: CuisineRecordPatch }[] = [];
+/** 修改一个接一个写盘，同一处连着改几次时以最后一次为准 */
+let saveQueue: Promise<unknown> = Promise.resolve();
 
 /** 把修改先套到本地视图上，界面立即响应；保存失败再按磁盘重新加载 */
 export function applyPatch(view: CuisineRecordView, patch: CuisineRecordPatch): CuisineRecordView {
@@ -59,13 +75,21 @@ export function applyPatch(view: CuisineRecordView, patch: CuisineRecordPatch): 
       else items[id] = [...counts];
     }
     // 库存里扫描写的其它字段原样保留，只改材料数量和来源；手动填的数量取代部分扫描沿用的旧数量和没读清的格子
+    // 过滤后为空就把字段删掉（沿用的旧数量连同时间一起），和后端写盘的结果一致
     const edited = new Set(Object.keys(patch.inventory_items));
-    const inventory = { ...record.inventory, items, source: 'manual' as const, updated_at: null };
+    const inventory: CuisineInventory = { ...record.inventory, items, source: 'manual', updated_at: null };
     if (inventory.carried) {
-      inventory.carried = Object.fromEntries(Object.entries(inventory.carried).filter(([id]) => !edited.has(id)));
+      const carried = Object.fromEntries(Object.entries(inventory.carried).filter(([id]) => !edited.has(id)));
+      if (Object.keys(carried).length) inventory.carried = carried;
+      else {
+        delete inventory.carried;
+        delete inventory.carried_at;
+      }
     }
     if (inventory.unresolved) {
-      inventory.unresolved = inventory.unresolved.filter((stack) => !stack.material || !edited.has(stack.material));
+      const unresolved = inventory.unresolved.filter((stack) => !stack.material || !edited.has(stack.material));
+      if (unresolved.length) inventory.unresolved = unresolved;
+      else delete inventory.unresolved;
     }
     record.inventory = inventory;
   }
@@ -93,19 +117,52 @@ function shouldMigrateOwned(view: CuisineRecordView): boolean {
 }
 
 export const useCuisineRecordStore = create<CuisineRecordState>((set, get) => {
-  const save = async (patch: CuisineRecordPatch) => {
+  /** 后端给的视图套上还没确认的修改再显示；同一个账号里比当前视图更早发出的请求的结果不用 */
+  const accept = (next: CuisineRecordView, request: number): boolean => {
+    if (get().view?.selected_key === next.selected_key && request < viewSeq) return false;
+    viewSeq = request;
+    const view = unconfirmed.reduce(
+      (current, entry) => (entry.key === next.selected_key ? applyPatch(current, entry.patch) : current),
+      next,
+    );
+    set({ view });
+    return true;
+  };
+
+  /**
+   * 保存一次修改：先改本地视图，再排队写盘。写盘失败时撤掉这次修改（按磁盘重新加载，
+   * 还在排队的修改保留）并把错误抛给调用方；切了账号后返回的结果不动当前视图。
+   */
+  const save = async (patch: CuisineRecordPatch): Promise<void> => {
     const { view } = get();
     if (!view) return;
+    const key = view.selected_key;
+    const entry = { key, patch };
+    unconfirmed.push(entry);
     set({ view: applyPatch(view, patch), error: null });
+    let request = 0;
+    const run = saveQueue.then(() => {
+      request = ++requestSeq;
+      return updateCuisineRecord(key, patch);
+    });
+    saveQueue = run.catch(() => undefined);
     try {
-      const next = await updateCuisineRecord(view.selected_key, patch);
-      set({ view: next });
+      const next = await run;
+      unconfirmed.splice(unconfirmed.indexOf(entry), 1);
+      if (get().view?.selected_key === key) accept(next, request);
     } catch (error) {
+      unconfirmed.splice(unconfirmed.indexOf(entry), 1);
       log.warn('保存料理记录失败:', error);
-      set({ error: String(error) });
-      await get().load();
+      if (get().view?.selected_key === key) {
+        await get().load();
+        // 重新加载成功会清掉错误，所以在它之后再记下这次保存的错误
+        if (get().view?.selected_key === key) set({ error: String(error) });
+      }
+      throw error;
     }
   };
+  /** 工作台里的修改：失败已经记在 error 里并撤回，不再抛给界面 */
+  const saveQuietly = (patch: CuisineRecordPatch) => save(patch).catch(() => undefined);
 
   /** 本机旧版本的图鉴勾选迁进当前账号的记录，只迁一次；失败时下次加载再试 */
   const migrateLegacyOwned = async (view: CuisineRecordView) => {
@@ -115,6 +172,7 @@ export const useCuisineRecordStore = create<CuisineRecordState>((set, get) => {
     if (!legacy.length) return;
     migrating.add(key);
     try {
+      const request = ++requestSeq;
       const next = await updateCuisineRecord(key, {
         collected_recipes: Object.fromEntries(legacy.map((id) => [id, true])),
       });
@@ -123,7 +181,7 @@ export const useCuisineRecordStore = create<CuisineRecordState>((set, get) => {
       } catch {
         // 记不下标记也没关系：这个账号的记录里已经有图鉴收集，不会再迁移
       }
-      if (get().view?.selected_key === key) set({ view: next });
+      if (get().view?.selected_key === key) accept(next, request);
     } catch (error) {
       log.warn('迁移本机图鉴收集失败:', error);
     } finally {
@@ -139,12 +197,16 @@ export const useCuisineRecordStore = create<CuisineRecordState>((set, get) => {
     load: async () => {
       unwatch ??= watchJournal('cuisine-record-changed', () => void get().load());
       const seq = ++loadSeq;
+      const request = ++requestSeq;
+      const chosenKey = get().chosenKey;
       set({ loading: true });
       try {
-        const view = await fetchCuisineRecord(get().chosenKey);
+        const view = await fetchCuisineRecord(chosenKey);
         if (seq === loadSeq) {
-          set({ view, error: null });
-          await migrateLegacyOwned(view);
+          accept(view, request);
+          if (get().view?.selected_key === view.selected_key) viewFollowsGame = chosenKey === null;
+          set({ error: null });
+          await migrateLegacyOwned(get().view ?? view);
         }
       } catch (error) {
         if (seq === loadSeq) set({ error: String(error) });
@@ -156,41 +218,46 @@ export const useCuisineRecordStore = create<CuisineRecordState>((set, get) => {
       set({ chosenKey: key });
       await get().load();
     },
-    setCookingLevel: (level) => save({ cooking_level: level }),
-    setRecipeState: (recipeId, change) => save({ recipes: { [recipeId]: change } }),
-    setInventoryItem: (materialId, counts) => save({ inventory_items: { [materialId]: counts } }),
+    setCookingLevel: (level) => saveQuietly({ cooking_level: level }),
+    setRecipeState: (recipeId, change) => saveQuietly({ recipes: { [recipeId]: change } }),
+    setInventoryItem: (materialId, counts) => saveQuietly({ inventory_items: { [materialId]: counts } }),
     setRecipesCollected: async (changes) => {
+      if (Object.keys(changes).length) await saveQuietly({ collected_recipes: changes });
+    },
+    saveRecipesCollected: async (changes) => {
       if (Object.keys(changes).length) await save({ collected_recipes: changes });
     },
   };
 });
 
+/** 跟随游戏账号时加载的记录所在的账号；手动选了账号或还没加载好时为 null */
+function followedAccount(): string | null {
+  const { view, chosenKey } = useCuisineRecordStore.getState();
+  return view && chosenKey === null && viewFollowsGame ? view.selected_key : null;
+}
+
 /**
  * 「同步万象收藏」读写菜品收集的接口。万象收藏读的是游戏里当前账号的图鉴，所以同步前让
- * 料理记录 store 回到跟随游戏账号（和食材收集的同步写同一个账号），两个工作台看到的是同一份。
- * 值是菜谱 id 数组的 JSON，写入时换成增量修改。
+ * 料理记录 store 回到跟随游戏账号（食材收集也写进这个账号），两个工作台看到的是同一份。
+ * 值是菜谱 id 数组的 JSON，写入时换成增量修改，等写盘完成；写盘失败时抛错。
  */
 export const cuisineDishProgressStorage: DishProgressStorage = {
-  prepare: () => {
-    const store = useCuisineRecordStore.getState();
-    if (store.chosenKey === null) return store.load();
-    useCuisineRecordStore.setState({ chosenKey: null });
-    return store.load();
+  prepare: async () => {
+    if (useCuisineRecordStore.getState().chosenKey !== null) useCuisineRecordStore.setState({ chosenKey: null });
+    await useCuisineRecordStore.getState().load();
+    return followedAccount();
   },
   getItem: () => {
     // 排好序，服务端重排顺序不会被当成别处改过
     const items = useCuisineRecordStore.getState().view?.record.collected_recipes?.items;
     return items ? JSON.stringify([...items].sort()) : null;
   },
-  setItem: (_key, value) => {
-    const { view, setRecipesCollected } = useCuisineRecordStore.getState();
-    if (!view) throw new Error(i18n.t('album.dishRecordUnavailable'));
+  setItem: async (_key, value) => {
+    const { view, saveRecipesCollected } = useCuisineRecordStore.getState();
+    // 只写进跟随游戏账号加载的记录：没加载好、或对齐后又手动切了账号时不写，免得和食材收集写进两个账号
+    if (!view || followedAccount() === null) throw new Error(i18n.t('album.dishRecordUnavailable'));
     const parsed: unknown = JSON.parse(value);
     const next = Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
-    void setRecipesCollected(collectedRecipeChanges(view.record.collected_recipes?.items ?? [], next));
-  },
-  removeItem: () => {
-    const { view, setRecipesCollected } = useCuisineRecordStore.getState();
-    if (view) void setRecipesCollected(collectedRecipeChanges(view.record.collected_recipes?.items ?? [], []));
+    await saveRecipesCollected(collectedRecipeChanges(view.record.collected_recipes?.items ?? [], next));
   },
 };
