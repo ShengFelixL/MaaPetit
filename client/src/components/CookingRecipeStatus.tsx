@@ -444,6 +444,7 @@ export function CookingCollectionPanel({
 export function SyncCookingStationButton() {
   const { t } = useTranslation();
   const kind = useCuisineScan((state) => state.kind);
+  const stopping = useCuisineScan((state) => state.stopping);
   const message = useCuisineScan((state) => (state.messageKind === 'recipes' ? state.message : ''));
   const available = cuisineScanAvailable();
   const note = !available ? t('cookingWorkbench.inventoryScanDesktopOnly') : message;
@@ -454,11 +455,12 @@ export function SyncCookingStationButton() {
         <button
           type="button"
           onClick={stopCuisineScan}
-          className="mp-btn mp-btn-sm shrink-0 whitespace-nowrap border-error/30 bg-error/10 text-error"
+          disabled={stopping}
+          className="mp-btn mp-btn-sm shrink-0 whitespace-nowrap border-error/30 bg-error/10 text-error disabled:cursor-not-allowed disabled:opacity-55"
           data-cooking-sync-station="running"
         >
           <Square className="w-3.5 h-3.5 shrink-0" />
-          {t('cookingWorkbench.syncStationStop')}
+          {stopping ? t('taskList.stoppingTasks') : t('cookingWorkbench.syncStationStop')}
         </button>
       ) : (
         <button
