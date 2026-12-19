@@ -13,7 +13,15 @@ import numpy as np
 from maapetit.agent.action.recipe_hint import recipe_key
 from maapetit.agent.cuisine_record import mark_unlocked, read_record, record_path
 from maapetit.agent.next.l1 import Command, Observation, Sent, TextHit
-from maapetit.agent.next.l2.cooking_free import FreeCookingVision, ResultPage, TraySlot, remove_point, tool_menu
+from maapetit.agent.game_view import panel_x
+from maapetit.agent.next.l2.cooking_free import (
+    TOOL_TOGGLE,
+    FreeCookingVision,
+    ResultPage,
+    TraySlot,
+    remove_point,
+    tool_menu,
+)
 from maapetit.agent.next.l2.cooking_picker import ListCell, SlotIcon
 from maapetit.agent.next.l3 import (
     CookRun,
@@ -385,38 +393,78 @@ class HighQualityModalTest(unittest.TestCase):
 
 
 class CommandStateTest(unittest.TestCase):
-    """L2 and L3 go by ``Command.state``: not sent is safe to give up on; uncertain counts as sent
-    (look before acting again), since doing it again could repeat the input."""
+    """L2 and L3 go by ``Command.state``, as the layer below does: a click not sent may be sent
+    again; one sent or uncertain is sent again only once a fresh look shows it did nothing, and
+    the tool strip's toggle not at all (a second toggle could close what the first opened)."""
 
-    def test_a_tray_unit_whose_minus_was_not_sent_ends_the_clearing(self):
-        for state, cleared in ((Sent.NOT_SENT, False), (Sent.UNCERTAIN, True), (Sent.SENT, True)):
-            with self.subTest(state=state):
-                kitchen = FakeFreeKitchen(STACKS, tray=[SHIITAKE_BLUE])
-                original = kitchen.click
+    @staticmethod
+    def kitchen_with(results):
+        """A one-unit tray whose clicks report ``results`` in turn: (state, whether it took)."""
+        kitchen = FakeFreeKitchen(STACKS, tray=[SHIITAKE_BLUE])
+        original, results = kitchen.click, list(results)
 
-                def click(point, *, delay=0.35, state=state, original=original):
-                    if state is Sent.NOT_SENT:
-                        return Command(state)
-                    original(point, delay=delay)
-                    return Command(state)
+        def click(point, *, delay=0.35):
+            state, took = results.pop(0) if results else (Sent.SENT, True)
+            if took:
+                original(point, delay=delay)
+            else:
+                kitchen.clicks.append(point)
+            return Command(state)
 
-                kitchen.click = click
+        kitchen.click = click
+        return kitchen
+
+    def test_the_tray_minus_is_sent_again_only_when_it_did_nothing(self):
+        cases = (
+            ([(Sent.NOT_SENT, False)] * 20, False, 6),  # never sent: tried once per pass, then given up
+            ([(Sent.NOT_SENT, False), (Sent.SENT, True)], True, 2),
+            ([(Sent.UNCERTAIN, True)], True, 1),  # it went out: the tray shows it, nothing is repeated
+            ([(Sent.UNCERTAIN, False), (Sent.SENT, True)], True, 2),  # unchanged after a look: once more
+            ([(Sent.SENT, False), (Sent.SENT, True)], True, 2),
+        )
+        for results, cleared, clicks in cases:
+            with self.subTest(results=results):
+                kitchen = self.kitchen_with(results)
                 self.assertEqual(FreeCookMacros(kitchen, FAST).clear_tray(), cleared)
-                self.assertEqual(kitchen.units, [SHIITAKE_BLUE] if not cleared else [])
+                self.assertEqual((kitchen.units == [], len(kitchen.clicks)), (cleared, clicks))
 
-    def test_the_tool_strip_toggle_not_sent_gives_up_and_uncertain_looks_again(self):
-        for state, switched in ((Sent.NOT_SENT, False), (Sent.UNCERTAIN, True)):
-            with self.subTest(state=state):
-                ops = Mock()
-                ops.stopped = False
-                ops.click.side_effect = lambda *args, **kwargs: Command(state)
-                stove = Mock()
-                stove.observe.return_value = Observation(np.zeros((720, 1280, 3), np.uint8))
-                vision = FreeCookingVision(ops, Mock(), stove, None)
-                vision.tool_menu = Mock(side_effect=[None, "pot", None])  # type: ignore[method-assign]
-                vision.appliance = Mock(side_effect=["oven", "pot"])  # type: ignore[method-assign]
+    def strip(self, results):
+        """The tool strip on a small screen: a click that took toggles it or selects the tool."""
+        screen = {"open": False, "selected": "oven"}
+        results = list(results)
+        clicks = []
+
+        def click(x, y, **kwargs):
+            state, took = results.pop(0) if results else (Sent.SENT, True)
+            clicks.append((x, y))
+            if took:
+                if (x, y) == (panel_x(TOOL_TOGGLE[0], 1.0), 720 - TOOL_TOGGLE[1]):
+                    screen["open"] = not screen["open"]
+                else:
+                    screen["selected"] = "pot"
+            return Command(state)
+
+        ops = Mock()
+        ops.stopped = False
+        ops.click.side_effect = click
+        stove = Mock()
+        stove.observe.return_value = Observation(np.zeros((720, 1280, 3), np.uint8))
+        vision = FreeCookingVision(ops, Mock(), stove, None)
+        vision.tool_menu = lambda observation: screen["selected"] if screen["open"] else None  # type: ignore[method-assign]
+        vision.appliance = lambda observation: None if screen["open"] else screen["selected"]  # type: ignore[method-assign]
+        return vision, clicks
+
+    def test_the_tool_strip_resends_a_click_not_sent_and_never_repeats_an_uncertain_toggle(self):
+        for results, switched, clicks in (
+            ([], True, 3),  # open, pick the pot, close
+            ([(Sent.NOT_SENT, False)], True, 4),  # the first toggle again
+            ([(Sent.UNCERTAIN, True)], True, 3),
+            ([(Sent.UNCERTAIN, False)], False, 1),  # maybe opened: wait and see, never toggle twice
+        ):
+            with self.subTest(results=results):
+                vision, sent = self.strip(results)
                 self.assertEqual(vision.select_appliance("pot", poll=0), switched)
-                self.assertEqual(ops.click.call_count, 2 if switched else 1)
+                self.assertEqual(len(sent), clicks)
 
 
 class FreeVisionTest(unittest.TestCase):

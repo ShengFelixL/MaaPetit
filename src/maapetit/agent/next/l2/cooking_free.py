@@ -310,6 +310,7 @@ class FreeCookingVision:
             if look:
                 self._ops.wait(poll)
             observation = self.observe()
+            before = (opened, closed, selections, last_select)
             sx, sy = observation.scales
             toggle = panel_x(TOOL_TOGGLE[0], sx), 720 - round(TOOL_TOGGLE[1] * sy)
             target = panel_x(TOOL_CENTERS[tool], sx), 720 - round(TOOL_ITEM_Y * sy)
@@ -340,10 +341,11 @@ class FreeCookingVision:
             else:
                 state = "厨具栏高亮不唯一" if not current else "厨具栏没有收起"
                 continue
-            # Raises TaskStopped once stopped. Uncertain counts as sent: the next look shows what
-            # happened, and clicking the toggle again could open and close the strip.
+            # Raises TaskStopped once stopped. Not sent: the next look decides again and may send the
+            # same click. Uncertain counts as sent: the next look shows what happened, and a second
+            # click on the toggle could open and close the strip.
             if self._ops.click(*point).state is Sent.NOT_SENT:
-                return False
+                opened, closed, selections, last_select = before
         self._ops.log(f"切换到{APPLIANCES[tool]}失败：{state}，实际选择 {selections} 次。")
         return False
 

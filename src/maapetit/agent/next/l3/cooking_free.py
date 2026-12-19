@@ -224,7 +224,10 @@ class FreeCookMacros:
 
     def clear_tray(self) -> bool:
         """Take every unit out of the tray from the bottom up (``recipe_explore.clear_ingredients``),
-        each removal seen on two frames. True once the tray is seen empty."""
+        each removal seen on two frames. True once the tray is seen empty.
+
+        A "−" not sent is sent again. One sent, or uncertain, is sent again only after the tray
+        was looked at and has not changed: an extra removal is no harm while emptying it."""
         vision = self._vision
         observation = vision.observe()
         units = vision.tray(observation)
@@ -237,10 +240,10 @@ class FreeCookMacros:
             if vision.warning(observation) is not None:
                 return False
             point = units[-1].remove
-            # Uncertain counts as sent: the tray is looked at before the next "−", so a second unit
-            # is never taken out for one that did not move.
-            if point is None or vision.click(point, delay=0.3).state is Sent.NOT_SENT:
+            if point is None:
                 return False
+            if vision.click(point, delay=0.3).state is Sent.NOT_SENT:
+                continue  # nothing went out: the same "−" again
             for _ in range(5):
                 self._check_stop()
                 observation = vision.observe()
@@ -254,7 +257,8 @@ class FreeCookMacros:
                         break
                 vision.wait(0.15)
             else:
-                return False
+                # Looked at for a while and unchanged: that "−" did nothing. Read the tray again.
+                units = remaining
         return not units
 
     def unlock(self, dish: FreeDish, *, max_stars: int = 3, allow_hq: bool = False) -> FreeCookResult:
