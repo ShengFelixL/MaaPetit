@@ -50,6 +50,7 @@ import {
   MultiChipGroup,
   RecipeStatusControl,
   StatusFilterRow,
+  SyncCookingStationButton,
 } from './CookingRecipeStatus';
 import { CookingInventoryPanel } from './CookingInventoryPanel';
 import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
@@ -513,15 +514,14 @@ export function CookingWorkbenchModal({
         {/* ── Tab 1: 食谱与 Buff 速查 ── */}
         {tab === 'recipes' && (
           <div className="flex-1 flex flex-col gap-3">
-              {/* 菜谱页顶部：账号与烹饪等级；弹窗里没有页头，食谱收集和同步万象收藏也放在这里 */}
+              {/* 菜谱页顶部：账号与烹饪等级、同步烹饪台；弹窗里没有页头，食谱收集和同步万象收藏也放在这里 */}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-cooking-recipes-toolbar>
                 <CookingAccountBar />
-                {!isPage && (
-                  <div className="ml-auto flex flex-wrap items-center gap-2">
-                    {collectionPill}
-                    <AlbumControls />
-                  </div>
-                )}
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  {!isPage && collectionPill}
+                  <SyncCookingStationButton />
+                  {!isPage && <AlbumControls />}
+                </div>
               </div>
               {showCollection && (
                 <CookingCollectionPanel

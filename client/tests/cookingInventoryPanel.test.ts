@@ -9,6 +9,14 @@ vi.mock('@/components/handbook/HandbookItemIcon', () => ({
   HandbookItemIcon: ({ name }: { name: string }) => createElement('span', { 'data-icon': name }),
 }));
 
+vi.mock('@/services/cuisineScanService', () => ({
+  cuisineScanAvailable: () => false,
+  startInventoryScan: vi.fn(),
+  stopCuisineScan: vi.fn(),
+  useCuisineScan: (select: (state: { kind: null; messageKind: null; message: string }) => unknown) =>
+    select({ kind: null, messageKind: null, message: '' }),
+}));
+
 /** renderToStaticMarkup 会转义引号等字符 */
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
