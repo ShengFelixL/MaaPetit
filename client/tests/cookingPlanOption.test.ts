@@ -121,10 +121,25 @@ describe('task list summary', () => {
   it('names the dishes and the reserve, and leaves an empty reserve out', () => {
     expect(cookingOptionSummary(planInput, planOptionValue(plan.entries), t)).toBe('cookingPlanOption.summaryDishes(count=3)');
     expect(cookingOptionSummary(planInput, '[]', t)).toBe('cookingPlanOption.summaryEmpty');
-    expect(cookingOptionSummary(planInput, 'oops', t)).toBe('optionEditor.inputFormatError');
+    expect(cookingOptionSummary(planInput, 'oops', t)).toBe('taskRuntime.inputFormatError');
+    expect(cookingOptionSummary(reserveInput, '[1]', t)).toBe('taskRuntime.inputFormatError');
     expect(cookingOptionSummary(reserveInput, '{"41002": 3, "41006": 0}', t)).toBe('cookingPlanOption.summaryReserve(count=1)');
     expect(cookingOptionSummary(reserveInput, '{"41006": 0}', t)).toBeNull();
     expect(cookingOptionSummary({ input_type: 'movement_steps' }, '[]', t)).toBeNull();
+  });
+
+  it('says a value cannot be read with a text every language has', async () => {
+    const lookup = (bundle: unknown, key: string) =>
+      key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], bundle);
+    const keys: string[] = [];
+    const record = ((key: string) => (keys.push(key), key)) as unknown as TFunction;
+    cookingOptionSummary(planInput, 'oops', record);
+    cookingOptionSummary(reserveInput, '{', record);
+    expect(keys).toHaveLength(2);
+    for (const locale of ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'vi-VN']) {
+      const bundle = (await import(`../src/i18n/locales/${locale}.ts`)).default;
+      for (const key of keys) expect(typeof lookup(bundle, key), `${locale} ${key}`).toBe('string');
+    }
   });
 
   it('follows the chosen case of the scope option', () => {

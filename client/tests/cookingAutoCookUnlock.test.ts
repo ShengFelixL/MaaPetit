@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AUTO_COOK_PLAN_KEY,
+  FREE_COOK_SLOT_LIMIT,
   autoCookParams,
   defaultPortions,
   needsUnlock,
   sanitizePlan,
+  unlockable,
 } from '@/utils/cookingAutoCookPlan';
+import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
 import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
 
 const values = new Map<string, string>();
@@ -37,6 +40,15 @@ describe('unlock first', () => {
     expect(needsUnlock(info('unknown'))).toBe(false);
     expect(needsUnlock(undefined)).toBe(false);
     expect([defaultPortions('unlock'), defaultPortions('cook')]).toEqual([0, 5]);
+  });
+
+  it('is never the default for a four-slot dish: free cooking takes at most three', () => {
+    const four = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length > FREE_COOK_SLOT_LIMIT)!;
+    const three = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === FREE_COOK_SLOT_LIMIT)!;
+    expect([four, three].every(Boolean)).toBe(true);
+    expect([needsUnlock(info('locked'), four), needsUnlock(info('unlocked', 0), four)]).toEqual([false, false]);
+    expect([needsUnlock(info('locked'), three), needsUnlock(info('unlocked', 0), three)]).toEqual([true, true]);
+    expect([unlockable(four), unlockable(three)]).toEqual([false, true]);
   });
 
   it('keeps the target through a saved plan and hands it to the agent only when set', () => {

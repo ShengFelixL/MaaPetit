@@ -5,7 +5,7 @@
  *
  * 有库存记录时显示「库存约够 N 份」和每种食材的库存；inventory 为 null 时不显示。
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, ChevronDown, KeyRound, Plus, Search, Trash2, X } from 'lucide-react';
@@ -32,13 +32,14 @@ import {
   setReserveCount,
   slotCandidates,
   totalStock,
+  unlockable,
   usableStock,
   type AutoCookPlanEntry,
   type StockLimits,
 } from '@/utils/cookingAutoCookPlan';
 import { cookingItems } from '@/utils/handbookCooking';
 import { localizedItemName } from '@/utils/handbook';
-import { CUISINE_RECIPES, getCategoryLabel, getRecipeName, type CuisineRecipe } from '@/utils/cuisineRecipes';
+import { CUISINE_RECIPES, getCategoryLabel, getRecipeName, getSlotLabel, type CuisineRecipe } from '@/utils/cuisineRecipes';
 import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
 
 const recipeById = new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, recipe]));
@@ -87,6 +88,7 @@ export function AutoCookAddRecipe({
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
   const planned = useMemo(() => new Set(entries.map((entry) => entry.recipe)), [entries]);
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -104,9 +106,22 @@ export function AutoCookAddRecipe({
   }, [query, statusById, planned]);
   const full = planned.size >= AUTO_COOK_MAX_DISHES;
   const blocked = full || disabled;
+  // A click outside closes the list. Focus alone cannot tell: a result clicked away from the
+  // list leaves focus on the page, and no blur follows.
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (!box.current?.contains(event.target as Node | null)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+  // The buttons inside keep the focus on the search box, so leaving it with Tab still closes the list.
+  const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault();
 
   return (
     <div
+      ref={box}
       className="relative w-full sm:w-[300px]"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
@@ -131,13 +146,14 @@ export function AutoCookAddRecipe({
           data-autocook-search
         />
         {query && (
-          <button type="button" onClick={() => setQuery('')} aria-label={t('cookingWorkbench.clearSearch')}>
+          <button type="button" onMouseDown={keepFocus} onClick={() => setQuery('')} aria-label={t('cookingWorkbench.clearSearch')}>
             <X className="h-3.5 w-3.5 text-text-muted" />
           </button>
         )}
         <button
           type="button"
           disabled={blocked}
+          onMouseDown={keepFocus}
           onClick={() => setOpen((value) => !value)}
           aria-label={t('cookingWorkbench.autoCookBrowse')}
           aria-expanded={open}
@@ -160,8 +176,9 @@ export function AutoCookAddRecipe({
                 <button
                   key={recipe.id}
                   type="button"
+                  onMouseDown={keepFocus}
                   onClick={() => {
-                    onChange(addPlanEntry(entries, recipe.id, undefined, needsUnlock(statusById.get(recipe.id)) ? 'unlock' : 'cook'));
+                    onChange(addPlanEntry(entries, recipe.id, undefined, needsUnlock(statusById.get(recipe.id), recipe) ? 'unlock' : 'cook'));
                     setQuery('');
                   }}
                   className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-bg-tertiary"
@@ -171,7 +188,7 @@ export function AutoCookAddRecipe({
                   <span className="min-w-0 flex-1 truncate font-semibold text-text-primary">{getRecipeName(recipe)}</span>
                   <span className="shrink-0 text-[11px] text-text-secondary">
                     <StatusText info={statusById.get(recipe.id)} />
-                    {needsUnlock(statusById.get(recipe.id)) && (
+                    {needsUnlock(statusById.get(recipe.id), recipe) && (
                       <span className="ml-1 text-accent">· {t('cookingWorkbench.autoCookUnlock')}</span>
                     )}
                   </span>
@@ -226,7 +243,8 @@ function SlotMaterials({ recipe, entry, inventory, limits, onSet, disabled }: {
   return (
     <div className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 pl-[54px] text-[11px] text-text-secondary">
       {slots.map((candidates, slot) => {
-        const label = recipe.ingredients[slot]?.label ?? `${slot + 1}`;
+        const ingredient = recipe.ingredients[slot];
+        const label = ingredient ? getSlotLabel(ingredient) : `${slot + 1}`;
         const options = [
           { value: '', label: t('cookingWorkbench.autoCookMaterialAuto') },
           ...[...candidates]
@@ -286,6 +304,19 @@ export function AutoCookPlanList({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
+  // The estimate only changes with the dishes, their chosen ingredients, the ranges and the record;
+  // the option editor parses its value again on every render, so go by what they hold.
+  const dishesKey = entries.map((entry) => `${entry.recipe}:${entry.materials.join(',')}`).join('|');
+  const limitsKey = JSON.stringify([limits.maxQuality ?? null, limits.maxStars ?? null, limits.reserve ?? {}]);
+  const servingsByRecipe = useMemo(() => {
+    const servings = new Map<string, number | null>();
+    for (const entry of entries) {
+      const recipe = recipeById.get(entry.recipe);
+      if (recipe) servings.set(entry.recipe, estimateServings(recipe, inventory, limits, entry.materials));
+    }
+    return servings;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by content, see above
+  }, [dishesKey, limitsKey, inventory]);
   if (entries.length === 0) {
     return <p className="py-8 text-center text-xs text-text-secondary">{emptyText}</p>;
   }
@@ -295,11 +326,12 @@ export function AutoCookPlanList({
         const recipe = recipeById.get(entry.recipe);
         if (!recipe) return null;
         const info = statusById.get(recipe.id);
-        const servings = estimateServings(recipe, inventory, limits, entry.materials);
+        const servings = servingsByRecipe.get(entry.recipe) ?? null;
         const rounds = roundsFor(entry.portions);
         const short = servings !== null && (servings === 0 || (entry.portions > 0 && servings < entry.portions));
         const unlock = entry.target === 'unlock';
-        const showUnlock = unlock || needsUnlock(info) || info?.status !== 'unlocked';
+        // A dish of four slots cannot be unlocked in free cooking: offer the switch only to turn it off.
+        const showUnlock = unlock || (unlockable(recipe) && (needsUnlock(info) || info?.status !== 'unlocked'));
         return (
           <li
             key={entry.recipe}
