@@ -14,6 +14,7 @@ import { AlbumControls } from './handbook/AlbumControls';
 import clsx from 'clsx';
 import {
   BookOpen,
+  Flame,
   ChefHat,
   RotateCcw,
   SlidersHorizontal,
@@ -53,6 +54,8 @@ import {
   SyncCookingStationButton,
 } from './CookingRecipeStatus';
 import { CookingInventoryPanel } from './CookingInventoryPanel';
+import { CookingAutoCookPanel } from './CookingAutoCookPanel';
+import { useAutoCookPlanStore } from '@/stores/cookingAutoCookPlanStore';
 import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
 import type { CuisineRecord } from '@/services/cuisineRecordService';
 import { ownedRecipeIds } from '@/utils/cuisineOwnedRecipes';
@@ -127,7 +130,7 @@ export function CookingWorkbenchModal({
 }: CookingWorkbenchModalProps) {
   const { t } = useTranslation();
   const isPage = variant === 'page';
-  const [tab, setTab] = useState<'recipes' | 'inventory'>('recipes');
+  const [tab, setTab] = useState<'recipes' | 'inventory' | 'autoCook'>('recipes');
 
   const dialog = useRef<HTMLDivElement>(null);
   const [detailId, setDetailId] = useState(initialRecipeId ?? null);
@@ -152,6 +155,7 @@ export function CookingWorkbenchModal({
   const cuisineRecord = useCuisineRecordStore((state) => state.view?.record ?? null);
   const setRecipesCollected = useCuisineRecordStore((state) => state.setRecipesCollected);
   const owned = useMemo(() => ownedRecipeIds(cuisineRecord), [cuisineRecord]);
+  const autoCookPlan = useAutoCookPlanStore((state) => state.plan);
   useEffect(() => {
     if (open) void useCuisineRecordStore.getState().load();
   }, [open]);
@@ -375,6 +379,7 @@ export function CookingWorkbenchModal({
 
   if (!open) return null;
 
+  const autoCookCount = autoCookPlan.entries.length;
   const inventoryMaterialCount = cuisineRecord?.inventory
     ? Object.values(cuisineRecord.inventory.items).filter((counts) => counts.some((count) => count > 0)).length
     : null;
@@ -386,6 +391,12 @@ export function CookingWorkbenchModal({
       label: t('cookingWorkbench.tabInventory'),
       badge: inventoryMaterialCount !== null ? `${inventoryMaterialCount}` : undefined,
       icon: UtensilsCrossed,
+    },
+    {
+      id: 'autoCook',
+      label: t('cookingWorkbench.tabAutoCook'),
+      badge: autoCookCount > 0 ? `${autoCookCount}` : undefined,
+      icon: Flame,
     },
   ] as const;
 
@@ -852,6 +863,11 @@ export function CookingWorkbenchModal({
 
           {/* ── Tab 2: 库存（只列库存材料） ── */}
           {tab === 'inventory' && <CookingInventoryPanel inventory={cuisineRecord?.inventory ?? null} />}
+
+          {/* ── Tab 3: 自动做菜（只在这里发起时用这里的方案） ── */}
+          {tab === 'autoCook' && (
+            <CookingAutoCookPanel statusById={statusById} inventory={cuisineRecord?.inventory ?? null} />
+          )}
 
           </>}
       </div>
