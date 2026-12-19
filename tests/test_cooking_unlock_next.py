@@ -12,7 +12,7 @@ import numpy as np
 
 from maapetit.agent.action.recipe_hint import recipe_key
 from maapetit.agent.cuisine_record import mark_unlocked, read_record, record_path
-from maapetit.agent.next.l1 import Observation, TextHit
+from maapetit.agent.next.l1 import Command, Observation, Sent, TextHit
 from maapetit.agent.next.l2.cooking_free import FreeCookingVision, ResultPage, TraySlot, remove_point, tool_menu
 from maapetit.agent.next.l2.cooking_picker import ListCell, SlotIcon
 from maapetit.agent.next.l3 import (
@@ -32,6 +32,7 @@ from maapetit.agent.next.l4.cooking_unlock import NOT_LISTED, UnlockData, Unlock
 from maapetit.agent.task_control import TaskStopped
 
 RARITY = ("normal", "blue", "purple", "gold")
+SENT = Command(Sent.SENT)
 TRAY_X, TRAY_TOP, TRAY_STEP = 1204, 300, 92
 FAST = FreeTimings(settle=0.0, poll=0.1, double_check=0.0, start_wait=2.0, retry_after=1.0, back_confirm=0.2,
                    reward_grace=1.0,
@@ -64,9 +65,25 @@ class FakeFreeKitchen:
         self.stop_after_clicks: int | None = None
         self.logs: list[str] = []
         self.problem = ""
+        # The high-quality modal after 开始烹饪, when ``hq`` is (scrim frames, fading frames): first
+        # frames with the button dimmed by the scrim and no dialog yet, then the dialog, then after
+        # its confirm frames where only its outline is still there.
+        self.hq: tuple[int, int] | None = None
+        self.hq_ignores_confirm = False
+        self.modal: str | None = None  # None, "scrim", "open" or "fading"
+        self.modal_frames = 0
+        self.cancels = 0
 
     # passthroughs
     def observe(self):
+        if self.modal in ("scrim", "fading"):
+            if self.modal_frames > 0:
+                self.modal_frames -= 1
+            elif self.modal == "scrim":
+                self.modal = "open"
+            else:
+                self.modal = None
+                self._cook()
         return Observation(np.zeros((720, 1280, 3), np.uint8))
 
     def wait(self, seconds):
@@ -119,9 +136,13 @@ class FakeFreeKitchen:
         return [center for center in self.stacks if center in self.units]
 
     def button(self, observation):
-        return None if self.pages else SimpleNamespace(enabled=True, kind="start", click_point=(1100, 650))
+        if self.pages or self.modal is not None:
+            return None
+        return SimpleNamespace(enabled=True, kind="start", click_point=(1100, 650))
 
     def warning(self, observation, *, structural=False):
+        if self.modal == "open" or (self.modal == "fading" and structural):
+            return SimpleNamespace(confirm_point=(720, 470), cancel_point=(560, 470))
         return None
 
     def skip_badge(self, observation):
@@ -143,7 +164,7 @@ class FakeFreeKitchen:
     # commands
     def toggle_mode(self, observation):
         self.screen = "free" if self.screen == "catalog" else "catalog"
-        return True
+        return SENT
 
     def show_tab(self, tab):
         self.tab = tab
@@ -165,35 +186,46 @@ class FakeFreeKitchen:
         if page is not None:
             if point == page.point:
                 self.pages.pop(0)
-            return True
+            return SENT
         for index in range(len(self.units)):
             if point == self._minus(index):
                 self.units.pop(index)
                 self.refused = None
-                return True
+                return SENT
         if point in self.stacks and self.stacks[point][3] - self.units.count(point) > 0 and len(self.units) < 3:
             self.units.append(point)
-        return True
+        return SENT
 
     def escape(self):
         self.escapes += 1
         if self.pages and self.pages[0] == "cutscene":
             self.pages.pop(0)
-        return True
+        return SENT
 
     def start(self, button):
         self.starts += 1
+        if hasattr(button, "confirm_point"):  # 开始烹饪 inside the high-quality modal
+            if self.modal == "open" and not self.hq_ignores_confirm:
+                self.modal, self.modal_frames = "fading", self.hq[1] if self.hq else 0
+            return SENT
         if self.refuse and any(self.stacks[c][0] == self.refuse for c in self.units):
             self.refused = self.refuse
-            return True
+            return SENT
+        if self.hq is not None:
+            self.modal, self.modal_frames = "scrim", self.hq[0]
+            return SENT
+        self._cook()
+        return SENT
+
+    def _cook(self):
         for center in self.units:
             self.stacks[center][3] -= 1
         self.units = []
         self.pages = list(self.script)
-        return True
 
     def dismiss_warning(self, warning):
-        pass
+        self.cancels += 1
+        self.modal = None
 
     # helpers for the tests
     def used(self):
@@ -305,6 +337,86 @@ class FreeCookUnlockTest(unittest.TestCase):
         with self.assertRaises(TaskStopped):
             self.unlock(kitchen)
         self.assertEqual(kitchen.starts, 0)
+
+
+PURPLE_SHIITAKE = (340, 290)
+PURPLE_SOUP = FreeDish("菌菇鲜鱼羹", "pot", (FreeSlot("蘑菇", ("香菇",), (2,)), FreeSlot("鱼类", ("鲑鱼",), (0,))),
+                       (("香菇", 6), ("鲑鱼", 3)))
+
+
+class HighQualityModalTest(unittest.TestCase):
+    """The high-quality modal after 开始烹饪 when a purple unit is in the tray."""
+
+    def kitchen(self, scrim=0, fade=0):
+        stacks = dict(STACKS)
+        stacks[PURPLE_SHIITAKE] = ("香菇", 2, 1, 3, 6)
+        kitchen = FakeFreeKitchen(stacks)
+        kitchen.hq = (scrim, fade)
+        return kitchen
+
+    def unlock(self, kitchen, allow_hq=True):
+        return FreeCookMacros(kitchen, FAST).unlock(PURPLE_SOUP, allow_hq=allow_hq)
+
+    def test_the_dialog_fading_out_after_its_confirm_is_not_cancelled(self):
+        kitchen = self.kitchen(fade=3)
+        result = self.unlock(kitchen)
+        self.assertEqual((result.outcome, kitchen.cancels, kitchen.starts), ("unlocked", 0, 2))
+        self.assertEqual(kitchen.stacks[PURPLE_SHIITAKE][3], 2)
+
+    def test_the_scrim_before_the_dialog_does_not_count_as_a_started_cook(self):
+        for scrim in (1, 2):
+            with self.subTest(scrim=scrim):
+                kitchen = self.kitchen(scrim=scrim, fade=1)
+                result = self.unlock(kitchen)
+                self.assertEqual((result.outcome, kitchen.cancels, kitchen.starts), ("unlocked", 0, 2))
+
+    def test_out_of_range_the_dialog_is_cancelled_and_nothing_is_cooked(self):
+        kitchen = self.kitchen(scrim=1)
+        result = self.unlock(kitchen, allow_hq=False)
+        self.assertEqual((result.outcome, kitchen.cancels, kitchen.starts), ("skipped", 1, 1))
+        self.assertEqual((kitchen.stacks[PURPLE_SHIITAKE][3], kitchen.units), (3, []))
+
+    def test_a_dialog_that_stays_after_two_confirms_is_cancelled(self):
+        kitchen = self.kitchen()
+        kitchen.hq_ignores_confirm = True
+        result = self.unlock(kitchen)
+        self.assertEqual((result.outcome, kitchen.cancels, kitchen.starts), ("skipped", 1, 3))
+        self.assertEqual(kitchen.stacks[PURPLE_SHIITAKE][3], 3)
+
+
+class CommandStateTest(unittest.TestCase):
+    """L2 and L3 go by ``Command.state``: not sent is safe to give up on; uncertain counts as sent
+    (look before acting again), since doing it again could repeat the input."""
+
+    def test_a_tray_unit_whose_minus_was_not_sent_ends_the_clearing(self):
+        for state, cleared in ((Sent.NOT_SENT, False), (Sent.UNCERTAIN, True), (Sent.SENT, True)):
+            with self.subTest(state=state):
+                kitchen = FakeFreeKitchen(STACKS, tray=[SHIITAKE_BLUE])
+                original = kitchen.click
+
+                def click(point, *, delay=0.35, state=state, original=original):
+                    if state is Sent.NOT_SENT:
+                        return Command(state)
+                    original(point, delay=delay)
+                    return Command(state)
+
+                kitchen.click = click
+                self.assertEqual(FreeCookMacros(kitchen, FAST).clear_tray(), cleared)
+                self.assertEqual(kitchen.units, [SHIITAKE_BLUE] if not cleared else [])
+
+    def test_the_tool_strip_toggle_not_sent_gives_up_and_uncertain_looks_again(self):
+        for state, switched in ((Sent.NOT_SENT, False), (Sent.UNCERTAIN, True)):
+            with self.subTest(state=state):
+                ops = Mock()
+                ops.stopped = False
+                ops.click.side_effect = lambda *args, **kwargs: Command(state)
+                stove = Mock()
+                stove.observe.return_value = Observation(np.zeros((720, 1280, 3), np.uint8))
+                vision = FreeCookingVision(ops, Mock(), stove, None)
+                vision.tool_menu = Mock(side_effect=[None, "pot", None])  # type: ignore[method-assign]
+                vision.appliance = Mock(side_effect=["oven", "pot"])  # type: ignore[method-assign]
+                self.assertEqual(vision.select_appliance("pot", poll=0), switched)
+                self.assertEqual(ops.click.call_count, 2 if switched else 1)
 
 
 class FreeVisionTest(unittest.TestCase):

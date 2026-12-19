@@ -15,6 +15,10 @@ with ``free_target``, a58ae498), on the L2 free-cooking vision, with these choic
   the button is the plain one (the high-quality one only when allowed).
 * Done needs positive evidence: 探索成功 with the dish's title, or the 第一次做出了<dish> line.
   Back on a cooking screen without either, the cook is reported as unclear, never as unlocked.
+* The high-quality modal is handled as at the stove: confirmed when allowed, at most twice and
+  0.5 s apart, while what is left of a confirmed one fades out it is waited for, and it is
+  cancelled otherwise. A cook counts as started on a result page, the cutscene's skip badge, an
+  emptied tray, or the button gone for a while: the modal's scrim hides it for a frame first.
 
 A macro cooks at most once and never retries a cook whose outcome it did not see.
 """
@@ -28,13 +32,14 @@ from typing import Literal
 
 from maapetit.agent.cooking_vision import CookStartButton
 from maapetit.agent.next.l2 import DetectionFailed, FreeCookingVision, Observation
-from maapetit.agent.next.l2.cooking_free import APPLIANCES
+from maapetit.agent.next.l2.cooking_free import APPLIANCES, Sent
 from maapetit.agent.recipe_inventory import INVENTORY_TABS
 from maapetit.agent.task_control import TaskStopped
 
 from .cooking import MacroFailed
 
 FREE_SLOT_LIMIT = 3  # the tray takes at most three units
+HQ_CONFIRM_MAX_ATTEMPTS = 2  # as at the stove (``cooking_stove``)
 MAX_PAGES = 40
 PLAN_TRIES = 256
 QUALITY_NAMES = ("白色", "蓝色", "紫色", "金色")
@@ -115,6 +120,8 @@ class FreeTimings:
     page_gap: float = 1.0  # between two taps on the same page
     escape_gap: float = 0.6
     other_frames: int = 8  # frames naming another dish before that is believed (a title can still be typing)
+    hq_confirm_retry: float = 0.5  # after confirming the high-quality modal: it may still be fading out
+    away_confirm: float = 0.6  # the button gone this long (no modal) before the cook counts as started
 
 
 def plan_units(dish: FreeDish, stock: Mapping[Stack, int]) -> tuple[list[Stack] | None, str]:
@@ -230,7 +237,9 @@ class FreeCookMacros:
             if vision.warning(observation) is not None:
                 return False
             point = units[-1].remove
-            if point is None or not vision.click(point, delay=0.3):
+            # Uncertain counts as sent: the tray is looked at before the next "−", so a second unit
+            # is never taken out for one that did not move.
+            if point is None or vision.click(point, delay=0.3).state is Sent.NOT_SENT:
                 return False
             for _ in range(5):
                 self._check_stop()
@@ -443,7 +452,10 @@ class FreeCookMacros:
         vision.start(button)
         clicked = vision.now()
         deadline = clicked + t.result_timeout
-        started = verified = retried = hq_confirmed = False
+        started = verified = retried = False
+        hq_confirms = 0
+        next_hq_confirm = float("-inf")
+        away_since: float | None = None  # the cooking screen's button not seen since
         back_since: float | None = None
         taps: dict[str, int] = {}
         escapes = 0
@@ -457,11 +469,21 @@ class FreeCookMacros:
             observation = vision.observe()
             warning = vision.warning(observation, structural=True)
             if warning is not None:
-                if not started and hq_allowed and not hq_confirmed:
-                    hq_confirmed = True
-                    vision.log("出现高品质食材确认框，品质范围允许，已确认。")
+                away_since = None
+                if started:
+                    vision.wait(t.poll)  # the cook went through: no modal comes after it
+                    continue
+                if hq_confirms and (now < next_hq_confirm or vision.warning(observation) is None):
+                    vision.wait(t.poll)  # the confirmed one fading out (only its outline left)
+                    continue
+                if hq_allowed and hq_confirms < HQ_CONFIRM_MAX_ATTEMPTS:
+                    hq_confirms += 1
+                    if hq_confirms == 1:
+                        vision.log("出现高品质食材确认框，品质范围允许，已确认。")
+                    self._check_stop()
                     vision.start(warning)
                     clicked = vision.now()
+                    next_hq_confirm = clicked + max(0.0, t.hq_confirm_retry)
                     continue
                 vision.dismiss_warning(warning)
                 return FreeCookResult("skipped", "高品质食材确认框没有放行（超出品质范围，或确认后没有开始烹饪）")
@@ -493,16 +515,22 @@ class FreeCookMacros:
                 continue
             current = vision.button(observation)
             if current is None:
-                # The cutscene: Esc past it while its skip badge shows.
-                started, back_since = True, None
+                # The cutscene: Esc past it while its skip badge shows. The button alone can also be
+                # hidden for a frame by the scrim of a modal about to open: not started yet.
+                back_since = None
+                away_since = now if away_since is None else away_since
                 if (escapes < 3 and now - last_escape >= t.escape_gap and vision.skip_badge(observation)
                         and vision.skip_badge(vision.observe())):  # seen twice: Esc elsewhere could close a page
+                    started = True
                     self._check_stop()
                     vision.escape()
                     escapes += 1
                     last_escape = vision.now()
+                elif now - away_since >= t.away_confirm:
+                    started = True
                 vision.wait(t.poll)
                 continue
+            away_since = None
             mode = vision.mode(observation)
             tray = vision.tray(observation) if mode == "free" else []
             if not started:

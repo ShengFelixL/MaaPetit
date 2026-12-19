@@ -28,7 +28,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.game_view import hud_x
-from maapetit.agent.next.l1 import NOT_SENT, BasicOps, Command, Observation
+from maapetit.agent.next.l1 import NOT_SENT, BasicOps, Command, Observation, Sent
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.next.l1.ops import text_key
 
@@ -277,7 +277,8 @@ class CookingStoveVision:
             dragged = self._ops.drag(knob.center, knob.drag_end, duration_ms=QUANTITY_DRAG_MS,
                                      end_hold_ms=QUANTITY_DRAG_HOLD_MS, post_delay=first_rest)
             self._check_stop()
-            if dragged:
+            # Sent or uncertain: look again before pressing +. Not sent: go on with + on this picture.
+            if dragged.state is not Sent.NOT_SENT:
                 done += 1
                 fresh = self._after_adjust(plus.click_point, rest)
                 if fresh is None:
@@ -315,7 +316,8 @@ class CookingStoveVision:
                      delay: float = QUANTITY_STEP_DELAY) -> Quantity:
         """Bring the batch to ``target`` with − and +, reading the bubble after each pass. When
         the ingredients allow fewer, it ends at the most they allow; ``count`` is what the bar
-        finally shows (None when it never could be read)."""
+        finally shows (None when it never could be read). When − presses do not land in three
+        passes, ``count`` stays above ``target``: the caller must not cook that batch."""
         sx = observation.scales[0]
         cy = button.click_point[1]
         minus, plus = (hud_x(QUANTITY_MINUS_HUD_X, sx), cy), (hud_x(QUANTITY_PLUS_HUD_X, sx), cy)
@@ -352,6 +354,8 @@ class CookingStoveVision:
             before, count = count, self.quantity(observation, current)
             if count is None:
                 break  # unreadable bar: the counted presses are all there is to go on
-            if before is not None and count == before:
+            if before is not None and count == before and count < target:
                 break  # + no longer moves it: the ingredients allow no more
+            # Still above the target after − (a press that did not land): go round again. The
+            # layer above refuses to cook a batch the bar still shows above the target.
         return Quantity(observation, current, done, None, count)
