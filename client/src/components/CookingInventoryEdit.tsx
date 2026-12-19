@@ -5,8 +5,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Plus, Search, Trash2, X } from 'lucide-react';
+import { ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
+import { SearchInput } from './ui/SearchInput';
 import type { CuisineInventory } from '@/services/cuisineRecordService';
 import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
 import { cookingItems } from '@/utils/handbookCooking';
@@ -111,7 +112,7 @@ function CountFields({
       max={MAX_COUNT}
       value={drafts[index] ?? ''}
       placeholder={hinted(index) ? String(hints[index]) : undefined}
-      title={hinted(index) ? t('cookingWorkbench.inventoryCarriedHint', { count: hints[index] }) : undefined}
+      data-mp-tooltip={hinted(index) ? t('cookingWorkbench.inventoryCarriedHint', { count: hints[index] }) : undefined}
       onChange={(event) => setDrafts((prev) => prev.map((value, i) => (i === index ? event.target.value : value)))}
       onBlur={commit}
       onKeyDown={(event) => {
@@ -127,14 +128,14 @@ function CountFields({
           ? t('cookingWorkbench.inventoryCountStars', { name, stars: index + 1 })
           : t('cookingWorkbench.inventoryCount', { name })
       }
-      className="h-5 w-[58px] rounded-[4px] border border-border bg-bg-elevated px-1 text-right text-[11px] text-text-primary tabular-nums focus:border-accent focus:outline-none"
+      className="h-5 w-[58px] rounded-xs border border-border-strong bg-bg-elevated px-1 text-right text-caption text-text-primary tabular-nums focus:border-accent focus:outline-none"
       data-stock-count={index + 1}
     />
   );
 
   if (counts.length <= 1) return <span className="shrink-0">{field(0)}</span>;
   return (
-    <div className="grid shrink-0 grid-cols-[auto_auto] items-center gap-x-1 gap-y-0.5 text-[11px] leading-[14px] text-text-secondary">
+    <div className="grid shrink-0 grid-cols-[auto_auto] items-center gap-x-1 gap-y-0.5 text-caption leading-[14px] text-text-secondary">
       {counts
         .map((_, index) => index)
         .reverse()
@@ -166,8 +167,8 @@ export function StockItemEditor({ id, name, counts, carried }: { id: string; nam
         type="button"
         onClick={() => void setInventoryItem(id, null)}
         aria-label={t('cookingWorkbench.inventoryRemove', { name })}
-        title={t('cookingWorkbench.inventoryRemove', { name })}
-        className="shrink-0 rounded p-0.5 text-text-muted hover:text-error"
+        data-mp-tooltip=""
+        className="shrink-0 rounded-xs p-0.5 text-text-muted hover:bg-bg-hover hover:text-error"
         data-stock-remove={id}
       >
         <Trash2 className="h-3.5 w-3.5" />
@@ -233,7 +234,7 @@ export function AddStockItem({ inventory, onAdded }: { inventory: CuisineInvento
     const name = localizedItemName(item?.name ?? picked.id, item?.enName, language);
     return (
       <div
-        className="flex w-full flex-wrap items-center gap-2 rounded-[8px] border border-accent/40 bg-bg-elevated px-2 py-1.5 sm:w-auto"
+        className="mp-surface flex w-full flex-wrap items-center gap-2 px-2 py-1.5 sm:w-auto"
         data-stock-add-draft={picked.id}
       >
         <HandbookItemIcon name={item?.name ?? name} size={28} />
@@ -265,46 +266,42 @@ export function AddStockItem({ inventory, onAdded }: { inventory: CuisineInvento
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
       }}
     >
-      <div className="flex h-8 items-center gap-2 rounded-[8px] border border-border bg-bg-elevated px-2.5 focus-within:border-accent">
-        <Search className="h-3.5 w-3.5 shrink-0 text-text-muted" />
-        <input
+      <div className="flex items-center gap-1">
+        <SearchInput
+          className="min-w-0 flex-1"
           type="text"
           value={query}
           disabled={!ready}
           onFocus={() => setOpen(true)}
-          onChange={(event) => {
-            setQuery(event.target.value);
+          onChange={(value) => {
+            setQuery(value);
             setOpen(true);
           }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') setOpen(false);
           }}
           placeholder={t('cookingWorkbench.inventoryAdd')}
-          className="w-full min-w-0 bg-transparent text-[13px] text-text-primary placeholder:text-text-secondary focus:outline-none disabled:cursor-not-allowed"
+          clear={{ label: t('cookingWorkbench.clearSearch'), onClick: () => setQuery('') }}
           data-stock-add-search
         />
-        {query && (
-          <button type="button" onClick={() => setQuery('')} aria-label={t('cookingWorkbench.clearSearch')}>
-            <X className="h-3.5 w-3.5 text-text-muted" />
-          </button>
-        )}
         <button
           type="button"
           disabled={!ready}
           onClick={() => setOpen((value) => !value)}
           aria-label={t('cookingWorkbench.inventoryAddBrowse')}
           aria-expanded={open}
-          className="-mr-1 rounded p-0.5 text-text-muted hover:text-text-primary disabled:opacity-40"
+          data-mp-tooltip=""
+          className="mp-icon-btn"
         >
           <ChevronDown className={clsx('h-4 w-4 transition-transform', open && 'rotate-180')} />
         </button>
       </div>
       {open && ready && (
-        <div className="absolute left-0 right-0 top-9 z-20 max-h-[360px] overflow-auto rounded-[8px] border border-border bg-bg-elevated py-1 text-left shadow-lg">
+        <div className="absolute left-0 right-0 top-9 z-20 max-h-[360px] overflow-auto rounded-md border border-border bg-bg-elevated py-1 text-left shadow-lg">
           {groups.length === 0 && <p className="px-3 py-2 text-xs text-text-secondary">{t('cookingWorkbench.noMatch')}</p>}
           {groups.map((group) => (
             <div key={group.category}>
-              <div className="sticky top-0 bg-bg-elevated px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold text-text-muted">
+              <div className="sticky top-0 bg-bg-elevated px-2.5 pb-0.5 pt-1.5 text-caption font-semibold text-text-muted">
                 {t(`cookingWorkbench.materialCategory.${group.category}`)}
                 <span className="ml-1 tabular-nums opacity-75">{group.items.length}</span>
               </div>
@@ -318,7 +315,7 @@ export function AddStockItem({ inventory, onAdded }: { inventory: CuisineInvento
                     setPicked({ id: item.id, counts });
                     setOpen(false);
                   }}
-                  className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-bg-tertiary"
+                  className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-bg-hover"
                   data-stock-add-result={item.id}
                 >
                   <HandbookItemIcon name={item.zhName} size={22} />

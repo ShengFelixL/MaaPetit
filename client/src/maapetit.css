@@ -1334,6 +1334,13 @@ html.dark .mp-rail-tab:is(.active, .is-active) {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* Compact pill for dense cards and list rows. */
+.mp-pill-sm {
+  height: 20px;
+  padding: 0 5px;
+  gap: 2px;
+  font-size: var(--text-caption);
+}
 .mp-pill-neutral, .mp-pill.neutral {
   background: var(--color-bg-panel);
   color: var(--color-text-secondary);
@@ -2332,70 +2339,23 @@ html.dark .mp-cook-tag.is-custom {
   color: var(--color-accent-text);
 }
 
-/* 菜谱状态标签：可点击修改；推算出的状态用虚线框 */
-.mp-cook-tag.is-status {
-  cursor: pointer;
+/* 菜谱状态：点击修改；推算出的状态用虚线框，待确认不加底色 */
+.mp-cook-status {
   border: 1px solid transparent;
-  padding: 0.5px 4px;
+  cursor: pointer;
 }
-.mp-cook-tag.is-status:hover {
-  border-color: var(--color-border-strong, currentColor);
+.mp-cook-status:hover {
+  border-color: var(--color-border-strong);
 }
-.mp-cook-tag.is-inferred {
+.mp-cook-status.is-unknown {
+  background: transparent;
+  color: var(--color-text-muted);
+  border-color: var(--color-border-strong);
+  border-style: dashed;
+}
+.mp-cook-status.is-inferred {
   border-style: dashed;
   border-color: color-mix(in srgb, currentColor 40%, transparent);
-}
-.mp-cook-tag.is-locked {
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
-}
-.mp-cook-tag.is-unlocked {
-  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-bg-elevated));
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-/* 已解锁且记录了熟练度：入门到熟练用绿色，完美用金色 */
-.mp-cook-tag.is-tier {
-  background: color-mix(in srgb, var(--color-success) 14%, var(--color-bg-elevated));
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-.mp-cook-tag.is-perfect {
-  background: #fff8e6;
-  color: #925c0b;
-  font-weight: 700;
-}
-html.dark .mp-cook-tag.is-perfect {
-  background: rgba(245, 177, 74, 0.14);
-  color: #f7ca7c;
-}
-.mp-cook-tag.is-unknown {
-  background: transparent;
-  color: var(--color-text-muted);
-  border-color: var(--color-border);
-  border-style: dashed;
-}
-.mp-cook-tag.is-na {
-  background: transparent;
-  color: var(--color-text-muted);
-  border-color: transparent;
-  cursor: default;
-}
-.mp-cook-tag.is-cookable {
-  background: color-mix(in srgb, var(--color-warning) 16%, var(--color-bg-elevated));
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-/* 未烹饪：待掌握或图鉴黑白；玫红和熟练度、品质、库存可做的颜色区分开 */
-.mp-cook-tag.is-uncooked {
-  background: #fdf0f5;
-  color: #b0285f;
-  font-weight: 600;
-  cursor: help;
-}
-html.dark .mp-cook-tag.is-uncooked {
-  background: rgba(244, 114, 182, 0.15);
-  color: #f9a8cf;
 }
 
 .mp-cook-ing-chip {

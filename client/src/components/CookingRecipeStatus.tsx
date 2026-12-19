@@ -3,6 +3,8 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, Lock } from 'lucide-react';
 import { SelectDropdown, type SelectDropdownOption } from './ui/SelectDropdown';
+import { HandbookFilterRow } from './handbook/HandbookUI';
+import { DisclosureChevron } from './ui/Disclosure';
 import type { ProficiencyLevel, RecipeStateChange } from '@/services/cuisineRecordService';
 import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
 import {
@@ -36,7 +38,7 @@ export function useProficiencyLabel() {
 }
 
 /** 「未烹饪」小标记；悬停说明是按待掌握还是按图鉴判断的 */
-function UncookedTag({ reason }: { reason: UncookedReason }) {
+function UncookedTag({ reason, compact }: { reason: UncookedReason; compact: boolean }) {
   const { t } = useTranslation();
   const tooltip = {
     pending: 'cookingWorkbench.statusUncookedPendingTooltip',
@@ -44,7 +46,7 @@ function UncookedTag({ reason }: { reason: UncookedReason }) {
     both: 'cookingWorkbench.statusUncookedBothTooltip',
   }[reason];
   return (
-    <span className="mp-cook-tag is-uncooked" title={t(tooltip)} data-cooking-uncooked={reason}>
+    <span className={clsx('mp-pill mp-pill-danger shrink-0', compact && 'mp-pill-sm')} data-mp-tooltip={t(tooltip)} data-cooking-uncooked={reason}>
       {t('cookingWorkbench.statusUncooked')}
     </span>
   );
@@ -105,13 +107,13 @@ export function RecipeStatusControl({
 
   if (info.status === 'na') {
     return (
-      <span className={clsx('relative z-10 inline-flex items-center gap-1', compact && 'shrink-0')}>
-        <span className="mp-cook-tag is-status is-na" title={t('cookingWorkbench.statusNotApplicableTooltip')}>
+      <span className={clsx('relative z-10 inline-flex items-center', compact ? 'shrink-0 gap-0.5' : 'gap-1')}>
+        <span className={clsx('mp-pill mp-pill-neutral opacity-75 shrink-0', compact && 'mp-pill-sm')} data-mp-tooltip={t('cookingWorkbench.statusNotApplicableTooltip')}>
           {t('cookingWorkbench.statusNotApplicable')}
         </span>
-        {uncooked && <UncookedTag reason={uncooked} />}
+        {uncooked && <UncookedTag reason={uncooked} compact={compact} />}
         {isCookableNow(info, cookable) && (
-          <span className="mp-cook-tag is-cookable" title={t('cookingWorkbench.statusCookableTooltip')}>
+          <span className={clsx('mp-pill mp-pill-warn shrink-0', compact && 'mp-pill-sm')} data-mp-tooltip={t('cookingWorkbench.statusCookableTooltip')}>
             {compact ? t('cookingWorkbench.statusCookableShort') : t('cookingWorkbench.statusCookable')}
           </span>
         )}
@@ -122,22 +124,30 @@ export function RecipeStatusControl({
   const pill = (
     <span
       className={clsx(
-        'mp-cook-tag is-status',
-        `is-${info.status}`,
-        // 待掌握（0）不加档位底色，和没记熟练度的已解锁一样，旁边的「未烹饪」标记会标出它
-        info.proficiency === 4 ? 'is-perfect' : info.proficiency ? 'is-tier' : null,
+        'mp-pill mp-cook-status shrink-0',
+        compact && 'mp-pill-sm',
+        // 未解锁中性色，已解锁强调色；入门到熟练绿色，完美金色。待掌握（0）和没记熟练度的已解锁一样，旁边的「未烹饪」标记会标出它
+        info.status === 'locked'
+          ? 'mp-pill-neutral'
+          : info.status === 'unknown'
+            ? 'is-unknown'
+            : info.proficiency === 4
+              ? 'mp-pill-gold'
+              : info.proficiency
+                ? 'mp-pill-ok'
+                : 'mp-pill-accent',
         isInferred(info) && 'is-inferred',
       )}
-      title={tooltip}
+      data-mp-tooltip={tooltip}
     >
-      {info.status === 'locked' && <Lock size={10} strokeWidth={2.5} className="mr-0.5" />}
+      {info.status === 'locked' && <Lock size={compact ? 10 : 11} strokeWidth={2.5} />}
       {label}
-      <ChevronDown size={11} strokeWidth={2.5} className="ml-0.5 opacity-70" />
+      <ChevronDown size={compact ? 10 : 12} strokeWidth={2.5} className="opacity-70" />
     </span>
   );
 
   return (
-    <span className={clsx('relative z-10 inline-flex items-center gap-1', compact && 'shrink-0')}>
+    <span className={clsx('relative z-10 inline-flex items-center', compact ? 'shrink-0 gap-0.5' : 'gap-1')}>
       {ready ? (
         <SelectDropdown
           value={statusValue(info)}
@@ -151,9 +161,9 @@ export function RecipeStatusControl({
       ) : (
         pill
       )}
-      {uncooked && <UncookedTag reason={uncooked} />}
+      {uncooked && <UncookedTag reason={uncooked} compact={compact} />}
       {isCookableNow(info, cookable) && (
-        <span className="mp-cook-tag is-cookable" title={t('cookingWorkbench.statusCookableTooltip')}>
+        <span className={clsx('mp-pill mp-pill-warn shrink-0', compact && 'mp-pill-sm')} data-mp-tooltip={t('cookingWorkbench.statusCookableTooltip')}>
           {compact ? t('cookingWorkbench.statusCookableShort') : t('cookingWorkbench.statusCookable')}
         </span>
       )}
@@ -200,6 +210,7 @@ export function CookingAccountBar() {
           minMenuWidth={200}
           align="start"
           className="w-[200px]"
+          triggerClassName="mp-control-xs"
         />
       ) : (
         view && (
@@ -223,10 +234,10 @@ export function CookingAccountBar() {
           onKeyDown={(event) => {
             if (event.key === 'Enter') commitLevel();
           }}
-          className="h-7 w-16 rounded-[6px] border border-border bg-bg-elevated px-2 text-[13px] text-text-primary tabular-nums focus:border-accent focus:outline-none"
+          className="mp-input mp-control-xs w-16 tabular-nums"
         />
       </label>
-      {error && <span role="alert" className="text-danger">{t('cookingWorkbench.recordError', { error })}</span>}
+      {error && <span role="alert" className="text-error">{t('cookingWorkbench.recordError', { error })}</span>}
     </div>
   );
 }
@@ -252,8 +263,8 @@ export function MultiChipGroup<T extends string | number>({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-wrap items-center gap-1" role="group" aria-label={title}>
-      <span className="font-semibold text-text-secondary mr-1">{title}</span>
+    <div className="flex items-center gap-1" role="group" aria-label={title}>
+      <span className="font-semibold text-text-muted mr-1">{title}</span>
       <button
         type="button"
         onClick={() => onChange([])}
@@ -308,10 +319,7 @@ export function StatusFilterRow({
     na: t('cookingWorkbench.statusNotApplicable'),
   };
   return (
-    <div
-      className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2 text-xs"
-      data-cooking-status-filter
-    >
+    <HandbookFilterRow className="gap-x-4 border-t border-border pt-2 text-xs">
       <MultiChipGroup
         title={t('cookingWorkbench.unlockFilter')}
         options={unlockOptions}
@@ -326,7 +334,7 @@ export function StatusFilterRow({
         label={(id) => (id === 'none' ? t('cookingWorkbench.proficiencyNone') : tierLabel(id))}
         onChange={onProficiencyChange}
       />
-    </div>
+    </HandbookFilterRow>
   );
 }
 
@@ -392,14 +400,14 @@ export function CookingCollectionPanel({
             className="mp-btn mp-btn-sm mp-btn-ghost"
             aria-label={t('cookingWorkbench.progressCollapse')}
           >
-            <ChevronDown size={14} className="rotate-180" />
+            <DisclosureChevron expanded />
             {t('cookingWorkbench.progressCollapse')}
           </button>
         </div>
       </div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {appliances.map((stat) => (
-          <div key={stat.id} className="rounded-[8px] border border-border/70 bg-bg-secondary/70 p-2.5 space-y-1.5">
+          <div key={stat.id} className="p-2.5 space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-text-primary">{stat.label}</span>
               <span className="tabular-nums text-text-secondary">{stat.owned} / {stat.total}</span>
@@ -419,7 +427,7 @@ export function CookingCollectionPanel({
               <button
                 type="button"
                 onClick={() => onToggleCategory(stat.id, !all)}
-                className="shrink-0 font-semibold text-text-primary hover:underline"
+                className="mp-btn mp-btn-xs mp-btn-ghost shrink-0"
               >
                 {all ? t('cookingWorkbench.unselectAll') : t('cookingWorkbench.selectAllCategory')}
               </button>

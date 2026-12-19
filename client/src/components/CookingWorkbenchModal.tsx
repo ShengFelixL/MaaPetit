@@ -734,7 +734,7 @@ export function CookingWorkbenchModal({
                     </HandbookFilterRow>
 
                     {/* 解锁等级（多选）：按烹饪能力等级解锁的菜，其余归入「其他途径」 */}
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2 text-xs" data-cooking-level-filter>
+                    <HandbookFilterRow className="border-t border-border pt-2 text-xs">
                       <MultiChipGroup
                         title={t('cookingWorkbench.levelFilter')}
                         options={levelChipOptions}
@@ -742,7 +742,7 @@ export function CookingWorkbenchModal({
                         label={(id) => (id === 'other' ? t('cookingWorkbench.levelOther') : `Lv.${id}`)}
                         onChange={setLevelFilter}
                       />
-                    </div>
+                    </HandbookFilterRow>
 
                     <HandbookFilterRow className="border-t border-border pt-2 text-xs">
                       <span className="font-semibold text-text-muted mr-1">
