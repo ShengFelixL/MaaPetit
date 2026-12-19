@@ -119,8 +119,10 @@ fn clean_counts(value: &Value) -> Option<Map<String, Value>> {
 
 /// A stack the scan saw but did not fully read: `{"rank": 0-3|null, "stars": 0-3, "count": n|null}`,
 /// plus `"material"` when the ingredient was named but its count not read, or `"name"` when the
-/// name has no material id. A null rank is a slot where no stack was found at all.
+/// name has no material id. A null rank is a slot where no stack was found at all. Anything but
+/// an object is refused: every field is optional, so it would otherwise read as a missed slot.
 fn clean_unresolved(value: &Value) -> Option<Value> {
+    let value = value.as_object()?;
     let rank = match value.get("rank") {
         None | Some(Value::Null) => Value::Null,
         Some(rank) => json!(rank.as_u64().filter(|r| *r <= MAX_RANK)?),
@@ -311,11 +313,27 @@ fn edit_inventory_items(record: &mut Value, changes: &Value, stamp: &str) -> Res
         return Err("库存材料过多。".into());
     }
     // A hand-entered count replaces what a partial scan carried over or could not read for it.
+    // As in clean_inventory, the fields stay only while they say something, so this reply
+    // matches the next read.
     if let Some(carried) = inventory.get_mut("carried").and_then(Value::as_object_mut) {
         carried.retain(|id, _| !edited.contains(id));
+        if carried.is_empty() {
+            inventory.remove("carried");
+            inventory.remove("carried_at");
+        }
     }
-    if let Some(unresolved) = inventory.get_mut("unresolved").and_then(Value::as_array_mut) {
-        unresolved.retain(|stack| stack["material"].as_str().is_none_or(|id| !edited.contains(id)));
+    if let Some(unresolved) = inventory
+        .get_mut("unresolved")
+        .and_then(Value::as_array_mut)
+    {
+        unresolved.retain(|stack| {
+            stack["material"]
+                .as_str()
+                .is_none_or(|id| !edited.contains(id))
+        });
+        if unresolved.is_empty() {
+            inventory.remove("unresolved");
+        }
     }
     inventory.insert("source".into(), json!("manual"));
     inventory.insert("updated_at".into(), json!(stamp));
@@ -374,6 +392,11 @@ fn read_record(path: &Path) -> Result<Value, String> {
         .get("recipes")
         .and_then(Value::as_object)
         .ok_or_else(invalid)?;
+    // A broken recipe entry is left out rather than refusing the file: a recipe without an entry
+    // reads as never recorded (the workbench infers it from the level and the handbook, or shows
+    // it as unconfirmed), so this costs only that recipe and claims nothing false, and the next
+    // write drops it. The inventory and the collected list are refused whole instead: a material
+    // left out of them would read as none owned or not collected.
     let mut clean = Map::new();
     for (id, entry) in recipes {
         if valid_recipe_id(id) {
@@ -448,24 +471,26 @@ fn accounts(root: &Path, active: Option<&str>) -> Vec<String> {
     keys
 }
 
-fn select_key(
-    root: &Path,
-    requested: Option<&str>,
-) -> Result<(String, Option<String>, Vec<String>), String> {
+/// The known accounts plus the selected one, which may have no file yet.
+fn listed_accounts(root: &Path, active: Option<&str>, selected: &str) -> Vec<String> {
+    let mut keys = accounts(root, active);
+    if !keys.iter().any(|key| key == selected) {
+        keys.push(selected.to_string());
+    }
+    keys
+}
+
+fn select_key(root: &Path, requested: Option<&str>) -> Result<(String, Option<String>), String> {
     let active = active_key(root);
-    let mut keys = accounts(root, active.as_deref());
     let selected = match requested.map(str::trim).filter(|k| !k.is_empty()) {
         Some(key) if key == "default" || valid_account_key(key) => key.to_string(),
         Some(_) => return Err("账号 UID 无效。".into()),
-        None => keys
-            .first()
-            .cloned()
+        None => accounts(root, active.as_deref())
+            .into_iter()
+            .next()
             .unwrap_or_else(|| "default".to_string()),
     };
-    if !keys.contains(&selected) {
-        keys.push(selected.clone());
-    }
-    Ok((selected, active, keys))
+    Ok((selected, active))
 }
 
 fn response(selected: &str, active: Option<&str>, keys: &[String], record: Value) -> Value {
@@ -480,8 +505,9 @@ pub(crate) fn read_cuisine_record_in(
     root: &Path,
     account_key: Option<&str>,
 ) -> Result<Value, String> {
-    let (selected, active, keys) = select_key(root, account_key)?;
+    let (selected, active) = select_key(root, account_key)?;
     let record = read_record(&record_path(root, &selected))?;
+    let keys = listed_accounts(root, active.as_deref(), &selected);
     Ok(response(&selected, active.as_deref(), &keys, record))
 }
 
@@ -509,7 +535,7 @@ pub(crate) fn update_cuisine_record_in(
     }) {
         return Err("料理记录修改格式无效。".into());
     }
-    let (selected, active, keys) = select_key(root, account_key)?;
+    let (selected, active) = select_key(root, account_key)?;
     let dir = cuisine_dir(root);
     std::fs::create_dir_all(&dir).map_err(|_| "无法创建料理记录目录。")?;
     let lock = std::fs::OpenOptions::new()
@@ -571,11 +597,9 @@ pub(crate) fn update_cuisine_record_in(
     record["updated_at"] = json!(stamp);
     let bytes = serde_json::to_vec_pretty(&record).map_err(|_| "料理记录编码失败。")?;
     write_atomic(&path, bytes).map_err(|_| "无法保存料理记录。")?;
-    let keys = if keys.contains(&selected) {
-        keys
-    } else {
-        [keys, vec![selected.clone()]].concat()
-    };
+    // Listed after the write, as the next read lists them: the first file of an account can
+    // make the placeholder default record drop out of the list.
+    let keys = listed_accounts(root, active.as_deref(), &selected);
     Ok(response(&selected, active.as_deref(), &keys, record))
 }
 
@@ -608,14 +632,32 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn temp_root(label: &str) -> PathBuf {
+    /// A scratch app data folder, removed when the test ends, also when it fails.
+    struct TempRoot(PathBuf);
+
+    impl std::ops::Deref for TempRoot {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_root(label: &str) -> TempRoot {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("maapetit-cuisine-test-{label}-{nanos}"));
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("maapetit-cuisine-test-{label}-{pid}-{nanos}"));
         std::fs::create_dir_all(dir.join("config")).unwrap();
-        dir
+        TempRoot(dir)
     }
 
     #[test]
@@ -920,7 +962,10 @@ mod tests {
         assert_eq!(inventory["items"]["41001"], json!([1, 4, 2]));
         assert!(inventory["carried"].get("41001").is_none());
         assert_eq!(inventory["carried"]["30161"], json!([12]));
-        assert_eq!(inventory["unresolved"], json!([{ "rank": 1, "stars": 2, "count": null }]));
+        assert_eq!(
+            inventory["unresolved"],
+            json!([{ "rank": 1, "stars": 2, "count": null }])
+        );
         assert_eq!(inventory["coverage"], "partial");
     }
 
@@ -1012,5 +1057,210 @@ mod tests {
         );
         let raw = std::fs::read_to_string(root.join("config/cuisine/default.json")).unwrap();
         assert_eq!(raw, r#"{"schema_version":2}"#);
+    }
+
+    /// What an update returns is what the next read of that account gives.
+    fn assert_round_trip(root: &Path, key: &str, value: &Value) {
+        assert_eq!(&read_cuisine_record_in(root, Some(key)).unwrap(), value);
+    }
+
+    fn inventory_keys(value: &Value) -> Vec<String> {
+        value["record"]["inventory"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn a_hand_edit_drops_the_partial_scan_fields_it_empties() {
+        let root = temp_root("inventory-edit-emptied");
+        let scan = json!({ "inventory": {
+            "items": { "41001": [0, 4, 0] },
+            "source": "scan",
+            "unresolved": [{ "rank": 0, "stars": 3, "count": null, "material": "41001" }],
+            "coverage": "partial",
+            "carried": { "41001": [3, 0, 1], "30161": [12] },
+            "carried_at": "2026-12-01T08:00:00Z",
+        } });
+        update_cuisine_record_in(&root, Some("CN:5"), &scan).unwrap();
+        // The last unread stack goes with its key; the carried count of another material stays.
+        let value = update_cuisine_record_in(
+            &root,
+            Some("CN:5"),
+            &json!({ "inventory_items": { "41001": [1, 4, 2] } }),
+        )
+        .unwrap();
+        assert_eq!(
+            inventory_keys(&value),
+            [
+                "carried",
+                "carried_at",
+                "coverage",
+                "items",
+                "source",
+                "updated_at"
+            ]
+        );
+        assert_eq!(
+            value["record"]["inventory"]["carried_at"],
+            "2026-12-01T08:00:00Z"
+        );
+        assert_round_trip(&root, "CN:5", &value);
+        // The last carried count goes with its time. The scan still did not cover the list.
+        let value = update_cuisine_record_in(
+            &root,
+            Some("CN:5"),
+            &json!({ "inventory_items": { "30161": null } }),
+        )
+        .unwrap();
+        assert_eq!(
+            inventory_keys(&value),
+            ["coverage", "items", "source", "updated_at"]
+        );
+        let saved = read_json(&root.join("config/cuisine/CN/5.json"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved["inventory"], value["record"]["inventory"]);
+        assert_round_trip(&root, "CN:5", &value);
+    }
+
+    #[test]
+    fn unread_stacks_must_be_objects() {
+        let root = temp_root("inventory-unresolved-shape");
+        for unresolved in [
+            json!([123, "bad", null]),
+            json!([123]),
+            json!(["bad"]),
+            json!([null]),
+            json!([[0, 0, null]]),
+        ] {
+            let patch = json!({ "inventory": { "items": {}, "unresolved": unresolved } });
+            assert!(
+                update_cuisine_record_in(&root, Some("CN:5"), &patch).is_err(),
+                "{patch}"
+            );
+        }
+        assert!(
+            read_cuisine_record_in(&root, Some("CN:5")).unwrap()["record"]["inventory"].is_null()
+        );
+        // A file holding one is refused, not rewritten.
+        std::fs::create_dir_all(root.join("config/cuisine")).unwrap();
+        let raw = json!({
+            "schema_version": 1, "cooking_level": null, "recipes": {}, "updated_at": null,
+            "inventory": { "items": {}, "source": "scan", "updated_at": null, "unresolved": [123] },
+        })
+        .to_string();
+        let path = root.join("config/cuisine/default.json");
+        std::fs::write(&path, &raw).unwrap();
+        assert!(read_cuisine_record_in(&root, Some("default")).is_err());
+        assert!(
+            update_cuisine_record_in(&root, Some("default"), &json!({ "cooking_level": 1 }))
+                .is_err()
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
+    }
+
+    #[test]
+    fn the_first_write_lists_the_accounts_as_the_next_read_does() {
+        let root = temp_root("first-write");
+        let value =
+            update_cuisine_record_in(&root, Some("CN:1"), &json!({ "cooking_level": 3 })).unwrap();
+        assert_eq!(
+            value["accounts"],
+            json!([{ "key": "CN:1", "uid": "1", "is_active": false }])
+        );
+        assert_round_trip(&root, "CN:1", &value);
+        // Without a request the next read opens that account, not an empty default record.
+        assert_eq!(
+            read_cuisine_record_in(&root, None).unwrap()["selected_key"],
+            "CN:1"
+        );
+        // Once written, the default record is listed after the UIDs.
+        let value =
+            update_cuisine_record_in(&root, Some("default"), &json!({ "cooking_level": 2 }))
+                .unwrap();
+        let keys: Vec<&str> = value["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys, ["CN:1", "default"]);
+        assert_round_trip(&root, "default", &value);
+    }
+
+    #[test]
+    fn a_bad_recipe_entry_reads_as_unrecorded_but_a_bad_list_is_refused() {
+        let root = temp_root("bad-entries");
+        std::fs::create_dir_all(root.join("config/cuisine")).unwrap();
+        let path = root.join("config/cuisine/default.json");
+        let record = |recipes: Value, inventory: Value, collected: Value| {
+            json!({
+                "schema_version": 1, "cooking_level": null, "recipes": recipes,
+                "inventory": inventory, "collected": collected, "updated_at": null,
+            })
+            .to_string()
+        };
+        // A broken recipe entry costs only that recipe, which reads as never recorded.
+        let recipes = json!({
+            "时鱼汤": { "state": "unlocked", "proficiency": 2 },
+            "海鲜大铺面": { "state": "eaten" },
+            "绵绵麦奶": { "state": "locked", "proficiency": 1 },
+            "": { "state": "locked" },
+        });
+        std::fs::write(&path, record(recipes, Value::Null, Value::Null)).unwrap();
+        let value = read_cuisine_record_in(&root, Some("default")).unwrap();
+        let ids = |value: &Value| {
+            value["record"]["recipes"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&value), ["时鱼汤"]);
+        // The next write leaves it out of the file.
+        update_cuisine_record_in(&root, Some("default"), &json!({ "cooking_level": 2 })).unwrap();
+        let saved = read_json(&path).unwrap().unwrap();
+        assert_eq!(
+            saved["recipes"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .collect::<Vec<_>>(),
+            ["时鱼汤"]
+        );
+        // A broken inventory or collected list is refused whole: a material left out would
+        // read as none owned or not collected.
+        for raw in [
+            record(
+                json!({}),
+                json!({ "items": { "41001": [-1] } }),
+                Value::Null,
+            ),
+            record(
+                json!({}),
+                Value::Null,
+                json!({ "items": ["fish"], "categories": [] }),
+            ),
+        ] {
+            std::fs::write(&path, &raw).unwrap();
+            assert!(
+                read_cuisine_record_in(&root, Some("default")).is_err(),
+                "{raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn temp_roots_are_removed_when_dropped() {
+        let root = temp_root("guard");
+        let path = root.to_path_buf();
+        update_cuisine_record_in(&root, Some("CN:1"), &json!({ "cooking_level": 1 })).unwrap();
+        assert!(path.join("config/cuisine/CN/1.json").is_file());
+        drop(root);
+        assert!(!path.exists());
     }
 }
