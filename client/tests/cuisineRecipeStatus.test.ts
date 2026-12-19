@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import sample from './fixtures/cuisine-record-sample.json';
 import type { CuisineRecord, CuisineRecordView } from '@/services/cuisineRecordService';
 import { applyPatch } from '@/stores/cuisineRecordStore';
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
+import { cookingDetails } from '@/utils/handbookCooking';
 import {
   EMPTY_STATUS_FILTERS,
   canCookFromInventory,
@@ -87,6 +88,24 @@ describe('cooking from inventory', () => {
     const partial = { ...stock({ 41002: [1, 0, 0] }), coverage: 'partial' as const, carried: { 41006: [5] }, carried_at: null };
     expect(canCookFromInventory(soup, partial)).toBeNull(); // carried counts are not stock either
     expect(canCookFromInventory(soup, { ...partial, items: { 41002: [2, 0, 0] } })).toBe(true);
+  });
+
+  it('gives up at once when one slot has nothing, without trying the other slots first', () => {
+    // 前三格分别有 14、79、24 种候选，最后一格只有一种
+    const curry = recipe('梦幻蒜蓉海鲜咖');
+    const slots = cookingDetails[curry.name]!.slotItems!;
+    const last = new Set(slots[3]);
+    const items = Object.fromEntries(
+      slots.slice(0, 3).flat().filter((id) => !last.has(id)).map((id) => [id, [9]]),
+    );
+    const lookups = vi.spyOn(Map.prototype, 'get');
+    try {
+      expect(canCookFromInventory(curry, stock(items))).toBe(false);
+      expect(lookups.mock.calls.length).toBeLessThan(1000);
+    } finally {
+      lookups.mockRestore();
+    }
+    expect(canCookFromInventory(curry, stock({ ...items, [slots[3][0]]: [1] }))).toBe(true);
   });
 
   it('cannot judge dishes without slot candidates', () => {

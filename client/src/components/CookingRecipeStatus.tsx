@@ -124,7 +124,8 @@ export function RecipeStatusControl({
       className={clsx(
         'mp-cook-tag is-status',
         `is-${info.status}`,
-        info.proficiency !== null && (info.proficiency === 4 ? 'is-perfect' : info.proficiency === 0 ? 'is-pending' : 'is-tier'),
+        // 待掌握（0）不加档位底色，和没记熟练度的已解锁一样，旁边的「未烹饪」标记会标出它
+        info.proficiency === 4 ? 'is-perfect' : info.proficiency ? 'is-tier' : null,
         isInferred(info) && 'is-inferred',
       )}
       title={tooltip}

@@ -3220,7 +3220,6 @@ export default {
     cookingLevel: "Cooking level",
     cookingLevelPlaceholder: "Not set",
     recordError: "Could not read or save the cooking record: {{error}}",
-    progressTitle: "Progress",
     progressCollapse: "Hide",
     collectionHint: "Collection progress comes from Sync Collection or the mark in a recipe's details, and is saved per account in the cooking record.",
     inventoryEmptyTitle: "No inventory recorded yet",

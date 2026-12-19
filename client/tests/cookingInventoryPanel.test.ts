@@ -1,20 +1,19 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import i18n, { setLanguage } from '@/i18n';
 import { CookingInventoryPanel } from '@/components/CookingInventoryPanel';
 import type { CuisineInventory } from '@/services/cuisineRecordService';
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, params?: Record<string, unknown>) =>
-      params ? `${key}(${Object.entries(params).map(([k, v]) => `${k}=${String(v)}`).join(',')})` : key,
-    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-  }),
-}));
 
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({
   HandbookItemIcon: ({ name }: { name: string }) => createElement('span', { 'data-icon': name }),
 }));
+
+/** renderToStaticMarkup 会转义引号等字符 */
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
+
+beforeEach(() => setLanguage('zh-CN'));
 
 const render = (inventory: CuisineInventory) => renderToStaticMarkup(createElement(CookingInventoryPanel, { inventory }));
 
@@ -43,12 +42,12 @@ describe('inventory panel', () => {
       ],
     });
     expect(html).toContain('data-cooking-inventory-partial');
-    expect(html).toContain('cookingWorkbench.inventoryUnresolvedNote(count=4)');
+    expect(html).toContain(escapeHtml(i18n.t('cookingWorkbench.inventoryUnresolvedNote', { count: 4 })));
     expect(html).toContain('data-stock-level="unknown"'); // 41002 at 2 stars
     expect(html).toContain('data-stock-level="carried"'); // 41002 at 3 stars, 41006
     expect(html).toMatch(/data-stock-item="41006"[^>]*data-stock-state="carried"/);
     expect(html).toContain('data-stock-unresolved="1"');
-    expect(html).toContain('cookingWorkbench.inventoryUnresolvedCells(count=2)');
+    expect(html).toContain(i18n.t('cookingWorkbench.inventoryUnresolvedCells', { count: 2 }));
     expect(html).toContain('data-stock-unresolved="slot"');
   });
 });

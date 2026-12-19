@@ -161,10 +161,14 @@ export function CookingWorkbenchModal({
       ),
     [cuisineRecord, owned],
   );
+  // 只随库存重算：改状态、勾图鉴时不用把每道菜的槽位组合再试一遍
+  const inventory = cuisineRecord?.inventory ?? null;
   const cookableById = useMemo(
-    () => new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, canCookFromInventory(recipe, cuisineRecord?.inventory ?? null)])),
-    [cuisineRecord],
+    () => new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, canCookFromInventory(recipe, inventory)])),
+    [inventory],
   );
+  // 切到没有库存的账号时「库存可做」按钮会隐藏，这里一并关掉这个筛选，免得列表变空又看不到是谁筛掉的
+  if (!inventory && statusFilters.cookableOnly) setStatusFilters((prev) => ({ ...prev, cookableOnly: false }));
   const albumKnown = useMemo(() => hasCuisineAlbumData(cuisineRecord, owned), [cuisineRecord, owned]);
   const uncookedById = useMemo(
     () =>
@@ -624,7 +628,7 @@ export function CookingWorkbenchModal({
                         {t('cookingWorkbench.zeroRareOnly')}
                       </button>
 
-                      {cuisineRecord?.inventory && (
+                      {inventory && (
                         <button
                           type="button"
                           aria-pressed={statusFilters.cookableOnly}

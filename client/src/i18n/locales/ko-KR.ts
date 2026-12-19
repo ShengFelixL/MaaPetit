@@ -3175,7 +3175,6 @@ export default {
     cookingLevel: "요리 레벨",
     cookingLevelPlaceholder: "미입력",
     recordError: "요리 기록을 읽거나 저장하지 못했습니다: {{error}}",
-    progressTitle: "진행",
     progressCollapse: "접기",
     collectionHint: "도감 진행은 '도감 동기화' 또는 레시피 상세에서의 수동 표시로 기록되며 계정별 요리 기록에 저장됩니다.",
     inventoryEmptyTitle: "아직 재고 기록이 없습니다",

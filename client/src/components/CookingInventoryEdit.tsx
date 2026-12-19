@@ -12,6 +12,7 @@ import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
 import { cookingItems } from '@/utils/handbookCooking';
 import { localizedItemName } from '@/utils/handbook';
 import { getMaterialById, type MaterialCategory } from '@/utils/materialPrices';
+import { matchesPinyinQuery } from '@/utils/pinyinSearch';
 import { starSlots } from '@/utils/cuisineInventory';
 
 const MAX_COUNT = 999_999;
@@ -51,6 +52,19 @@ export function draftsToCounts(drafts: readonly string[], counts: readonly numbe
 }
 
 /**
+ * 提交的数量要不要写入：数量变了，或者在提示框里填了数（哪怕填的是 0 或和旧数量一样），
+ * 都算手动确认，写入后这一级不再沿用旧数量。
+ */
+export function draftsChangeCounts(
+  drafts: readonly string[],
+  next: readonly number[],
+  counts: readonly number[],
+  hints: readonly number[] = [],
+): boolean {
+  return !sameCounts(next, counts) || drafts.some((draft, index) => hintedAt(counts, hints, index) && draft.trim() !== '');
+}
+
+/**
  * 各星级的数量输入，从上到下 3 星、2 星、1 星，和只读卡片一致；没有星级时只有一个框。
  * 失焦或回车时整组提交，填错的框退回原值。`hints` 是部分扫描沿用的旧数量：这一级没读到时
  * 框是空的，旧数量作为提示显示；不填就保持原样，不会被当成手动确认。
@@ -65,7 +79,8 @@ function CountFields({
   name: string;
   counts: readonly number[];
   hints?: readonly number[];
-  onCommit: (next: number[]) => void;
+  /** `changed`：数量变了或在提示框里填了数，要写入 */
+  onCommit: (next: number[], changed: boolean) => void;
   onSubmit?: (next: number[]) => void;
 }) {
   const { t } = useTranslation();
@@ -82,8 +97,9 @@ function CountFields({
       setDrafts(initial());
       return null;
     }
-    setDrafts(next.map((count, index) => (count === counts[index] && hinted(index) ? '' : String(count))));
-    onCommit(next);
+    const changed = draftsChangeCounts(drafts, next, counts, hints);
+    setDrafts(changed ? next.map(String) : initial());
+    onCommit(next, changed);
     return next;
   };
 
@@ -142,8 +158,8 @@ export function StockItemEditor({ id, name, counts, carried }: { id: string; nam
         name={name}
         counts={counts}
         hints={carried}
-        onCommit={(next) => {
-          if (!sameCounts(next, counts)) void setInventoryItem(id, next);
+        onCommit={(next, changed) => {
+          if (changed) void setInventoryItem(id, next);
         }}
       />
       <button
@@ -165,8 +181,6 @@ interface Candidate {
   zhName: string;
   name: string;
   category: MaterialCategory | 'other';
-  pinyin: string;
-  initials: string;
 }
 
 /** 添加食材：搜索或展开列表挑一种库存里没有的，填好数量再添加 */
@@ -190,25 +204,15 @@ export function AddStockItem({ inventory, onAdded }: { inventory: CuisineInvento
           zhName: item.name,
           name: localizedItemName(item.name, item.enName, language),
           category: material?.category ?? 'other',
-          pinyin: material?.pinyin ?? '',
-          initials: material?.pinyinInitials ?? '',
         };
       }),
     [language],
   );
 
   const groups = useMemo(() => {
-    const needle = query.trim().toLowerCase();
     const stocked = (id: string) => (inventory?.items[id] ?? []).some((count) => count > 0);
-    const matches = candidates.filter(
-      (item) =>
-        !stocked(item.id) &&
-        (!needle ||
-          item.zhName.includes(needle) ||
-          item.name.toLowerCase().includes(needle) ||
-          item.pinyin.includes(needle) ||
-          item.initials.includes(needle)),
-    );
+    // 和库存搜索一样：中文名、当前语言的名字，以及中文名的全拼、首字母和中拼混输
+    const matches = candidates.filter((item) => !stocked(item.id) && matchesPinyinQuery(query, item.zhName, item.name));
     return PICK_ORDER.map((category) => ({
       category,
       items: matches.filter((item) => item.category === category).sort((a, b) => a.name.localeCompare(b.name)),

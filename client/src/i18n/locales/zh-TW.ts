@@ -3145,7 +3145,6 @@ export default {
     cookingLevel: "烹飪等級",
     cookingLevelPlaceholder: "未填",
     recordError: "料理記錄讀寫失敗：{{error}}",
-    progressTitle: "進度",
     progressCollapse: "收起",
     collectionHint: "圖鑑進度來自「同步萬象收藏」，也可以在食譜詳情裡手動標記，按帳號儲存在料理記錄裡。",
     inventoryEmptyTitle: "還沒有庫存記錄",
