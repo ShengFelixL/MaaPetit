@@ -2,13 +2,17 @@
 
 Read-only and click-through like ``progress_overlay``. Pictures are BGR crops (for example
 the stacks a scan could not read) drawn under the text. Windows only; elsewhere ``show``
-does nothing. If a picture cannot be drawn, the text still shows.
+does nothing. If a picture cannot be drawn, the text still shows; if the window cannot be
+opened or drawn at all (a minimised game, a display change), the task goes on without it
+and the log says so once.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Sequence
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
+import ctypes
+from functools import cache
 import sys
 from typing import Any
 
@@ -16,9 +20,16 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
+from maapetit.agent.task_control import TaskStopped
 
 Show = Callable[..., None]
 MAX_PICTURES = 6
+# What a failed Win32 call or a bad picture raises. TaskStopped is a ValueError: never caught here.
+DRAW_ERRORS = (OSError, RuntimeError, ValueError, TypeError, ctypes.ArgumentError, cv2.error)
+
+
+def _nothing(text: str, images: Sequence[Frame] = ()) -> None:
+    return None
 
 
 def _thumbnails(images: Sequence[Frame], side: int) -> list[Frame]:
@@ -32,11 +43,17 @@ def _thumbnails(images: Sequence[Frame], side: int) -> list[Frame]:
     return thumbs
 
 
+@cache
 def _picture_overlay_class() -> Any:
+    """Built once: the Win32 prototypes below are this module's own function objects, so their
+    argument and result types are set once and no other module's settings can change them."""
     import ctypes as win
     from ctypes import wintypes as t
 
-    from maapetit.agent.recipe_hint_window import Overlay, api, g, get_rect, set_position, set_text, to_screen, u
+    from maapetit.agent.recipe_hint_window import Overlay, get_rect, set_position, set_text, to_screen
+
+    def api(dll: str, name: str, result: Any, *args: Any) -> Any:
+        return win.WINFUNCTYPE(result, *args)((name, getattr(win.windll, dll)))
 
     class BitmapInfo(win.Structure):
         _fields_ = [("size", t.DWORD), ("width", t.LONG), ("height", t.LONG), ("planes", t.WORD),
@@ -47,8 +64,25 @@ def _picture_overlay_class() -> Any:
     class Blend(win.Structure):
         _fields_ = [(key, win.c_ubyte) for key in ("operation", "flags", "opacity", "format")]
 
+    g, u = "gdi32", "user32"
     set_bits = api(g, "SetDIBitsToDevice", win.c_int, t.HDC, win.c_int, win.c_int, t.DWORD, t.DWORD,
                    win.c_int, win.c_int, t.UINT, t.UINT, win.c_void_p, win.POINTER(BitmapInfo), t.UINT)
+    get_dc = api(u, "GetDC", t.HDC, t.HWND)
+    release_dc = api(u, "ReleaseDC", win.c_int, t.HWND, t.HDC)
+    delete_dc = api(g, "DeleteDC", t.BOOL, t.HDC)
+    delete = api(g, "DeleteObject", t.BOOL, t.HGDIOBJ)
+    select = api(g, "SelectObject", t.HGDIOBJ, t.HDC, t.HGDIOBJ)
+    draw_text = api(u, "DrawTextW", win.c_int, t.HDC, t.LPCWSTR, win.c_int, win.POINTER(t.RECT), t.UINT)
+    create_dc = api(g, "CreateCompatibleDC", t.HDC, t.HDC)
+    create_font = api(g, "CreateFontW", t.HFONT, *([win.c_int] * 5), *([t.DWORD] * 8), t.LPCWSTR)
+    create_bitmap = api(g, "CreateCompatibleBitmap", t.HBITMAP, t.HDC, win.c_int, win.c_int)
+    create_brush = api(g, "CreateSolidBrush", t.HBRUSH, t.COLORREF)
+    fill_rect = api(u, "FillRect", win.c_int, t.HDC, win.POINTER(t.RECT), t.HBRUSH)
+    set_background = api(g, "SetBkMode", win.c_int, t.HDC, win.c_int)
+    set_color = api(g, "SetTextColor", t.COLORREF, t.HDC, t.COLORREF)
+    update_layered = api(u, "UpdateLayeredWindow", t.BOOL, t.HWND, t.HDC, win.POINTER(t.POINT),
+                         win.POINTER(t.SIZE), t.HDC, win.POINTER(t.POINT), t.COLORREF,
+                         win.POINTER(Blend), t.DWORD)
 
     class PictureOverlay(Overlay):
         """``recipe_hint_window.Overlay`` with pictures under the text."""
@@ -59,6 +93,9 @@ def _picture_overlay_class() -> Any:
                 self.hide()
                 return
             width, height = area.right, area.bottom
+            if width < 64 or height < 64:  # minimised or between sizes: nothing to sit beside
+                self.hide()
+                return
             font_size = max(15, min(27, round(height * 0.023)))
             card_width = min(round(width * 0.31), 480)
             x = origin.x + round(width * 0.56)
@@ -73,17 +110,9 @@ def _picture_overlay_class() -> Any:
             set_position(self.hwnd, t.HWND(-1), 0, 0, 0, 0, 0x0053)
 
         def _draw(self, x, y, width, font_size, text, thumbs, side):
-            get_dc = api(u, "GetDC", t.HDC, t.HWND)
-            release_dc = api(u, "ReleaseDC", win.c_int, t.HWND, t.HDC)
-            delete_dc = api(g, "DeleteDC", t.BOOL, t.HDC)
-            delete = api(g, "DeleteObject", t.BOOL, t.HGDIOBJ)
-            select = api(g, "SelectObject", t.HGDIOBJ, t.HDC, t.HGDIOBJ)
-            draw_text = api(u, "DrawTextW", win.c_int, t.HDC, t.LPCWSTR, win.c_int,
-                            win.POINTER(t.RECT), t.UINT)
             screen = get_dc(None)
-            canvas = api(g, "CreateCompatibleDC", t.HDC, t.HDC)(screen)
-            font = api(g, "CreateFontW", t.HFONT, *([win.c_int] * 5), *([t.DWORD] * 8), t.LPCWSTR)(
-                -font_size, 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 4, 0, "Microsoft YaHei UI")
+            canvas = create_dc(screen)
+            font = create_font(-font_size, 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 4, 0, "Microsoft YaHei UI")
             original_font = select(canvas, font)
             bitmap = brush = original_bitmap = None
             try:
@@ -95,14 +124,15 @@ def _picture_overlay_class() -> Any:
                 per_row = max(1, (width - 2 * padding + gap) // (side + gap))
                 rows = (len(thumbs) + per_row - 1) // per_row
                 height = text_bottom + padding + (rows * (side + gap) if rows else 0)
-                bitmap = api(g, "CreateCompatibleBitmap", t.HBITMAP, t.HDC, win.c_int, win.c_int)(
-                    screen, width, height)
+                bitmap = create_bitmap(screen, width, height)
+                if not bitmap:
+                    raise RuntimeError("无法创建进度窗口画面。")
                 original_bitmap = select(canvas, bitmap)
-                brush = api(g, "CreateSolidBrush", t.HBRUSH, t.COLORREF)(0x2F2120)
+                brush = create_brush(0x2F2120)
                 bounds = t.RECT(0, 0, width, height)
-                api(u, "FillRect", win.c_int, t.HDC, win.POINTER(t.RECT), t.HBRUSH)(canvas, win.byref(bounds), brush)
-                api(g, "SetBkMode", win.c_int, t.HDC, win.c_int)(canvas, 1)
-                api(g, "SetTextColor", t.COLORREF, t.HDC, t.COLORREF)(canvas, 0xF5FAFF)
+                fill_rect(canvas, win.byref(bounds), brush)
+                set_background(canvas, 1)
+                set_color(canvas, 0xF5FAFF)
                 layout = t.RECT(padding, padding, width - padding, text_bottom)
                 draw_text(canvas, text, -1, win.byref(layout), options)
                 for index, thumb in enumerate(thumbs):
@@ -114,11 +144,8 @@ def _picture_overlay_class() -> Any:
                                  thumb.ctypes.data_as(win.c_void_p), win.byref(info), 0)
                     except (OSError, ValueError, TypeError):
                         continue  # the text matters more than any one picture
-                update = api(u, "UpdateLayeredWindow", t.BOOL, t.HWND, t.HDC, win.POINTER(t.POINT),
-                             win.POINTER(t.SIZE), t.HDC, win.POINTER(t.POINT), t.COLORREF,
-                             win.POINTER(Blend), t.DWORD)
-                if not update(self.hwnd, screen, win.byref(t.POINT(x, y)), win.byref(t.SIZE(width, height)),
-                              canvas, win.byref(t.POINT()), 0, win.byref(Blend(0, 0, 220, 0)), 2):
+                if not update_layered(self.hwnd, screen, win.byref(t.POINT(x, y)), win.byref(t.SIZE(width, height)),
+                                      canvas, win.byref(t.POINT()), 0, win.byref(Blend(0, 0, 220, 0)), 2):
                     raise RuntimeError("无法提交进度窗口画面。")
             finally:
                 if original_bitmap:
@@ -134,27 +161,60 @@ def _picture_overlay_class() -> Any:
     return PictureOverlay
 
 
+def _log(runtime: Any, text: str) -> None:
+    log = getattr(runtime, "log", None)
+    if callable(log):
+        log(text)
+
+
+def guarded(runtime: Any, overlay: Any, hwnd: Any, *, service: Callable[[], Any],
+            foreground: Callable[[Any], bool]) -> Show:
+    """``show`` for an open overlay: a window that cannot be drawn is hidden, the log says so
+    once, and the task goes on. A stop is never swallowed."""
+    failed = False
+
+    def show(text: str, images: Sequence[Frame] = ()) -> None:
+        nonlocal failed
+        try:
+            service()
+            if foreground(hwnd):
+                overlay.show(hwnd, text, images)
+            else:
+                overlay.hide()
+        except TaskStopped:
+            raise
+        except DRAW_ERRORS as error:
+            if not failed:
+                failed = True
+                _log(runtime, f"进度窗口没能画出（{error}），任务照常进行。")
+            with suppress(*DRAW_ERRORS):
+                overlay.hide()
+
+    return show
+
+
 @contextmanager
 def picture_overlay(runtime) -> Generator[Show, None, None]:
     """``show(text, images=())`` next to the game window while it has focus."""
     info = runtime.controller.info
     hwnd = info.get("hwnd") if isinstance(info, dict) else None
     if sys.platform != "win32" or not hwnd:
-        yield lambda text, images=(): None
+        yield _nothing
         return
 
     from maapetit.agent.recipe_hint_window import configure_dpi, game_is_foreground, restore_dpi, service_messages
 
     prev_dpi = configure_dpi()
     try:
-        with closing(_picture_overlay_class()()) as overlay:
-            def show(text: str, images: Sequence[Frame] = ()) -> None:
-                service_messages()
-                if game_is_foreground(hwnd):
-                    overlay.show(hwnd, text, images)
-                else:
-                    overlay.hide()
-
-            yield show
+        try:
+            overlay = _picture_overlay_class()()
+        except DRAW_ERRORS as error:
+            _log(runtime, f"进度窗口没能打开（{error}），任务照常进行。")
+            overlay = None
+        if overlay is None:
+            yield _nothing
+            return
+        with closing(overlay):
+            yield guarded(runtime, overlay, hwnd, service=service_messages, foreground=game_is_foreground)
     finally:
         restore_dpi(prev_dpi)

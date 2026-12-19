@@ -3,9 +3,10 @@
 An ``Observation`` binds one capture to the viewport scales it was taken with,
 so every detection made from it agrees on coordinates, and to the validity it was
 taken under. Commands never look at the screen; each reports whether it was not
-sent, sent or uncertain (``Command``). Higher layers re-observe after anything but
-"not sent", and ask L1 (``BasicOps.is_current``) whether an observation still holds
-instead of comparing numbers themselves.
+sent, sent or uncertain (``Command``). Higher layers decide on ``Command.state`` (or its
+``sent``, ``uncertain`` and ``not_sent`` properties), never on the command's truth value;
+they re-observe after anything but "not sent", and ask L1 (``BasicOps.is_current``)
+whether an observation still holds instead of comparing numbers themselves.
 
 The adapter over the stable edition's ``Runtime`` lives in ``runtime_adapter`` and
 is constructed only by ``maapetit.agent.next.wiring``; it is not re-exported here.
@@ -46,8 +47,11 @@ class Sent(Enum):
 
 @dataclass(frozen=True)
 class Command:
-    """The result of a command. True unless it was certainly not sent, so ``if not ops.click(...)``
-    means "nothing happened"; everything else must be checked on a fresh observation.
+    """The result of a command. Decide on ``state`` or the properties below; a command has no
+    truth value (``if not ops.click(...)`` raises ``TypeError``), because "uncertain" is
+    neither yes nor no. What to do after "uncertain" depends on the input: a scroll can be
+    tried another way, since the screen shows whether the list moved; a click is repeated
+    only once a fresh observation shows the first one did nothing.
 
     Held inputs (drags) also say whether the release was confirmed (``released``, None when
     unknown) and whether focus was lost while they ran."""
@@ -57,11 +61,22 @@ class Command:
     focus_lost: bool = False
 
     def __bool__(self) -> bool:
-        return self.state is not Sent.NOT_SENT
+        raise TypeError("Command has no truth value: use .sent, .uncertain or .not_sent")
+
+    @property
+    def sent(self) -> bool:
+        """The input certainly went out."""
+        return self.state is Sent.SENT
 
     @property
     def uncertain(self) -> bool:
+        """It may have gone out: look before sending it again."""
         return self.state is Sent.UNCERTAIN
+
+    @property
+    def not_sent(self) -> bool:
+        """Nothing reached the game: safe to try again or another way without looking."""
+        return self.state is Sent.NOT_SENT
 
 
 NOT_SENT = Command(Sent.NOT_SENT)

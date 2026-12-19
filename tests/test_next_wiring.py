@@ -16,7 +16,7 @@ import numpy as np
 from maapetit.agent.next.l1 import Command, Observation, Sent
 from maapetit.agent.next.l1 import runtime_adapter
 from maapetit.agent.next.l1.runtime_adapter import RuntimeOps
-from maapetit.agent.next.l2 import CookingCatalogVision, CookingInventoryVision
+from maapetit.agent.next.l2 import CookingCatalogVision, CookingInventoryVision, DetectionFailed
 from maapetit.agent.next.wiring import cooking_inventory_scan, cooking_recipe_scan
 from maapetit.agent.task_control import TaskStopped
 
@@ -111,13 +111,16 @@ class AssemblyTest(unittest.TestCase):
 
 class CommandTest(unittest.TestCase):
     def test_three_states(self):
-        self.assertEqual(RuntimeOps(FakeRuntime(click=True)).click(1, 2).state, Sent.SENT)
+        sent = RuntimeOps(FakeRuntime(click=True)).click(1, 2)
+        self.assertEqual(sent.state, Sent.SENT)
+        self.assertTrue(sent.sent)
         uncertain = RuntimeOps(FakeRuntime(click=False)).click(1, 2)
         self.assertEqual(uncertain.state, Sent.UNCERTAIN)
-        self.assertTrue(uncertain)  # it may have reached the game: callers look before retrying
+        # It may have reached the game: callers look before retrying.
+        self.assertEqual((uncertain.sent, uncertain.uncertain, uncertain.not_sent), (False, True, False))
         not_sent = RuntimeOps(SimpleNamespace(stopped=False)).drag((0, 0), (1, 1), duration_ms=100)
         self.assertEqual(not_sent.state, Sent.NOT_SENT)
-        self.assertFalse(not_sent)
+        self.assertTrue(not_sent.not_sent)
 
     def test_a_drag_reports_its_release(self):
         runtime = SimpleNamespace(stopped=False, swipe=lambda *a, **k: True)
@@ -139,8 +142,58 @@ class CommandTest(unittest.TestCase):
         self.assertFalse(ops.is_current(observation))
 
     def test_command_values(self):
-        self.assertFalse(Command(Sent.NOT_SENT))
+        self.assertTrue(Command(Sent.NOT_SENT).not_sent)
         self.assertTrue(Command(Sent.UNCERTAIN).uncertain)
+        self.assertTrue(Command(Sent.SENT).sent)
+
+    def test_a_command_has_no_truth_value(self):
+        # "Uncertain" is neither yes nor no; a truth test would hide which one the caller meant.
+        for state in Sent:
+            with self.subTest(state), self.assertRaises(TypeError):
+                bool(Command(state))
+
+
+class FallbackTest(unittest.TestCase):
+    """L2 fallbacks over the real adapter, where a refused input comes back uncertain."""
+
+    def test_an_uncertain_drag_of_a_short_list_falls_back_to_the_foreground_wheel(self):
+        wheel = []
+
+        def native(rt, x, y, wheel_delta=0, **kwargs):
+            wheel.append(kwargs.get("wheel", wheel_delta))
+            return True
+
+        runtime = FakeRuntime()
+        runtime.swipe = lambda *args, **kwargs: False  # refused midway: uncertain
+        catalog = CookingCatalogVision(RuntimeOps(runtime))
+        moves = iter([False, False, True])  # the drag: two looks; then the wheel
+        with patch("maapetit.agent.action.recipe_explore.native_inventory_input", side_effect=native), \
+                patch("maapetit.agent.next.l2.cooking_catalog.catalog_thumb", return_value=None), \
+                patch("maapetit.agent.next.l2.cooking_catalog.catalog_moved", side_effect=lambda *a: next(moves)):
+            self.assertIsNotNone(catalog.scroll(catalog.observe()))
+        self.assertEqual(wheel, [-480])
+
+    def test_a_list_that_neither_way_moves_is_not_the_end(self):
+        runtime = FakeRuntime()
+        runtime.swipe = lambda *args, **kwargs: False
+        catalog = CookingCatalogVision(RuntimeOps(runtime))
+        with patch("maapetit.agent.action.recipe_explore.native_inventory_input", return_value=False), \
+                patch("maapetit.agent.next.l2.cooking_catalog.catalog_thumb", return_value=(300, 360)), \
+                patch("maapetit.agent.next.l2.cooking_catalog.catalog_moved", return_value=False):
+            with self.assertRaises(DetectionFailed):
+                catalog.scroll(catalog.observe())
+
+    def test_an_uncertain_foreground_click_is_followed_by_a_click_only_if_nothing_changed(self):
+        for header, clicks in ((["水果类"] * 4 + ["全部"], 2), (["水果类"] * 3 + ["全部"] * 2, 1)):
+            with self.subTest(header=header):
+                runtime = FakeRuntime()
+                inventory = CookingInventoryVision(RuntimeOps(runtime), SimpleNamespace())  # type: ignore[arg-type]
+                labels = iter(header)
+                with patch("maapetit.agent.action.recipe_explore.native_inventory_input", return_value=False), \
+                        patch.object(CookingInventoryVision, "category", side_effect=lambda *a: next(labels)), \
+                        patch("maapetit.agent.next.l2.cooking_inventory.strip_position", return_value=(300, False)):
+                    inventory.select_category(0, "全部")
+                self.assertEqual([name for name, *_ in runtime.sent], ["click"] * clicks)
 
 
 class ValidityTest(unittest.TestCase):
@@ -150,7 +203,7 @@ class ValidityTest(unittest.TestCase):
         inventory = CookingInventoryVision(ops, SimpleNamespace())  # type: ignore[arg-type]
         seen = catalog.observe()
         self.assertTrue(ops.is_current(seen))
-        self.assertTrue(inventory.toggle_mode(seen))  # 自由烹饪 toggle, through the inventory's L2
+        self.assertTrue(inventory.toggle_mode(seen).sent)  # 自由烹饪 toggle, through the inventory's L2
         self.assertFalse(ops.is_current(seen))
         self.assertTrue(ops.is_current(catalog.observe()))
 

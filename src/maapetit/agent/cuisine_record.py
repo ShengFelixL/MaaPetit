@@ -24,6 +24,7 @@ from maapetit.agent.runtime_paths import data_directory
 from maapetit.paths import app_root
 
 SCHEMA_VERSION = 1
+_WINDOWS = os.name == "nt"
 MAX_STARS = 3
 MAX_COUNT = 999_999
 MAX_MATERIALS = 4096
@@ -155,6 +156,8 @@ def clean_unresolved(entries: Iterable[Mapping[str, Any]]) -> list[dict[str, Any
     """
     clean: list[dict[str, Any]] = []
     for entry in entries:
+        if not isinstance(entry, Mapping):
+            raise CuisineRecordError("未识别格子的格式无效。")
         rank, stars, count = entry.get("rank"), entry.get("stars", 0), entry.get("count")
         material, name = entry.get("material"), entry.get("name")
         if rank is not None and not (isinstance(rank, int) and 0 <= rank <= MAX_RANK):
@@ -227,19 +230,25 @@ def carried_counts(previous: object, items: Mapping[str, list[int]]) -> tuple[di
 
 @contextmanager
 def _store_lock(root: Path | None) -> Generator[None, None, None]:
-    # Same byte-0 lock as the Rust side's File::lock on store.lock (see fishing_stats).
+    """Hold ``config/cuisine/store.lock`` the way ``cuisine.rs`` does, for one read and write.
+
+    On Windows the Rust side's ``File::lock`` is a mandatory exclusive lock on the whole
+    (empty) file, so nothing may touch the file's bytes before the lock is ours: this locks
+    byte 0 at once (Windows locks past the end of a file) and never writes to it. ``LK_LOCK``
+    retries for about 10 seconds; if the client holds the file longer, nothing is written
+    and ``CuisineRecordError`` says why.
+    """
     lock_path = cuisine_dir(root) / "store.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+b") as handle:
-        handle.seek(0, 2)
-        if handle.tell() == 0:
-            handle.write(b"0")
-            handle.flush()
         handle.seek(0)
-        if os.name == "nt":
+        if _WINDOWS:
             import msvcrt
 
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            except OSError as error:
+                raise CuisineRecordError("料理记录被客户端占用，等了约 10 秒仍未释放，这次没有写入。") from error
         else:
             import fcntl
 
@@ -248,7 +257,7 @@ def _store_lock(root: Path | None) -> Generator[None, None, None]:
             yield
         finally:
             handle.seek(0)
-            if os.name == "nt":
+            if _WINDOWS:
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)

@@ -51,7 +51,8 @@ def scan_recipes(macros: RecipeCatalogMacros, show: Callable[..., None],
 def recipe_changes(readings: Sequence[TabReading], categories: Mapping[str, Sequence[str]],
                    ) -> tuple[dict[str, int | None], list[str], list[str]]:
     """(unlocked id → proficiency, locked ids, notes). A tab marks its unread recipes locked only
-    when its header count confirms every card that is not level-locked was read."""
+    when it was read to a seen end and its header count confirms every card that is not
+    level-locked was read (``TabReading.complete``)."""
     unlocked: dict[str, int | None] = {}
     locked: list[str] = []
     notes: list[str] = []
@@ -60,6 +61,8 @@ def recipe_changes(readings: Sequence[TabReading], categories: Mapping[str, Sequ
             unlocked[name] = PENDING_PROFICIENCY if tier == PENDING else tier if isinstance(tier, int) else None
         if reading.complete:
             locked += [name for name in categories.get(reading.category, ()) if name not in reading.tiers]
+        elif not reading.ended:
+            notes.append(f"「{reading.label}」没有翻到列表底部，未读到的菜不改记录")
         elif reading.counts is None:
             notes.append(f"「{reading.label}」没有显示收集数，未读到的菜不改记录")
         else:
