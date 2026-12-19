@@ -8,8 +8,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, ChevronDown, KeyRound, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, KeyRound, Plus, Trash2, X } from 'lucide-react';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
+import { SearchInput } from './ui/SearchInput';
 import { SelectDropdown } from './ui/SelectDropdown';
 import { useProficiencyLabel } from './CookingRecipeStatus';
 import type { CuisineInventory } from '@/services/cuisineRecordService';
@@ -127,29 +128,24 @@ export function AutoCookAddRecipe({
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
       }}
     >
-      <div className="flex h-8 items-center gap-2 rounded-[8px] border border-border bg-bg-elevated px-2.5 focus-within:border-accent">
-        <Search className="h-3.5 w-3.5 shrink-0 text-text-muted" />
-        <input
+      <div className="flex items-center gap-1">
+        <SearchInput
+          className="min-w-0 flex-1"
           type="text"
           value={query}
           disabled={blocked}
           onFocus={() => setOpen(true)}
-          onChange={(event) => {
-            setQuery(event.target.value);
+          onChange={(value) => {
+            setQuery(value);
             setOpen(true);
           }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') setOpen(false);
           }}
           placeholder={full ? t('cookingWorkbench.autoCookFull', { count: AUTO_COOK_MAX_DISHES }) : t('cookingWorkbench.autoCookAdd')}
-          className="w-full min-w-0 bg-transparent text-[13px] text-text-primary placeholder:text-text-secondary focus:outline-none"
+          clear={{ label: t('cookingWorkbench.clearSearch'), onClick: () => setQuery('') }}
           data-autocook-search
         />
-        {query && (
-          <button type="button" onMouseDown={keepFocus} onClick={() => setQuery('')} aria-label={t('cookingWorkbench.clearSearch')}>
-            <X className="h-3.5 w-3.5 text-text-muted" />
-          </button>
-        )}
         <button
           type="button"
           disabled={blocked}
@@ -157,18 +153,19 @@ export function AutoCookAddRecipe({
           onClick={() => setOpen((value) => !value)}
           aria-label={t('cookingWorkbench.autoCookBrowse')}
           aria-expanded={open}
-          className="-mr-1 rounded p-0.5 text-text-muted hover:text-text-primary disabled:opacity-40"
+          data-mp-tooltip=""
+          className="mp-icon-btn"
           data-autocook-browse
         >
           <ChevronDown className={clsx('h-4 w-4 transition-transform', open && 'rotate-180')} />
         </button>
       </div>
       {open && !blocked && (
-        <div className="absolute left-0 right-0 top-9 z-20 max-h-[360px] overflow-auto rounded-[8px] border border-border bg-bg-elevated py-1 shadow-lg">
+        <div className="absolute left-0 right-0 top-9 z-20 max-h-[360px] overflow-auto rounded-md border border-border bg-bg-elevated py-1 shadow-lg">
           {groups.length === 0 && <p className="px-3 py-2 text-xs text-text-secondary">{t('cookingWorkbench.noMatch')}</p>}
           {groups.map((group) => (
             <div key={group.category}>
-              <div className="sticky top-0 bg-bg-elevated px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold text-text-muted">
+              <div className="sticky top-0 bg-bg-elevated px-2.5 pb-0.5 pt-1.5 text-caption font-semibold text-text-muted">
                 {getCategoryLabel(group.category)}
                 <span className="ml-1 tabular-nums opacity-75">{group.recipes.length}</span>
               </div>
@@ -181,12 +178,12 @@ export function AutoCookAddRecipe({
                     onChange(addPlanEntry(entries, recipe.id, undefined, needsUnlock(statusById.get(recipe.id), recipe) ? 'unlock' : 'cook'));
                     setQuery('');
                   }}
-                  className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-bg-tertiary"
+                  className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-bg-hover"
                   data-autocook-result={recipe.id}
                 >
                   <HandbookItemIcon name={recipe.name} size={22} />
                   <span className="min-w-0 flex-1 truncate font-semibold text-text-primary">{getRecipeName(recipe)}</span>
-                  <span className="shrink-0 text-[11px] text-text-secondary">
+                  <span className="shrink-0 text-caption text-text-secondary">
                     <StatusText info={statusById.get(recipe.id)} />
                     {needsUnlock(statusById.get(recipe.id), recipe) && (
                       <span className="ml-1 text-accent">· {t('cookingWorkbench.autoCookUnlock')}</span>
@@ -212,11 +209,8 @@ function UnlockToggle({ on, onToggle, disabled }: { on: boolean; onToggle: () =>
       onClick={onToggle}
       disabled={disabled}
       aria-pressed={on}
-      title={t(on ? 'cookingWorkbench.autoCookUnlockHint' : 'cookingWorkbench.autoCookUnlockOffHint')}
-      className={clsx(
-        'inline-flex h-6 shrink-0 items-center gap-1 rounded-[6px] border px-1.5 text-[11px] disabled:opacity-55',
-        on ? 'border-accent/40 bg-accent/10 font-semibold text-accent' : 'border-border text-text-muted hover:text-text-primary',
-      )}
+      data-mp-tooltip={t(on ? 'cookingWorkbench.autoCookUnlockHint' : 'cookingWorkbench.autoCookUnlockOffHint')}
+      className={clsx('mp-btn mp-btn-xs shrink-0', on && 'mp-btn-selected')}
       data-autocook-unlock={on ? 'on' : 'off'}
     >
       <KeyRound className="h-3 w-3" />
@@ -241,7 +235,7 @@ function SlotMaterials({ recipe, entry, inventory, limits, onSet, disabled }: {
   const stock = (id: string) => usableStock(inventory, id, limits);
   const shortages = inventory ? materialShortages(entry, stock) : [];
   return (
-    <div className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 pl-[54px] text-[11px] text-text-secondary">
+    <div className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 pl-[54px] text-caption text-text-secondary">
       {slots.map((candidates, slot) => {
         const ingredient = recipe.ingredients[slot];
         const label = ingredient ? getSlotLabel(ingredient) : `${slot + 1}`;
@@ -266,6 +260,7 @@ function SlotMaterials({ recipe, entry, inventory, limits, onSet, disabled }: {
               onChange={(value) => onSet(slot, value || null)}
               ariaLabel={t('cookingWorkbench.autoCookMaterial', { slot: label })}
               disabled={disabled}
+              triggerClassName="mp-control-sm"
               minMenuWidth={200}
               maxMenuHeight={300}
               align="start"
@@ -335,14 +330,14 @@ export function AutoCookPlanList({
         return (
           <li
             key={entry.recipe}
-            className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[8px] border border-border/70 bg-bg-elevated px-2.5 py-2"
+            className="mp-surface flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2.5 py-2"
             data-autocook-entry={entry.recipe}
           >
             <span className="w-5 shrink-0 text-center text-xs tabular-nums text-text-muted">{index + 1}</span>
             <HandbookItemIcon name={recipe.name} size={30} />
             <div className="min-w-[140px] flex-1">
-              <div className="truncate text-[13px] font-semibold text-text-primary">{getRecipeName(recipe)}</div>
-              <div className="truncate text-[11px] text-text-secondary">
+              <div className="truncate text-body font-semibold text-text-primary">{getRecipeName(recipe)}</div>
+              <div className="truncate text-caption text-text-secondary">
                 {getCategoryLabel(recipe.category)} · <StatusText info={info} />
               </div>
             </div>
@@ -354,15 +349,15 @@ export function AutoCookPlanList({
               />
             )}
             {(servings !== null || showStockUnknown) && (
-              <div className={clsx('shrink-0 text-[11px] tabular-nums', short ? 'text-warning' : 'text-text-secondary')}>
+              <div className={clsx('shrink-0 text-caption tabular-nums', short ? 'text-warning' : 'text-text-secondary')}>
                 {servings === null
                   ? t('cookingWorkbench.autoCookStockUnknown')
                   : t('cookingWorkbench.autoCookStock', { count: servings })}
               </div>
             )}
             <label
-              className="inline-flex min-w-[170px] shrink-0 items-center gap-1 text-[11px] text-text-secondary"
-              title={t(unlock ? 'cookingWorkbench.autoCookPortionsUnlockHint' : 'cookingWorkbench.autoCookPortionsHint')}
+              className="inline-flex min-w-[170px] shrink-0 items-center gap-1 text-caption text-text-secondary"
+              data-mp-tooltip={t(unlock ? 'cookingWorkbench.autoCookPortionsUnlockHint' : 'cookingWorkbench.autoCookPortionsHint')}
             >
               <input
                 type="number"
@@ -371,7 +366,7 @@ export function AutoCookPlanList({
                 value={entry.portions}
                 disabled={disabled}
                 onChange={(event) => onChange(setPlanPortions(entries, entry.recipe, Number(event.target.value)))}
-                className="h-7 w-16 rounded-[6px] border border-border bg-bg-primary px-1.5 text-right text-xs text-text-primary tabular-nums focus:border-accent focus:outline-none disabled:opacity-55"
+                className="mp-input mp-control-xs w-16 text-right tabular-nums"
                 aria-label={t('cookingWorkbench.autoCookPortions')}
                 data-autocook-portions={entry.recipe}
               />
@@ -387,17 +382,17 @@ export function AutoCookPlanList({
             </label>
             <div className="flex shrink-0 items-center gap-0.5">
               <button type="button" onClick={() => onChange(movePlanEntry(entries, entry.recipe, -1))} disabled={disabled || index === 0}
-                className="rounded p-1 text-text-muted hover:text-text-primary disabled:opacity-30" aria-label={t('cookingWorkbench.autoCookMoveUp')}
+                className="rounded-xs p-1 text-text-muted hover:bg-bg-hover hover:text-text-primary disabled:opacity-30" aria-label={t('cookingWorkbench.autoCookMoveUp')}
                 data-autocook-up={entry.recipe}>
                 <ArrowUp className="h-3.5 w-3.5" />
               </button>
               <button type="button" onClick={() => onChange(movePlanEntry(entries, entry.recipe, 1))} disabled={disabled || index === entries.length - 1}
-                className="rounded p-1 text-text-muted hover:text-text-primary disabled:opacity-30" aria-label={t('cookingWorkbench.autoCookMoveDown')}
+                className="rounded-xs p-1 text-text-muted hover:bg-bg-hover hover:text-text-primary disabled:opacity-30" aria-label={t('cookingWorkbench.autoCookMoveDown')}
                 data-autocook-down={entry.recipe}>
                 <ArrowDown className="h-3.5 w-3.5" />
               </button>
               <button type="button" onClick={() => onChange(removePlanEntry(entries, entry.recipe))} disabled={disabled}
-                className="rounded p-1 text-text-muted hover:text-error disabled:opacity-30" aria-label={t('cookingWorkbench.autoCookRemove')}
+                className="rounded-xs p-1 text-text-muted hover:bg-bg-hover hover:text-error disabled:opacity-30" aria-label={t('cookingWorkbench.autoCookRemove')}
                 data-autocook-remove={entry.recipe}>
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -469,7 +464,7 @@ export function AutoCookReserveList({
         return (
           <span
             key={id}
-            className="inline-flex items-center gap-1 rounded-[6px] border border-border/70 bg-bg-elevated py-0.5 pl-2 pr-1"
+            className="inline-flex items-center gap-1 rounded-md border border-border bg-bg-elevated py-0.5 pl-2 pr-1"
             data-autocook-reserve-item={id}
           >
             <span className="text-text-primary">{name}</span>
@@ -480,11 +475,11 @@ export function AutoCookReserveList({
               value={reserve[id]}
               disabled={disabled}
               onChange={(event) => onChange(setReserveCount(reserve, id, Number(event.target.value)))}
-              className="h-6 w-14 rounded-[6px] border border-border bg-bg-primary px-1.5 text-right text-xs text-text-primary tabular-nums focus:border-accent focus:outline-none disabled:opacity-55"
+              className="mp-input mp-control-xs w-14 text-right tabular-nums"
               aria-label={t('cookingWorkbench.autoCookReserveCount', { name })}
             />
             {inventory && (
-              <span className="text-[11px] tabular-nums text-text-muted">
+              <span className="text-caption tabular-nums text-text-muted">
                 {t('cookingWorkbench.autoCookReserveOf', { count: totalStock(inventory, id) })}
               </span>
             )}
@@ -492,7 +487,7 @@ export function AutoCookReserveList({
               type="button"
               onClick={() => onChange(setReserveCount(reserve, id, null))}
               disabled={disabled}
-              className="rounded p-0.5 text-text-muted hover:text-error disabled:opacity-30"
+              className="rounded-xs p-0.5 text-text-muted hover:bg-bg-hover hover:text-error disabled:opacity-30"
               aria-label={t('cookingWorkbench.autoCookReserveRemove', { name })}
               data-autocook-reserve-remove={id}
             >
@@ -511,6 +506,7 @@ export function AutoCookReserveList({
           placeholder={t('cookingWorkbench.autoCookReserveAdd')}
           ariaLabel={t('cookingWorkbench.autoCookReserveAdd')}
           disabled={disabled}
+          triggerClassName="mp-control-sm"
           minMenuWidth={200}
           maxMenuHeight={300}
           align="start"
