@@ -128,7 +128,7 @@ import {
   useAlbum,
 } from '@/services/albumService';
 import { clearCorrections, correctionCount, recallChoices } from '@/utils/albumCorrections';
-import { planAlbumSync, readCreatureCounts } from '@/utils/albumProgress';
+import { planAlbumSync, readCreatureCounts, setDishProgressStorage } from '@/utils/albumProgress';
 import { creatures } from '@/utils/handbookCreatures';
 
 class MemoryStorage implements Storage {
@@ -151,6 +151,8 @@ describe('albumService lifecycle', () => {
     vi.clearAllMocks();
     storage = new MemoryStorage();
     vi.stubGlobal('localStorage', storage);
+    // 菜品收集实际写进料理记录（见 cuisineRecordStore.test.ts）；这里用内存代替，只测同步流程
+    setDishProgressStorage(storage);
     vi.stubGlobal('window', {
       setInterval: vi.fn(() => 1),
       clearInterval: vi.fn(),

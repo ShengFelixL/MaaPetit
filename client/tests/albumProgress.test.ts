@@ -7,6 +7,7 @@ import {
   planAlbumSync,
   resolveAlbumItemId,
   saveAlbum,
+  setDishProgressStorage,
   type AlbumResults,
 } from '@/utils/albumProgress';
 import { creatures } from '@/utils/handbookCreatures';
@@ -66,6 +67,8 @@ beforeEach(() => {
   storage = new MemoryStorage();
   events = [];
   vi.stubGlobal('localStorage', storage);
+  // 菜品收集实际写进料理记录（见 cuisineRecordStore.test.ts）；这里用同一个内存存储代替
+  setDishProgressStorage(storage);
   const win = Object.assign(new EventTarget(), {});
   win.addEventListener(WORKBENCH_PROGRESS_RELOAD_EVENT, (event) => {
     events.push((event as CustomEvent<string>).detail);
