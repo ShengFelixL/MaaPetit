@@ -74,6 +74,7 @@ function compareWhileEditing(a: StockRow, b: StockRow) {
 function ScanInventoryButton() {
   const { t } = useTranslation();
   const kind = useCuisineScan((state) => state.kind);
+  const stopping = useCuisineScan((state) => state.stopping);
   const message = useCuisineScan((state) => (state.messageKind === 'inventory' ? state.message : ''));
   const available = cuisineScanAvailable();
   const note = !available ? t('cookingWorkbench.inventoryScanDesktopOnly') : message;
@@ -83,11 +84,12 @@ function ScanInventoryButton() {
         <button
           type="button"
           onClick={stopCuisineScan}
-          className="mp-btn mp-btn-sm shrink-0 whitespace-nowrap border-error/30 bg-error/10 text-error"
+          disabled={stopping}
+          className="mp-btn mp-btn-sm shrink-0 whitespace-nowrap border-error/30 bg-error/10 text-error disabled:cursor-not-allowed disabled:opacity-55"
           data-cooking-inventory-scan="running"
         >
           <Square className="w-3.5 h-3.5 shrink-0" />
-          {t('cookingWorkbench.inventoryScanStop')}
+          {stopping ? t('taskList.stoppingTasks') : t('cookingWorkbench.inventoryScanStop')}
         </button>
       ) : (
         <button
