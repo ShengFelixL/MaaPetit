@@ -44,7 +44,7 @@
 
 ### 扫描料理菜谱（重构版）
 
-依次打开菜谱列表的四个分类，按卡片上的菜品图案认菜（每个分类先点开一张核对），从卡片底部读出熟练度，写入账号记录。可以在工作台菜谱页点「同步烹饪台」直接发起。只有分类顶部的收集数和读到的菜数对得上时，没读到的菜才记为未解锁；秘制分类没有收集数，但只列出已学会的菜，看到列表底部且每张都读出菜名时同样处理。
+依次打开菜谱列表的四个分类，按卡片上的菜品图案认菜（每个分类先点开一张核对），从卡片底部读出熟练度，写入账号记录。可以在工作台菜谱页点「同步烹饪台」直接发起。只有某个分类从顶部读到了列表底部，且顶部的收集数和读到的菜数对得上时，没读到的菜才记为未解锁；秘制分类没有收集数，但只列出已学会的菜，看到列表底部且每张都读出菜名时同样处理。列表没到端点却翻不动时，整次扫描失败，不写入。
 
 ### 自动做菜（重构版）
 
@@ -109,7 +109,7 @@
 - 每层只导入本层和下一层，任何层不导入组装入口；旧代码不导入新包，`main.py` 只导入组装入口。L1 适配器的构造模块只有组装入口能导入，也不从 `l1` 包重导出；L1 借用旧版 action 模块的输入函数登记在例外清单里。这些由 `tests/test_next_layers.py` 检查。
 - 一个回调只构造一个 L1 适配器，这个回调里的所有组件共用它。组装时不截图、不发输入、不写记录，由 `tests/test_next_wiring.py` 用假的 L1 检查。
 - 观察有效性由 L1 判定：每次观察带上（宿主的焦点代数，本回调适配器的失效版本）。可能改变画面的输入（包括结果不确定的）、失焦或恢复，以及 L1 看不到的操作（`invalidate`）都让旧观察失效；上层问 `is_current`，不比较原始数字。
-- 输入指令有三种结果：未发送、已发送、不确定（`Command`）。只有「未发送」可以直接重试，其余都先重新观察。拖动这类持续输入还带上松开是否确认、期间是否失焦。
+- 输入指令有三种结果：未发送、已发送、不确定（`Command`）。上层按 `Command.state`（或 `sent`、`uncertain`、`not_sent`）判断，指令没有真值，`tests/test_next_layers.py` 会检查。只有「未发送」可以直接重试或换一种方式，其余都先重新观察：滚动看到画面没动再换一种方式，点击要确认上一下没生效才补。拖动这类持续输入还带上松开是否确认、期间是否失焦。
 - 功能之间不互相调用，联动靠共用的账号记录。
 - 宏一次只做一小步并返回结果（做完、失败及原因），便于定位出错的那一步。宏把自己的前提写成数据（例如烹饪台每轮开始前的 `PREPARE_REQUIRES`：没有高品质确认框、在烹饪界面、「开始烹饪」可用、今日熟练度未满），检查点（`l3/checkpoint.py`）按顺序取证，遇到第一个不成立的就停，用不到的证据不去取；不成立时以明确原因结束，原因对任务意味着什么由发起的流程决定。
 - 停止统一以 `TaskStopped` 传播：停止不产生结果，不当作失败或列表到底，也就不会写入读了一半的结果。L4 只在重新抛出前把已经做完的部分写进日志。`MacroFailed` 只表示业务上的失败。
@@ -122,7 +122,7 @@
 
 ### 账号记录
 
-- 存放在 `config/cuisine/`：每个账号一个文件 `CN/<UID>.json`，和 `config/accounts/` 的账号键一致；还没有账号时用 `default.json`。客户端（`maapetit-account` 的 `cuisine.rs`）和智能体（`cuisine_record.py`）共用同一格式和锁文件。
+- 存放在 `config/cuisine/`：每个账号一个文件 `CN/<UID>.json`，和 `config/accounts/` 的账号键一致；还没有账号时用 `default.json`。客户端（`maapetit-account` 的 `cuisine.rs`）和智能体（`cuisine_record.py`）共用同一格式和锁文件 `store.lock`。智能体在 Windows 上只锁这个文件的第一个字节，不往里写内容；客户端占用超过约 10 秒时，智能体这次不写入并报错。
 - 内容：烹饪等级、菜谱状态（未解锁、已解锁）和熟练度、库存（材料编号和各星级数量）、万象收藏同步来的已收集食材、图鉴收集的菜（`collected_recipes`，旧记录没有这个字段时读作未记录）。每条带记录时间和来源（扫描或手动修改）。
 - 修改方式：库存和已收集食材可以整份替换；库存另有按单种食材的修改（`inventory_items`），图鉴收集的菜按单道菜勾选（`collected_recipes`），菜谱状态按单道菜修改。
 - 库存扫描另记三项，只在有内容时写出：`unresolved` 是看到了但没读全的格子（品质、星级、数量，认出了食材时带材料编号，漏检的位置品质为空）；`coverage` 为 `partial` 表示这次没覆盖整个列表；这时 `carried` 是这次没看到的星级沿用的旧数量（形状同 `items`），`carried_at` 是其中最早的读取时间。没有这几项的记录就是覆盖完整、全部读到，和加这几项之前的记录含义相同。
@@ -157,6 +157,6 @@
 
 - [#822](https://github.com/architect9331/MaaPetit/pull/822)（已合并）：改善菜谱扫描和食材识别，库存扫描复用其中的识别代码。
 - [#812](https://github.com/architect9331/MaaPetit/pull/812)（已合并）：识别已掌握但缺料的灰暗卡片，菜谱扫描一并识别。
-- [#909](https://github.com/architect9331/MaaPetit/issues/909)、[#910](https://github.com/architect9331/MaaPetit/pull/910)、[#911](https://github.com/architect9331/MaaPetit/issues/911)、[#912](https://github.com/architect9331/MaaPetit/pull/912)、[#352](https://github.com/architect9331/MaaPetit/pull/352)、[#687](https://github.com/architect9331/MaaPetit/issues/687)：计轮、背包满停机、自定义次数、按清单做菜、跳过过场的需求已在重构版里实现；稳定版「自动做菜」没有改。
+- [#909](https://github.com/architect9331/MaaPetit/issues/909)、[#910](https://github.com/architect9331/MaaPetit/pull/910)、[#911](https://github.com/architect9331/MaaPetit/issues/911)、[#912](https://github.com/architect9331/MaaPetit/pull/912)、[#352](https://github.com/architect9331/MaaPetit/pull/352)、[#687](https://github.com/architect9331/MaaPetit/issues/687)：计轮、背包满停机和自定义轮数已经在稳定版「自动做菜」里实现（#910、#912），重构版的计轮和停机与稳定版相同，按份数而不是轮数计数；按清单做菜（#352）和认不出跳过按钮时补按一次 Esc（#687）只在重构版里。
 - [#817](https://github.com/architect9331/MaaPetit/pull/817)（已关闭，未合并）：曾打算移除自动解锁和批量自由烹饪，并删除 `cuisine_slot_items.json`、`cuisine_unlocks.json`、食材图标集和 `recipe_vision.py`、`recipe_inventory.py`。#822 合并后作者关闭了它。重构版的库存扫描、指定食材和菜谱扫描都用到这些数据和模块，以后再有类似的删除，需要先把它们迁到游戏目录或新代码里。
 - [#717](https://github.com/architect9331/MaaPetit/pull/717)：万象收藏的读取；库存扫描会参考它同步来的已收集食材。
