@@ -89,13 +89,13 @@ export function cookingOptionSummary(input: Pick<InputItem, 'input_type'>, value
   const kind = cookingOptionKind(input);
   if (kind === 'plan') {
     const plan = readPlanOption(value);
-    if (!plan) return t('optionEditor.inputFormatError');
+    if (!plan) return t('taskRuntime.inputFormatError');
     const count = new Set(plan.map((entry) => entry.recipe)).size;
     return count ? t('cookingPlanOption.summaryDishes', { count }) : t('cookingPlanOption.summaryEmpty');
   }
   if (kind === 'reserve') {
     const reserve = readReserveOption(value);
-    if (!reserve) return t('optionEditor.inputFormatError');
+    if (!reserve) return t('taskRuntime.inputFormatError');
     const count = Object.values(reserve).filter((keep) => keep > 0).length;
     return count ? t('cookingPlanOption.summaryReserve', { count }) : null;
   }

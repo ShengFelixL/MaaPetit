@@ -4,14 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
 import type { CuisineRecord } from '@/services/cuisineRecordService';
 import {
+  estimateServings,
   planOptionValue,
+  plannable,
   sanitizePlan,
   slotCandidates,
   type AutoCookPlanEntry,
 } from '@/utils/cookingAutoCookPlan';
-import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
+import { CUISINE_RECIPES, getSlotLabel } from '@/utils/cuisineRecipes';
 import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
-import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
+import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -21,6 +23,11 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+// Counts the estimates, to see that a render with the same dishes and ranges reuses them.
+vi.mock('@/utils/cookingAutoCookPlan', async (actual) => {
+  const plan = await actual<typeof import('@/utils/cookingAutoCookPlan')>();
+  return { ...plan, estimateServings: vi.fn(plan.estimateServings) };
+});
 // Each option of a dropdown is a button, so a choice is one click.
 vi.mock('@/components/ui/SelectDropdown', () => ({
   SelectDropdown: (props: SelectDropdownProps) =>
@@ -94,6 +101,13 @@ const find = (attribute: string, value?: string) => {
 const click = (element: WorkbenchElement) => React.act(async () => element.click());
 const type = (element: WorkbenchElement, value: string) => React.act(async () => element.input(value));
 const html = () => dom.document.body.textContent;
+const mouseDown = (element: WorkbenchElement) => React.act(async () => {
+  const event = new WorkbenchEvent('mousedown');
+  element.dispatchEvent(event);
+  return event;
+});
+const results = () => dom.document.body.elements().filter((element) => element.getAttribute('data-autocook-result') !== null);
+const fourSlots = CUISINE_RECIPES.find((recipe) => plannable(recipe) && recipe.ingredients.length > 3)!;
 const shape = (list: AutoCookPlanEntry[]) => list.map(({ recipe, portions, materials, target }) => [recipe, portions, materials[0] ?? null, target]);
 
 describe('the plan list as a controlled component', () => {
@@ -127,6 +141,57 @@ describe('the plan list as a controlled component', () => {
     await click(find('data-autocook-result', '菌菇汤'));
     await click(find('data-autocook-result', '乡蔬小麦面'));
     expect(onChange.mock.calls.map(([next]) => shape(next).at(-1))).toEqual([['菌菇汤', 0, null, 'unlock'], ['乡蔬小麦面', 5, null, 'cook']]);
+  });
+
+  it('closes the dish list on a click outside it, also after adding from it', async () => {
+    const onChange = vi.fn();
+    await render(React.createElement('div', null,
+      React.createElement(AutoCookAddRecipe, { entries: entries.slice(0, 1), statusById, onChange }),
+      React.createElement('p', { 'data-outside': '' }, 'outside')));
+    await click(find('data-autocook-browse'));
+    const result = find('data-autocook-result', '乡蔬小麦面');
+    // The buttons keep the focus on the search box, so the list never loses track of it.
+    expect((await mouseDown(result)).defaultPrevented).toBe(true);
+    await click(result);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(results().length).toBeGreaterThan(0); // open for the next dish
+    await mouseDown(find('data-autocook-browse'));
+    expect(results().length).toBeGreaterThan(0);
+    await mouseDown(find('data-outside'));
+    expect(results()).toEqual([]);
+  });
+
+  it('never marks a four-slot dish to unlock first: free cooking cannot take it', async () => {
+    expect(fourSlots).toBeDefined();
+    const locked = new Map([...statusById, [fourSlots.id, info('locked')]]);
+    const onChange = vi.fn();
+    await render(React.createElement(AutoCookAddRecipe, { entries: [], statusById: locked, onChange }));
+    await click(find('data-autocook-browse'));
+    expect(find('data-autocook-result', fourSlots.id).textContent).not.toContain('cookingWorkbench.autoCookUnlock');
+    await click(find('data-autocook-result', fourSlots.id));
+    expect(shape(onChange.mock.calls[0][0])).toEqual([[fourSlots.id, 5, null, 'cook']]);
+    const planned = sanitizePlan({ entries: [{ recipe: fourSlots.id, portions: 5 }, { recipe: '菌菇汤', portions: 0, target: 'unlock' }] }).entries;
+    await render(React.createElement(AutoCookPlanList, {
+      entries: planned, statusById: locked, inventory: null, limits: {}, onChange, emptyText: 'empty',
+    }));
+    const unlockSwitches = () => dom.document.body.elements().filter((element) => element.getAttribute('data-autocook-unlock') !== null);
+    expect(unlockSwitches().length).toBe(1); // only 菌菇汤's
+    // One marked by an older plan can still be switched off.
+    await render(React.createElement(AutoCookPlanList, {
+      entries: [{ ...planned[0], target: 'unlock' }], statusById: locked, inventory: null, limits: {}, onChange, emptyText: 'empty',
+    }));
+    expect(find('data-autocook-unlock', 'on')).toBeDefined();
+  });
+
+  it('names the slots in the interface language', async () => {
+    await render(React.createElement(AutoCookPlanList, {
+      entries: entries.slice(0, 1), statusById, inventory: null, limits: {}, onChange: vi.fn(), emptyText: 'empty',
+    }));
+    const label = getSlotLabel(soup.ingredients[0]);
+    expect(label).not.toBe(soup.ingredients[0].label); // the tests run in English
+    expect(find('data-autocook-slot', '0').textContent.startsWith(label)).toBe(true);
+    expect(find('data-autocook-slot', '0').textContent).not.toContain(soup.ingredients[0].label);
+    expect(find('data-select', `cookingWorkbench.autoCookMaterial(slot=${label})`)).toBeDefined();
   });
 
   it('edits the reserve by picking an ingredient and entering a number', async () => {
@@ -166,6 +231,20 @@ describe('the task option editor', () => {
       params: { max_stars: 2, reserve: JSON.stringify({ [fish]: 8 }) },
     })));
     expect(html()).toContain('cookingWorkbench.autoCookStock(count=2)');
+  });
+
+  it('estimates again only when the dishes, the ranges or the record change', async () => {
+    records.state.view = { record: record({ [fish]: [4, 0, 6], [otherFish]: [20, 0, 0] }) };
+    const estimates = vi.mocked(estimateServings);
+    estimates.mockClear();
+    const value = planOptionValue(entries.slice(0, 1));
+    const params = () => ({ max_stars: 2, reserve: JSON.stringify({ [fish]: 8 }) });
+    await render(React.createElement(CookingPlanOptionEditor, props(value, { params: params() })));
+    await render(React.createElement(CookingPlanOptionEditor, props(value, { params: params() })));
+    expect(estimates).toHaveBeenCalledTimes(1);
+    await render(React.createElement(CookingPlanOptionEditor, props(value, { params: { ...params(), max_stars: 3 } })));
+    expect(estimates).toHaveBeenCalledTimes(2);
+    expect(html()).toContain('cookingWorkbench.autoCookStock(count=2)'); // the reserve leaves 2 of the chosen fish
   });
 
   it('offers to clear a value it cannot read', async () => {

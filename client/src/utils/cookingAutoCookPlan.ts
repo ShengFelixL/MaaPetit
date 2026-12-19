@@ -216,9 +216,15 @@ export function autoCookParams(plan: AutoCookPlan): Record<string, unknown> {
 }
 
 /**
- * 按库存记录估算最多能做几份：每份给每个槽位各取一个候选食材，能凑齐就扣掉再凑下一份。
+ * 按库存记录估算最多能做几份：每份给每个槽位各取一个候选食材。
  * 只算品质和星级范围内、这次读到的、扣掉保留数量后的库存（见 usableStock）；指定了食材的槽位只用那一种。
  * 没有库存记录或没有槽位资料时返回 null。
+ *
+ * 做 k 份就是每格要 k 个、每种食材最多给出它的库存，这是一个小规模的流量问题。按 Hall 定理，
+ * 做得出 k 份当且仅当任取几格，它们能用的食材库存合计都不少于 k × 格数，所以最多能做的份数是
+ * 每组槽位「能用的食材库存合计 ÷ 格数」向下取整的最小值。槽位最多 4 格，只有 15 组，
+ * 结果是精确的（不会像逐份贪心那样低估几格共用的食材），也不随库存和候选数指数增长。
+ * 先去掉库存为 0 的候选，有一格没有可用的食材时直接返回 0。
  */
 export function estimateServings(
   recipe: CuisineRecipe,
@@ -230,38 +236,51 @@ export function estimateServings(
   if (!inventory) return null;
   const detail = cookingDetails[recipe.name]?.slotItems;
   if (!detail?.length) return null;
+  const stock = new Map<string, number>();
+  const usable = (id: string) => {
+    let count = stock.get(id);
+    if (count === undefined) {
+      count = usableStock(inventory, id, limits);
+      stock.set(id, count);
+    }
+    return count;
+  };
   const slots = detail.map((candidates, index) => {
     const chosen = materials[index];
-    return chosen ? [chosen] : candidates;
+    return [...new Set(chosen ? [chosen] : candidates)].filter((id) => usable(id) > 0);
   });
-  const stock = new Map<string, number>();
-  for (const id of Object.keys(inventory.items)) {
-    const total = usableStock(inventory, id, limits);
-    if (total > 0) stock.set(id, total);
+  if (slots.some((slot) => slot.length === 0)) return 0;
+  let servings = cap;
+  for (let group = 1; group < 1 << slots.length; group += 1) {
+    const ids = new Set<string>();
+    let size = 0;
+    slots.forEach((slot, index) => {
+      if (!(group & (1 << index))) return;
+      size += 1;
+      for (const id of slot) ids.add(id);
+    });
+    let total = 0;
+    for (const id of ids) total += usable(id);
+    servings = Math.min(servings, Math.floor(total / size));
   }
-  const take = (index: number): boolean => {
-    if (index === slots.length) return true;
-    // 先用存量多的食材，少的留给只能用它的槽位
-    const candidates = [...new Set(slots[index])].sort((a, b) => (stock.get(b) ?? 0) - (stock.get(a) ?? 0));
-    for (const id of candidates) {
-      const left = stock.get(id) ?? 0;
-      if (left <= 0) continue;
-      stock.set(id, left - 1);
-      if (take(index + 1)) return true;
-      stock.set(id, left);
-    }
-    return false;
-  };
-  let servings = 0;
-  while (servings < cap && take(0)) servings += 1;
   return servings;
+}
+
+/** 自由烹饪的托盘最多放几份食材；格数更多的菜智能体不会去解锁（要在菜谱列表里点「探索菜肴」手动解锁） */
+export const FREE_COOK_SLOT_LIMIT = 3;
+
+/** 智能体能不能用自由烹饪解锁这道菜：最多 3 格 */
+export function unlockable(recipe: CuisineRecipe): boolean {
+  return recipe.ingredients.length <= FREE_COOK_SLOT_LIMIT;
 }
 
 /**
  * 加进方案时默认先解锁的菜：记录为未解锁，或记录为待掌握（还没做过，游戏里显示「探索菜肴」）。
- * 待确认的菜照常做；做不了时智能体会跳过并说明。
+ * 待确认的菜照常做；做不了时智能体会跳过并说明。给了 recipe 时，自由烹饪放不下的四格菜不算
+ * （智能体会跳过它的解锁，默认标上只会白跑一趟）。
  */
-export function needsUnlock(info: RecipeStatusInfo | undefined): boolean {
+export function needsUnlock(info: RecipeStatusInfo | undefined, recipe?: CuisineRecipe): boolean {
+  if (recipe && !unlockable(recipe)) return false;
   return info?.status === 'locked' || (info?.status === 'unlocked' && info.proficiency === 0);
 }
 

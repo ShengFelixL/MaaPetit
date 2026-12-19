@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
-import { cookingItems } from '@/utils/handbookCooking';
+import { cookingDetails, cookingItems } from '@/utils/handbookCooking';
 import {
   AUTO_COOK_MAX_DISHES,
   AUTO_COOK_PLAN_KEY,
@@ -166,6 +166,78 @@ describe('servings from the inventory', () => {
     const items = stock({ [fancy]: [0, 0, 4] });
     expect(estimateServings(soup, items, { maxQuality: 'blue' })).toBe(0);
     expect(estimateServings(soup, items, { maxQuality: 'gold' })).toBe(2);
+  });
+
+  it('does not undercount an ingredient that several slots can use', () => {
+    // 香米糕: the first slot takes rice or 120027 among others, the second only rice like 120027.
+    // Taking 120027 for the first slot first (it has the most) would leave the second short after 2.
+    const cake = recipe('香米糕');
+    expect(estimateServings(cake, stock({ 120027: [4], 120097: [2], 2000052: [4] }))).toBe(3);
+  });
+
+  it('gives 0 at once when a slot has nothing in range, however wide the other slots are', () => {
+    const banquet = CUISINE_RECIPES.find((entry) => {
+      const slots = cookingDetails[entry.name]?.slotItems ?? [];
+      return slots.length === 4 && slots[3].every((id) => (cookingItems[id]?.quality ?? 0) >= 3)
+        && slots.slice(0, 3).reduce((product, slot) => product * new Set(slot).size, 1) > 5000;
+    })!;
+    expect(banquet).toBeDefined();
+    const everything = stock(Object.fromEntries(
+      (cookingDetails[banquet.name]?.slotItems ?? []).flat().map((id) => [id, [40]])));
+    expect(estimateServings(banquet, everything, { maxQuality: 'blue' })).toBe(0);
+    expect(estimateServings(banquet, everything, { maxQuality: 'gold' })).toBeGreaterThan(0);
+  });
+
+  it('matches a max flow of the stock into the slots', () => {
+    // An independent check: the most servings k for which every slot can draw k units.
+    const maxFlow = (slots: string[][], units: Map<string, number>, k: number) => {
+      const ids = [...new Set(slots.flat())];
+      const nodes = 2 + slots.length + ids.length;
+      const sink = nodes - 1;
+      const capacity = Array.from({ length: nodes }, () => new Array<number>(nodes).fill(0));
+      slots.forEach((slot, index) => {
+        capacity[0][1 + index] = k;
+        for (const id of slot) capacity[1 + index][1 + slots.length + ids.indexOf(id)] = k;
+      });
+      ids.forEach((id, index) => { capacity[1 + slots.length + index][sink] = units.get(id) ?? 0; });
+      let flow = 0;
+      for (;;) {
+        const parent = new Array<number>(nodes).fill(-1);
+        parent[0] = 0;
+        const queue = [0];
+        while (queue.length && parent[sink] < 0) {
+          const node = queue.shift()!;
+          for (let next = 0; next < nodes; next += 1) {
+            if (parent[next] < 0 && capacity[node][next] > 0) { parent[next] = node; queue.push(next); }
+          }
+        }
+        if (parent[sink] < 0) return flow;
+        let push = Infinity;
+        for (let node = sink; node !== 0; node = parent[node]) push = Math.min(push, capacity[parent[node]][node]);
+        for (let node = sink; node !== 0; node = parent[node]) {
+          capacity[parent[node]][node] -= push;
+          capacity[node][parent[node]] += push;
+        }
+        flow += push;
+      }
+    };
+    let seed = 11;
+    const random = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    const dishes = CUISINE_RECIPES.filter((entry) => {
+      const slots = cookingDetails[entry.name]?.slotItems ?? [];
+      return slots.length >= 2 && new Set(slots.flat()).size <= 16;
+    }).slice(0, 25);
+    expect(dishes.length).toBeGreaterThan(10);
+    for (const dish of dishes) {
+      const slots = (cookingDetails[dish.name]?.slotItems ?? []).map((slot) => [...new Set(slot)]);
+      for (let trial = 0; trial < 8; trial += 1) {
+        const items = Object.fromEntries([...new Set(slots.flat())].map((id) => [id, [random(6)]]));
+        const units = new Map(Object.entries(items).map(([id, [count]]) => [id, count]));
+        let best = 0;
+        while (maxFlow(slots, units, best + 1) === (best + 1) * slots.length) best += 1;
+        expect(estimateServings(dish, stock(items)), `${dish.name} ${JSON.stringify(items)}`).toBe(best);
+      }
+    }
   });
 
   it('uses only the chosen ingredient in a slot that has one', () => {
