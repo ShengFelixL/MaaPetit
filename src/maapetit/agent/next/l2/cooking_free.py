@@ -13,6 +13,9 @@ Free cooking has no slot list: each click on a stack in the left list puts one u
 tray on the right, which fills from the top and gives every unit its own ``−``. The left list is
 the inventory list, so stacks are read with ``IngredientPicker.cells`` (which also names a stack
 under its ``N −`` badge) and tray icons with ``IngredientPicker.slot_icon``.
+
+``Sent`` is re-exported so that L3 can tell what became of a command (``Command.state``)
+without importing L1.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from maapetit.agent.action.recipe_hint import recipe_key
 from maapetit.agent.cooking_vision import CookStartButton, HighQualityWarningHit
 from maapetit.agent.game_view import panel_x
 from maapetit.agent.img_types import Frame
-from maapetit.agent.next.l1 import BasicOps, Command, Observation
+from maapetit.agent.next.l1 import BasicOps, Command, Observation, Sent
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.recipe_vision import minus_centers
 
@@ -337,12 +340,15 @@ class FreeCookingVision:
             else:
                 state = "厨具栏高亮不唯一" if not current else "厨具栏没有收起"
                 continue
-            if not self._ops.click(*point):  # raises TaskStopped once stopped
+            # Raises TaskStopped once stopped. Uncertain counts as sent: the next look shows what
+            # happened, and clicking the toggle again could open and close the strip.
+            if self._ops.click(*point).state is Sent.NOT_SENT:
                 return False
         self._ops.log(f"切换到{APPLIANCES[tool]}失败：{state}，实际选择 {selections} 次。")
         return False
 
 
 __all__ = [
-    "APPLIANCES", "DetectionFailed", "FreeCookingVision", "ResultPage", "TraySlot", "remove_point", "tool_menu",
+    "APPLIANCES", "DetectionFailed", "FreeCookingVision", "ResultPage", "Sent", "TraySlot", "remove_point",
+    "tool_menu",
 ]

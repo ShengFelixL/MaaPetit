@@ -1,9 +1,10 @@
 """自动做菜（重构版）: cook the selected dish, or a plan of dishes, at the stove.
 
 Without a plan this is the stable 自动做菜 (#837) on the new layers: the same quality cap,
-batch maximising, high-quality modal handling and stop reasons, with the upstream fixes
-folded in (see ``l3.cooking_stove``): a round counts when the menu is back (#910), a
-custom round count is accepted (#912), and a missed skip badge gets one Esc (#687).
+batch maximising, high-quality modal handling, stop reasons and, as there since #910, a round
+counted when the menu is back. A missed skip badge gets one Esc (#687, see ``l3.cooking_stove``).
+Counts are portions, not rounds: where the stable task takes a custom round count (#912), a
+plan entry here takes 1 to 999 portions.
 
 Targets are portions (份): each round is set to at most 5 on the batch bar and the last
 round to what is left, so 12 portions cook as 5 + 5 + 2.
@@ -20,7 +21,9 @@ as JSON text of the same list and mapping the tab sends, so both go through the 
 Plain text is still read (``菜名*份数（食材，食材）``: a name in the brackets goes to the first
 slot from the top not chosen yet that accepts it, ``2:食材`` puts it in the second slot, and
 ``自动`` leaves the next slot to the game), though the options no longer write it. What cannot
-be read is left out and logged one by one.
+be read is left out and logged one by one. A list that is given but has no dish to cook cooks
+nothing: only an empty list (none, blank, ``[]``) means the selected dish. A reserve that cannot
+be read, in whole or (as text) in part, ends the task before anything is cooked.
 
 A plan entry can ask to unlock (解锁) the dish first: one cook in free cooking makes a dish the
 game has not learned yet known to it (``cooking_unlock``), then the entry's portions are cooked
@@ -77,6 +80,15 @@ STOP_TEXT = {
     "cook_start_no_response": "点击开始烹饪后没有进入烹饪",
     "round_timeout": "等待结算超时",
     "missing_templates": "缺少识别模板",
+    "quantity_not_set": "数量没能调到要做的份数",
+    "ingredient_choice_failed": "指定食材没有完成",
+    "blue_slot": "槽位里有蓝色食材，超出品质范围",
+    "purple_slot": "槽位里有紫色食材，超出品质范围",
+    "gold_slot": "槽位里有金色食材，超出品质范围",
+    "no_slots": "没有识别到食材槽位",
+    "unknown_slot": "食材槽位的品质没能确认",
+    "hq_warning_modal": "出现高品质食材确认框，已取消",
+    "hq_confirm_no_response": "确认高品质食材后没有开始烹饪",
 }
 
 
@@ -280,6 +292,12 @@ def _plan_items(text: str) -> list[tuple[str, str | None, bool]]:
 
 
 _UNREADABLE = object()
+
+
+def _empty_plan(raw: Any) -> bool:
+    """No list at all (``None``, blank text, ``[]``): the selected dish is cooked instead. A list
+    whose entries cannot be cooked is not empty."""
+    return raw is None or (isinstance(raw, str) and not raw.strip()) or (isinstance(raw, list) and not raw)
 
 
 def _option_json(raw: Any) -> Any:
@@ -563,7 +581,18 @@ def auto_cook_task(catalog: RecipeCatalogMacros, stove: StoveMacros, params: Map
     free-cooking screen, used by entries to unlock first."""
     settings = settings_from(params)
     recipes = Recipes.load()
-    keep, notes = parse_reserve(params.get("reserve"), recipes)
+    raw_reserve = _option_json(params.get("reserve"))
+    if raw_reserve is _UNREADABLE or not (raw_reserve is None or isinstance(raw_reserve, (str, Mapping))):
+        # The reserve keeps ingredients from being used up: never cook without it.
+        stove.log("保留数量的内容读不出来，没有做菜。请在任务选项里清空保留数量后重新添加。")
+        return False
+    keep, notes = parse_reserve(raw_reserve, recipes)
+    if isinstance(raw_reserve, str) and notes:
+        # Plain text the reserve could not read may be an ingredient meant to be kept.
+        for note in notes[:20]:
+            stove.log(note)
+        stove.log("保留数量里有读不出的内容，为免用掉要保留的食材，没有做菜。")
+        return False
     raw_plan = _option_json(params.get("plan"))
     if raw_plan is _UNREADABLE or isinstance(raw_plan, Mapping):
         # A list was asked for but cannot be read: do not fall back to the selected dish.
@@ -574,6 +603,10 @@ def auto_cook_task(catalog: RecipeCatalogMacros, stove: StoveMacros, params: Map
         stove.log("菜谱清单里这些名字不是菜谱，已忽略：" + "、".join(unknown[:10]))
     for note in notes[:20]:
         stove.log(note)
+    if not plan and not _empty_plan(raw_plan):
+        # A list was given and none of it can be cooked: never cook the selected dish instead.
+        stove.log("菜谱清单里没有能做的菜，没有做菜。请检查清单里的菜名。")
+        return False
     log_reserve(stove.log, keep, plan)
     from maapetit.agent.telemetry import record_task_metrics
 
