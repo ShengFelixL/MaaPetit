@@ -359,6 +359,33 @@ def apply_recipe_scan(key: str, unlocked: Mapping[str, int | None], locked: Iter
     return record
 
 
+def mark_unlocked(key: str, names: Iterable[str], *, root: Path | None = None) -> dict[str, Any]:
+    """Record recipes the game was just seen to have learned (a first cook, or 开始烹饪 on the
+    selected card). A recorded tier of 入门 or above is kept; 待掌握 (never cooked) no longer
+    holds, so it becomes unknown. Everything else in the record stays untouched."""
+    names = list(dict.fromkeys(names))
+    if any(not _valid_recipe_id(name) for name in names):
+        raise CuisineRecordError("菜谱编号无效。")
+    with _store_lock(root):
+        record = read_record(key, root)
+        recipes = record.get("recipes")
+        if not isinstance(recipes, dict):
+            raise CuisineRecordError("料理记录格式无效。")
+        stamp = _now()
+        for name in names:
+            old = recipes.get(name)
+            tier = old.get("proficiency") if isinstance(old, dict) and old.get("state") == "unlocked" else None
+            tier = tier if tier in PROFICIENCY_LEVELS and tier != 0 else None
+            recipes[name] = {"state": "unlocked", "proficiency": tier, "source": "scan", "updated_at": stamp}
+        if len(recipes) > MAX_RECIPES:
+            raise CuisineRecordError("料理记录条目过多。")
+        record["updated_at"] = stamp
+        path = record_path(key, root)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_json(path, record)
+    return record
+
+
 class MaterialIndex:
     """Ingredient name and background rank to material id, from the game catalog's materials."""
 

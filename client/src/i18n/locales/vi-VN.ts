@@ -1313,6 +1313,15 @@ export default {
     empty: 'Không có bước nào. Nhấn Thêm bước để thêm một bước.',
     clear: 'Xóa tuyến đường không hợp lệ',
   },
+  cookingPlanOption: {
+    summaryDishes: '{{count}} món',
+    summaryEmpty: 'Danh sách trống',
+    summaryReserve: 'Giữ lại {{count}} loại',
+    planEmpty: 'Chưa có món nào. Mở danh sách ở trên để thêm món, rồi đặt số phần cần nấu. Khi danh sách trống, nhiệm vụ nấu món đang được chọn trên màn hình nấu ăn.',
+    planHint: 'Đặt số phần là 0 để nấu đến khi hết nguyên liệu. Ô không chọn nguyên liệu sẽ do trò chơi tự đặt. Nếu có bản ghi kho của tài khoản hiện tại, số phần được ước tính theo bản ghi.',
+    reserveEmpty: 'Hãy thêm món vào danh sách công thức trước, rồi chọn nguyên liệu cần giữ lại trong số nguyên liệu các món đó dùng.',
+    clear: 'Xóa và thêm lại',
+  },
   optionEditor: {
     flickResetShort: 'Đặt lại',
     resetAdaptiveFlick: 'Đặt lại quăng vẩy 2.0',

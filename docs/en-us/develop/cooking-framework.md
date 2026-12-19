@@ -3,7 +3,7 @@
 This page describes the structure the cooking features (the agent tasks and the Cooking Recipe Workbench) share: a per-account cooking record, the workbench, and scanning and cooking built on the Agent layered framework (`maapetit.agent.next`). Discussion is in [#842](https://github.com/architect9331/MaaPetit/issues/842), which grew out of [#606](https://github.com/architect9331/MaaPetit/issues/606).
 
 > [!NOTE]
-> Stages 1 to 4 are implemented; see "Implementation Status" below. The rest is still a plan, and this page is updated as it lands. The new agent tasks are in the "Experimental Tasks" group with "(Refactored)" in their names; the existing "Auto-Cooking" and "Recipe discovery and hints" tasks are unchanged.
+> Most of stages 1 to 5 are implemented; see "Implementation Status" below. The rest is still a plan, and this page is updated as it lands. The new agent tasks are in the "Experimental Tasks" group with "(Refactored)" in their names; the existing "Auto-Cooking" and "Recipe discovery and hints" tasks are unchanged.
 
 ## Motivation
 
@@ -23,11 +23,11 @@ This page describes the structure the cooking features (the agent tasks and the 
 
 | Stage | Content | Status |
 | --- | --- | --- |
-| 1 | Game catalog: consistency tests and the read-only `cuisine_catalog.py` | Implemented; the two refactored scan tasks read recipes and materials from it |
+| 1 | Game catalog: consistency tests and the read-only `cuisine_catalog.py` | Implemented; the three refactored tasks read recipes, slot candidates, and materials from it |
 | 2 | Account record | Implemented |
 | 3 | Recipe states in the workbench, with "Collection" and the Pantry Matcher merged in | Implemented; the inventory can be edited by hand, and the "Collection" checkmarks live in the account record |
 | 4 | Scanning the inventory, recipe states, and proficiency | Implemented: "Scan Cooking Inventory (Refactored)" and "Scan Cooking Recipes (Refactored)" |
-| 5 | Auto-Cooking (Refactored) | Planned |
+| 5 | Auto-Cooking (Refactored) | Implemented: cooking by portions, choosing the ingredient per slot, star tiers, and a reserve per ingredient; the options in the task flow and the workbench Auto-Cook tab offer the same settings |
 
 ## Features
 
@@ -131,7 +131,7 @@ Constraints:
 
 ### Game Catalog
 
-The read-only module `cuisine_catalog.py` links materials, recipes, slot candidates, and unlock conditions by ID. It does not depend on any task, so it is a domain library and imports no agent module. New cooking code reads from it, and the two refactored scan tasks already do; the existing data files and the readers in the old code stay as they are.
+The read-only module `cuisine_catalog.py` links materials, recipes, slot candidates, and unlock conditions by ID. It does not depend on any task, so it is a domain library and imports no agent module. New cooking code reads from it, and the three refactored tasks already do; the existing data files and the readers in the old code stay as they are.
 
 - **Slot candidates**: the existing lists are kept instead of being derived from tags. Candidates derived from tags differ from the existing lists in 291 of 405 slots (for example the King fruits and seasonal materials), so deriving them would change current behavior.
 - **Consistency tests**: `tests/test_cuisine_catalog.py` checks slot candidates and unlock levels dish by dish against the client handbook. Every candidate name must map to exactly one material in the material table; a repeated material name (such as 竹子, Bamboo) in a candidate list makes the catalog fail to load. Known gaps are listed separately; today the only one is 杏鲍菇 (King Oyster Mushroom).
