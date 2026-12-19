@@ -1,8 +1,10 @@
 import { Fragment, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { Check, PackageOpen, Pencil, Search, X } from 'lucide-react';
+import { Check, PackageOpen, Pencil } from 'lucide-react';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
+import { SearchInput } from './ui/SearchInput';
+import { Segmented } from './ui/Segmented';
 import { AddStockItem, StockItemEditor } from './CookingInventoryEdit';
 import type { CuisineInventory, UnresolvedStack } from '@/services/cuisineRecordService';
 import { isPartial, stockLevels, unresolvedStacks, type StockLevels } from '@/utils/cuisineInventory';
@@ -77,18 +79,18 @@ function LevelCount({ count, carried, unknown, carriedAt }: { count: number; car
     return (
       <span>
         ×{count}
-        {unknown && <span className="text-warning" title={t('cookingWorkbench.inventoryUnknownCount')}>+?</span>}
+        {unknown && <span className="text-warning" data-mp-tooltip={t('cookingWorkbench.inventoryUnknownCount')}>+?</span>}
       </span>
     );
   }
   if (unknown) {
-    return <span className="text-warning" title={t('cookingWorkbench.inventoryUnknownCount')} data-stock-level="unknown">×?</span>;
+    return <span className="text-warning" data-mp-tooltip={t('cookingWorkbench.inventoryUnknownCount')} data-stock-level="unknown">×?</span>;
   }
   if (carried > 0) {
     return (
       <span
         className="italic underline decoration-dotted underline-offset-2"
-        title={t('cookingWorkbench.inventoryCarried', { time: carriedAt })}
+        data-mp-tooltip={t('cookingWorkbench.inventoryCarried', { time: carriedAt })}
         data-stock-level="carried"
       >
         ×{carried}
@@ -111,7 +113,7 @@ function UnresolvedChip({ group }: { group: UnresolvedGroup }) {
   return (
     <span
       className={clsx(
-        'inline-flex items-center gap-1 rounded-[8px] border px-2 py-1 text-[11px] text-text-secondary tabular-nums',
+        'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-caption text-text-secondary tabular-nums',
         stack.rank === null ? 'border-dashed border-border bg-bg-elevated' : QUALITY_CLASS[stack.rank],
       )}
       data-stock-unresolved={stack.rank ?? 'slot'}
@@ -209,51 +211,39 @@ export function CookingInventoryPanel({ inventory }: { inventory: CuisineInvento
             type="button"
             onClick={() => setEditing((value) => !value)}
             aria-pressed={editing}
-            className={clsx('mp-btn mp-btn-sm shrink-0 whitespace-nowrap', editing && 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)]')}
+            className={clsx('mp-btn mp-btn-sm shrink-0', editing && 'mp-btn-selected')}
             data-cooking-inventory-edit={editing ? 'on' : 'off'}
           >
             {editing ? <Check className="w-3.5 h-3.5 shrink-0 text-accent" /> : <Pencil className="w-3.5 h-3.5 shrink-0 text-accent" />}
             {editing ? t('common.done') : t('cookingWorkbench.inventoryEdit')}
           </button>
         </div>
-        <div className="mp-segmented" role="group" aria-label={t('cookingWorkbench.inventorySort')} data-stock-sort={sort}>
-          {(
-            [
-              { id: 'quality', label: t('cookingWorkbench.inventorySortQuality') },
-              { id: 'count', label: t('cookingWorkbench.inventorySortCount') },
-            ] as const
-          ).map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              onClick={() => setSort(option.id)}
-              aria-pressed={sort === option.id}
-              className={clsx('mp-segmented-item !px-2.5', sort === option.id ? 'is-active text-text-primary' : 'text-text-secondary')}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        <div className="relative flex h-8 w-full items-center gap-2 rounded-[8px] border border-border bg-bg-elevated px-2.5 sm:w-[220px] focus-within:border-accent">
-          <Search className="h-3.5 w-3.5 text-text-muted shrink-0" />
-          <input
-            type="text"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('cookingWorkbench.inventorySearch')}
-            className="w-full min-w-0 bg-transparent text-[13px] text-text-primary placeholder:text-text-secondary focus:outline-none"
+        <div data-stock-sort={sort}>
+          <Segmented
+            semantic="toggle"
+            size="sm"
+            ariaLabel={t('cookingWorkbench.inventorySort')}
+            value={sort}
+            onChange={setSort}
+            options={[
+              { value: 'quality', label: t('cookingWorkbench.inventorySortQuality') },
+              { value: 'count', label: t('cookingWorkbench.inventorySortCount') },
+            ]}
           />
-          {query && (
-            <button type="button" onClick={() => setQuery('')} aria-label={t('cookingWorkbench.clearSearch')}>
-              <X className="h-3.5 w-3.5 text-text-muted" />
-            </button>
-          )}
         </div>
+        <SearchInput
+          className="w-full sm:w-[220px]"
+          type="text"
+          value={query}
+          onChange={setQuery}
+          placeholder={t('cookingWorkbench.inventorySearch')}
+          clear={{ label: t('cookingWorkbench.clearSearch'), onClick: () => setQuery('') }}
+        />
       </div>
       {editing && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-cooking-inventory-editing>
           <AddStockItem inventory={inventory} />
-          <span className="text-[11px] text-text-muted">{t('cookingWorkbench.inventoryEditHint')}</span>
+          <span className="text-caption text-text-muted">{t('cookingWorkbench.inventoryEditHint')}</span>
         </div>
       )}
       {(partial || unresolvedCount > 0) && (
@@ -283,7 +273,7 @@ export function CookingInventoryPanel({ inventory }: { inventory: CuisineInvento
             {group.rows.map((row) => (
               <div
                 key={row.id}
-                className={clsx('flex items-center gap-2 rounded-[8px] border px-2 py-1.5', QUALITY_CLASS[row.quality])}
+                className={clsx('flex items-center gap-2 rounded-md border px-2 py-1.5', QUALITY_CLASS[row.quality])}
                 data-stock-item={row.id}
                 data-quality={row.quality}
                 data-stock-state={row.state}
@@ -296,7 +286,7 @@ export function CookingInventoryPanel({ inventory }: { inventory: CuisineInvento
                   <StockItemEditor id={row.id} name={row.name} counts={row.levels.counts} carried={row.levels.carried} />
                 ) : row.levels.counts.length > 1 ? (
                   // 星级从上到下 3 星、2 星、1 星，竖着排不会撑出卡片
-                  <div className="grid shrink-0 grid-cols-[auto_auto] items-center gap-x-1 text-[11px] leading-[14px] text-text-secondary tabular-nums">
+                  <div className="grid shrink-0 grid-cols-[auto_auto] items-center gap-x-1 text-caption leading-[14px] text-text-secondary tabular-nums">
                     {row.levels.counts
                       .map((count, index) => ({
                         count,
@@ -313,13 +303,13 @@ export function CookingInventoryPanel({ inventory }: { inventory: CuisineInvento
                       ))}
                     {row.levels.unknownStars && (
                       <>
-                        <span className="text-right text-warning" title={t('cookingWorkbench.inventoryUnknownStars')}>★?</span>
-                        <span className="text-warning" title={t('cookingWorkbench.inventoryUnknownStars')}>×?</span>
+                        <span className="text-right text-warning" data-mp-tooltip={t('cookingWorkbench.inventoryUnknownStars')}>★?</span>
+                        <span className="text-warning" data-mp-tooltip={t('cookingWorkbench.inventoryUnknownStars')}>×?</span>
                       </>
                     )}
                   </div>
                 ) : (
-                  <span className="shrink-0 text-[11px] text-text-secondary tabular-nums">
+                  <span className="shrink-0 text-caption text-text-secondary tabular-nums">
                     <LevelCount
                       count={row.total}
                       carried={row.levels.carried[0] ?? 0}
