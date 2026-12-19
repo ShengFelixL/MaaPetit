@@ -3,7 +3,7 @@
 This page describes the structure the cooking features (the agent tasks and the Cooking Recipe Workbench) share: a per-account cooking record, the workbench, and scanning and cooking built on the Agent layered framework (`maapetit.agent.next`). Discussion is in [#842](https://github.com/architect9331/MaaPetit/issues/842), which grew out of [#606](https://github.com/architect9331/MaaPetit/issues/606).
 
 > [!NOTE]
-> Stages 1 to 3 are implemented; see "Implementation Status" below. The rest is still a plan, and this page is updated as it lands. The new agent tasks will be in the "Experimental Tasks" group with "(Refactored)" in their names; the existing "Auto-Cooking" and "Recipe discovery and hints" tasks stay unchanged.
+> Stages 1 to 4 are implemented; see "Implementation Status" below. The rest is still a plan, and this page is updated as it lands. The new agent tasks are in the "Experimental Tasks" group with "(Refactored)" in their names; the existing "Auto-Cooking" and "Recipe discovery and hints" tasks are unchanged.
 
 ## Motivation
 
@@ -23,17 +23,17 @@ This page describes the structure the cooking features (the agent tasks and the 
 
 | Stage | Content | Status |
 | --- | --- | --- |
-| 1 | Game catalog: consistency tests and the read-only `cuisine_catalog.py` | Implemented |
-| 2 | Account record | Implemented on the client side (Rust and TS); the agent side comes with stage 4 |
+| 1 | Game catalog: consistency tests and the read-only `cuisine_catalog.py` | Implemented; the two refactored scan tasks read recipes and materials from it |
+| 2 | Account record | Implemented |
 | 3 | Recipe states in the workbench, with "Collection" and the Pantry Matcher merged in | Implemented; the inventory can be edited by hand, and the "Collection" checkmarks live in the account record |
-| 4 | Scanning the inventory, recipe states, and proficiency | Planned |
+| 4 | Scanning the inventory, recipe states, and proficiency | Implemented: "Scan Cooking Inventory (Refactored)" and "Scan Cooking Recipes (Refactored)" |
 | 5 | Auto-Cooking (Refactored) | Planned |
 
 ## Features
 
 ### Scan Cooking Inventory (Refactored)
 
-Reads the type, stars, and count of each ingredient from the All list of Free Cook, page by page, and writes them to the current account's cooking record. It never selects ingredients or cooks. It can be started from **Scan inventory** on the workbench Inventory tab.
+Reads the type, stars, and count of each ingredient from the All list of Free Cook, page by page, and writes them to the current account's cooking record. It never selects ingredients or cooks. It can be started from **Scan inventory** on the workbench Inventory tab. For users, see [Scan Cooking Inventory](../manual/features/cooking.md#scan-cooking-inventory-refactored).
 
 - **Counting by position**: each stack is numbered by its row and column in the whole list. A stack shown on two overlapping pages counts once, and two stacks that look alike (same ingredient, stars, and quality) count twice. When two pages read one stack differently, the larger reading is not taken; the stack is recorded as not fully read.
 - **Joining pages**: after a page down, the scan tries every number of rows the new page may have moved and keeps only the offsets both kinds of evidence allow: stacks whole on both pages agree one by one (background, stars, name), and the distance converted from the thumb's move agrees too. A page is joined only when one offset is left. The thumb's conversion starts from a value measured on recordings and is calibrated against the pages joined so far. With none or several left, the walk ends there and the scan is marked partial instead of guessing.
@@ -131,7 +131,7 @@ Constraints:
 
 ### Game Catalog
 
-The read-only module `cuisine_catalog.py` links materials, recipes, slot candidates, and unlock conditions by ID. It does not depend on any task, so it is a domain library and imports no agent module. New cooking code reads from it; the existing data files and the readers in the old code stay as they are.
+The read-only module `cuisine_catalog.py` links materials, recipes, slot candidates, and unlock conditions by ID. It does not depend on any task, so it is a domain library and imports no agent module. New cooking code reads from it, and the two refactored scan tasks already do; the existing data files and the readers in the old code stay as they are.
 
 - **Slot candidates**: the existing lists are kept instead of being derived from tags. Candidates derived from tags differ from the existing lists in 291 of 405 slots (for example the King fruits and seasonal materials), so deriving them would change current behavior.
 - **Consistency tests**: `tests/test_cuisine_catalog.py` checks slot candidates and unlock levels dish by dish against the client handbook. Every candidate name must map to exactly one material in the material table; a repeated material name (such as 竹子, Bamboo) in a candidate list makes the catalog fail to load. Known gaps are listed separately; today the only one is 杏鲍菇 (King Oyster Mushroom).
