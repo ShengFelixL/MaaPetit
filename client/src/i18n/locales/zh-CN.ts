@@ -3160,7 +3160,6 @@ export default {
     cookingLevel: "烹饪等级",
     cookingLevelPlaceholder: "未填",
     recordError: "料理记录读写失败：{{error}}",
-    progressTitle: "进度",
     progressCollapse: "收起",
     collectionHint: "图鉴进度来自「同步万象收藏」，也可以在菜谱详情里手动标记，按账号保存在料理记录里。",
     inventoryEmptyTitle: "还没有库存记录",

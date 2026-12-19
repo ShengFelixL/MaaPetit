@@ -82,20 +82,29 @@ export function canCookFromInventory(
   const slots = cookingDetails[recipe.name]?.slotItems;
   if (!slots?.length) return null;
   const ids = [...new Set(slots.flat())];
-  const fill = (stock: Map<string, number>, index = 0): boolean => {
-    if (index === slots.length) return true;
-    for (const id of new Set(slots[index])) {
-      const left = stock.get(id) ?? 0;
-      if (left <= 0) continue;
-      stock.set(id, left - 1);
-      const done = fill(stock, index + 1);
-      stock.set(id, left);
-      if (done) return true;
-    }
-    return false;
+  const canFill = (stock: Map<string, number>): boolean => {
+    // 每格只留有货的候选，候选少的格子先填：有一格完全没货时直接判不够，
+    // 不用先把前面几格的组合都试一遍（四格的宴客菜缺最后一格时能省掉上万次回溯）
+    const order = slots
+      .map((slot) => [...new Set(slot)].filter((id) => (stock.get(id) ?? 0) > 0))
+      .sort((a, b) => a.length - b.length);
+    if (order.some((candidates) => candidates.length === 0)) return false;
+    const fill = (index: number): boolean => {
+      if (index === order.length) return true;
+      for (const id of order[index]) {
+        const left = stock.get(id) ?? 0;
+        if (left <= 0) continue;
+        stock.set(id, left - 1);
+        const done = fill(index + 1);
+        stock.set(id, left);
+        if (done) return true;
+      }
+      return false;
+    };
+    return fill(0);
   };
-  if (fill(new Map(ids.map((id) => [id, knownTotal(inventory, id)])))) return true;
-  if (!fill(new Map(ids.map((id) => [id, possibleTotal(inventory, id)])))) return false;
+  if (canFill(new Map(ids.map((id) => [id, knownTotal(inventory, id)])))) return true;
+  if (!canFill(new Map(ids.map((id) => [id, possibleTotal(inventory, id)])))) return false;
   return null;
 }
 

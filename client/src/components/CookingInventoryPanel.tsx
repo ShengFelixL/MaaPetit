@@ -9,6 +9,7 @@ import { isPartial, stockLevels, unresolvedStacks, type StockLevels } from '@/ut
 import { getMaterialById, type MaterialCategory, type MaterialQuality } from '@/utils/materialPrices';
 import { cookingItems } from '@/utils/handbookCooking';
 import { localizedItemName } from '@/utils/handbook';
+import { matchesPinyinQuery } from '@/utils/pinyinSearch';
 
 const CATEGORY_ORDER: (MaterialCategory | 'other')[] = [
   'aquatic', 'coastal', 'terrestrial', 'crop', 'flower', 'forage', 'env_plant', 'material', 'other',
@@ -16,6 +17,8 @@ const CATEGORY_ORDER: (MaterialCategory | 'other')[] = [
 
 interface StockRow {
   id: string;
+  /** 中文名，搜索时也按它的拼音和首字母匹配 */
+  zhName: string;
   name: string;
   category: MaterialCategory | 'other';
   quality: MaterialQuality;
@@ -135,6 +138,7 @@ export function CookingInventoryPanel({ inventory }: { inventory: CuisineInvento
       const total = sum(levels.counts);
       return {
         id,
+        zhName,
         name: localizedItemName(zhName, item?.enName, language),
         category: material?.category ?? 'other',
         quality: material?.quality ?? ((item?.quality ?? 0) as MaterialQuality),
@@ -143,11 +147,10 @@ export function CookingInventoryPanel({ inventory }: { inventory: CuisineInvento
         state: total > 0 ? 'counted' : sum(levels.carried) > 0 ? 'carried' : 'unknown',
       };
     });
-    const needle = query.trim().toLowerCase();
-    // 修改时也列出数量都是 0 的食材，改成 0 的卡片不会立刻消失
+    // 修改时也列出数量都是 0 的食材，改成 0 的卡片不会立刻消失；搜索支持中文名的全拼、首字母和中拼混输
     const shown = (row: StockRow) =>
       (editing || row.total > 0 || sum(row.levels.carried) > 0 || row.levels.unknown.some(Boolean) || row.levels.unknownStars) &&
-      (!needle || row.name.toLowerCase().includes(needle));
+      matchesPinyinQuery(query, row.zhName, row.name);
     const visible = rows.filter(shown);
     const order = editing ? compareWhileEditing : compareRows(sort);
     return CATEGORY_ORDER.map((category) => ({
@@ -157,11 +160,10 @@ export function CookingInventoryPanel({ inventory }: { inventory: CuisineInvento
   }, [inventory, query, language, sort, editing]);
 
   const unresolved = useMemo(() => {
-    const needle = query.trim().toLowerCase();
     const merged = new Map<string, UnresolvedGroup>();
     for (const stack of unresolvedStacks(inventory)) {
       if (stack.material) continue; // 认出了食材的，在它那一行显示「?」
-      if (needle && !stack.name?.toLowerCase().includes(needle)) continue;
+      if (query.trim() && !matchesPinyinQuery(query, stack.name)) continue;
       const key = `${stack.rank}|${stack.stars}|${stack.count}|${stack.name ?? ''}`;
       const group = merged.get(key);
       if (group) group.cells += 1;

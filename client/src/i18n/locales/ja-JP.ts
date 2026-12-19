@@ -3189,7 +3189,6 @@ export default {
     cookingLevel: "料理レベル",
     cookingLevelPlaceholder: "未入力",
     recordError: "料理記録の読み書きに失敗しました：{{error}}",
-    progressTitle: "進捗",
     progressCollapse: "閉じる",
     collectionHint: "図鑑の進捗は「図鑑を同期」またはレシピ詳細での手動チェックから記録され、アカウントごとに料理記録へ保存されます。",
     inventoryEmptyTitle: "在庫の記録はまだありません",
