@@ -640,5 +640,23 @@ class CatalogScrollTest(unittest.TestCase):
             vision.open_tab(1)  # the fresh picture already shows the tab: no click goes out
         self.assertEqual(ops.sent, [])
 
+    def test_a_tab_left_of_the_open_one_is_clicked_where_the_row_closes_up(self):
+        """Run of 2026-12-20 12:03: 宴客 open, 招牌 sits at 132, not at 282 (宴客's own label)."""
+        from maapetit.agent.next.l2.cooking_catalog import CATALOG_TABS
+
+        vision = CookingCatalogVision(CatalogOps())  # type: ignore[arg-type]
+        self.assertEqual([vision.tab_x(index, 0) for index in range(4)], [tab[2] for tab in CATALOG_TABS])
+        vision._open_tab = 2  # 宴客
+        self.assertEqual([vision.tab_x(1, attempt) for attempt in range(3)], [132, 282, 132])
+        self.assertEqual([vision.tab_x(0, 0), vision.tab_x(3, 0)], [80, 390])
+        ops = CatalogOps(click=[Sent.SENT, Sent.SENT])
+        vision = CookingCatalogVision(ops)  # type: ignore[arg-type]
+        vision._open_tab = 2
+        headers = iter([(False, None), (True, None)])
+        with patch.object(vision, "tab_header", side_effect=lambda *a: next(headers)):
+            vision.open_tab(1)
+        self.assertEqual([point for _, point, _ in ops.aims], [(132, 50)])
+        self.assertEqual(vision._open_tab, 1)
+
 if __name__ == "__main__":
     unittest.main()

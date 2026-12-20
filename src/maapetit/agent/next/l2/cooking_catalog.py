@@ -48,6 +48,9 @@ CATALOG_TABS = (
     ("秘制", "secret", 390, 273),
 )
 TAB_Y = 50
+# The open tab draws its label beside its icon, so the icons right of it sit where CATALOG_TABS
+# has them and the ones left of it close up from the left edge (宴客 open: 简单 80, 招牌 132; 2026-12-20).
+TAB_ICON_LEFT, TAB_ICON_STEP = 80, 52
 CARD_ROW_PITCH = 154  # from one row of recipe cards to the next
 CARD_BELOW_CENTER = 78  # a card reaches this far below its centre
 LIST_BOTTOM_MARGIN = 62  # the list ends this far above the bottom edge
@@ -201,6 +204,7 @@ class CookingCatalogVision:
         self._ops = ops
         self._dishes = dishes
         self._page: tuple[int, CatalogPage] | None = None  # the last page read, by observation
+        self._open_tab: int | None = None  # the tab ``open_tab`` last saw open
 
     # ── passthroughs for the layer above ────────────────────────────────
     @property
@@ -306,9 +310,18 @@ class CookingCatalogVision:
         return dict(cast(dict[tuple[int, int], tuple[str, bool]], known)), str(source)
 
     # ── commands and closed-loop actions ───────────────────────────────
+    def tab_x(self, index: int, attempt: int) -> int:
+        """Where to click tab ``index``: right of the open tab at its CATALOG_TABS place, left of it
+        closed up from the left edge. The open tab is the one last seen; tries alternate, so a
+        wrong guess (the game reopened on another tab) costs one click."""
+        right = CATALOG_TABS[index][2]
+        left = TAB_ICON_LEFT + index * TAB_ICON_STEP
+        order = (left, right) if self._open_tab is not None and index < self._open_tab else (right, left)
+        return order[attempt % 2]
+
     def open_tab(self, index: int) -> Observation:
         """Click a tab icon until its label shows in the header."""
-        label, _, click_x, _ = CATALOG_TABS[index]
+        label = CATALOG_TABS[index][0]
         observation = self._ops.observe()
         looks = StaleBudget(self._ops, f"切换到「{label}」分类")
         clicks = 0
@@ -316,8 +329,10 @@ class CookingCatalogVision:
             if self._ops.stopped:
                 raise TaskStopped("任务已停止")
             if self.tab_header(observation, index)[0]:
+                self._open_tab = index
                 return observation
             sx, sy = observation.scales
+            click_x = self.tab_x(index, clicks)
             command = self._ops.click(round(click_x * sx), round(TAB_Y * sy), post_delay=0.6, basis=observation)
             if command.stale:
                 observation = looks.look_again()
@@ -325,6 +340,7 @@ class CookingCatalogVision:
             clicks += 1
             observation = self._ops.observe()
         if self.tab_header(observation, index)[0]:
+            self._open_tab = index
             return observation
         raise DetectionFailed(f"没能切换到「{label}」分类。")
 
