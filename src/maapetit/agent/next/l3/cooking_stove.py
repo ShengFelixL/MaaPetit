@@ -558,6 +558,8 @@ class StoveMacros:
         looked: Observation | None = None  # the last picture ``set_quantity`` looked at
         retries = rereads = rechecks = clear_frames = 0
         adjust = auto_max or want is not None
+        readjusted = False  # adjusted again after a picture without the bar
+        unset = False  # the adjustment saw no bar, so it set nothing
         phase = "初检"
         current: CookStartButton | None = button
         while True:
@@ -585,6 +587,13 @@ class StoveMacros:
                         stove.log(f"画面上没有数量条，再看一帧确认（{rereads}/{QUANTITY_REREADS}）。")
                     else:
                         stove.log(f"数量条上的份数没读出来，复读 {rereads}/{QUANTITY_REREADS}。")
+                elif (fact in ("batch_in_cap", "batch_read", "bar_expected") and unset and not readjusted
+                      and check.bar not in (None, "none")):
+                    # The adjustment saw no bar on its picture, this one shows it: adjust after all
+                    # (once), rather than stop on a batch never set (review of #955).
+                    readjusted, adjust, rules.bare, clear_frames = True, True, 0, 0
+                    stove.log("调量时那一帧没看到数量条，这一帧看到了，重新调量。")
+                    continue
                 else:
                     self._refuse(run, check, rules, "开火前", retries=retries, rechecks=rechecks)
                     return None
@@ -614,6 +623,7 @@ class StoveMacros:
                         observation, current = quantity.observation, quantity.button
                         looked = observation
                         rules.bare = 1 if quantity.state == "none" else 0
+                        unset = quantity.state == "none"
                         self._check_stop()
                         if quantity.warning is not None:
                             run.hq_cancels += 1
@@ -636,6 +646,11 @@ class StoveMacros:
                             continue
                     elif want is not None and current is not None and observation is not looked:
                         bare = stove.batch(observation, current).state == "none"
+                        if not bare and unset and not readjusted:
+                            # The adjustment saw no bar on one picture, this one shows it: adjust
+                            # after all (once), rather than stop on a batch never set (review of #955).
+                            readjusted, adjust, rules.bare, clear_frames = True, True, 0, 0
+                            continue
                         rules.bare = rules.bare + 1 if bare else 0
                     clear_frames += 1
                     phase = "开火前确认"
@@ -859,7 +874,8 @@ class StoveMacros:
     def _unchanged(self, command: Command, watch: Observation | None) -> bool:
         """Every picture since our last input was taken without a focus change or any other
         input in between: then a menu still up shows the input did nothing."""
-        return not command.focus_lost and watch is not None and self._stove.current(watch)
+        return (not command.uncertain and not command.focus_lost and watch is not None
+                and self._stove.current(watch))
 
     def cook(self, *, max_rounds: int = 0, max_portions: int = 0, max_quality: str = "blue", max_stars: int = 3,
              auto_max: bool = True,

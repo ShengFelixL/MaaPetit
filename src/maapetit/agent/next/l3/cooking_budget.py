@@ -189,14 +189,32 @@ def consumed(placed: Mapping[int | None, int], done: int) -> dict[int | None, in
     return {pool: min(units, done) for pool, units in placed.items()}
 
 
-def carry_over(stock: Stock, known: Mapping[int | None, int]) -> Stock:
+def carry_over(stock: Stock, known: Mapping[int | None, int], limit: int | None = None) -> Stock:
     """A fresh read raised, pool by pool, to what the bookkeeping knows is still usable
     (``known``: the first read of the cook less what the rounds since took, see ``consumed``).
     Both are never more than what is there: the read leaves out the units the slots hold when
     the list shows only what no slot holds, and the bookkeeping counts what the rounds took
-    generously. So the larger one is safe, and units in the slots are not taken off twice."""
-    pools = tuple(replace(pool, usable=max(pool.usable, known.get(pool.stars, 0))) for pool in stock.pools)
-    return replace(stock, pools=pools, usable=sum(pool.usable for pool in pools))
+    generously. So the larger one is safe, and units in the slots are not taken off twice.
+
+    The raise is what the read may have left out, so it is never more than ``limit`` in all:
+    the units the slots hold of the ingredient (None: not bounded). Fewest stars are raised
+    first. A raised pool counts the units in its stock too, so ``usable`` stays within
+    ``in_range`` and ``total`` and a stop reason reads true (review of #955)."""
+    left = limit
+    pools: list[Pool] = []
+    added = 0
+    for pool in stock.pools:
+        lift = max(0, known.get(pool.stars, 0) - pool.usable)
+        if left is not None:
+            lift = min(lift, left)
+            left -= lift
+        if lift:
+            pool = replace(pool, usable=pool.usable + lift, in_range=pool.in_range + lift,
+                           total=None if pool.total is None else pool.total + lift)
+            added += lift
+        pools.append(pool)
+    return replace(stock, pools=tuple(pools), usable=sum(pool.usable for pool in pools),
+                   in_range=stock.in_range + added, total=None if stock.total is None else stock.total + added)
 
 
 def slot_share(usable: int, uses: int) -> int:

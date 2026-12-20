@@ -27,6 +27,7 @@ MAX_PICKER_PAGES = 30
 HINT_PAGES = 3
 PLUS_RUNS = 3  # runs of "+" for one stack, each read once after it
 PLUS_STALE_LOOKS = 2  # runs refused unsent (stale) before giving up on the stack
+STALE_LOOKS = 2  # badge clicks refused unsent (stale) before the take-out fails
 STOPPED = "任务已停止"
 
 
@@ -161,7 +162,8 @@ class SlotMacros:
             raise TaskStopped(STOPPED)
 
     def _walk_picker(self, visit: Callable[[Observation], bool], start: int | None = None, *, before: int = 0,
-                     first: Callable[[Observation], bool] | None = None) -> bool:
+                     first: Callable[[Observation], bool] | None = None,
+                     restart: Callable[[], None] | None = None) -> bool:
         """From the top of the picker list, page down and call ``visit`` on each page until it
         returns True (True) or the list ends (False). The first page turn waits for the list to
         hold still (it slides in, and redraws after a tab change).
@@ -184,6 +186,8 @@ class SlotMacros:
                         break
                     observation = following
             self._stove.log("食材列表在记下的位置附近没找到，从顶上重新找。")
+            if restart is not None:
+                restart()  # what the walk from there tallied is counted again from the top
         for _ in range(MAX_PICKER_PAGES):
             upper = picker.scroll(observation, upward=True)
             if upper is None or upper is observation:
@@ -251,6 +255,7 @@ class SlotMacros:
             return want, None
         if placed > 0 and (not held.sure or held.name is None):
             return 0, f"认不出第 {choice.index + 1} 个槽位里现在的食材"
+        hold = self._holding(observation, centers, plan, uses)
         index = choice.index
 
         def slot_center(seen: Observation) -> tuple[int, int] | None:
@@ -265,14 +270,21 @@ class SlotMacros:
         else:
             return 0, "点开食材槽后没有出现食材列表"
         started, pages = picker.now(), picker.pages
-        problem, units = self._swap(plan, center, others, held.name if placed > 0 else None, want, max_rank, need,
-                                    max_stars, uses=uses, budget=budget, holding=placed)
+        try:
+            problem, units = self._swap(plan, center, others, held.name if placed > 0 else None, want, max_rank,
+                                        need, max_stars, uses=uses, budget=budget, holding=placed, hold=hold)
+        except DetectionFailed as error:
+            # A step in the list could not confirm its result: the list still gets its record and is closed.
+            problem, units = str(error), 0
         stove.log(f"选料「{choice.name}」：翻页 {picker.pages - pages} 次，用时 {picker.now() - started:.1f} 秒。")
         if problem is not None:
             picker.diagnostic(f"指定食材：{problem}", stove.observe(),
                               {"slot": choice.index, "want": choice.name, "count": want, "held": held.name,
                                "stock": plan.stock})
-        picker.back(stove.observe())
+        try:
+            picker.back(stove.observe())
+        except DetectionFailed as error:
+            return 0, f"{problem}；{error}" if problem is not None else str(error)
         for _ in range(4):
             stove.wait(0.3)
             back = stove.observe()
@@ -332,7 +344,7 @@ class SlotMacros:
     def _swap(self, plan: SlotPlan, center: tuple[int, int], others: Sequence[tuple[int, int]], held: str | None,
               want: int, max_rank: int, need: tuple[int, int] | None,
               max_stars: int = 3, *, uses: int = 1, budget: dict[str, int] | None = None,
-              holding: int = 0) -> tuple[str | None, int]:
+              holding: int = 0, hold: int = 0) -> tuple[str | None, int]:
         """In the slot's list: survey, refuse a short stock, take the game's choice out, fill.
         Each step works under the ingredient's own tab (shorter than 全部), and falls back to
         全部 when the tab does not show it. ``holding`` is the units the slot holds (of ``held``).
@@ -374,7 +386,7 @@ class SlotMacros:
         if stock.problem == "reserve_unreadable":
             return _reserve_unread(choice.name, reserve, stock), 0
         if budget is not None and choice.name not in budget:
-            stock = self._carry(plan, stock)  # the round's first read of this ingredient
+            stock = self._carry(plan, stock, hold)  # the round's first read of this ingredient
             plan.stock = stock.usable
         reserved = stock.reserved
         room = stock.room()
@@ -431,11 +443,31 @@ class SlotMacros:
             self._record(plan, used)
         return None, units
 
-    def _carry(self, plan: SlotPlan, stock: Stock) -> Stock:
+    def _holding(self, observation: Observation, centers: Sequence[tuple[int, int]], plan: SlotPlan,
+                 uses: int) -> int:
+        """Units of ``plan``'s ingredient the slots hold on the cooking screen: all a read of its
+        list can leave out. 0 when a slot not chosen for it shows it too: the game takes from it
+        there, which the bookkeeping does not see, so no read may be raised (review of #955)."""
+        name, index = plan.choice.name, plan.choice.index
+        showing = []
+        for at, center in enumerate(centers):
+            icon = self._picker.slot_icon(observation, center, plan.choice.candidates)
+            if icon.sure and icon.name == name:
+                showing.append((at, center))
+        if sum(1 for at, _ in showing if at != index) > uses - 1:
+            return 0  # more slots than the others chosen for it show it
+        held = 0
+        for _, center in showing:
+            counts = self._picker.slot_counts(observation, center)
+            held += counts[0] if counts is not None else 0
+        return held
+
+    def _carry(self, plan: SlotPlan, stock: Stock, hold: int = 0) -> Stock:
         """The round's first read of ``plan``'s ingredient, raised to what its bookkeeping knows
-        is still usable (``cooking_budget.carry_over``). The bookkeeping starts with the cook's
-        first read and takes off, for every slot chosen for the ingredient, what it gave since
-        it was filled (``cooking_budget.consumed``). A plan it has not seen means a new cook."""
+        is still usable (``cooking_budget.carry_over``), by no more than the ``hold`` units the
+        slots hold of it (``_holding``). The bookkeeping starts with the cook's first read and
+        takes off, for every slot chosen for the ingredient, what it gave since it was filled
+        (``cooking_budget.consumed``). A plan it has not seen means a new cook."""
         name = plan.choice.name
         ledger = self._ledgers.get(name)
         if ledger is None or not any(member is plan for member, _, _ in ledger.fills):
@@ -445,7 +477,7 @@ class SlotMacros:
                 if pool in ledger.usable:
                     ledger.usable[pool] -= units
             ledger.fills[index] = (member, placed, member.left)
-        stock = carry_over(stock, ledger.usable)
+        stock = carry_over(stock, ledger.usable, hold)
         ledger.usable = stock.room()  # a pool the list no longer shows is not counted on
         return stock
 
@@ -485,7 +517,7 @@ class SlotMacros:
             if held is not None and top is not None and not badged:
                 for _, stack in picker.badges(observation):
                     guess = picker.slot_icon(observation, stack, choice.candidates)
-                    if guess.name == held and guess.score >= 0.6 and guess.margin >= 0.04:
+                    if guess.name == held and guess.sure:
                         badged.append(top)
                         break
             return bool(stacks) and not found
@@ -494,7 +526,12 @@ class SlotMacros:
             return picker.at_top(observation) or not any(
                 cell.name == choice.name for cell in picker.cells(observation, {choice.name}, choice.candidates))
 
-        self._walk_picker(visit, self._first_pages.get((choice.name, tab)), before=2, first=clear)
+        def restart() -> None:
+            stacks.clear()
+            pages.clear()
+            badged.clear()
+
+        self._walk_picker(visit, self._first_pages.get((choice.name, tab)), before=2, first=clear, restart=restart)
         for (stars, rank), top in pages.items():
             self._stack_pages[(choice.name, tab, stars, rank)] = top
         if pages:
@@ -517,11 +554,27 @@ class SlotMacros:
                 return True
             if placed == 0:
                 return True
+            for _ in range(STALE_LOOKS + 1):
+                done = take(observation, placed)
+                if done is not None:
+                    return done
+                # A click went stale: nothing went out. Find the badges again on a new picture.
+                observation, placed = self._read_placed(center)
+                if placed is None:
+                    problem.append("读不到槽位里的数量")
+                    return True
+                if placed == 0:
+                    return True
+            raise DetectionFailed("取出槽位里的食材时画面一再过期，没有按旧画面继续点。")
+
+        def take(observation: Observation, placed: int) -> bool | None:
+            """Click the badges of ``held``'s stacks on ``observation``. True: done (or a problem),
+            False: the page holds no more of the slot's units, None: a click went stale."""
             # The badge covers a corner of its stack's icon: name such a stack by a whole-icon match.
             mine = []
             for minus, stack in picker.badges(observation):
                 guess = picker.slot_icon(observation, stack, accepts)
-                if guess.name == held and guess.score >= 0.6 and guess.margin >= 0.04:
+                if guess.name == held and guess.sure:
                     mine.append(minus)
             for minus in mine:
                 # The cursor stays on the badge after a click and can hide it: keep clicking the
@@ -529,16 +582,13 @@ class SlotMacros:
                 for _ in range(MAX_BATCH + 1):
                     before = placed
                     others_before = [picker.slot_counts(observation, other) for other in others]
-                    stale = picker.click(observation, minus).stale  # decided on the latest picture
-                    observation, placed = self._read_placed(center)
-                    if stale:
-                        if placed is None:
-                            problem.append("读不到槽位里的数量")
-                            return True
-                        continue  # nothing went out: decide again on the new picture
-                    if placed is None:
+                    if picker.click(observation, minus).stale:  # decided on the latest picture
+                        return None
+                    observation, now = self._read_placed(center)
+                    if now is None:
                         problem.append("读不到槽位里的数量")
                         return True
+                    placed = now
                     if placed == 0:
                         return True
                     if placed < before:
@@ -585,7 +635,9 @@ class SlotMacros:
                     _, held = self._read_placed(center)
                     if held is None or held >= limit:
                         return True
-                    picker.click_found(observation, find, delay=0.35)  # aimed again on a new picture when stale
+                    _, point = picker.click_found(observation, find, delay=0.35)  # aimed again when stale
+                    if point is None:
+                        return False  # gone from this picture: look on
                     fresh, held = self._read_placed(center)
                     bar = picker.popup(fresh)
                     # "+" in runs: as many as the slot still needs, read once after each run; a run
@@ -601,8 +653,8 @@ class SlotMacros:
                         fresh, held = self._read_placed(center)
                         if stale:
                             looks += 1
-                            bar = picker.popup(fresh) or bar
-                            continue  # nothing went out: decide again on the new picture
+                            bar = picker.popup(fresh)  # nothing went out: aim again on the new picture, or stop
+                            continue
                         runs += 1
                         if held == step:
                             break  # this stack has no more

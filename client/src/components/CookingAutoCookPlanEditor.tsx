@@ -458,7 +458,7 @@ function ReserveRow({
   const levels = reserveLevels(id);
   const starred = levels[0] !== NO_STAR_LEVEL;
   const legacy = isLegacyReserve(value) ? value : null;
-  const own = !isLegacyReserve(value) ? value.stars : undefined;
+  const own = !isLegacyReserve(value) && value.stars?.length ? value.stars : undefined;
   const stock = reserveStock(inventory, id, value, limits);
   const levelStock = (level: ReserveLevel) => stock?.levels.find((entry) => entry.level === level);
   const overs = stock?.levels.filter((entry) => entry.over) ?? [];

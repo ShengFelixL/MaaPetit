@@ -3244,8 +3244,6 @@ export default {
     autoCookReserve: "保留數量",
     autoCookReserveHint: "每種食材按星級填做完後至少留下幾個，還可以單獨設指定了它的槽位只用哪些星級（都不選時按「食材星級範圍」）。每個星級能用的是「庫存 − 保留」，不小於 0，這種食材能用的是各星級之和。智能體只在指定了這種食材的槽位遵守：放入時從低星級放起，每個星級不碰保留線，份數超出能用的數量時不做這道菜。遊戲自動放了它的槽位會被接管；能放它的格子裡放了別的食材時，按庫存記錄限制份數。庫存份數估算也按這個規則。",
     autoCookReserveAdd: "新增要保留的食材",
-    autoCookReserveCount: "{{name}}保留的個數",
-    autoCookReserveOf: "共 {{count}}",
     autoCookReserveRemove: "不再保留{{name}}",
     autoCookReserveOption: "{{name}}（共 {{count}}）",
     autoCookReserveStars: "{{name}}的星級範圍",

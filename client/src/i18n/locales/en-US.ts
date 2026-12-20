@@ -3319,8 +3319,6 @@ export default {
     autoCookReserve: "Reserve",
     autoCookReserveHint: "For each ingredient, how many of each star level to leave after cooking, and which star levels the slots choosing it may use (none selected: the Ingredient stars setting). A star level can give its stock less its reserve, never below 0; the ingredient gives the sum over its levels. The agent keeps it only in slots where you chose this ingredient: it fills from the fewest stars up, never past a level's reserve, and refuses a dish whose portions need more. A slot the game fills with it is taken over; when a slot that takes it holds another ingredient, the portions are held to that one's count in the inventory record. The stock estimate follows the same rule.",
     autoCookReserveAdd: "Add an ingredient to keep",
-    autoCookReserveCount: "How many {{name}} to keep",
-    autoCookReserveOf: "of {{count}}",
     autoCookReserveRemove: "Stop keeping {{name}}",
     autoCookReserveOption: "{{name}} ({{count}} in all)",
     autoCookReserveStars: "Star range for {{name}}",

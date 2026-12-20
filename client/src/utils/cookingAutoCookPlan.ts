@@ -115,7 +115,7 @@ function levelCounts(inventory: CuisineInventory | null, id: string): [ReserveLe
 function levelAllowed(level: ReserveLevel, value: ReserveValue | undefined, maxStars: AutoCookStars = 3): boolean {
   if (level === NO_STAR_LEVEL) return true;
   const own = value !== undefined && !isLegacyReserve(value) ? value.stars : undefined;
-  return own ? own.includes(level) : level <= maxStars;
+  return own?.length ? own.includes(level) : level <= maxStars;
 }
 
 export function isLegacyReserve(value: ReserveValue | undefined): value is number {
@@ -126,7 +126,7 @@ export function isLegacyReserve(value: ReserveValue | undefined): value is numbe
 export function reserveActive(value: ReserveValue | undefined): boolean {
   if (value === undefined) return false;
   if (isLegacyReserve(value)) return value > 0;
-  return value.stars !== undefined || Object.values(value.keep).some((count) => (count ?? 0) > 0);
+  return Boolean(value.stars?.length) || Object.values(value.keep).some((count) => (count ?? 0) > 0);
 }
 
 /** 指定了这种食材的槽位能用的星级：它自己的星级范围，没设时按全局上限；没有星级的食材只有 0 */
@@ -227,6 +227,8 @@ export function materialShortages(
 }
 
 function clampReserve(raw: unknown): number | null {
+  // 只认数字和数字字符串：null、false、""、[] 不当作 0，true 不当作 1
+  if (typeof raw !== 'number' && (typeof raw !== 'string' || raw.trim() === '')) return null;
   const count = Math.trunc(Number(raw));
   return Number.isFinite(count) ? Math.min(AUTO_COOK_MAX_RESERVE, Math.max(0, count)) : null;
 }
@@ -338,7 +340,7 @@ export function reserveParam(reserve: Readonly<Record<string, ReserveValue>>): R
       continue;
     }
     const keep = Object.fromEntries(Object.entries(value.keep).filter(([, count]) => (count ?? 0) > 0));
-    sent[id] = value.stars ? { stars: [...value.stars], keep } : { keep };
+    sent[id] = value.stars?.length ? { stars: [...value.stars], keep } : { keep };
   }
   return sent;
 }

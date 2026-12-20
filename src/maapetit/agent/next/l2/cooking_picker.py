@@ -370,7 +370,7 @@ class IngredientPicker:
             point = observation.panel_point(*center)
             if name is None and candidates and not _greyed(panel, center):
                 guess = self.slot_icon(observation, point, candidates)
-                name = guess.name if guess.score >= 0.6 and guess.margin >= 0.04 else None
+                name = guess.name if guess.sure else None
             if name not in names:
                 found.append(ListCell(None, rank, point))
                 continue

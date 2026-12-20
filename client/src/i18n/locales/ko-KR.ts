@@ -3274,8 +3274,6 @@ export default {
     autoCookReserve: "남길 수량",
     autoCookReserveHint: "재료마다 요리 후 별 등급별로 최소 남길 수량과, 이 재료를 지정한 칸이 쓸 별 등급(선택하지 않으면 '식재료 별 범위')을 정합니다. 별 등급마다 쓸 수 있는 수는 '재고 − 남길 수량'(0 미만이면 0)이고, 재료 전체로는 그 합입니다. 에이전트는 이 재료를 지정한 칸에서만 지키며, 별이 적은 것부터 넣고 어느 등급도 남길 수량을 건드리지 않으며, 인분이 그보다 많으면 이 요리를 만들지 않습니다. 게임이 이 식재료를 자동으로 넣은 칸은 넘겨받아 다시 넣습니다. 넣을 수 있는 칸에 다른 식재료가 있으면 재고 기록의 그 식재료 수로 분량을 제한합니다. 재고 추정도 같은 규칙을 따릅니다.",
     autoCookReserveAdd: "남길 재료 추가",
-    autoCookReserveCount: "{{name}} 남길 수량",
-    autoCookReserveOf: "총 {{count}}",
     autoCookReserveRemove: "{{name}} 남기지 않기",
     autoCookReserveOption: "{{name}}(총 {{count}})",
     autoCookReserveStars: "{{name}} 별 범위",

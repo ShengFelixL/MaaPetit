@@ -78,6 +78,8 @@ MAX_BATCH = 5
 # none: 开始烹饪 alone, and each cook makes 1 (seen 2026-12-19). Yellow pixels in the band above
 # the bar that make the count bubble there, though it may not read:
 COUNT_BUBBLE_MIN_AREA = 40
+BAR_FILL_MIN = 0.3  # share of the track row that is the bar's yellow fill
+BAR_BUTTON_MIN = 0.35  # share of the − button's disc that is its bright face
 # The pale 可烹饪N份 bubble right above 开始烹饪, shown while a slot list is open (the bar hidden
 # then): px above the button searched, and its least width, height and area at 1280x720
 # (recorded 2026-12-19: 103x52, 3515 px with its pointer).
@@ -274,7 +276,29 @@ class CookingStoveVision:
             return Batch("unread")
         if self._portion_bubble(observation, button):
             return Batch("unread")
+        if self._bar_shown(observation, button):
+            return Batch("unread")
         return Batch("none", 1)
+
+    def _bar_shown(self, observation: Observation, button: CookStartButton) -> bool:
+        """The batch bar itself: its yellow fill along the track, or its bright − button. At the
+        most (5, or what the ingredients allow) its + is greyed out, so with the count bubble
+        hidden only these tell the bar from none (review of #955; recorded frames: fill 0.96 and
+        button 0.65 with the bar, 0 and 0 without it)."""
+        sx = observation.scales[0]
+        cy = button.click_point[1]
+        minus, plus = hud_x(QUANTITY_MINUS_HUD_X, sx), hud_x(QUANTITY_PLUS_HUD_X, sx)
+        margin = round(30 * sx)
+        frame = observation.frame
+        track = frame[max(0, cy - 4):cy + 5, minus + margin:max(minus + margin, plus - margin)]
+        disc = frame[max(0, cy - 16):cy + 17, max(0, minus - 16):minus + 17]
+        if track.size == 0 or disc.size == 0:
+            return False
+        hsv = cv2.cvtColor(track, cv2.COLOR_BGR2HSV)
+        fill = ((hsv[..., 0] >= 15) & (hsv[..., 0] <= 35) & (hsv[..., 1] >= 90) & (hsv[..., 2] >= 150)).mean()
+        disc_hsv = cv2.cvtColor(disc, cv2.COLOR_BGR2HSV)
+        bright = ((disc_hsv[..., 2] >= 210) & (disc_hsv[..., 1] <= 70)).mean()
+        return bool(fill >= BAR_FILL_MIN or bright >= BAR_BUTTON_MIN)
 
     def unlearned(self, observation: Observation) -> bool:
         """探索菜肴 instead of 开始烹饪: the selected dish has not been learned yet."""
@@ -521,6 +545,9 @@ class CookingStoveVision:
                 break
             before, count = count, self.quantity(observation, current)
             if command.stale:
+                # Nothing went out: aim again from this picture (the button may have moved).
+                sx, cy = observation.scales[0], current.click_point[1]
+                minus, plus = (hud_x(QUANTITY_MINUS_HUD_X, sx), cy), (hud_x(QUANTITY_PLUS_HUD_X, sx), cy)
                 continue
             if before is None and count is None and point == plus:
                 break  # walked the whole way and still unreadable: more blind clicks would tell nothing

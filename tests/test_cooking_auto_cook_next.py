@@ -2895,3 +2895,117 @@ class StockRecordTest(unittest.TestCase):
                          [("蓝带荷包鱼", 5), ("黄脚立", 5), ("蓝带荷包鱼", 3), ("黄脚立", 3)])
         run = KitchenMacros(ChooseIngredientTest().kitchen()).cook(max_portions=8, wait_for_menu=False)
         self.assertEqual(run.used, [])  # not asked for
+
+
+class ReviewRound3Test(unittest.TestCase):
+    """The blocking items and edges of the third review of #955."""
+
+    def test_a_raise_from_the_bookkeeping_is_bounded_by_what_the_slots_hold(self):
+        from maapetit.agent.next.l3.cooking_budget import carry_over
+        stock = BudgetTest().stock(((0, 0, 6),), reserve=Reserve((6, 0, 0, 0)))  # 6 there, keep 6
+        self.assertEqual(stock.usable, 0)
+        self.assertEqual(carry_over(stock, {0: 5}, 0).usable, 0)  # another slot takes it too: no raise
+        raised = carry_over(stock, {0: 5}, 3)  # the slots hold 3: no more can be hidden from the read
+        pool = raised.pools[0]
+        self.assertEqual((raised.usable, pool.usable, pool.in_range, pool.total), (3, 3, 9, 9))
+        self.assertIn("共 9 个、留 6 个、可用 3 个", pool.describe())
+
+    def test_no_raise_when_a_slot_not_chosen_shows_the_ingredient(self):
+        test = ChooseIngredientTest()
+        kitchen = test.kitchen(other=[test.SALMON1] * 5)  # the game put 鲑鱼 in the other slot too
+        macros = SlotMacros(kitchen, kitchen)
+        plan = SlotPlan(test.CHOICE)
+        self.assertEqual(macros._holding(kitchen.observe(), [kitchen.SLOT, kitchen.OTHER], plan, 1), 0)
+        kitchen.slot[:] = [test.SALMON1] * 3
+        self.assertEqual(macros._holding(kitchen.observe(), [kitchen.SLOT, kitchen.OTHER], plan, 2), 8)
+
+    def test_a_list_step_that_fails_still_records_and_closes_the_list(self):
+        from maapetit.agent.next.l2 import DetectionFailed
+        test = ChooseIngredientTest()
+        kitchen = test.kitchen()
+
+        def broken(*args, **kwargs):
+            raise DetectionFailed("翻动食材列表时画面一再过期")
+
+        kitchen.cells = broken  # type: ignore[method-assign]
+        placed, problem = SlotMacros(kitchen, kitchen).prepare(SlotPlan(test.CHOICE), 3, 1)
+        self.assertEqual(placed, 0)
+        self.assertIn("画面一再过期", problem)
+        self.assertFalse(kitchen.open)  # the list was closed
+        self.assertIn("画面一再过期", kitchen.records[-1][0])
+
+    def test_a_stale_badge_click_finds_the_badges_again(self):
+        test = ChooseIngredientTest()
+        kitchen = test.kitchen()
+        real, seen = kitchen.click, []
+
+        def click(observation, point, *, delay=0.18):
+            seen.append(point)
+            if point == (test.BLUE[0] + 13, test.BLUE[1] - 24) and seen.count(point) == 1:
+                return STALE
+            return real(observation, point, delay=delay)
+
+        kitchen.click = click  # type: ignore[method-assign]
+        badges = kitchen.badges
+        looks = []
+        kitchen.badges = lambda observation: looks.append(1) or badges(observation)  # type: ignore[method-assign]
+        self.assertEqual(test.prepare(kitchen, 3), (3, None))
+        self.assertGreaterEqual(len(looks), 2)  # looked for the badges again after the stale click
+        self.assertEqual(kitchen.slot, [test.SALMON1] * 3)
+
+    def test_a_walk_that_starts_over_from_the_top_counts_its_stacks_again(self):
+        test = ChooseIngredientTest()
+        kitchen = test.paged(salmon_page=8)
+        kitchen.page_of[test.SALMON3] = 10  # the stacks run over three pages: 8, 9 and 10
+        kitchen.page_of[test.PERCH] = 12
+        macros = SlotMacros(kitchen, kitchen)
+        self.assertEqual(macros.prepare(SlotPlan(test.CHOICE), 3, 1), (3, None))
+        kitchen.turns.clear()
+        kitchen.drift = -2  # the later survey starts so high its turns run out among the stacks
+        self.assertEqual(macros.prepare(SlotPlan(test.CHOICE), 5, 1), (5, None))
+        self.assertIn("top", kitchen.turns)
+        self.assertGreaterEqual(kitchen.turns.count("down"), 11)  # past all three pages, not cut short at the top
+
+    def test_a_misspelt_reserve_key_is_refused(self):
+        recipes = Recipes.load()
+        errors = []
+        keep, _ = parse_reserve({"41002": {"kepp": {"1": 4}}}, recipes, errors=errors)
+        self.assertEqual(keep, {})
+        self.assertTrue(any("认不出的设置「kepp」" in error for error in errors), errors)
+
+    def test_an_uncertain_start_is_never_clicked_again(self):
+        stove = StoveMacros(SimpleNamespace(current=lambda watch: True))  # type: ignore[arg-type]
+        watch = Observation(np.zeros((4, 4, 3), np.uint8))
+        self.assertTrue(stove._unchanged(Command(Sent.SENT), watch))
+        self.assertFalse(stove._unchanged(Command(Sent.UNCERTAIN), watch))
+
+    def test_the_bar_at_its_most_is_not_taken_for_none(self):
+        # Recorded frames: at MAX 5 the + is greyed, the − button is bright and the track yellow.
+        vision = CookingStoveVision(SimpleNamespace(), SimpleNamespace())  # type: ignore[arg-type]
+        button = SimpleNamespace(click_point=(1154, 668))
+        frame = np.zeros((720, 1280, 3), np.uint8)
+        observation = Observation(frame)
+        self.assertFalse(vision._bar_shown(observation, button))  # type: ignore[arg-type]
+        frame[664:673, 782:957] = (40, 200, 240)  # the yellow fill (BGR)
+        self.assertTrue(vision._bar_shown(Observation(frame), button))  # type: ignore[arg-type]
+        frame = np.zeros((720, 1280, 3), np.uint8)
+        cv2.circle(frame, (752, 668), 15, (240, 245, 248), -1)  # the − button's face
+        self.assertTrue(vision._bar_shown(Observation(frame), button))  # type: ignore[arg-type]
+
+    def test_the_batch_is_set_after_all_when_the_bar_shows_after_one_picture_without_it(self):
+        kitchen = ChooseIngredientTest().kitchen(slot=[], other=[])
+        kitchen.other = []
+        kitchen.no_bar = True
+        real = kitchen.set_quantity
+
+        def set_quantity(observation, button, target, **kwargs):
+            result = real(observation, button, target, **kwargs)
+            kitchen.no_bar = False  # the bar shows from the next picture on
+            return result
+
+        kitchen.set_quantity = set_quantity  # type: ignore[method-assign]
+        kitchen.slot[:] = [ChooseIngredientTest.SALMON1] * 5
+        macros = KitchenMacros(kitchen)
+        run = macros.cook(max_portions=3, wait_for_menu=False)
+        self.assertEqual(macros.batches[0], 3)
+        self.assertEqual(run.portions, 3)

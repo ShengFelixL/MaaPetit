@@ -133,7 +133,7 @@ class UnlockData:
             candidates = (chosen[index],) if index in chosen else tuple(dict.fromkeys(group))
             free_slots.append(FreeSlot(slot.label or f"第 {index + 1} 格", candidates, ranks))
         names = sorted({candidate for slot in free_slots for candidate in slot.candidates})
-        reserve = dict(keep or {})
+        reserve = {name: kept for name, kept in (keep or {}).items() if not kept.empty}  # an empty one would hide a choice's
         for choice in choices:
             reserve.setdefault(choice.name, choice.reserve)
         return FreeDish(name, recipe.appliance, tuple(free_slots), tuple((n, tab(n)) for n in names),

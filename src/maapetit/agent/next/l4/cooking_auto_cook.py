@@ -468,6 +468,11 @@ def _reserve(where: str, value: Any, starred: bool, errors: list[str]) -> Reserv
         if count is None:
             errors.append(f"{where}的数量「{value}」不是 0 或正整数")
         return None if count is None else Reserve(total=count)
+    unknown = [str(key) for key in value if key not in ("stars", "keep")]
+    if unknown:
+        # A misspelt key would leave the ingredient unkept: refuse it (review of #955).
+        errors.append(f"{where}里有认不出的设置「{'、'.join(unknown[:3])}」，只能是 stars 和 keep")
+        return None
     stars = value.get("stars")
     if stars is not None:
         if not starred:

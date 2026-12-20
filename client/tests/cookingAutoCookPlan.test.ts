@@ -277,6 +277,19 @@ describe('the reserve per star level', () => {
     expect(sanitizePlan(null).reserve).toEqual({});
   });
 
+  it('reads only numbers as an old-format count, and an empty star range as the global one', () => {
+    // Review of #955: null, false, "" and [] are not 0, true is not 1.
+    expect(sanitizeReserve({ 41002: null, 30161: true, 41006: '', 41012: [], 41001: false })).toEqual({});
+    expect(sanitizeReserve({ 41002: '6', 30161: 2 })).toEqual({ 41002: 6, 30161: 2 });
+    const empty = { stars: [] as (1 | 2 | 3)[], keep: { 1: 2 } };
+    expect(reserveParam({ 41002: empty })).toEqual({ 41002: { keep: { 1: 2 } } });
+    expect(reserveStock(items, '41002', empty, { maxStars: 1 })?.levels.map((entry) => entry.allowed)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
   it('gives each level its stock less its reserve, within the ingredient\'s own range or the global one', () => {
     const only1 = { stars: [1 as const], keep: { 1: 4 } };
     expect(reserveStock(items, '41002', only1)).toEqual({

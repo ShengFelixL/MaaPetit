@@ -3286,8 +3286,6 @@ export default {
     autoCookReserve: "残す数",
     autoCookReserveHint: "食材ごとに、料理後に星ごとに少なくとも残す数と、その食材を指定した枠で使う星（選ばないときは「食材の星範囲」）を設定します。星ごとに使えるのは「在庫 − 残す数」（0 未満にはなりません）で、食材として使えるのはその合計です。エージェントはこの食材を指定した枠でだけ守り、星の少ないものから入れ、どの星も残す数を割らず、人前がそれを超える料理は作りません。ゲームがこの食材を自動で入れた枠は引き継いで入れ直します。入れられる枠に別の食材が入っているときは、在庫記録のその食材の数で分量を制限します。在庫の見積もりも同じ規則です。",
     autoCookReserveAdd: "残す食材を追加",
-    autoCookReserveCount: "{{name}} を残す数",
-    autoCookReserveOf: "全 {{count}}",
     autoCookReserveRemove: "{{name}} を残さない",
     autoCookReserveOption: "{{name}}（全 {{count}}）",
     autoCookReserveStars: "{{name}} の星の範囲",
