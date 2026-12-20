@@ -1163,7 +1163,7 @@ export function OptionEditor({
       </div>
       {selectedCaseNote && (
         <p role="note" data-option-case-note={selectedCaseName}
-          className="flex items-start gap-1.5 text-caption text-warning">
+          className="flex items-start gap-1.5 text-caption font-medium text-red-700 dark:text-error">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <RichLabel text={selectedCaseNote} />
         </p>

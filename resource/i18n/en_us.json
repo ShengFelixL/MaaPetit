@@ -169,7 +169,7 @@
   "option.TaskUidMaskStyle.case.white": "Solid: white",
   "option.TaskUidMaskStyle.case.custom": "Solid: custom color",
   "option.TaskUidMaskStyle.case.mosaic": "Mosaic",
-  "option.TaskUidMaskStyle.case.mosaic.description": "Modes other than a solid color cannot guarantee that the UID stays hidden. You take the risk of the UID leaking yourself.",
+  "option.TaskUidMaskStyle.case.mosaic.description": "Modes other than a solid color cannot guarantee that the UID stays hidden. You take the risk of the UID leaking yourself. Take a screenshot or a short recording first to check the cover.",
   "option.TaskUidMaskColor.label": "Cover color",
   "option.TaskUidMaskColor.description": "Enter a color code; the recognized color shows next to it.",
   "option.TaskUidMaskColor.input.color.label": "Color code",

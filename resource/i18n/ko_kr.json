@@ -158,7 +158,7 @@
   "option.TaskUidMaskStyle.case.white": "단색: 흰색",
   "option.TaskUidMaskStyle.case.custom": "단색: 사용자 지정 색",
   "option.TaskUidMaskStyle.case.mosaic": "모자이크",
-  "option.TaskUidMaskStyle.case.mosaic.description": "단색이 아닌 모드는 UID를 확실히 가린다고 보장할 수 없습니다. UID 유출 위험은 직접 책임져야 합니다.",
+  "option.TaskUidMaskStyle.case.mosaic.description": "단색이 아닌 모드는 UID를 확실히 가린다고 보장할 수 없습니다. UID 유출 위험은 직접 책임져야 합니다. 먼저 스크린샷이나 녹화로 가림 상태를 확인하세요.",
   "option.TaskUidMaskColor.label": "가림 색",
   "option.TaskUidMaskColor.description": "색상 코드를 입력하면 인식한 색이 옆에 표시됩니다.",
   "option.TaskUidMaskColor.input.color.label": "색상 코드",

@@ -169,7 +169,7 @@
   "option.TaskUidMaskStyle.case.white": "純色：白",
   "option.TaskUidMaskStyle.case.custom": "純色：自訂顏色",
   "option.TaskUidMaskStyle.case.mosaic": "馬賽克",
-  "option.TaskUidMaskStyle.case.mosaic.description": "非純色模式無法保證 UID 遮擋效果絕對有效，UID 外洩的風險須自行承擔。",
+  "option.TaskUidMaskStyle.case.mosaic.description": "非純色模式無法保證 UID 遮擋效果絕對有效，UID 外洩的風險須自行承擔。建議先截圖或錄影檢查遮擋效果。",
   "option.TaskUidMaskColor.label": "遮擋顏色",
   "option.TaskUidMaskColor.description": "填寫顏色代碼，旁邊會顯示辨識出的顏色。",
   "option.TaskUidMaskColor.input.color.label": "顏色代碼",

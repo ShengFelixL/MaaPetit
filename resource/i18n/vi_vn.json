@@ -163,7 +163,7 @@
   "option.TaskUidMaskStyle.case.white": "Màu trơn: trắng",
   "option.TaskUidMaskStyle.case.custom": "Màu trơn: màu tùy chỉnh",
   "option.TaskUidMaskStyle.case.mosaic": "Khảm",
-  "option.TaskUidMaskStyle.case.mosaic.description": "Các kiểu không phải màu trơn không thể bảo đảm che UID tuyệt đối. Bạn tự chịu rủi ro lộ UID.",
+  "option.TaskUidMaskStyle.case.mosaic.description": "Các kiểu không phải màu trơn không thể bảo đảm che UID tuyệt đối. Bạn tự chịu rủi ro lộ UID. Nên chụp màn hình hoặc quay thử trước để kiểm tra phần che.",
   "option.TaskUidMaskColor.label": "Màu che",
   "option.TaskUidMaskColor.description": "Nhập mã màu; màu nhận ra sẽ hiện bên cạnh.",
   "option.TaskUidMaskColor.input.color.label": "Mã màu",

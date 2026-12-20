@@ -46,7 +46,7 @@ To interact with the window itself while click-through is on, **hold `Alt`** to 
 **Cover style** offers:
 
 - Solid: black (the default), white, or a custom color. For a custom color, enter a code as `#RRGGBB` or `#RGB` (the `#` is optional); the swatch beside it shows the color it recognizes. An empty field uses `#808080`, and a code it cannot read covers in black.
-- Mosaic: blocks made only from the colors just above and left of the bar, frosted with white and updated about every 0.4 seconds; no pixel of the UID is drawn in the bar. When it is selected, the settings page warns that modes other than a solid color cannot guarantee that the UID stays hidden, and that you take the risk of the UID leaking yourself.
+- Mosaic: blocks made only from the colors just above and left of the bar, frosted with white and updated about every 0.4 seconds; no pixel of the UID is drawn in the bar. When it is selected, a red warning below Cover style says that modes other than a solid color cannot guarantee that the UID stays hidden, that you take the risk of the UID leaking yourself, and that you should check the cover with a screenshot or a short recording first.
 
 The bar lets clicks through, follows the game window as it moves or resizes, and hides when minimized. It stays briefly during handoff between Resident Assist and a queue, then disappears about 1.5 seconds after all tasks end.
 

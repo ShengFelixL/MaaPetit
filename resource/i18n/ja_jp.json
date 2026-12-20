@@ -158,7 +158,7 @@
   "option.TaskUidMaskStyle.case.white": "単色：白",
   "option.TaskUidMaskStyle.case.custom": "単色：カスタム色",
   "option.TaskUidMaskStyle.case.mosaic": "モザイク",
-  "option.TaskUidMaskStyle.case.mosaic.description": "単色以外のモードでは UID を確実に隠せるとは限りません。UID が漏れるリスクはご自身で負ってください。",
+  "option.TaskUidMaskStyle.case.mosaic.description": "単色以外のモードでは UID を確実に隠せるとは限りません。UID が漏れるリスクはご自身で負ってください。先にスクリーンショットや録画で隠れ具合を確認してください。",
   "option.TaskUidMaskColor.label": "隠す色",
   "option.TaskUidMaskColor.description": "カラーコードを入力すると、認識した色が横に表示されます。",
   "option.TaskUidMaskColor.input.color.label": "カラーコード",
