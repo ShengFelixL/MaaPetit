@@ -339,6 +339,40 @@ class FreeCookUnlockTest(unittest.TestCase):
         self.assertEqual(kitchen.clicks[-3:], [(970, 420), (640, 610), (640, 659)])
         self.assertEqual((kitchen.stacks[SHIITAKE_1][3], kitchen.stacks[SALMON][3]), (0, 1))
 
+    @staticmethod
+    def surveys(kitchen):
+        """Count the list reads that take counts (the survey; placing a unit reads without)."""
+        reads = []
+        cells = kitchen.cells
+
+        def counted(observation, names, candidates, *, counts=True):
+            reads.append(counts)
+            return cells(observation, names, candidates, counts=counts)
+
+        kitchen.cells = counted
+        return reads
+
+    def test_a_complete_record_plans_the_units_without_walking_the_list_first(self):
+        kitchen = FakeFreeKitchen(STACKS)
+        reads = self.surveys(kitchen)
+        record = {Stack(1, 1, "香菇"): 5, Stack(0, 1, "香菇"): 1, Stack(0, 0, "鲑鱼"): 2}
+        result = self.unlock(kitchen, stock=record)
+        self.assertEqual(result.used, (Stack(0, 1, "香菇"), Stack(0, 0, "鲑鱼")))
+        self.assertNotIn(True, reads)  # no survey: only the placing reads
+        self.assertTrue(any("按库存记录" in text for text in kitchen.logs))
+
+    def test_a_record_behind_the_bag_falls_back_to_reading_the_list(self):
+        kitchen = FakeFreeKitchen(STACKS)
+        reads = self.surveys(kitchen)
+        record = {Stack(0, 3, "鲈鱼"): 4, Stack(0, 1, "香菇"): 1}  # no such 鲈鱼 in the bag any more
+        result = self.unlock(kitchen, stock=record)
+        self.assertEqual(result.outcome, "unlocked")
+        self.assertEqual(result.used, (Stack(0, 1, "香菇"), Stack(0, 0, "鲑鱼")))
+        self.assertIn(True, reads)
+        self.assertTrue(any("库存记录可能过时了" in text for text in kitchen.logs))
+        # The first try's 香菇 came out of the tray again; one of each went into the cook.
+        self.assertEqual((kitchen.stacks[SHIITAKE_1][3], kitchen.stacks[SALMON][3]), (0, 1))
+
     def test_a_star_limit_and_the_quality_range_bound_the_choice(self):
         stacks = dict(STACKS)
         stacks[SHIITAKE_1] = ("香菇", 0, 1, 0, 6)  # used up
@@ -706,7 +740,8 @@ class FakeFree:
     def enter(self):
         self.entered += 1
 
-    def unlock(self, dish, *, max_stars, allow_hq):
+    def unlock(self, dish, *, max_stars, allow_hq, stock=None):
+        self.stocks = [*getattr(self, "stocks", []), stock]
         self.dishes.append(dish)
         return self.result
 
@@ -714,7 +749,8 @@ class FakeFree:
         self.opened = getattr(self, "opened", 0) + 1
         return True
 
-    def explore(self, dish, *, max_stars, allow_hq):
+    def explore(self, dish, *, max_stars, allow_hq, stock=None):
+        self.stocks = [*getattr(self, "stocks", []), stock]
         self.explored = [*getattr(self, "explored", []), dish]
         self.dishes.append(dish)
         return self.result
@@ -864,9 +900,12 @@ class UnlockerTest(unittest.TestCase):
         # Two slots go the same way: free cooking is only for the 什锦 dishes.
         catalog = FakeCatalog({"甲"})
         free = FakeFree(UNLOCKED)
-        unlocker = Unlocker(catalog, free, FakeStove(catalog, {"甲": ["unlearned"]}), DATA, lambda name, explored: None)
+        record = {Stack(0, 1, "香菇"): 3, Stack(0, 0, "鲑鱼"): 1}
+        unlocker = Unlocker(catalog, free, FakeStove(catalog, {"甲": ["unlearned"]}), DATA, lambda name, explored: None,
+                            stock=lambda dish, max_stars: record)
         self.assertEqual(self.run_one(unlocker).status, "unlocked")
         self.assertEqual((free.entered, free.opened, len(free.explored[0].slots), free.explored[0].rivals), (0, 1, 2, ()))
+        self.assertEqual(free.stocks, [record])  # planned from the inventory record
         self.assertEqual(marks, [("丁", True)])
 
     def test_a_learned_dish_in_the_record_is_not_looked_up(self):

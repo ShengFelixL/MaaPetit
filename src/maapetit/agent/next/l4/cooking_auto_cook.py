@@ -72,6 +72,7 @@ from maapetit.agent.next.l3 import (
     STAR_LEVELS,
     CookRun,
     FreeCookMacros,
+    FreeDish,
     FreeSlot,
     MacroFailed,
     RecipeCatalogMacros,
@@ -1011,6 +1012,47 @@ class Account:
                     return True
         return None if unsure else False
 
+    def record_stock(self, dish: FreeDish, max_stars: int) -> dict[Stack, int] | None:
+        """The inventory record's units ``dish`` may take: each candidate at its slots' ranks, at
+        a star level in range (an ingredient's reserve may set its own; the plan takes what a
+        reserve keeps off). None when the record cannot plan on its own: no whole-list scan, or a
+        candidate it has no material for. Stacks the scan left unread are not counted: the plan
+        takes what the record knows is there, the cheapest of that."""
+        from maapetit.agent.cuisine_record import MAX_STARS, CuisineRecordError, MaterialIndex, read_record
+
+        try:
+            inventory = read_record(self.key()).get("inventory")
+        except (CuisineRecordError, OSError, RuntimeError, ValueError):
+            return None
+        if not isinstance(inventory, Mapping) or inventory.get("coverage") == "partial":
+            return None
+        items = inventory.get("items")
+        if not isinstance(items, Mapping) or not items:
+            return None
+        if self._index is None:
+            self._index = MaterialIndex.load()
+        stock: dict[Stack, int] = {}
+        for name in dict.fromkeys(name for slot in dish.slots for name in slot.candidates):
+            ranks = {rank for slot in dish.slots if name in slot.candidates for rank in slot.ranks}
+            materials = self._index.materials(name)
+            if not materials:
+                return None
+            reserve = dish.reserve(name)
+            for material, rank in materials:
+                counts = items.get(str(material))
+                if rank not in ranks or counts is None:
+                    continue
+                if not isinstance(counts, list) or not 1 <= len(counts) <= MAX_STARS:
+                    return None
+                values = [count for count in counts if isinstance(count, int) and not isinstance(count, bool)]
+                if len(values) != len(counts):
+                    return None
+                levels = [(0, values[0])] if len(values) == 1 else list(enumerate(values, start=1))
+                for stars, count in levels:
+                    if count > 0 and reserve.allows(stars, max_stars):
+                        stock[Stack(rank, stars, name)] = count
+        return stock
+
     def consume(self, used: Sequence[Used], log: Callable[[str], None]) -> None:
         """Take ``used`` off the inventory record (``cuisine_record.consume_inventory``). An
         ingredient without a count there, or a record that cannot be written, is said once."""
@@ -1061,7 +1103,7 @@ def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMa
         stove.log("库存记录已扣掉探索用掉的：" + "、".join(stack.describe() for stack in stacks))
 
     return Unlocker(catalog, free, stove, data, record, learned=known.learned, supply=known.supply,
-                    spend=spend, collected=known.collected)
+                    spend=spend, collected=known.collected, stock=known.record_stock)
 
 
 class KitchenParts(Protocol):

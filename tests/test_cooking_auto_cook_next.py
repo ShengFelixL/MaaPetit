@@ -2926,6 +2926,25 @@ class StockRecordTest(unittest.TestCase):
             replace_inventory(self.KEY, {"30215": [23]}, root=self.root, complete=False)
             self.assertIsNone(account.supply(wheat, {}, 3))
 
+    def test_the_inventory_record_gives_the_units_to_plan_an_explore_from(self):
+        from maapetit.agent.cuisine_record import MaterialIndex, replace_inventory
+        from maapetit.agent.next.l3 import FreeDish, FreeSlot, Stack
+        from maapetit.agent.next.l4.cooking_auto_cook import Account
+
+        account = Account(SimpleNamespace(account_key=lambda: self.KEY))  # type: ignore[arg-type]
+        index = MaterialIndex.load()
+        rank = {name: dict((str(m), r) for m, r in index.materials(name)) for name in ("奇异小麦", "苹果")}
+        dish = FreeDish("派对", "pot", (FreeSlot("小麦", ("奇异小麦", "丰硕小麦"), (2,)),
+                                        FreeSlot("水果类", ("苹果",), (0, 1))), ())
+        with patch("maapetit.agent.cuisine_record._root", lambda root=None: self.root):
+            replace_inventory(self.KEY, {"30216": [0, 2, 0], "30161": [3]}, root=self.root)
+            self.assertEqual(account.record_stock(dish, 3), {Stack(rank["奇异小麦"]["30216"], 2, "奇异小麦"): 2,
+                                                             Stack(rank["苹果"]["30161"], 0, "苹果"): 3})
+            self.assertEqual(account.record_stock(dish, 1), {Stack(rank["苹果"]["30161"], 0, "苹果"): 3})  # 2★ out of range
+            # A scan of part of the list cannot plan alone: the screen is read instead.
+            replace_inventory(self.KEY, {"30216": [0, 2, 0]}, root=self.root, complete=False)
+            self.assertIsNone(account.record_stock(dish, 3))
+
     RECIPES = Recipes({"派对": "simple"}, {"派对": [["苹果", "梨"], ["小麦"]]})
 
     def guard(self, shown, *, portions=0, stock=None, keep=None, choices=()):

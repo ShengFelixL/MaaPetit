@@ -305,6 +305,23 @@ class SpringyCatalog(FakeCatalog):
         return {}, "none"
 
 
+class TitleLagTest(unittest.TestCase):
+    def test_a_title_still_naming_the_card_before_is_read_again(self):
+        """The panel can lag the selection border: the same title for another card is read once more."""
+        titles = iter(["甲", "甲", "乙"])
+        waits = []
+        catalog = type("Catalog", (), {
+            "select": lambda self, observation, card: observation,
+            "selected_name": lambda self, observation, names: next(titles),
+            "wait": lambda self, seconds: waits.append(seconds),
+            "observe": lambda self: "later",
+        })()
+        macros = RecipeCatalogMacros(catalog, None)  # type: ignore[arg-type]
+        self.assertEqual(macros._name_of("now", CatalogCard((80, 170), PENDING, False), {"甲", "乙"})[0], "甲")
+        self.assertEqual(macros._name_of("now", CatalogCard((190, 170), PENDING, False), {"甲", "乙"}), ("乙", "later"))
+        self.assertEqual(waits, [0.25])
+
+
 class ReadTabTest(unittest.TestCase):
     PAGES = [
         [((80, 170), "甲", 1), ((190, 170), "乙", PENDING), ((80, 400), "丙", 4)],

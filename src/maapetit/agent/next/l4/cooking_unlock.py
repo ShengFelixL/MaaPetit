@@ -177,17 +177,20 @@ class Unlocker:
     """The 探索 step of one plan entry, over the plan's recipe list and stove macros.
 
     ``record`` writes a dish the game knows into the account record, with True when this run's
-    cook taught it (proficiency 入门, collected in the handbook).     ``learned`` says whether the account record has the dish as learned; ``supply`` whether the
-    inventory record has a unit for a slot (False only when it is sure there is none); ``spend``
-    takes what a successful cook used off the inventory record (the game spends it and puts the
-    dish in the bag, as for any cook; a failed one spends nothing)."""
+    cook taught it (proficiency 入门, collected in the handbook). ``learned`` says whether the
+    account record has the dish as learned; ``supply`` whether the inventory record has a unit
+    for a slot (False only when it is sure there is none); ``stock`` the record's units for a
+    dish, to plan from without reading the list first (None: read the screen); ``spend`` takes
+    what a successful cook used off the inventory record (the game spends it and puts the dish
+    in the bag, as for any cook; a failed one spends nothing)."""
 
     def __init__(self, catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMacros,
                  data: UnlockData, record: Callable[[str, bool], None], *,
                  learned: Callable[[str], bool] | None = None,
                  supply: Callable[[FreeSlot, Mapping[str, Reserve], int], bool | None] | None = None,
                  spend: Callable[[Sequence[Stack]], None] | None = None,
-                 collected: Callable[[str], bool] | None = None):
+                 collected: Callable[[str], bool] | None = None,
+                 stock: Callable[[FreeDish, int], Mapping[Stack, int] | None] | None = None):
         self._catalog = catalog
         self._free = free
         self._stove = stove
@@ -197,6 +200,7 @@ class Unlocker:
         self._supply = supply
         self._spend = spend
         self._collected = collected
+        self._stock = stock
 
     def _short(self, dish: FreeDish, max_stars: int) -> str:
         """The first slot the inventory record has nothing usable for; "" when it cannot tell."""
@@ -238,7 +242,8 @@ class Unlocker:
             return UnlockOutcome("skipped", f"没有探索：{why}")
         stove.log(f"「{name}」只能在自由烹饪里做，直接到自由烹饪做一份来探索。")
         self._free.enter()
-        result = self._free.unlock(dish, max_stars=max_stars, allow_hq=max_rank >= 2)
+        result = self._free.unlock(dish, max_stars=max_stars, allow_hq=max_rank >= 2,
+                                   stock=self._record_stock(dish, max_stars))
         used = "、".join(unit.describe() for unit in result.used)
         if result.outcome == "unlocked":
             self._spent(result.used)
@@ -248,6 +253,13 @@ class Unlocker:
         # No list confirms it: a cook of a dish the game knew shows no 探索成功 page either.
         return UnlockOutcome("skipped", f"用{used}做了一次自由烹饪，但没有看到探索成功：{result.reason}"
                                         "（游戏如果早就会做这道菜，也是这样；库存记录没有扣）")
+
+    def _record_stock(self, dish: FreeDish, max_stars: int) -> Mapping[Stack, int] | None:
+        """The inventory record's units for ``dish``, when it can plan alone (else the screen)."""
+        try:
+            return self._stock(dish, max_stars) if self._stock is not None else None
+        except (OSError, RuntimeError, ValueError):  # the screen can still be read
+            return None
 
     def _spent(self, used: Sequence[Stack]) -> None:
         if used and self._spend is not None:
@@ -292,7 +304,9 @@ class Unlocker:
         stove.log(f"「{name}」还没学会，点「探索菜肴」在它的探索页做一份。")
         if not self._free.open_explore():
             return UnlockOutcome("skipped", "没能打开这道菜的「探索菜肴」页面，没有尝试探索")
-        result = self._free.explore(replace(dish, rivals=()), max_stars=max_stars, allow_hq=max_rank >= 2)
+        dish = replace(dish, rivals=())
+        result = self._free.explore(dish, max_stars=max_stars, allow_hq=max_rank >= 2,
+                                    stock=self._record_stock(dish, max_stars))
         used = "、".join(unit.describe() for unit in result.used)
         if result.outcome == "unlocked":
             self._spent(result.used)

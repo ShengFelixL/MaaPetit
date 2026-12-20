@@ -68,6 +68,7 @@ class RecipeCatalogMacros:
         # is also clicked once; if its title disagrees, every card is clicked from then on.
         self.trust_pictures = True
         self._picture_checked = False
+        self._last_read: tuple[tuple[int, int], str] | None = None  # the card clicked last and its title
 
     # ── passthroughs for the layer above ────────────────────────────────
     @property
@@ -156,6 +157,7 @@ class RecipeCatalogMacros:
                 observation = lower
             else:
                 return False
+            read: list[str] = []
             for _ in range(MAX_PAGES):
                 if self.stopped:
                     raise TaskStopped("任务已停止")
@@ -171,21 +173,27 @@ class RecipeCatalogMacros:
                         (name, latest), clicked = self._check_picture(latest, card, name, names), True
                     if name is None and not clicked:
                         (name, latest), clicked = self._name_of(latest, card, names), True
+                    read.append(name or "？")
                     if name != target:
                         continue
                     if not clicked:
-                        read, latest = self._name_of(latest, card, names)
-                        if read != target:
+                        title, latest = self._name_of(latest, card, names)
+                        if title != target:
                             self._distrust_pictures(f"选中的卡片不是「{target}」")
                             continue
                     return True
                 if any(card.tier not in (PENDING, None) and not card.dimmed for card in page.cards):
-                    return False
+                    break
                 upper = catalog.scroll(catalog.observe(), upward=True)
                 if upper is None:
-                    return False
+                    break
                 observation = upper
-            catalog.log(f"「{label}」从底部往上找待掌握的菜，翻页超过上限。")
+            else:
+                catalog.log(f"「{label}」从底部往上找待掌握的菜，翻页超过上限。")
+                return False
+            if read:
+                # Which cards were read tells a misread from a dish sorted elsewhere.
+                catalog.log(f"「{label}」底部的待掌握卡片读到：{'、'.join(read)}，没有「{target}」，改从顶部找。")
             return False
         except DetectionFailed as error:
             raise MacroFailed(str(error)) from error
@@ -315,8 +323,12 @@ class RecipeCatalogMacros:
         if selected is None:
             return None, observation
         name = self._catalog.selected_name(selected, names)
-        if name is None:
-            self._catalog.wait(0.2)
+        last = self._last_read
+        if name is None or (last is not None and last[1] == name and last[0] != card.center):
+            # No title yet, or still the previous card's: the panel can lag the selection border.
+            self._catalog.wait(0.25)
             selected = self._catalog.observe()
             name = self._catalog.selected_name(selected, names)
+        if name is not None:
+            self._last_read = (card.center, name)
         return name, selected
