@@ -279,7 +279,7 @@ export interface InputItem {
    * 'movement_steps' 渲染移动步骤列表；'cooking_plan' / 'cooking_reserve' 渲染自动做菜的菜谱清单 /
    * 保留数量列表（值是 JSON 文本，见 utils/cookingPlanOption.ts）
    */
-  input_type?: 'text' | 'file' | 'directory' | 'time' | 'key' | 'movement_steps' | 'cooking_plan' | 'cooking_reserve';
+  input_type?: 'text' | 'file' | 'directory' | 'time' | 'key' | 'color' | 'movement_steps' | 'cooking_plan' | 'cooking_reserve';
   /** MXU 扩展：输入框占位提示文本（i18n key） */
   placeholder?: string;
   /** MXU 扩展：密码字段；启用后 UI 掩码显示，配置加密存储，日志/遥测脱敏 */

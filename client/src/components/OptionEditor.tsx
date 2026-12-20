@@ -52,7 +52,7 @@ import {
 import { screenshotDirectories } from '@/utils/screenshotFolder';
 import { stripInlineRichText } from '@/utils/richText';
 import { matchesPinyinQuery } from '@/utils/pinyinSearch';
-import { SwitchButton, TextInput, FileInput, TimeInput, HotkeyInput } from './FormControls';
+import { SwitchButton, TextInput, FileInput, TimeInput, HotkeyInput, ColorInput } from './FormControls';
 import { FlickResetButton } from './FlickResetButton';
 import { CastAimResetButton } from './CastAimResetButton';
 import { GameKeyInput } from './GameKeyInput';
@@ -503,6 +503,15 @@ function InputField({
             {...fieldProps}
             directory={input.input_type === 'directory'}
             defaultDirectory={defaultDirectory}
+            value={value}
+            onChange={onChange}
+            placeholder={inputPlaceholder}
+            disabled={disabled}
+            className={controlClassName}
+          />
+        ) : input.input_type === 'color' ? (
+          <ColorInput
+            {...fieldProps}
             value={value}
             onChange={onChange}
             placeholder={inputPlaceholder}

@@ -206,7 +206,9 @@ Runtime & Hotkeys contains the `game_keys`, `pickup_assist` and `rhythm_assist` 
 | `AssistDialogueChoiceBlacklist` | `options/GameKeys.json` (`game_keys`) | `input` | `keywords` (string) | `""` | `MaaPetit_Assist_DialogueChoice` |
 | `FocusLostBehavior` | `options/Runtime.json` (`task_behavior`) | `select` | `Pause`, `Return`, `Background` | `"Pause"` | `MaaPetit_FocusLost` |
 | `TaskKeepAwake` | `options/Runtime.json` (`task_behavior`, Windows only) | `select` | `Off`, `System`, `Display` | `"System"` | — |
-| `TaskUidMask` | `options/Runtime.json` (`task_behavior`, Windows only) | `switch` | `Yes`, `No` | `"Yes"` | — |
+| `TaskUidMask` | `options/Runtime.json` (`task_behavior`, Windows only) | `switch` | `Yes` (sub-option `TaskUidMaskStyle`), `No` | `"Yes"` | — |
+| `TaskUidMaskStyle` | `options/Runtime.json` (sub-option of `TaskUidMask`, Windows only) | `select` | `black`, `white`, `custom` (sub-option `TaskUidMaskColor`), `mosaic` | `"black"` | — |
+| `TaskUidMaskColor` | `options/Runtime.json` (sub-option of `TaskUidMaskStyle`, Windows only) | `input` | `color` (`input_type: "color"`; `#RRGGBB` or `#RGB`, the `#` optional) | `"#808080"` | — |
 | `GameDisplayProfile` | `options/Runtime.json` (`game_engine`) | `select` | `Windowed16x9`, `Fullscreen16x10` | `"Windowed16x9"` | `MaaPetit_DisplayProfile` |
 | `MouseMotionSpeed` | `options/Runtime.json` (`task_behavior`) | `select` | `Instant`, `Brisk`, `Natural`, `Relaxed` | `"Instant"` | `MaaPetit_MouseMotion` |
 | `AssistPickupAllowPick` | `tasks/Exploration.json` (`pickup_assist`) | `switch` | `Yes`, `No` | `"Yes"` | `MaaPetit_Assist_PickupFilter` |

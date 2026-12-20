@@ -1,7 +1,10 @@
 //! One desktop UID cover for the host's exclusive task reservation, including preparation.
+//! It is a solid colour or a mosaic (`uid_mask_style`), as the settings ask.
 use super::types::{ControllerConfig, MaaState};
+use super::uid_mask_style::{cover_style, mosaic_grid, mosaic_tiles, CoverStyle, Rgb, BLACK};
 use maapetit_config::AppConfigState;
 use std::{
+    cell::RefCell,
     sync::{mpsc, Arc, LazyLock},
     time::{Duration, Instant},
 };
@@ -10,7 +13,12 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
-        Graphics::Gdi::{ClientToScreen, GetStockObject, BLACK_BRUSH, HBRUSH},
+        Graphics::Gdi::{
+            BeginPaint, BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC,
+            CreateSolidBrush, DeleteDC, DeleteObject, EndPaint, FillRect, GetDC, GetPixel,
+            GetStockObject, InvalidateRect, ReleaseDC, SelectObject, BLACK_BRUSH, CLR_INVALID,
+            HBRUSH, HDC, PAINTSTRUCT, SRCCOPY,
+        },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
@@ -23,6 +31,10 @@ const FRAME: Duration = Duration::from_millis(32);
 // Resident Assist checks for the end of a queue once a second. Keep the same
 // popup while it hands off the window or resumes after a short queue.
 const HANDOFF: Duration = Duration::from_millis(1500);
+// How often the mosaic looks again at the colours around the cover.
+const MOSAIC_SAMPLE: Duration = Duration::from_millis(400);
+// The mosaic's colours are read this far outside the cover, never inside it.
+const EDGE_GAP: i32 = 3;
 
 fn enabled(config: &serde_json::Value) -> bool {
     config["globalOptionValues"]["TaskUidMask"]["value"]
@@ -54,7 +66,10 @@ impl MaaState {
                     if state.runs.is_closed() {
                         break;
                     }
-                    let show = enabled(&config.snapshot().value);
+                    let snapshot = config.snapshot();
+                    let show = enabled(&snapshot.value);
+                    let style = cover_style(&snapshot.value);
+                    drop(snapshot);
                     let target = state.uid_target(show);
                     let mut delay = FRAME;
                     if !show {
@@ -67,8 +82,11 @@ impl MaaState {
                             log::warn!("Cannot display UID cover: {error}");
                         }
                         mask = Mask::default();
-                    } else if target != Target::Busy {
-                        last_error = None;
+                    } else {
+                        mask.paint(style, Instant::now());
+                        if target != Target::Busy {
+                            last_error = None;
+                        }
                     }
                     // Do not keep the host or its configuration lock file alive while asleep.
                     drop(state);
@@ -192,6 +210,139 @@ impl Mask {
         }
         Ok(())
     }
+
+    /// Give the shown cover the style the settings ask for.
+    fn paint(&mut self, style: CoverStyle, now: Instant) {
+        if let Some(window) = &mut self.window {
+            window.refresh(style, now);
+        }
+    }
+}
+
+/// What the cover paints, read by `window_proc` on the cover's own thread.
+#[derive(Default)]
+struct Paint {
+    style: CoverStyle,
+    columns: usize,
+    rows: usize,
+    tiles: Vec<Rgb>,
+}
+
+thread_local! {
+    static PAINT: RefCell<Paint> = RefCell::new(Paint::default());
+}
+
+fn colorref([red, green, blue]: Rgb) -> COLORREF {
+    COLORREF(u32::from(red) | u32::from(green) << 8 | u32::from(blue) << 16)
+}
+
+/// Fill the cover's client area: one colour, or the mosaic's tiles.
+fn paint(hwnd: HWND, hdc: HDC) {
+    let mut area = RECT::default();
+    // SAFETY: Our own window and a local RECT.
+    if unsafe { GetClientRect(hwnd, &mut area) }.is_err() {
+        return;
+    }
+    let fill = |rect: &RECT, color: Rgb| {
+        // SAFETY: The brush is created, used once on this paint's DC and deleted.
+        unsafe {
+            let brush = CreateSolidBrush(colorref(color));
+            if !brush.is_invalid() {
+                FillRect(hdc, rect, brush);
+                let _ = DeleteObject(brush.into());
+            }
+        }
+    };
+    PAINT.with_borrow(|paint| match paint.style {
+        CoverStyle::Solid(color) => fill(&area, color),
+        CoverStyle::Mosaic
+            if paint.tiles.len() != paint.columns * paint.rows || paint.tiles.is_empty() =>
+        {
+            fill(&area, BLACK)
+        }
+        CoverStyle::Mosaic => {
+            let (width, height) = (area.right - area.left, area.bottom - area.top);
+            let (columns, rows) = (paint.columns as i32, paint.rows as i32);
+            for (index, &color) in paint.tiles.iter().enumerate() {
+                let (column, row) = (index as i32 % columns, index as i32 / columns);
+                let tile = RECT {
+                    left: area.left + width * column / columns,
+                    top: area.top + height * row / rows,
+                    right: area.left + width * (column + 1) / columns,
+                    bottom: area.top + height * (row + 1) / rows,
+                };
+                fill(&tile, color);
+            }
+        }
+    });
+}
+
+/// Colours just above the cover (one per mosaic column) and just left of it (one per row), read
+/// off the screen `EDGE_GAP` pixels outside its `bounds`. Never a pixel under the cover.
+fn sample_edges(
+    bounds: (i32, i32, i32, i32),
+    columns: usize,
+    rows: usize,
+) -> Option<(Vec<Rgb>, Vec<Rgb>)> {
+    let (x, y, width, height) = bounds;
+    let (copy_width, copy_height) = (width + EDGE_GAP + 1, height + EDGE_GAP + 1);
+    // SAFETY: Every DC and bitmap made here is released here; only the screen is read.
+    unsafe {
+        let screen = GetDC(None);
+        if screen.is_invalid() {
+            return None;
+        }
+        let memory = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, copy_width, copy_height);
+        let mut edges = None;
+        if !memory.is_invalid() && !bitmap.is_invalid() {
+            let previous = SelectObject(memory, bitmap.into());
+            // The copy starts one pixel further out, so (1, 1) is EDGE_GAP above and left of it.
+            if BitBlt(
+                memory,
+                0,
+                0,
+                copy_width,
+                copy_height,
+                Some(screen),
+                x - EDGE_GAP - 1,
+                y - EDGE_GAP - 1,
+                SRCCOPY,
+            )
+            .is_ok()
+            {
+                let pixel = |px: i32, py: i32| {
+                    let value = GetPixel(memory, px, py).0;
+                    (value != CLR_INVALID).then(|| {
+                        [
+                            (value & 0xff) as u8,
+                            (value >> 8 & 0xff) as u8,
+                            (value >> 16 & 0xff) as u8,
+                        ]
+                    })
+                };
+                let inside = EDGE_GAP + 1;
+                let top: Option<Vec<Rgb>> = (0..columns as i32)
+                    .map(|column| {
+                        pixel(inside + (2 * column + 1) * width / (2 * columns as i32), 1)
+                    })
+                    .collect();
+                let left: Option<Vec<Rgb>> = (0..rows as i32)
+                    .map(|row| pixel(1, inside + (2 * row + 1) * height / (2 * rows as i32)))
+                    .collect();
+                edges = top.zip(left);
+            }
+            let _ = SelectObject(memory, previous);
+        }
+        if !bitmap.is_invalid() {
+            let _ = DeleteObject(bitmap.into());
+        }
+        if !memory.is_invalid() {
+            let _ = DeleteDC(memory);
+        }
+        ReleaseDC(None, screen);
+        edges
+    }
 }
 
 fn pump_messages() {
@@ -243,11 +394,30 @@ struct Window {
     game: HWND,
     hwnd: HWND,
     bounds: Option<(i32, i32, i32, i32)>,
+    style: Option<CoverStyle>,
+    // When and where the mosaic last read the colours around the cover.
+    sampled: Option<(Instant, (i32, i32, i32, i32))>,
 }
 
 // The windows crate wraps DefWindowProcW in a Rust ABI function.
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    unsafe { DefWindowProcW(hwnd, msg, w, l) }
+    match msg {
+        // WM_PAINT fills every pixel: skip the class brush, which would flash black first.
+        WM_ERASEBKGND => LRESULT(1),
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            // SAFETY: Our own window, painted on its own thread with a local PAINTSTRUCT.
+            unsafe {
+                let hdc = BeginPaint(hwnd, &mut ps);
+                if !hdc.is_invalid() {
+                    paint(hwnd, hdc);
+                }
+                let _ = EndPaint(hwnd, &ps);
+            }
+            LRESULT(0)
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, w, l) },
+    }
 }
 
 impl Window {
@@ -291,6 +461,8 @@ impl Window {
                 game,
                 hwnd,
                 bounds: None,
+                style: None,
+                sampled: None,
             };
             SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
             Ok(window)
@@ -393,6 +565,42 @@ impl Window {
             self.bounds = Some(bounds);
         }
         Ok(())
+    }
+
+    /// Follow the style in the settings; for the mosaic, re-read the colours around the cover
+    /// now and then and when it moves, and repaint when anything changed.
+    fn refresh(&mut self, style: CoverStyle, now: Instant) {
+        let Some(bounds) = self.bounds else { return };
+        let mut changed = self.style != Some(style);
+        self.style = Some(style);
+        let mut tiles = None;
+        if style == CoverStyle::Mosaic
+            && (changed
+                || self.sampled.is_none_or(|(at, area)| {
+                    area != bounds || now.duration_since(at) >= MOSAIC_SAMPLE
+                }))
+        {
+            self.sampled = Some((now, bounds));
+            let (columns, rows) = mosaic_grid(bounds.2, bounds.3);
+            if let Some((top, left)) = sample_edges(bounds, columns, rows) {
+                tiles = Some((columns, rows, mosaic_tiles(&top, &left, columns, rows)));
+            }
+        }
+        PAINT.with_borrow_mut(|paint| {
+            paint.style = style;
+            if let Some((columns, rows, tiles)) = tiles {
+                if (paint.columns, paint.rows) != (columns, rows) || paint.tiles != tiles {
+                    (paint.columns, paint.rows, paint.tiles) = (columns, rows, tiles);
+                    changed = true;
+                }
+            }
+        });
+        if changed {
+            // SAFETY: Our own window, on its own thread.
+            unsafe {
+                let _ = InvalidateRect(Some(self.hwnd), None, false);
+            }
+        }
     }
 
     fn hide(&mut self) {

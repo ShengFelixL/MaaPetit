@@ -92,8 +92,36 @@
       "description": "$option.TaskUidMask.description",
       "default_case": "Yes",
       "cases": [
-        { "name": "Yes", "label": "$option.common.on" },
+        { "name": "Yes", "label": "$option.common.on", "option": ["TaskUidMaskStyle"] },
         { "name": "No", "label": "$option.common.off" }
+      ]
+    },
+    "TaskUidMaskStyle": {
+      "type": "select",
+      "label": "$option.TaskUidMaskStyle.label",
+      "description": "$option.TaskUidMaskStyle.description",
+      "default_case": "black",
+      "cases": [
+        { "name": "black", "label": "$option.TaskUidMaskStyle.case.black" },
+        { "name": "white", "label": "$option.TaskUidMaskStyle.case.white" },
+        { "name": "custom", "label": "$option.TaskUidMaskStyle.case.custom", "option": ["TaskUidMaskColor"] },
+        { "name": "mosaic", "label": "$option.TaskUidMaskStyle.case.mosaic" }
+      ]
+    },
+    "TaskUidMaskColor": {
+      "type": "input",
+      "label": "$option.TaskUidMaskColor.label",
+      "description": "$option.TaskUidMaskColor.description",
+      "inputs": [
+        {
+          "name": "color",
+          "label": "$option.TaskUidMaskColor.input.color.label",
+          "default": "#808080",
+          "placeholder": "#808080",
+          "input_type": "color",
+          "verify": "^\\s*#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\\s*$",
+          "pattern_msg": "$option.TaskUidMaskColor.input.color.pattern_msg"
+        }
       ]
     },
     "GameDisplayProfile": {

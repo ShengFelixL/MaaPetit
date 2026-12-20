@@ -41,7 +41,12 @@ To interact with the window itself while click-through is on, **hold `Alt`** to 
 
 ## Hide UID on Windows
 
-**Settings → Runtime & Hotkeys → Task Execution Policy → Hide UID** is on by default. A black bar covers the UID in the bottom-right corner when a manual task, scheduled task or Resident Assist connects to the game window. You can run tasks with Resident Assist off. Changes take effect once saved, even during a run.
+**Settings → Runtime & Hotkeys → Task Execution Policy → Hide UID** is on by default. A bar covers the UID in the bottom-right corner when a manual task, scheduled task or Resident Assist connects to the game window. You can run tasks with Resident Assist off. Changes to the switch and to the style below take effect once saved, even during a run.
+
+**Cover style** offers:
+
+- Solid: black (the default), white, or a custom color. For a custom color, enter a code as `#RRGGBB` or `#RGB` (the `#` is optional); the swatch beside it shows the color it recognizes. An empty field uses `#808080`, and a code it cannot read covers in black.
+- Mosaic: blocks made only from the colors just above and left of the bar, frosted with white and updated about every 0.4 seconds. No pixel of the UID goes into the bar, so no screenshot or recording can bring it back.
 
 The bar lets clicks through, follows the game window as it moves or resizes, and hides when minimized. It stays briefly during handoff between Resident Assist and a queue, then disappears about 1.5 seconds after all tasks end.
 

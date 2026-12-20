@@ -189,7 +189,9 @@ MaaPetit 在 `interface.json` 中声明 1 个 Windows 控制器与 2 个 Linux �
 | --- | --- | --- | --- | --- |
 | `FocusLostBehavior` | 游戏离开前台时 | `select` | `"Pause"` | `Pause`（暂停等待）、`Return`（自动切回）、`Background`（后台继续） |
 | `TaskKeepAwake` | 任务运行期间防止自动睡眠（Windows） | `select` | `"System"` | `Off`（遵循系统电源设置）、`System`（允许息屏）、`Display`（屏幕常亮） |
-| `TaskUidMask` | 遮挡 UID（Windows） | `switch` | `"Yes"` | `Yes`, `No` |
+| `TaskUidMask` | 遮挡 UID（Windows） | `switch` | `"Yes"` | `Yes`（子选项 `TaskUidMaskStyle`）, `No` |
+| `TaskUidMaskStyle` | 遮挡样式（Windows） | `select` | `"black"` | `black`（纯色：黑）、`white`（纯色：白）、`custom`（纯色：自定义颜色，子选项 `TaskUidMaskColor`）、`mosaic`（马赛克） |
+| `TaskUidMaskColor` | 遮挡颜色（Windows） | `input` | `"#808080"` | 字段 `color`（`input_type: "color"`），`verify`：`#RRGGBB` 或 `#RGB`，`#` 可省 |
 | `GameDisplayProfile` | 游戏画面配置 | `select` | `"Windowed16x9"` | `Windowed16x9`（16:9 窗口模式）、`Fullscreen16x10`（16:10 全屏模式） |
 | `MouseMotionSpeed` | 鼠标/镜头移动风格 | `select` | `"Instant"` | `Instant`（瞬时，默认，原始速度不做平滑）、`Brisk`（轻快）、`Natural`（自然）、`Relaxed`（舒缓） |
 | `GameKey_Skip` | 自动对话推进键 | `select` | `"f"` | `f`, `space`, `mouse_left`（对应 `MouseLeft`） |
