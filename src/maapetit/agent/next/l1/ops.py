@@ -8,13 +8,15 @@ sent, sent or uncertain (``Command``). Higher layers decide on ``Command.state``
 they re-observe after anything but "not sent", and ask L1 (``BasicOps.is_current``)
 whether an observation still holds instead of comparing numbers themselves.
 
-Inputs aimed at a place (``AIMED``: ``click``, ``click_panel``, ``native_click``, ``wheel``,
-``native_wheel``, ``drag``, ``move``) take ``basis``, the observation their coordinates and the
-decision to send them came from. When it is no longer current (an input through any component
+Inputs aimed at a place (``AIMED``: ``click``, ``click_repeat``, ``click_panel``, ``native_click``,
+``wheel``, ``native_wheel``, ``drag``, ``move``) take ``basis``, the observation their coordinates and
+the decision to send them came from. When it is no longer current (an input through any component
 of the callback, a focus change, unseen work), L1 sends nothing and returns a "not sent" command
 that is also ``stale``: the picture is out of date, so look again and aim anew from the new
 picture; never resend the same coordinates. A plain "not sent" keeps its meaning. ``press``
-aims at nothing and takes no basis. L2 passes ``basis`` on every aimed input
+aims at nothing and takes no basis. ``click_repeat`` clicks one place several times at a fixed short
+interval on one basis, checked once before the first click: a run of ``+`` presses decided on one
+picture, read once afterwards. L2 passes ``basis`` on every aimed input
 (``tests/test_next_layers.py``).
 
 The adapter over the stable edition's ``Runtime`` lives in ``runtime_adapter`` and
@@ -97,7 +99,10 @@ class Command:
 NOT_SENT = Command(Sent.NOT_SENT)
 STALE = Command(Sent.NOT_SENT, stale=True)
 # The commands aimed at a place: each takes ``basis`` (the observation it was aimed from).
-AIMED = frozenset({"click", "click_panel", "native_click", "wheel", "native_wheel", "drag", "move"})
+AIMED = frozenset({"click", "click_repeat", "click_panel", "native_click", "wheel", "native_wheel", "drag", "move"})
+# The pause after each click of a ``click_repeat`` run unless the caller gives one: the stable
+# edition's pace for the batch ``+`` (``action/cooking.py``, ``QUANTITY_PLUS_CLICK_DELAY_SEC``).
+REPEAT_INTERVAL = 0.12
 
 
 @dataclass(eq=False)
@@ -165,6 +170,15 @@ class BasicOps(Protocol):
     def invalidate(self) -> None: ...
 
     def click(self, x: int, y: int, *, post_delay: float = 0.45, basis: Observation | None = None) -> Command: ...
+
+    def click_repeat(self, x: int, y: int, *, times: int, interval: float = REPEAT_INTERVAL,
+                     basis: Observation | None = None) -> Command:
+        """Click one place ``times`` times, each click followed by ``interval``. ``basis`` is checked
+        once, before the first click (stale: nothing is sent). Sent only when every click went out
+        with no focus change; a click that fails or a focus change stops the run, and it is
+        uncertain (with ``focus_lost`` for a focus change): some clicks may have landed, so look
+        before deciding again. Not sent when ``times`` is 0 or less."""
+        ...
 
     def click_panel(self, x: int, y: int, *, post_delay: float = 0.45,
                     basis: Observation | None = None) -> Command: ...

@@ -32,15 +32,21 @@ class FakeRuntime:
         self.result = click
         self.stopped = stopped
         self.sent = []
+        self.delays = []
+        self.on_click = None  # called with the number of clicks so far, after each click
 
     def capture(self):
         return FRAME
 
     def click(self, x, y, *, post_delay=0.45):
         self.sent.append(("click", x, y))
-        if isinstance(self.result, BaseException):
-            raise self.result
-        return self.result
+        self.delays.append(post_delay)
+        if self.on_click is not None:
+            self.on_click(len(self.sent))
+        result = self.result.pop(0) if isinstance(self.result, list) else self.result
+        if isinstance(result, BaseException):
+            raise result
+        return result
 
     def scroll(self, x, y, **_):
         self.sent.append(("wheel", x, y))
@@ -163,6 +169,84 @@ class CommandTest(unittest.TestCase):
         for state in Sent:
             with self.subTest(state), self.assertRaises(TypeError):
                 bool(Command(state))
+
+
+class RepeatClickTest(unittest.TestCase):
+    """``click_repeat``: one basis check, then a fixed-pace run at one point, sent only when whole."""
+
+    def test_the_basis_is_checked_once_and_every_click_goes_at_the_given_pace(self):
+        runtime = FakeRuntime()
+        ops = RuntimeOps(runtime)
+        seen = ops.observe()
+        command = ops.click_repeat(5, 6, times=4, interval=0.12, basis=seen)
+        self.assertEqual((command.state, command.focus_lost, command.stale), (Sent.SENT, False, False))
+        self.assertEqual(runtime.sent, [("click", 5, 6)] * 4)
+        self.assertEqual(runtime.delays, [0.12] * 4)
+        self.assertFalse(ops.is_current(seen))  # it reached the game: look again before trusting a picture
+
+    def test_a_stale_basis_sends_nothing(self):
+        runtime = FakeRuntime()
+        ops = RuntimeOps(runtime)
+        old = ops.observe()
+        ops.invalidate()
+        command = ops.click_repeat(5, 6, times=3, basis=old)
+        self.assertEqual((command.state, command.stale), (Sent.NOT_SENT, True))
+        self.assertEqual(runtime.sent, [])
+
+    def test_no_clicks_asked_sends_nothing(self):
+        runtime = FakeRuntime()
+        ops = RuntimeOps(runtime)
+        seen = ops.observe()
+        self.assertTrue(ops.click_repeat(5, 6, times=0, basis=seen).not_sent)
+        self.assertEqual(runtime.sent, [])
+        self.assertTrue(ops.is_current(seen))
+
+    def test_a_refused_click_ends_the_run_uncertain(self):
+        runtime = FakeRuntime(click=[True, False, True, True])
+        command = RuntimeOps(runtime).click_repeat(5, 6, times=4)
+        self.assertEqual((command.state, command.focus_lost), (Sent.UNCERTAIN, False))
+        self.assertEqual(len(runtime.sent), 2)  # nothing after the refused one
+
+    def test_a_focus_change_ends_the_run_uncertain_with_focus_lost(self):
+        session = SimpleNamespace(generation=1)
+        runtime = FakeRuntime()
+
+        def lose_focus(clicks):
+            if clicks == 2:
+                session.generation += 1
+
+        runtime.on_click = lose_focus
+        with patch.object(runtime_adapter, "active_session", return_value=session):
+            ops = RuntimeOps(runtime)
+            seen = ops.observe()
+            command = ops.click_repeat(5, 6, times=5, basis=seen)
+        self.assertEqual((command.state, command.focus_lost), (Sent.UNCERTAIN, True))
+        self.assertEqual(len(runtime.sent), 2)
+
+    def test_a_stop_before_the_first_click_raises_and_one_midway_raises_too(self):
+        runtime = FakeRuntime(stopped=True)
+        with self.assertRaises(TaskStopped):
+            RuntimeOps(runtime).click_repeat(5, 6, times=3)
+        self.assertEqual(runtime.sent, [])
+        runtime = FakeRuntime()
+
+        def stop(clicks):
+            runtime.stopped = clicks == 2
+
+        runtime.on_click = stop
+        ops = RuntimeOps(runtime)
+        seen = ops.observe()
+        with self.assertRaises(TaskStopped):
+            ops.click_repeat(5, 6, times=5)
+        self.assertEqual(len(runtime.sent), 2)
+        self.assertFalse(ops.is_current(seen))
+
+    def test_a_click_that_raises_still_makes_observations_stale(self):
+        ops = RuntimeOps(FakeRuntime(click=[True, RuntimeError("lost")]))
+        seen = ops.observe()
+        with self.assertRaises(RuntimeError):
+            ops.click_repeat(5, 6, times=3)
+        self.assertFalse(ops.is_current(seen))
 
 
 class FallbackTest(unittest.TestCase):
@@ -291,6 +375,7 @@ class StaleBasisTest(unittest.TestCase):
         self.ops.invalidate()
         commands = {
             "click": lambda: self.ops.click(1, 2, basis=old),
+            "click_repeat": lambda: self.ops.click_repeat(1, 2, times=3, basis=old),
             "click_panel": lambda: self.ops.click_panel(1, 2, basis=old),
             "native_click": lambda: self.ops.native_click(1, 2, basis=old),
             "wheel": lambda: self.ops.wheel(1, 2, dy=1, ticks=1, basis=old),

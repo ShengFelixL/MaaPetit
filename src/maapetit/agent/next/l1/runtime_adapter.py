@@ -23,7 +23,7 @@ from maapetit.agent.game_view import GameViewport, ocr_roi
 from maapetit.agent.img_types import Frame
 from maapetit.agent.task_control import TaskStopped, active_session
 
-from .ops import NOT_SENT, STALE, Command, Observation, Sent, TextHit
+from .ops import NOT_SENT, REPEAT_INTERVAL, STALE, Command, Observation, Sent, TextHit
 
 STOPPED = "任务已停止"
 
@@ -97,6 +97,38 @@ class RuntimeOps:
     # ── commands ────────────────────────────────────────────────────────
     def click(self, x: int, y: int, *, post_delay: float = 0.45, basis: Observation | None = None) -> Command:
         return self._send(lambda: self._rt.click(x, y, post_delay=post_delay), basis=basis)
+
+    def click_repeat(self, x: int, y: int, *, times: int, interval: float = REPEAT_INTERVAL,
+                     basis: Observation | None = None) -> Command:
+        """``times`` clicks at one point, each followed by ``interval`` (``BasicOps.click_repeat``).
+        The stop and ``basis`` are checked before the first click; a stop between clicks raises
+        ``TaskStopped`` (the clicks before it may have landed). A refused click or a focus change
+        ends the run early, and the run is then uncertain."""
+        if self.stopped:
+            raise TaskStopped(STOPPED)
+        if basis is not None and not self.is_current(basis):
+            return STALE  # aimed from a picture that no longer holds: nothing goes out
+        if times <= 0:
+            return NOT_SENT
+        def tap() -> Any:  # the runtime's answer for one click, true when it went out
+            return self._rt.click(x, y, post_delay=interval)
+
+        generation = self._focus_generation()
+        sent = 0
+        try:
+            for index in range(times):
+                if index and self.stopped:
+                    raise TaskStopped(STOPPED)
+                if not tap():
+                    break
+                sent += 1
+                if self._focus_generation() != generation:
+                    break  # the game may have seen only some of them, or none: stop and look
+        finally:
+            self._version += 1
+        focus_lost = self._focus_generation() != generation
+        state = Sent.SENT if sent == times and not focus_lost else Sent.UNCERTAIN
+        return Command(state, focus_lost=focus_lost)
 
     def click_panel(self, x: int, y: int, *, post_delay: float = 0.45,
                     basis: Observation | None = None) -> Command:

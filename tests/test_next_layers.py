@@ -91,9 +91,9 @@ def _own(path: Path) -> str:
 
 
 # L1's commands (``BasicOps``); functions annotated to return a Command are added from the source.
-L1_COMMANDS = {"click", "click_panel", "press", "native_click", "wheel", "native_wheel", "drag", "move"}
+L1_COMMANDS = {"click", "click_repeat", "click_panel", "press", "native_click", "wheel", "native_wheel", "drag", "move"}
 # The commands aimed at a place, which take the observation they were aimed from (``basis``).
-AIMED = {"click", "click_panel", "native_click", "wheel", "native_wheel", "drag", "move"}
+AIMED = {"click", "click_repeat", "click_panel", "native_click", "wheel", "native_wheel", "drag", "move"}
 # Picture resources are opened only here (once per process, read-only arrays).
 RESOURCES = NEXT / "l2" / "cooking_resources.py"
 OPENERS = {"np.load", "numpy.load", "cv2.imread", "IngredientAtlas"}
@@ -251,8 +251,11 @@ class NextLayerImportTest(unittest.TestCase):
             "    command = ops.native_click(1, 2)\n"
             "    if command.not_sent:\n"
             "        pass\n"
+            "    if ops.click_repeat(1, 2, times=3):\n"
+            "        pass\n"
         )
-        self.assertEqual(_truth_tests(ast.parse(source), {"click", "drag", "press", "native_click", "move"}), [2, 5, 6])
+        commands = {"click", "click_repeat", "drag", "press", "native_click", "move"}
+        self.assertEqual(_truth_tests(ast.parse(source), commands), [2, 5, 6, 10])
 
     def test_l2_aims_every_input_from_an_observation(self):
         # Every L2 module, those of later layers included. L1 can refuse an input whose picture
@@ -273,8 +276,11 @@ class NextLayerImportTest(unittest.TestCase):
             "    self._ops.press(27)\n"
             "    self._ops.wheel(1, 2, dy=1, ticks=1, **options)\n"
             "    self._ops.click_panel(1, 2, basis=o)\n"
+            "    self._ops.click_repeat(1, 2, times=3)\n"
+            "    self._ops.click_repeat(1, 2, times=3, basis=o)\n"
+            "    tap = self._ops.click_repeat\n"
         )
-        self.assertEqual(_unaimed(ast.parse(source)), [2, 3, 4, 7])
+        self.assertEqual(_unaimed(ast.parse(source)), [2, 3, 4, 7, 9, 11])
 
     def test_only_the_resource_module_opens_pictures(self):
         # Every layer, later ones included: a picture file opened per construction is read again
