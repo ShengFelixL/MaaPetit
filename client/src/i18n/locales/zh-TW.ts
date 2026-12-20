@@ -2890,7 +2890,7 @@ export default {
     title: '花朵雜交工作台',
     subtitle: '全花系多代配方反查 · 空間＋數量雙約束最佳排陣 · 期望分佈估算 · 收集追蹤',
     closeAria: '關閉花朵雜交工作台',
-    tabRecipes: '配方與反查',
+    tabRecipes: '花朵圖鑑',
     tabSimulator: '雙約束排陣計算器',
     stockEdit: "手頭數量 · {{name}}",
     stockClear: "清空手頭數量",
