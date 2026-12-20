@@ -12,6 +12,7 @@
 - Nothing in the new package takes a ``Command``'s truth value: callers decide on its state.
 - Every input L2 aims at a place names the observation it was aimed from (``basis=``), so L1
   can refuse it once that picture is out of date.
+- Picture atlases are opened only by ``l2.cooking_resources``, once per process.
 """
 
 import ast
@@ -93,6 +94,15 @@ def _own(path: Path) -> str:
 L1_COMMANDS = {"click", "click_panel", "press", "native_click", "wheel", "native_wheel", "drag", "move"}
 # The commands aimed at a place, which take the observation they were aimed from (``basis``).
 AIMED = {"click", "click_panel", "native_click", "wheel", "native_wheel", "drag", "move"}
+# Picture resources are opened only here (once per process, read-only arrays).
+RESOURCES = NEXT / "l2" / "cooking_resources.py"
+OPENERS = {"np.load", "numpy.load", "cv2.imread", "IngredientAtlas"}
+
+
+def _opens_pictures(tree: ast.AST) -> list[int]:
+    """Lines that open a picture file or build the stable atlas, which opens one."""
+    return sorted(node.lineno for node in ast.walk(tree) if isinstance(node, ast.Call)
+                  and (ast.unparse(node.func) in OPENERS or ast.unparse(node.func).endswith(".IngredientAtlas")))
 
 
 def _unaimed(tree: ast.AST) -> list[int]:
@@ -265,6 +275,18 @@ class NextLayerImportTest(unittest.TestCase):
             "    self._ops.click_panel(1, 2, basis=o)\n"
         )
         self.assertEqual(_unaimed(ast.parse(source)), [2, 3, 4, 7])
+
+    def test_only_the_resource_module_opens_pictures(self):
+        # Every layer, later ones included: a picture file opened per construction is read again
+        # for every callback, and its arrays could be changed under another task.
+        problems = []
+        for path in NEXT.rglob("*.py"):
+            if path == RESOURCES:
+                continue
+            tree, _ = _parse(path)
+            problems += [f"{path.relative_to(ROOT)}:{line}" for line in _opens_pictures(tree)]
+        self.assertEqual(problems, [])
+        self.assertTrue(_opens_pictures(_parse(RESOURCES)[0]))
 
     def test_the_aimed_inputs_are_the_ones_l1_lets_aim(self):
         import inspect
