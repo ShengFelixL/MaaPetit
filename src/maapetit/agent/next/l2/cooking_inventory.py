@@ -459,7 +459,7 @@ class CookingInventoryVision:
         self._pictures = pictures
         self._matcher: RankMatcher | None = None
         self._digits = DigitReader()
-        self._scroll_method = SCROLL_METHODS[0]
+        self._scroll_method: str | None = None  # the way that last moved the list
 
     def set_candidates(self, candidates: Mapping[int, Collection[str]] | None) -> None:
         """Names a stack of each background rank can be. Enables ``RankMatcher`` for unnamed stacks."""
@@ -706,13 +706,18 @@ class CookingInventoryVision:
         return self._ops.drag(basis.panel_point(237, 425), basis.panel_point(237, 610 if upward else 240),
                               duration_ms=520, basis=basis)
 
-    def scroll(self, observation: Observation, *, upward: bool = False) -> Observation | None:
+    def scroll(self, observation: Observation, *, upward: bool = False,
+               order: Sequence[str] = SCROLL_METHODS) -> Observation | None:
         """Move the list one page. Returns the new observation, or None at the end.
 
         Advances only after seeing the thumb move the requested way (``scroll_inventory``).
         A page down moves the content at most ``MAX_PAGE_SHIFT``, so one row stays whole on
         both pages. Without a thumb this returns None going down; the inventory walk asks
         ``fits_one_screen`` before taking that as the end.
+
+        The ways in ``order`` are tried in turn (``SCROLL_METHODS`` unless given), the one that
+        last moved the list first. The log names each way that did not move it, and the way that
+        did whenever it is not the one that worked before (``scroll_inventory`` logs every move).
         """
         thumb = self.thumb(observation)
         if not thumb:
@@ -726,7 +731,7 @@ class CookingInventoryVision:
             return None
         # The free-cooking list ignores the wheel on some setups, and every attempt moves the
         # real cursor (seize input), so drag the scrollbar first and keep whatever worked.
-        methods = sorted(SCROLL_METHODS, key=lambda name: name != self._scroll_method)
+        methods = sorted(order, key=lambda name: name != self._scroll_method)
         looks = StaleBudget(self._ops, "翻动食材列表")
         # Each gesture is aimed from the latest picture: ``observation`` first, then the one that
         # showed the previous way did not move the list (its thumb where ``observation`` had it).
@@ -764,6 +769,8 @@ class CookingInventoryVision:
             if not upward and self.content_shift(thumb, after) > MAX_PAGE_SHIFT:
                 raise DetectionFailed("食材滚动跨度超过一屏减一行，可能漏过一行。")
             if delta * (-1 if upward else 1) > 0:
+                if method != self._scroll_method:
+                    self._ops.log(f"食材列表用{method}翻页（滑块 {lo} → {after[0]}）。")
                 self._scroll_method = method
                 return refreshed
             if delta:
