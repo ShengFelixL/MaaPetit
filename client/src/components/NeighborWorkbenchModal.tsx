@@ -374,7 +374,7 @@ export function NeighborWorkbenchModal({
             </div>
           ))}
         </div>
-        <p className="text-xs text-text-secondary">{t('handbook.giftTags')}</p>
+        <p className="text-xs text-text-secondary">{t('handbook.giftTagsOpen')}</p>
       </HandbookSection>
 
       <HandbookSection title={t('handbook.signatureRecipe')}>
