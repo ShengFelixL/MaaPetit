@@ -11,6 +11,8 @@ import { isletById } from '@/utils/handbookStarsea';
 import { DialogFrame } from './ui/DialogFrame';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { RecipePeekCard } from './handbook/RecipePeekCard';
+import { GiftTagPeek } from './handbook/GiftTagPeek';
+import { giftTagItems } from '@/utils/handbookGiftTags';
 import {
   HandbookChoice,
   HandbookHero,
@@ -241,6 +243,7 @@ export function NeighborWorkbenchModal({
   const [mode, setMode] = useState<ProgressFilter>('all');
   const [layout, setLayout] = useState<HandbookLayout>('grid');
   const [peekRecipeId, setPeekRecipeId] = useState<string | null>(null);
+  const [peekTag, setPeekTag] = useState<{ name: string; itemCount?: number } | null>(null);
   const { owned, saveFailed, toggle, mark } = useHandbookProgress(
     'maapetit-neighbor-met-v1',
     neighborIds,
@@ -312,22 +315,43 @@ export function NeighborWorkbenchModal({
               <h4 className="text-sm font-semibold">{t(`handbook.${kind}`)}</h4>
               {neighbor.gifts[kind]?.map((gift) =>
                 gift.kind === 'tag' ? (
-                  <div
-                    key={gift.name}
-                    className="rounded-sm border border-border bg-bg-elevated p-2 text-xs"
-                  >
-                    <p>
-                      <strong>{nt(gift.name.replace(/^#/, ''))}</strong> ·{' '}
-                      {t('handbook.itemCount', { count: gift.itemCount ?? 0 })}
-                    </p>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {gift.preview?.map((itemName, index) => (
-                        <span key={`${itemName}-${index}`} data-mp-tooltip={nt(itemName)}>
-                          <HandbookItemIcon name={itemName} size={24} />
+                  (() => {
+                    // 有清单的标签（本地图鉴或 BWIKI 整理）整张卡可点，弹出全部物品；没有的保持纯展示。
+                    const listed = Boolean(giftTagItems(gift.name));
+                    const content = (
+                      <>
+                        <span className="block">
+                          <strong>{nt(gift.name.replace(/^#/, ''))}</strong> ·{' '}
+                          {t('handbook.itemCount', { count: gift.itemCount ?? 0 })}
+                          {listed && <span className="text-text-secondary"> ›</span>}
                         </span>
-                      ))}
-                    </div>
-                  </div>
+                        <span className="mt-1 flex flex-wrap gap-1">
+                          {gift.preview?.map((itemName, index) => (
+                            <span key={`${itemName}-${index}`} data-mp-tooltip={nt(itemName)}>
+                              <HandbookItemIcon name={itemName} size={24} />
+                            </span>
+                          ))}
+                        </span>
+                      </>
+                    );
+                    const card = 'block w-full rounded-sm border border-border bg-bg-elevated p-2 text-left text-xs';
+                    return listed ? (
+                      <button
+                        key={gift.name}
+                        type="button"
+                        data-gift-tag={gift.name}
+                        data-mp-tooltip={t('handbook.giftTagShowAll')}
+                        onClick={() => setPeekTag(gift)}
+                        className={`${card} transition-colors hover:border-accent/60`}
+                      >
+                        {content}
+                      </button>
+                    ) : (
+                      <div key={gift.name} className={card}>
+                        {content}
+                      </div>
+                    );
+                  })()
                 ) : (
                   (() => {
                     // 礼物里本身就可能是可烹饪的料理（如外婆菜饭、竹香苹果冰），
@@ -559,6 +583,7 @@ export function NeighborWorkbenchModal({
             : undefined
         }
       />
+      <GiftTagPeek tag={peekTag} label={nt} onClose={() => setPeekTag(null)} />
     </HandbookModal>
   );
 }

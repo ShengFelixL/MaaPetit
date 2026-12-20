@@ -547,3 +547,23 @@ describe('starsea creature progress', () => {
     expect(byId('duskshore')).toEqual({ caught: 0, count: 0 });
   });
 });
+
+describe('neighbor gift tags', () => {
+  it('opens the full item list from a tag card and keeps plain cards for tags without a list', async () => {
+    await render(React.createElement(NeighborWorkbenchModal, { open: true, onClose, initialNeighborId: 'manna' }));
+    const tagButtons = buttons().filter((entry) => entry.getAttribute('data-gift-tag'));
+    expect(tagButtons.map((entry) => entry.getAttribute('data-gift-tag'))).toEqual(['黑色', '白色', '拖鞋']);
+
+    await click(tagButtons[2]);
+    const peek = dom.document.body.elements('div').find((entry) => entry.getAttribute('data-gift-tag-peek') === '拖鞋');
+    expect(peek).toBeDefined();
+    expect(text(peek!)).toContain('简单人字拖');
+    const source = peek!.elements('p').find((entry) => entry.getAttribute('data-gift-tag-source'));
+    expect(source?.getAttribute('data-gift-tag-source')).toBe('wiki');
+    expect(text(source!)).toContain('15');
+
+    await escape();
+    expect(dom.document.body.elements('div').some((entry) => entry.getAttribute('data-gift-tag-peek'))).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

@@ -1,0 +1,85 @@
+/**
+ * 友邻礼物 #标签的物品清单浮层。
+ *
+ * 和 RecipePeekCard 一样原地弹出，不销毁友邻手册上下文。清单来自 giftTagItems：
+ * 本地图鉴能归类的直接列出；家具/服饰类来自 BWIKI 玩家整理，浮层里写明出处和「可能不全」。
+ */
+import { useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { X } from 'lucide-react';
+
+import { giftTagItems } from '@/utils/handbookGiftTags';
+import { ModalPortal, useModalFocusTrap } from '../ui/Modal';
+import { HandbookItemIcon } from './HandbookItemIcon';
+
+interface Props {
+  /** 要展开的标签；传 null 表示不显示 */
+  tag: { name: string; itemCount?: number } | null;
+  /** 把中文名转成当前界面语言 */
+  label: (zhText: string) => string;
+  onClose: () => void;
+}
+
+export function GiftTagPeek({ tag, label, onClose }: Props) {
+  const { t } = useTranslation();
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalFocusTrap({ active: Boolean(tag), containerRef: dialog, onEscape: onClose });
+  if (!tag) return null;
+  const list = giftTagItems(tag.name);
+  if (!list) return null;
+  const title = `#${label(tag.name.replace(/^#/, ''))}`;
+  const total = tag.itemCount ?? list.items.length;
+
+  return (
+    <ModalPortal>
+      {/* z-[160]：与 RecipePeekCard 一样压在 HandbookModal(130) 与 DialogFrame(150) 之上。 */}
+      <div
+        className="fixed inset-0 z-[160] grid place-items-center bg-black/50 p-4"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) onClose();
+        }}
+      >
+        <div
+          ref={dialog}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          tabIndex={-1}
+          data-gift-tag-peek={tag.name}
+          className="flex max-h-[80vh] w-full max-w-xl flex-col gap-3 rounded-2xl border border-border bg-bg-secondary p-4 text-text-primary shadow-2xl"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate font-bold">{title}</p>
+              <p className="text-xs text-text-secondary" data-gift-tag-source={list.source}>
+                {t(list.source === 'wiki' ? 'handbook.giftTagWiki' : 'handbook.giftTagLocal', {
+                  count: list.items.length,
+                  total,
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('handbook.close')}
+              className="rounded-lg border border-border bg-bg-primary p-1.5 text-text-secondary hover:border-accent/60"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <ul className="grid min-h-0 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3">
+            {list.items.map((item) => (
+              <li
+                key={item}
+                className="flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-bg-elevated px-2 py-1 text-xs"
+              >
+                <HandbookItemIcon name={item} size={24} />
+                <span className="truncate" data-mp-tooltip={label(item)}>{label(item)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </ModalPortal>
+  );
+}

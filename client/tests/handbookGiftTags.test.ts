@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { giftTagItems, giftTagWikiSource } from '@/utils/handbookGiftTags';
+import { neighbors } from '@/utils/handbookNeighbors';
+
+const tagGifts = neighbors.flatMap((neighbor) =>
+  Object.values(neighbor.gifts).flatMap((gifts) => gifts.filter((gift) => gift.kind === 'tag')));
+
+describe('neighbor gift tag lists', () => {
+  it('lists every in-game preview item of a tag that has a list', () => {
+    for (const gift of tagGifts) {
+      const list = giftTagItems(gift.name);
+      if (!list) continue;
+      for (const item of gift.preview ?? []) {
+        expect(list.items, `${gift.name} → ${item}`).toContain(item);
+      }
+    }
+  });
+
+  it('prefers local handbook data and marks the BWIKI lists', () => {
+    expect(giftTagItems('鱼')).toMatchObject({ source: 'local' });
+    expect(giftTagItems('赶海生物')).toMatchObject({ source: 'local' });
+    expect(giftTagItems('花')).toMatchObject({ source: 'local' });
+    expect(giftTagItems('#烧烤')?.items).toHaveLength(16);
+    expect(giftTagItems('神秘菜肴')?.items).toHaveLength(4);
+    expect(giftTagItems('竹制')).toMatchObject({ source: 'wiki' });
+    expect(giftTagItems('竹制')?.items).toHaveLength(10);
+    expect(giftTagItems('甲虫')).toMatchObject({ source: 'wiki' });
+    expect(giftTagWikiSource.license).toBe('CC BY-SA 4.0');
+  });
+
+  it('keeps tags without a trustworthy list unclickable', () => {
+    for (const tag of ['玩偶', '浴缸', '冰箱', '肥料袋', '含水果', '头戴物', '眼镜']) {
+      expect(giftTagItems(tag), tag).toBeNull();
+    }
+  });
+
+  it('has no duplicate items within a tag', () => {
+    for (const gift of tagGifts) {
+      const items = giftTagItems(gift.name)?.items ?? [];
+      expect(new Set(items).size, gift.name).toBe(items.length);
+    }
+  });
+});
