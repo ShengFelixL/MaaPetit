@@ -2910,7 +2910,7 @@ export default {
     searchPlaceholder: "搜尋花色或拼音（如 hryj）",
     genHybrid: "{{generation}} 代雜交",
     priceCoins: "{{price}} 碎錢",
-    simulateRecipe: "帶入模擬",
+    simulateRecipe: "模擬",
     initialSource: "初始獲取",
     baseParent: "基礎親本",
     listColFlower: "花卉",

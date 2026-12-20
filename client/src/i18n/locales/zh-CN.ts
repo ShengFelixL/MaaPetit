@@ -2921,7 +2921,7 @@ export default {
     searchPlaceholder: "搜索花色或拼音（如 hryj）",
     genHybrid: "{{generation}} 代杂交",
     priceCoins: "{{price}} 碎钱",
-    simulateRecipe: "带入模拟",
+    simulateRecipe: "模拟",
     initialSource: "初始获取",
     baseParent: "基础亲本",
     listColFlower: "花卉",
