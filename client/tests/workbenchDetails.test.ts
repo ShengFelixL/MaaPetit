@@ -144,6 +144,20 @@ describe('workbench detail navigation', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['creature', () => React.createElement(CreatureWorkbenchModal, { open: true, onClose, variant: 'page' }), ['grid', 'list', 'creatureAlbum']],
+    ['starsea', () => React.createElement(StarseaWorkbenchModal, { open: true, onClose, variant: 'page' }), ['map', 'grid', 'list']],
+  ] as const)('shows the %s view switch as icons only, like the other handbooks', async (_name, element, views) => {
+    await render(element());
+    for (const view of views) {
+      const label = i18n.t(`handbook.${view}`);
+      const entry = buttons().find((b) => b.getAttribute('aria-label') === label);
+      expect(entry, label).toBeDefined();
+      expect(text(entry!), label).toBe('');
+      expect(entry!.getAttribute('data-mp-tooltip')).toBe(label);
+    }
+  });
+
   it('mounts and removes the crop detail back button on repeated opens', async () => {
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
     expectBackCount(0);
@@ -347,7 +361,7 @@ describe('creature planner workbench navigation', () => {
 describe('creature album layout', () => {
   it('switches layouts, marks collection progress and opens details from a game slot', async () => {
     await render(React.createElement(CreatureWorkbenchModal, { open: true, onClose, variant: 'page' }));
-    await click(button(i18n.t('handbook.creatureAlbum')));
+    await click(buttons().find((b) => b.getAttribute('aria-label') === i18n.t('handbook.creatureAlbum'))!);
     expect(dom.document.body.elements('details')).toHaveLength(27);
     expect(dom.document.body.elements('nav')).toHaveLength(0);
     expect(button(i18n.t('handbook.albumDetailed')).getAttribute('aria-pressed')).toBe('true');
