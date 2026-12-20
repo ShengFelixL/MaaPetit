@@ -28,6 +28,7 @@ from maapetit.agent.next.l3 import (
     FreeDish,
     FreeSlot,
     RecipeCatalogMacros,
+    Reserve,
     Rival,
     SlotChoice,
     StoveMacros,
@@ -107,9 +108,11 @@ class UnlockData:
         return tuple(found)
 
     def dish(self, name: str, tab: Callable[[str], int], max_rank: int, choices: Sequence[SlotChoice] = (),
-             keep: Mapping[str, int] | None = None) -> tuple[FreeDish | None, str]:
+             keep: Mapping[str, Reserve] | None = None) -> tuple[FreeDish | None, str]:
         """What free cooking needs to make ``name``, or None and why it cannot. A slot with an
-        ingredient chosen in the plan takes only that one; ``keep`` is the reserve by name."""
+        ingredient chosen in the plan takes only that one; ``keep`` is the reserve by name (per
+        star level, with a star range of its own), honoured by every slot here, since the task
+        picks every ingredient in free cooking."""
         recipe = self.recipes.get(name)
         groups = _groups(recipe) if recipe is not None else []
         if recipe is None or not groups:
@@ -132,10 +135,10 @@ class UnlockData:
         names = sorted({candidate for slot in free_slots for candidate in slot.candidates})
         reserve = dict(keep or {})
         for choice in choices:
-            reserve[choice.name] = max(reserve.get(choice.name, 0), choice.keep)
+            reserve.setdefault(choice.name, choice.reserve)
         return FreeDish(name, recipe.appliance, tuple(free_slots), tuple((n, tab(n)) for n in names),
                         self.rivals(name),
-                        tuple((n, reserve[n]) for n in names if reserve.get(n, 0) > 0)), ""
+                        tuple((n, reserve[n]) for n in names if n in reserve and not reserve[n].empty)), ""
 
 
 @dataclass(frozen=True)
@@ -172,7 +175,7 @@ class Unlocker:
 
     def run(self, name: str, category: str, names: Collection[str], *,
             tab: Callable[[str], int], max_quality: str, max_stars: int,
-            choices: Sequence[SlotChoice] = (), keep: Mapping[str, int] | None = None) -> UnlockOutcome:
+            choices: Sequence[SlotChoice] = (), keep: Mapping[str, Reserve] | None = None) -> UnlockOutcome:
         catalog, stove = self._catalog, self._stove
         catalog.enter_catalog()
         if not catalog.select_dish(name, category, names):

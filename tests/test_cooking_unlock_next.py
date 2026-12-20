@@ -32,6 +32,7 @@ from maapetit.agent.next.l3 import (
     FreeSlot,
     FreeTimings,
     MacroFailed,
+    Reserve,
     Rival,
     SlotChoice,
     Stack,
@@ -299,14 +300,36 @@ class FreeCookUnlockTest(unittest.TestCase):
         self.assertEqual((kitchen.used(), kitchen.starts), ([], 0))
 
     def test_a_reserve_is_left_in_the_list(self):
-        dish = FreeDish(SOUP.name, SOUP.appliance, SOUP.slots, SOUP.tabs, keep=(("鲑鱼", 2),))
+        dish = FreeDish(SOUP.name, SOUP.appliance, SOUP.slots, SOUP.tabs, reserves=(("鲑鱼", Reserve(total=2)),))
         kitchen = FakeFreeKitchen(STACKS)
         result = self.unlock(kitchen, dish)  # two salmon, keep two: nothing to spare, and the gold perch is out of range
         self.assertEqual(result.outcome, "skipped")
         self.assertIn("已扣掉保留数量", result.reason)
         self.assertEqual((kitchen.used(), kitchen.starts), ([], 0))
-        dish = FreeDish(SOUP.name, SOUP.appliance, SOUP.slots, SOUP.tabs, keep=(("鲑鱼", 1),))
+        dish = FreeDish(SOUP.name, SOUP.appliance, SOUP.slots, SOUP.tabs, reserves=(("鲑鱼", Reserve(total=1)),))
         self.assertEqual(self.unlock(FakeFreeKitchen(STACKS), dish).used[1], Stack(0, 0, "鲑鱼"))
+
+    def test_a_reserve_per_star_level_and_its_own_star_range(self):
+        # Only 香菇 for the first slot: 1★ holds 6 in range (1 white, 5 blue), 3★ holds 5.
+        slots = (FreeSlot("蘑菇", ("香菇",), (0, 1)), SOUP.slots[1])
+
+        def dish(reserve):
+            return FreeDish(SOUP.name, SOUP.appliance, slots, SOUP.tabs, reserves=(("香菇", reserve),))
+
+        cases = ((Reserve((0, 5, 0, 0)), Stack(0, 1, "香菇")),  # 1★ still has one beyond its reserve
+                 (Reserve((0, 6, 0, 0)), Stack(0, 3, "香菇")),  # 1★ is all kept: 3★, not past the line
+                 (Reserve((0, 0, 0, 0), (3,)), Stack(0, 3, "香菇")))  # only 3★, though 1★ is cheaper
+        for reserve, used in cases:
+            with self.subTest(reserve=reserve):
+                self.assertEqual(self.unlock(FakeFreeKitchen(STACKS), dish(reserve)).used[0], used)
+        # Its own range replaces the task's star limit; without one the task's applies.
+        self.assertEqual(self.unlock(FakeFreeKitchen(STACKS), dish(Reserve(stars=(3,))), max_stars=1).used[0],
+                         Stack(0, 3, "香菇"))
+        self.assertEqual(self.unlock(FakeFreeKitchen(STACKS), dish(Reserve((0, 0, 0, 1))), max_stars=1).used[0],
+                         Stack(0, 1, "香菇"))
+        result = self.unlock(FakeFreeKitchen(STACKS), dish(Reserve((0, 6, 0, 5))))
+        self.assertEqual(result.outcome, "skipped")
+        self.assertIn("已扣掉保留数量", result.reason)
 
     def test_without_ingredients_in_range_nothing_is_touched(self):
         stacks = {center: info for center, info in STACKS.items() if info[0] != "鲑鱼"}  # only a gold fish is left
@@ -698,8 +721,9 @@ class UnlockerTest(unittest.TestCase):
     def test_the_reserve_reaches_the_free_cooking_dish(self):
         unlocker, _, _, free, _ = self.unlocker({"甲"}, {"甲": ["unlearned"]})
         unlocker.run("甲", "simple", {"甲", "乙"}, tab=RECIPES.tab, max_quality="blue",
-                     max_stars=3, choices=(SlotChoice(1, "鲑鱼", ("鲑鱼",), keep=4),), keep={"香菇": 2})
-        self.assertEqual(dict(free.dishes[0].keep), {"香菇": 2, "鲑鱼": 4})
+                     max_stars=3, choices=(SlotChoice(1, "鲑鱼", ("鲑鱼",), reserve=Reserve(total=4)),),
+                     keep={"香菇": Reserve(total=2)})
+        self.assertEqual(dict(free.dishes[0].reserves), {"香菇": Reserve(total=2), "鲑鱼": Reserve(total=4)})
 
 
 class PlanTargetTest(unittest.TestCase):

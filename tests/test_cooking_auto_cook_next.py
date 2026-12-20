@@ -22,7 +22,7 @@ from maapetit.agent.next.l2 import CookingStoveVision
 from maapetit.agent.next.l2.cooking_stove import BACKPACK_TOAST_ROI, QUANTITY_MINUS_HUD_X, QUANTITY_PLUS_HUD_X
 from maapetit.agent.next.l1 import NOT_SENT, STALE, Command, Observation, Sent, TextHit
 from maapetit.agent.next.l2.cooking_picker import SlotIcon
-from maapetit.agent.next.l3 import CookRun, SlotChoice, SlotMacros, SlotPlan, StoveMacros, StoveTimings
+from maapetit.agent.next.l3 import CookRun, Reserve, SlotChoice, SlotMacros, SlotPlan, StoveMacros, StoveTimings
 from maapetit.agent.next.l4.cooking_auto_cook import (
     PlanEntry,
     Recipes,
@@ -1297,7 +1297,8 @@ class ChooseIngredientTest(unittest.TestCase):
         self.assertEqual(kitchen.slot, [self.BLUE] * 5)
 
     def keep(self, count):
-        return SlotChoice(0, "鲑鱼", self.CHOICE.candidates, self.CHOICE.tabs, count)
+        """The old format: ``count`` of every star level together."""
+        return SlotChoice(0, "鲑鱼", self.CHOICE.candidates, self.CHOICE.tabs, Reserve(total=count))
 
     def test_a_reserve_counts_every_stack_and_caps_what_goes_in(self):
         # 12 within the range (1★ 2, 3★ 10) and 22 in all, the gold stack too: keeping 19 leaves 3.
@@ -1515,7 +1516,8 @@ class CookWithChoicesTest(unittest.TestCase):
                                self.PERCH: ("黄脚立", 1, 0, 40)}, [self.BLUE] * 5, [self.PERCH] * 5,
                               remaining=remaining)
         base = ChooseIngredientTest.CHOICE
-        return kitchen, [SlotChoice(index, "鲑鱼", base.candidates, base.tabs, keep) for index in (0, 1)]
+        reserve = keep if isinstance(keep, Reserve) else Reserve(total=keep)
+        return kitchen, [SlotChoice(index, "鲑鱼", base.candidates, base.tabs, reserve) for index in (0, 1)]
 
     def test_a_shared_ingredient_never_cooks_into_its_reserve(self):
         # 10 salmon, keep 6: 4 usable, so 2 portions (2 in each slot), not 4 from each.
@@ -1553,6 +1555,106 @@ class CookWithChoicesTest(unittest.TestCase):
         self.assertIn("只有 7 个", run.notes[-1])
 
 
+class StarReserveTest(unittest.TestCase):
+    """A reserve per star level, and a star range of the ingredient's own, at the stove."""
+
+    BLUE, SALMON1, SALMON2, SALMON3, PERCH = (ChooseIngredientTest.BLUE, ChooseIngredientTest.SALMON1, (272, 265),
+                                              ChooseIngredientTest.SALMON3, ChooseIngredientTest.PERCH)
+
+    def kitchen(self, one=10, two=0, three=0, **kwargs):
+        stacks = {self.BLUE: ("蓝带荷包鱼", 1, 0, 20), self.SALMON1: ("鲑鱼", 1, 0, one),
+                  self.SALMON2: ("鲑鱼", 2, 0, two), self.SALMON3: ("鲑鱼", 3, 0, three),
+                  self.PERCH: ("黄脚立", 1, 0, 40)}
+        return FakeKitchen(stacks, [self.BLUE] * 5, [self.PERCH] * 5, **kwargs)
+
+    def choice(self, reserve, index=0):
+        base = ChooseIngredientTest.CHOICE
+        return SlotChoice(index, "鲑鱼", base.candidates, base.tabs, reserve)
+
+    def test_only_1_star_keeping_4_of_10_uses_6(self):
+        kitchen = self.kitchen(one=10, three=10)
+        macros = KitchenMacros(kitchen)
+        run = macros.cook(max_portions=0, wait_for_menu=False, choices=[self.choice(Reserve((0, 4, 0, 0), (1,)))])
+        self.assertEqual((run.stop_reason, sum(macros.batches)), ("ingredients_exhausted", 6))
+        self.assertEqual((kitchen.stacks[self.SALMON1][3], kitchen.stacks[self.SALMON3][3]), (4, 10))
+
+    def test_a_reserve_of_another_level_does_not_touch_1_star_only(self):
+        # However much of 2★ is kept, and however little there is of it, 1★ only still gives 6.
+        for keep in (0, 50, 999):
+            with self.subTest(keep=keep):
+                kitchen = self.kitchen(one=10, two=3)
+                macros = KitchenMacros(kitchen)
+                run = macros.cook(max_portions=6, wait_for_menu=False,
+                                  choices=[self.choice(Reserve((0, 4, keep, 0), (1,)))])
+                self.assertEqual((run.stop_reason, run.portions), ("portions_reached", 6))
+                self.assertEqual((kitchen.stacks[self.SALMON1][3], kitchen.stacks[self.SALMON2][3]), (4, 3))
+
+    def test_nothing_usable_stops_and_names_the_star_level(self):
+        kitchen = self.kitchen(one=207, three=40)
+        run = KitchenMacros(kitchen).cook(max_portions=0, wait_for_menu=False,
+                                          choices=[self.choice(Reserve((0, 300, 0, 0), (1,)))])
+        self.assertEqual((run.stop_reason, run.rounds), ("ingredient_choice_failed", 0))
+        self.assertIn("「鲑鱼」只用 1★：1★ 共 207 个、留 300 个、可用 0 个，没有可以用的了", run.notes[-1])
+        self.assertEqual(kitchen.slot, [self.BLUE] * 5)  # the game's choice is left in place
+        # With a target the short level is named too.
+        run = KitchenMacros(self.kitchen(one=10, two=10)).cook(
+            max_portions=8, wait_for_menu=False, choices=[self.choice(Reserve((0, 4, 9, 0), (1, 2)))])
+        self.assertEqual((run.stop_reason, run.rounds), ("ingredient_choice_failed", 0))
+        self.assertIn("只用 1★、2★：1★ 共 10 个、留 4 个、可用 6 个；2★ 共 10 个、留 9 个、可用 1 个，只能用 7 个", run.notes[-1])
+
+    def test_each_level_fills_from_the_fewest_stars_up_to_its_reserve(self):
+        # 1★ gives 6 above its reserve, then 2★ the rest; 3★ is outside the task's range of 2★ and below.
+        kitchen = self.kitchen(one=10, two=10, three=10)
+        macros = KitchenMacros(kitchen)
+        run = macros.cook(max_portions=10, max_stars=2, wait_for_menu=False, choices=[self.choice(Reserve((0, 4, 0, 0)))])
+        self.assertEqual((run.stop_reason, run.portions), ("portions_reached", 10))
+        self.assertEqual([kitchen.stacks[center][3] for center in (self.SALMON1, self.SALMON2, self.SALMON3)], [4, 6, 10])
+
+    def test_the_ingredients_own_range_replaces_the_tasks(self):
+        kitchen = self.kitchen(one=10, three=10)
+        macros = KitchenMacros(kitchen)
+        run = macros.cook(max_portions=0, max_stars=1, wait_for_menu=False, choices=[self.choice(Reserve(stars=(3,)))])
+        self.assertEqual((run.stop_reason, sum(macros.batches)), ("ingredients_exhausted", 10))
+        self.assertEqual((kitchen.stacks[self.SALMON1][3], kitchen.stacks[self.SALMON3][3]), (10, 0))
+
+    def test_slots_sharing_an_ingredient_never_take_the_same_units_of_a_level(self):
+        # 1★ 10 keeping 4 and 2★ 10: 16 usable, 8 portions. A list that does not show what the first
+        # slot took must not let the second slot take 1★ again: it gets the one 1★ left and 2★.
+        reserve = Reserve((0, 4, 0, 0), (1, 2))
+        choices = [self.choice(reserve, 0), self.choice(reserve, 1)]
+        for remaining in (False, True):
+            with self.subTest(remaining=remaining):
+                kitchen = self.kitchen(one=10, two=10, remaining=remaining)
+                run = KitchenMacros(kitchen).cook(max_portions=5, wait_for_menu=False, choices=choices)
+                self.assertEqual((run.stop_reason, run.portions), ("portions_reached", 5))
+                self.assertEqual((kitchen.stacks[self.SALMON1][3], kitchen.stacks[self.SALMON2][3]), (4, 6))
+        kitchen = self.kitchen(one=10, two=10)
+        macros = KitchenMacros(kitchen)
+        run = macros.cook(max_portions=0, wait_for_menu=False, choices=choices)
+        self.assertEqual((run.stop_reason, run.portions, sum(macros.batches)), ("ingredients_exhausted", 8, 8))
+        self.assertEqual((kitchen.stacks[self.SALMON1][3], kitchen.stacks[self.SALMON2][3]), (4, 0))
+
+    def test_a_stack_without_stars_is_not_used_when_its_level_cannot_be_told(self):
+        kitchen = self.kitchen(one=2)
+        kitchen.stacks[(272, 265)] = ["鲑鱼", 0, 0, 10]  # no stars read
+        placed, problem = SlotMacros(kitchen, kitchen).prepare(SlotPlan(self.choice(Reserve((0, 1, 0, 0)))), 5)
+        self.assertEqual((placed, problem), (1, None))
+        self.assertEqual(kitchen.slot, [self.SALMON1])
+        kitchen = self.kitchen(one=2)
+        kitchen.stacks[(272, 265)] = ["鲑鱼", 0, 0, 10]
+        self.assertEqual(SlotMacros(kitchen, kitchen).prepare(SlotPlan(self.choice(Reserve(total=1))), 5), (5, None))
+
+    def test_a_count_the_reserve_of_a_level_needs_must_read(self):
+        kitchen = self.kitchen(one=10, two=10)
+        kitchen.stacks[ChooseIngredientTest.SALMON_GOLD] = ["鲑鱼", 2, 3, None]  # a 2★ gold stack, count unread
+        prepare = SlotMacros(kitchen, kitchen).prepare
+        placed, problem = prepare(SlotPlan(self.choice(Reserve((0, 0, 1, 0)))), 5, 1)
+        self.assertEqual(placed, 0)
+        self.assertIn("读不清「鲑鱼」2★ 每一格的库存数量，无法核对这一级要保留的 1 个", problem)
+        # Only 1★ is kept: the 2★ count is not needed.
+        self.assertEqual(prepare(SlotPlan(self.choice(Reserve((0, 1, 0, 0)))), 5, 1), (5, None))
+
+
 class PlanChoicesTest(unittest.TestCase):
     def test_material_ids_become_slot_choices(self):
         recipes = Recipes.load()
@@ -1571,10 +1673,10 @@ class PlanChoicesTest(unittest.TestCase):
         recipes = Recipes.load()
         fish = next(mid for mid, name in recipes.materials.items() if name == "鲑鱼")
         keep, notes = parse_reserve({fish: 6, "香菇": "3", "平菇": 0, "999999": 2, "x": "y"}, recipes)
-        self.assertEqual(keep, {"鲑鱼": 6, "香菇": 3})
+        self.assertEqual(keep, {"鲑鱼": Reserve(total=6), "香菇": Reserve(total=3)})
         self.assertEqual(notes, ["保留数量里有 2 种食材认不出，已忽略"])
         entries, _ = parse_plan([{"recipe": "时鱼汤", "portions": 7, "materials": [fish, None]}], recipes, 0, keep=keep)
-        self.assertEqual([(choice.name, choice.keep) for choice in entries[0].choices], [("鲑鱼", 6)])
+        self.assertEqual([(choice.name, choice.reserve) for choice in entries[0].choices], [("鲑鱼", Reserve(total=6))])
 
 
 class OptionValueTest(unittest.TestCase):
@@ -1595,7 +1697,7 @@ class OptionValueTest(unittest.TestCase):
         reserve = {self.ids["鲑鱼"]: 10, self.ids["香菇"]: 0}
         keep, keep_notes = parse_reserve(json.dumps(reserve), self.recipes)
         self.assertEqual((keep, keep_notes), parse_reserve(reserve, self.recipes))
-        self.assertEqual(keep, {"鲑鱼": 10})  # 0 keeps nothing
+        self.assertEqual(keep, {"鲑鱼": Reserve(total=10)})  # 0 keeps nothing
         notes: list[str] = []
         entries, unknown = parse_plan(json.dumps(self.plan(), ensure_ascii=False), self.recipes, 0, keep=keep, notes=notes)
         self.assertEqual((entries, unknown, notes), (*parse_plan(self.plan(), self.recipes, 0, keep=keep), []))
@@ -1667,7 +1769,8 @@ class OptionValueTest(unittest.TestCase):
         override filled in, the list and the reserve as JSON text."""
         tasks = json.loads((ROOT / "tasks" / "Cooking.json").read_text(encoding="utf-8"))
         pipeline = json.loads((ROOT / "resource" / "pipeline" / "common.json").read_text(encoding="utf-8"))
-        values = {"plan": json.dumps(self.plan(), ensure_ascii=False), "reserve": json.dumps({self.ids["鲑鱼"]: 4})}
+        values = {"plan": json.dumps(self.plan(), ensure_ascii=False),
+                  "reserve": json.dumps({self.ids["鲑鱼"]: {"stars": [1], "keep": {"1": 4, "2": 0}}})}
         params = dict(pipeline["MaaPetit_AutoCookNext"]["custom_action_param"])
         scope = next(case for case in tasks["option"]["AutoCookNext_Scope"]["cases"] if case["name"] == "plan")
         params.update(scope["pipeline_override"]["MaaPetit_AutoCookNext"]["custom_action_param"])
@@ -1701,8 +1804,52 @@ class OptionValueTest(unittest.TestCase):
         self.assertEqual([(entry.recipe, entry.unlock) for entry in seen["plan"]],
                          [("时鱼汤", False), ("菌菇汤", True), ("天然沙拉", False)])
         self.assertIs(seen["unlocker"], unlocker)
-        self.assertEqual(seen["keep"], {"鲑鱼": 4})
+        self.assertEqual(seen["keep"], {"鲑鱼": Reserve((0, 4, 0, 0), (1,))})
         self.assertTrue(callable(seen["proficiency"]))
+
+
+class ReserveFormatTest(unittest.TestCase):
+    """The reserve per ingredient and star level, as the workbench and the task option send it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.recipes = Recipes.load()
+        cls.ids = {name: mid for mid, name in cls.recipes.materials.items()}
+
+    def test_per_star_level_with_a_star_range_of_its_own(self):
+        raw = {self.ids["青鱼"]: {"stars": [1], "keep": {"1": 4, "2": 0, "3": 6}},
+               self.ids["鲑鱼"]: {"keep": {"2": 3}},  # no range of its own: the task's
+               self.ids["苹果"]: {"keep": {"0": 5}},  # no star levels: kept under "0"
+               self.ids["草鱼"]: {"stars": [2, 1, 2]}}
+        keep, notes = parse_reserve(raw, self.recipes)
+        self.assertEqual(keep, {"青鱼": Reserve((0, 4, 0, 6), (1,)), "鲑鱼": Reserve((0, 0, 3, 0)),
+                                "苹果": Reserve((5, 0, 0, 0)), "草鱼": Reserve(stars=(1, 2))})
+        self.assertEqual(notes, [])
+        self.assertEqual(parse_reserve(json.dumps(raw), self.recipes), (keep, notes))  # the option's JSON text
+
+    def test_nothing_to_honour_is_left_out(self):
+        keep, notes = parse_reserve({self.ids["青鱼"]: {"keep": {"1": 0}}, self.ids["鲑鱼"]: {},
+                                     self.ids["苹果"]: {"keep": {}}, self.ids["草鱼"]: 0}, self.recipes)
+        self.assertEqual((keep, notes), ({}, []))
+
+    def test_the_old_format_still_reads_as_every_level_together(self):
+        keep, notes = parse_reserve(json.dumps({self.ids["青鱼"]: 300, self.ids["鲑鱼"]: {"keep": {"1": 2}}}),
+                                    self.recipes)
+        self.assertEqual(keep, {"青鱼": Reserve(total=300), "鲑鱼": Reserve((0, 2, 0, 0))})
+        entries, _ = parse_plan([{"recipe": "时鱼汤", "portions": 3, "materials": [self.ids["青鱼"], self.ids["鲑鱼"]]}],
+                                self.recipes, 0, keep=keep)
+        self.assertEqual([(choice.name, choice.reserve) for choice in entries[0].choices],
+                         [("青鱼", Reserve(total=300)), ("鲑鱼", Reserve((0, 2, 0, 0)))])
+
+    def test_the_chosen_slots_log_their_reserve_per_star_level(self):
+        keep = {"青鱼": Reserve((0, 4, 0, 0), (1,))}
+        entries, _ = parse_plan([{"recipe": "时鱼汤", "portions": 2, "materials": [self.ids["青鱼"], None]}],
+                                self.recipes, 0, keep=keep)
+        stove = FakeStove({}, {})
+        stove.current = "时鱼汤"
+        run_plan(FakeCatalog(), stove, lambda *args, **kwargs: None, RunPlanTest.SETTINGS, entries,
+                 Recipes({"时鱼汤": "simple"}), keep=keep)
+        self.assertIn("「时鱼汤」指定食材：第 1 格用青鱼（只用 1★，1★ 留 4 个）", stove.logs)
 
 
 class PlanTextTest(unittest.TestCase):
@@ -1715,7 +1862,7 @@ class PlanTextTest(unittest.TestCase):
     def parse(self, text, keep=None):
         notes = []
         entries, unknown = parse_plan(text, self.recipes, 5, keep=keep, notes=notes)
-        return {entry.recipe: (entry.portions, [(c.index, c.name, c.keep) for c in entry.choices])
+        return {entry.recipe: (entry.portions, [(c.index, c.name, c.reserve.total) for c in entry.choices])
                 for entry in entries}, unknown, notes
 
     def test_ingredients_go_to_the_first_free_slot_that_takes_them(self):
@@ -1736,7 +1883,7 @@ class PlanTextTest(unittest.TestCase):
 
     def test_traditional_glyphs_and_the_reserve(self):
         keep, notes = parse_reserve("鮭魚*10，香菇 3、草魚：2", self.recipes)
-        self.assertEqual((keep, notes), ({"鲑鱼": 10, "香菇": 3, "草鱼": 2}, []))
+        self.assertEqual((keep, notes), ({"鲑鱼": Reserve(total=10), "香菇": Reserve(total=3), "草鱼": Reserve(total=2)}, []))
         plan, _, _ = self.parse("時魚湯（鮭魚），菌菇湯*2（香菇）", keep)
         self.assertEqual(plan, {"时鱼汤": (5, [(0, "鲑鱼", 10)]), "菌菇汤": (2, [(0, "香菇", 3)])})
 
@@ -1760,16 +1907,18 @@ class PlanTextTest(unittest.TestCase):
 
     def test_reserve_text_that_cannot_be_read_is_named(self):
         keep, notes = parse_reserve("鲑鱼x1000，平菇，不存在8，香菇*0", self.recipes)
-        self.assertEqual(keep, {"鲑鱼": 999})
+        self.assertEqual(keep, {"鲑鱼": Reserve(total=999)})
         self.assertEqual(notes, ["保留数量里的「平菇」没写保留几个，已忽略", "保留数量里的「不存在8」认不出是哪种食材，已忽略"])
         self.assertEqual(parse_reserve(None, self.recipes), ({}, []))
 
     def test_the_log_says_where_a_reserve_does_not_reach(self):
         logs: list[str] = []
-        entries, _ = parse_plan("时鱼汤（鲑鱼）", self.recipes, 0, keep={"鲑鱼": 4, "香菇": 2})
-        log_reserve(logs.append, {"鲑鱼": 4, "香菇": 2}, entries)
-        self.assertIn("鲑鱼 4 个、香菇 2 个", logs[0])
-        self.assertIn("「香菇」没有在清单里指定给槽位", logs[1])
+        keep = {"鲑鱼": Reserve((0, 4, 0, 6), (1,)), "香菇": Reserve((2, 0, 0, 0)), "青鱼": Reserve(total=3)}
+        entries, _ = parse_plan("时鱼汤（鲑鱼）", self.recipes, 0, keep=keep)
+        log_reserve(logs.append, keep, entries)
+        self.assertIn("鲑鱼：只用 1★，1★ 留 4 个、3★ 留 6 个；香菇：留 2 个；青鱼：所有星级合计留 3 个", logs[0])
+        self.assertIn("「青鱼」的保留数量是旧格式", logs[1])
+        self.assertIn("「香菇」、「青鱼」没有在清单里指定给槽位", logs[2])
 
 
 class PickerDetectorsTest(unittest.TestCase):
@@ -2073,7 +2222,31 @@ class BadValueTest(unittest.TestCase):
                 done, single, planned, logs = self.run_task(params)
                 self.assertEqual((done, single, planned), (False, False, False))
                 self.assertTrue(any(name in text and "不是 0 或正整数" in text for text in logs), logs)
-                self.assertIn("任务选项里有不合法的数量，没有做菜。请在任务选项里改正后重新运行。", logs)
+                self.assertIn("任务选项里有不合法的数量或星级，没有做菜。请在任务选项里改正后重新运行。", logs)
+
+    def test_a_wrong_reserve_per_star_level_names_the_ingredient_and_does_nothing(self):
+        fish = self.salmon
+        apple = next(mid for mid, name in self.recipes.materials.items() if name == "苹果")
+        for reserve, why in (({fish: {"stars": []}}, "「鲑鱼」的星级范围「[]」不对"),
+                             ({fish: {"stars": [4]}}, "「鲑鱼」的星级范围「[4]」不对"),
+                             ({fish: {"stars": ["1"]}}, "「鲑鱼」的星级范围"),
+                             ({fish: {"stars": [True]}}, "「鲑鱼」的星级范围"),
+                             ({fish: {"stars": 1}}, "「鲑鱼」的星级范围「1」不对"),
+                             ({fish: {"keep": {"1": -1}}}, "「鲑鱼」1★ 的数量「-1」不是 0 或正整数"),
+                             ({fish: {"keep": {"2": 1.5}}}, "「鲑鱼」2★ 的数量「1.5」不是 0 或正整数"),
+                             ({fish: {"keep": {"3": "x"}}}, "「鲑鱼」3★ 的数量「x」不是 0 或正整数"),
+                             ({fish: {"keep": {"4": 1}}}, "「鲑鱼」的星级「4」不对，只能是 1、2、3"),
+                             ({fish: {"keep": {"0": 1}}}, "「鲑鱼」的星级「0」不对，只能是 1、2、3"),
+                             ({fish: {"keep": [1, 2]}}, "「鲑鱼」的「keep」不是按星级填的个数"),
+                             ({apple: {"keep": {"1": 2}}}, "「苹果」的星级「1」不对，没有星级的食材只用「0」"),
+                             ({apple: {"stars": [1]}}, "「苹果」没有星级，不能设星级范围")):
+            for raw in (reserve, json.dumps(reserve)):
+                with self.subTest(reserve=raw):
+                    done, single, planned, logs = self.run_task({"plan": [{"recipe": "时鱼汤", "portions": 2}],
+                                                                 "reserve": raw})
+                    self.assertEqual((done, single, planned), (False, False, False))
+                    self.assertTrue(any(why in text for text in logs), logs)
+                    self.assertIn("任务选项里有不合法的数量或星级，没有做菜。请在任务选项里改正后重新运行。", logs)
 
 
 class TaskEndingTest(unittest.TestCase):
@@ -2181,9 +2354,9 @@ class BudgetTest(unittest.TestCase):
     # 鲑鱼: 3★ ×10 and 1★ ×2 plain, and a gold stack of 10 outside a blue range.
     STACKS = ((3, 0, 10), (1, 0, 2), (0, 3, 10))
 
-    def stock(self, stacks=STACKS, *, max_rank=1, max_stars=3, keep=0):
+    def stock(self, stacks=STACKS, *, max_rank=1, max_stars=3, keep=0, reserve=None):
         from maapetit.agent.next.l3.cooking_budget import read_stock
-        return read_stock(stacks, max_rank=max_rank, max_stars=max_stars, keep=keep)
+        return read_stock(stacks, max_rank=max_rank, max_stars=max_stars, reserve=reserve or Reserve(total=keep))
 
     def test_the_range_and_the_stars_bound_the_stacks_fewest_stars_first(self):
         stock = self.stock()
@@ -2211,6 +2384,50 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(portions_from_stock([(7, 1), (9, 2)]), 4)
         self.assertEqual(portions_from_stock([(None, 1)]), 0)
         self.assertEqual(slot_share(1, 2), 0)
+
+    def test_each_star_level_gives_what_it_holds_beyond_its_reserve(self):
+        # 1★ 10 plain and 2 gold (outside a blue range), 2★ 5, 3★ 8.
+        stacks = ((1, 0, 10), (1, 3, 2), (2, 0, 5), (3, 0, 8))
+        stock = self.stock(stacks, reserve=Reserve((0, 4, 1, 0)))
+        self.assertEqual([(pool.stars, pool.in_range, pool.total, pool.usable) for pool in stock.pools],
+                         [(1, 10, 12, 8), (2, 5, 5, 4), (3, 8, None, 8)])  # the gold 1★ counts for its reserve
+        self.assertEqual((stock.usable, stock.reserved), (20, True))
+        self.assertEqual(self.stock(stacks, reserve=Reserve((0, 30, 0, 0))).usable, 13)  # never below 0 per level
+        self.assertEqual(self.stock(stacks, reserve=Reserve((0, 0, 9, 0))).usable, 18)  # only 2★ is short
+
+    def test_the_star_range_of_the_ingredient_or_else_the_tasks(self):
+        stacks = ((1, 0, 10), (2, 0, 5), (3, 0, 8))
+        self.assertEqual(self.stock(stacks, reserve=Reserve((0, 4, 99, 0), (1,))).usable, 6)  # 2★ kept or not
+        self.assertEqual(self.stock(stacks, reserve=Reserve(stars=(1, 3))).usable, 18)
+        self.assertEqual(self.stock(stacks, max_stars=1, reserve=Reserve(stars=(3,))).usable, 8)  # its own range wins
+        self.assertEqual(self.stock(stacks, max_stars=2, reserve=Reserve((0, 4, 0, 0))).usable, 11)  # else the task's
+        self.assertEqual(self.stock(((2, 0, 5),), reserve=Reserve(stars=(1,))).problem, "out_of_range")
+
+    def test_a_material_without_stars_keeps_under_level_0(self):
+        stock = self.stock(((0, 0, 10),), reserve=Reserve((4, 0, 0, 0)))
+        self.assertEqual((stock.usable, [pool.stars for pool in stock.pools]), (6, [0]))
+        # A starred ingredient's stack without stars cannot be told apart: not used with a per-level reserve.
+        self.assertEqual(self.stock(((0, 0, 10), (1, 0, 3)), reserve=Reserve((0, 1, 0, 0))).usable, 2)
+        self.assertEqual(self.stock(((0, 0, 10), (1, 0, 3))).usable, 13)
+
+    def test_the_old_format_keeps_every_level_together(self):
+        stock = self.stock(keep=19)
+        self.assertEqual([(pool.stars, pool.total, pool.usable) for pool in stock.pools], [(None, 22, 3)])
+        self.assertEqual(Reserve(total=19).describe(), "所有星级合计留 19 个")
+        self.assertFalse(Reserve(total=19).by_star)
+
+    def test_a_reserve_reads_for_the_log(self):
+        self.assertEqual(Reserve((0, 4, 0, 6), (1,)).describe(), "只用 1★，1★ 留 4 个、3★ 留 6 个")
+        self.assertEqual(Reserve(stars=(1, 2)).describe(), "只用 1★、2★")
+        self.assertEqual(Reserve((5, 0, 0, 0)).describe(), "留 5 个")
+        self.assertTrue(Reserve().empty and Reserve((0, 0, 0, 0), None).empty)
+        self.assertFalse(Reserve(stars=(2,)).empty)
+
+    def test_slots_sharing_a_per_level_reserve_split_it(self):
+        from maapetit.agent.next.l3.cooking_budget import portions_from_stock, slot_share
+        # 1★ 10 keeping 4 and 2★ 3: 9 usable, 4 for each of two slots, so 4 portions.
+        usable = self.stock(((1, 0, 10), (2, 0, 3)), reserve=Reserve((0, 4, 0, 0))).usable
+        self.assertEqual((usable, slot_share(usable, 2), portions_from_stock([(usable, 2), (usable, 2)])), (9, 4, 4))
 
     def test_what_is_left_and_the_rounds_cap(self):
         from maapetit.agent.next.l3.cooking_budget import portions_left, round_cap

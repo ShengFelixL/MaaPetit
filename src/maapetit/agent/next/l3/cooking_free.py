@@ -5,8 +5,10 @@ What the stable 菜谱探索 does in free cooking (``recipe_explore._ExploreSess
 with ``free_target``, a58ae498), on the L2 free-cooking vision, with these choices:
 
 * Each slot takes the cheapest stack in stock: the lowest quality, then the fewest stars,
-  within the quality range and the star limit. A set that another dish would claim first
-  (``FreeDish.rivals``, as ``recipe_inventory.alternative_recipes`` works it out) is not used.
+  within the quality range and the star limit (an ingredient's reserve may set its own). A
+  set that another dish would claim first (``FreeDish.rivals``, as
+  ``recipe_inventory.alternative_recipes`` works it out) is not used.
+* An ingredient with a reserve gives only what it holds beyond it, star level by star level.
 * The stock is read once, before anything goes into the tray, under the ingredients' own tabs
   (or 全部 when they span many).
 * Every unit is checked as it lands: the tray grows by one, at the stack's quality, and shows
@@ -38,6 +40,7 @@ from maapetit.agent.recipe_inventory import INVENTORY_TABS
 from maapetit.agent.task_control import TaskStopped
 
 from .cooking import MacroFailed
+from .cooking_budget import NO_RESERVE, Reserve
 
 FREE_SLOT_LIMIT = 3  # the tray takes at most three units
 HQ_CONFIRM_MAX_ATTEMPTS = 2  # as at the stove (``cooking_stove``)
@@ -88,13 +91,24 @@ class FreeDish:
     slots: tuple[FreeSlot, ...]
     tabs: tuple[tuple[str, int], ...] = ()  # the list tab (``INVENTORY_TABS`` index) of each ingredient
     rivals: tuple[Rival, ...] = ()
-    keep: tuple[tuple[str, int], ...] = ()  # reserve by ingredient: at least this many stay after the cook
+    reserves: tuple[tuple[str, Reserve], ...] = ()  # by ingredient: what stays after the cook, and its star range
 
     def tab(self, name: str) -> int:
         return next((tab for known, tab in self.tabs if known == name), 0)
 
-    def reserve(self, name: str) -> int:
-        return next((count for known, count in self.keep if known == name), 0)
+    def reserve(self, name: str) -> Reserve:
+        return next((reserve for known, reserve in self.reserves if known == name), NO_RESERVE)
+
+    def pool(self, stack: Stack) -> tuple[str, int | None]:
+        """The units ``stack`` counts with under its ingredient's reserve: its star level, or every
+        level of the ingredient together."""
+        return stack.name, self.reserve(stack.name).pool(stack.stars)
+
+    def kept(self, pool: tuple[str, int | None]) -> int:
+        """Units of ``pool`` to leave."""
+        name, stars = pool
+        reserve = self.reserve(name)
+        return reserve.total if stars is None else reserve.kept(stars)
 
 
 @dataclass(frozen=True)
@@ -127,20 +141,21 @@ class FreeTimings:
 
 def plan_units(dish: FreeDish, stock: Mapping[Stack, int]) -> tuple[list[Stack] | None, str]:
     """The cheapest unit for every slot, constrained slots first, with no rival claiming the set.
-    An ingredient with a reserve gives only what the stock read holds beyond it (the stock read
-    is within range, so this errs on the side of keeping more). Returns the units in slot order,
-    or None and why not."""
-    totals: dict[str, int] = {}
+    An ingredient with a reserve gives only what the stock read holds beyond it, star level by
+    star level (every level together for the old format; the stock read is within range, so
+    this errs on the side of keeping more). Returns the units in slot order, or None and why not."""
+    totals: dict[tuple[str, int | None], int] = {}
     for stack, count in stock.items():
-        totals[stack.name] = totals.get(stack.name, 0) + max(0, count)
-    spare = {name: total - dish.reserve(name) for name, total in totals.items()}
+        pool = dish.pool(stack)
+        totals[pool] = totals.get(pool, 0) + max(0, count)
+    spare = {pool: total - dish.kept(pool) for pool, total in totals.items()}
     options = [sorted(stack for stack, count in stock.items()
                       if count > 0 and stack.name in slot.candidates and stack.rank in slot.ranks
-                      and spare.get(stack.name, 0) > 0)
+                      and spare.get(dish.pool(stack), 0) > 0)
                for slot in dish.slots]
     for index, (slot, choices) in enumerate(zip(dish.slots, options)):
         if not choices:
-            kept = any(dish.reserve(name) for name in slot.candidates)
+            kept = any(not dish.reserve(name).empty for name in slot.candidates)
             return None, (f"第 {index + 1} 格（{slot.label}）在品质和星级范围内没有可用的食材"
                           + ("（已扣掉保留数量）" if kept else ""))
     order = sorted(range(len(options)), key=lambda index: len(options[index]))
@@ -160,15 +175,16 @@ def plan_units(dish: FreeDish, stock: Mapping[Stack, int]) -> tuple[list[Stack] 
                 return False
             index = order[position]
             for stack in options[index]:
-                if remaining.get(stack, 0) <= 0 or left.get(stack.name, 0) <= 0:
+                pool = dish.pool(stack)
+                if remaining.get(stack, 0) <= 0 or left.get(pool, 0) <= 0:
                     continue
                 chosen[index] = stack
                 remaining[stack] -= 1
-                left[stack.name] -= 1
+                left[pool] -= 1
                 if fill(position + 1):
                     return True
                 remaining[stack] += 1
-                left[stack.name] += 1
+                left[pool] += 1
             return False
 
         return [unit for unit in chosen if unit is not None] if fill(0) else None
@@ -353,9 +369,11 @@ class FreeCookMacros:
         raise DetectionFailed("食材列表翻页超过上限，没有查完。")
 
     def _survey(self, dish: FreeDish, max_stars: int) -> tuple[dict[Stack, int], list[str]]:
-        """Units of every acceptable stack, read once with nothing in the tray. A stack seen on two
-        overlapping pages counts once; two stacks alike in name, quality, stars and count count
-        once too (an undercount is safe). Also returns the names whose count was not read."""
+        """Units of every acceptable stack, read once with nothing in the tray: within the quality
+        range and the star range (an ingredient's reserve may set its own, else ``max_stars``).
+        A stack seen on two overlapping pages counts once; two stacks alike in name, quality,
+        stars and count count once too (an undercount is safe). Also returns the names whose
+        count was not read."""
         vision = self._vision
         wanted = {name for slot in dish.slots for name in slot.candidates}
         ranks = {rank for slot in dish.slots for rank in slot.ranks}
@@ -368,7 +386,8 @@ class FreeCookMacros:
 
         def visit(observation: Observation) -> bool:
             for cell in vision.cells(observation, wanted, names):
-                if cell.name is None or cell.rank not in ranks or cell.stars > max_stars:
+                if (cell.name is None or cell.rank not in ranks
+                        or not dish.reserve(cell.name).allows(cell.stars, max_stars)):
                     continue
                 if cell.count is None:
                     unread.append(cell.name)

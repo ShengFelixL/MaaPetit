@@ -19,7 +19,7 @@ from maapetit.agent.next.l2.cooking_picker import IngredientPicker, SlotIcon
 from maapetit.agent.next.l2.cooking_stove import MAX_BATCH
 from maapetit.agent.task_control import TaskStopped
 
-from .cooking_budget import Stack, read_stock, slot_share
+from .cooking_budget import NO_RESERVE, Reserve, Stack, Stock, read_stock, slot_share
 
 MAX_PICKER_PAGES = 30
 PLUS_RUNS = 3  # runs of "+" for one stack, each read once after it
@@ -48,14 +48,15 @@ class StoveView(Protocol):
 @dataclass(frozen=True)
 class SlotChoice:
     """Put ``name`` into slot ``index`` (top to bottom); ``candidates`` are what the slot accepts.
-    ``tabs`` gives the list tab (``INVENTORY_TABS`` index) each candidate sits under. ``keep``
-    units of the ingredient, every star level and quality together, are to be left after cooking."""
+    ``tabs`` gives the list tab (``INVENTORY_TABS`` index) each candidate sits under. ``reserve``
+    says what to leave of the ingredient after cooking, per star level, and which star levels
+    the slot may use (``cooking_budget.Reserve``)."""
 
     index: int
     name: str
     candidates: tuple[str, ...]
     tabs: tuple[tuple[str, int], ...] = ()
-    keep: int = 0
+    reserve: Reserve = NO_RESERVE
 
     def tab(self, name: str) -> int:
         """The list tab holding ``name``; 0 (全部) when not known."""
@@ -69,7 +70,7 @@ class SlotPlan:
     choice: SlotChoice
     stock: int | None = None  # units it may use: within the quality and star range, less the reserve
     stack: tuple[int, int] | None = None  # (stars, rank) of the one stack that filled it last
-    left: int = 0  # units that stack still holds after the rounds cooked from it
+    left: int = 0  # units that stack may still give after the rounds cooked from it (less where a reserve holds back)
     shared: bool = False  # the ingredient is chosen for another slot too
 
 
@@ -152,16 +153,19 @@ class SlotMacros:
         When the slot already shows the ingredient and the one stack it was filled from still
         holds a round, the game refills from that stack: nothing to do. Otherwise, as players do
         it, in the slot's list: read every stack of the ingredient with its count, take as usable
-        the stacks within ``max_rank`` and ``max_stars`` less what the choice's ``keep`` leaves of
-        all of them, refuse when ``need`` (units, portions) is more than that (the game would
-        quietly mix in another ingredient and still show this one), take the game's choice out
-        with its badge ``−``, then click the stacks with the fewest stars first and ``+`` up to
-        ``want``, never past the usable units.
+        the stacks within ``max_rank`` and the star range (the choice's reserve may have its own,
+        else ``max_stars``) less what the reserve leaves of each star level (``cooking_budget``),
+        refuse when ``need`` (units, portions) is more than that (the game would quietly mix in
+        another ingredient and still show this one), take the game's choice out with its badge
+        ``−``, then click the stacks with the fewest stars first and ``+`` up to ``want``, never
+        past the usable units of a star level.
 
         ``uses`` is how many slots of the dish the ingredient is chosen for: a slot then takes at
-        most its share of the usable units. ``budget`` holds the usable units read for each
-        ingredient in this round: the first of its slots reads them, and the others go by that
-        count, since a list that shows what is left drops once the first slot is filled."""
+        most its share of the usable units. ``budget`` holds, for this round, the usable units
+        read for each ingredient and what each of its star levels may still give: the first of
+        its slots reads them, and the others go by that count less what the slots before took,
+        since a list that shows what is left drops once the first slot is filled, and one that
+        does not would let each slot take the same units of a level."""
         try:
             return self._prepare(plan, want, max_rank, need, max_stars, uses=uses, budget=budget)
         except DetectionFailed as error:  # the picture kept going out of date: nothing old was clicked
@@ -273,28 +277,33 @@ class SlotMacros:
         tab = shown[0] if shown[0] is not None else 0
         if not stacks:
             return f"食材列表里没有找到「{choice.name}」", 0
-        stock = read_stock(stacks, max_rank=max_rank, max_stars=max_stars, keep=choice.keep)
-        scope = "品质范围" if max_stars >= 3 else "品质和星级范围"
+        reserve = choice.reserve
+        stock = read_stock(stacks, max_rank=max_rank, max_stars=max_stars, reserve=reserve)
+        scope = "品质范围" if max_stars >= 3 and reserve.stars is None else "品质和星级范围"
         if stock.problem == "out_of_range":
             return f"「{choice.name}」只有超出{scope}的", 0
         if stock.problem == "unreadable":
             return f"读不清「{choice.name}」的库存数量", 0
         plan.stock = stock.usable
         if stock.problem == "reserve_unreadable":
-            return f"读不清「{choice.name}」每一格的库存数量，无法核对要保留的 {choice.keep} 个", 0
-        total, reserved = stock.total, stock.reserved
+            return _reserve_unread(choice.name, reserve, stock), 0
+        reserved = stock.reserved
+        room = stock.room()
         if budget is not None:
-            # The round's first read of this ingredient counts for all its slots (see ``prepare``).
+            # The round's first read of this ingredient counts for all its slots, and a star level
+            # gives no more than the slots before left of it (see ``prepare``).
             plan.stock = budget.setdefault(choice.name, plan.stock)
+            for level, usable in list(room.items()):
+                room[level] = min(usable, budget.setdefault(_pool_key(choice.name, level), usable))
         if need is not None and plan.stock < need[0]:
             portions = f"{need[1]} 份" + (f"（需 {need[0]} 个）" if need[0] != need[1] else "")
             if reserved:
-                return (f"「{choice.name}」共 {total} 个，要保留 {choice.keep} 个，只能用 {plan.stock} 个，"
+                return (f"「{choice.name}」{_reserve_text(reserve, stock)}，只能用 {plan.stock} 个，"
                         f"不够还要做的 {portions}；指定食材时不做超出可用数量的份数"), 0
             return (f"「{choice.name}」在{scope}内只有 {plan.stock} 个，不够还要做的 {portions}；"
                     "指定食材时不做超出库存的份数"), 0
         if reserved and plan.stock <= 0:
-            return f"「{choice.name}」共 {total} 个，要保留 {choice.keep} 个，没有可以用的了", 0
+            return f"「{choice.name}」{_reserve_text(reserve, stock)}，没有可以用的了", 0
         share = slot_share(plan.stock, uses)
         if share <= 0:
             usable = f"只能用 {plan.stock} 个" if reserved else f"在{scope}内只有 {plan.stock} 个"
@@ -310,11 +319,15 @@ class SlotMacros:
                 return problem, 0
         if not show(tab):
             return "食材列表没能切换分类", 0
-        units, used = self._fill(center, choice, min(want, share), stock.allowed)
+        units, used = self._fill(center, choice, min(want, share), stock.allowed, room)
+        if budget is not None:
+            for level, left in room.items():
+                budget[_pool_key(choice.name, level)] = left
         if not units:
             return f"没能把「{choice.name}」放进槽位", 0
         if len(used) == 1:
-            plan.stack, plan.left = (used[0][0], used[0][1]), used[0][2] or 0
+            stack, _, could = used[0]
+            plan.stack, plan.left = (stack[0], stack[1]), could
         else:
             plan.stack, plan.left = None, 0
         return None, units
@@ -389,31 +402,35 @@ class SlotMacros:
         _, placed = self._read_placed(center)
         return None if placed == 0 else f"没能把「{held}」从槽位里拿出来"
 
-    def _fill(self, center: tuple[int, int], choice: SlotChoice, count: int,
-              stacks: Sequence[tuple[int, int, int | None]]) -> tuple[int, list[tuple[int, int, int | None]]]:
-        """Click the stacks in order and ``+`` until the slot holds ``count``. Returns the units in
-        the slot and the stacks that gave some."""
+    def _fill(self, center: tuple[int, int], choice: SlotChoice, count: int, stacks: Sequence[Stack],
+              room: dict[int | None, int]) -> tuple[int, list[tuple[Stack, int, int]]]:
+        """Click the stacks in order and ``+`` until the slot holds ``count``, taking no more from a
+        stack than its pool (star level) has ``room`` for; ``room`` is brought down by what goes in.
+        Returns the units in the slot and, for each stack that gave some, the units it gave and
+        the most it could give."""
         picker = self._picker
-        used: list[tuple[int, int, int | None]] = []
+        used: list[tuple[Stack, int, int]] = []
+        _, placed = self._read_placed(center)
         for stack in stacks:
-            _, placed = self._read_placed(center)
-            if placed is not None and placed >= count:
+            if placed is None or placed >= count:
                 break
-            if not stack[2]:
+            level = choice.reserve.pool(stack[0])
+            could = min(stack[2] or 0, room.get(level, 0))
+            if could <= 0:
                 continue
+            limit = min(count, placed + could)
 
-            def find(observation: Observation, stack: tuple[int, int, int | None] = stack) -> tuple[int, int] | None:
+            def find(observation: Observation, stack: Stack = stack) -> tuple[int, int] | None:
                 same = [cell for cell in picker.cells(observation, {choice.name}, choice.candidates, counts=True)
                         if cell.name == choice.name and (cell.stars, cell.rank) == stack[:2]]
                 # Two stacks can share stars and quality; their counts tell them apart.
                 return min(same, key=lambda cell: cell.count != stack[2]).center if same else None
 
-            def visit(observation: Observation, stack: tuple[int, int, int | None] = stack) -> bool:
+            def visit(observation: Observation, limit: int = limit) -> bool:
                 if find(observation) is not None:
                     _, held = self._read_placed(center)
-                    if held is None or held >= count:
+                    if held is None or held >= limit:
                         return True
-                    before = held
                     picker.click_found(observation, find, delay=0.35)  # aimed again on a new picture when stale
                     fresh, held = self._read_placed(center)
                     bar = picker.popup(fresh)
@@ -421,12 +438,12 @@ class SlotMacros:
                     # that fell short is made up by the next (at most ``PLUS_RUNS``).
                     runs = looks = 0
                     while runs < PLUS_RUNS and looks <= PLUS_STALE_LOOKS:
-                        if held is None or held >= count or bar is None:
+                        if held is None or held >= limit or bar is None:
                             break
                         if runs:
-                            self._stove.log(f"选料连点「+」后槽位里是 {held} 个，要 {count} 个，补点第 {runs + 1} 轮。")
+                            self._stove.log(f"选料连点「+」后槽位里是 {held} 个，要 {limit} 个，补点第 {runs + 1} 轮。")
                         step = held
-                        stale = picker.press(fresh, bar.plus, count - held).stale  # decided on the latest picture
+                        stale = picker.press(fresh, bar.plus, limit - held).stale  # decided on the latest picture
                         fresh, held = self._read_placed(center)
                         if stale:
                             looks += 1
@@ -435,11 +452,39 @@ class SlotMacros:
                         runs += 1
                         if held == step:
                             break  # this stack has no more
-                    if held is not None and held > before:
-                        used.append(stack)
                     return True
                 return False
 
             self._walk_picker(visit)
-        _, placed = self._read_placed(center)
+            _, after = self._read_placed(center)
+            if after is not None and after > placed:
+                room[level] = room.get(level, 0) - (after - placed)
+                used.append((stack, after - placed, could))
+            placed = after
         return placed or 0, used
+
+
+def _pool_key(name: str, level: int | None) -> str:
+    """The round's ``budget`` key for what one star level of ``name`` may still give (``level``
+    None: every level together); the plain name holds the units read first."""
+    return f"{name}#{'*' if level is None else level}"
+
+
+def _reserve_text(reserve: Reserve, stock: Stock) -> str:
+    """The reserve against the stock, for a stop reason: per star level, e.g. ``只用 1★：1★ 共
+    207 个、留 300 个、可用 0 个``; the old format as every level together."""
+    if not reserve.by_star:
+        return f"共 {stock.total} 个，要保留 {reserve.total} 个"
+    levels = "；".join(pool.describe() for pool in stock.pools)
+    if reserve.stars is not None:
+        return "只用 " + "、".join(f"{stars}★" for stars in reserve.stars) + f"：{levels}"
+    return levels
+
+
+def _reserve_unread(name: str, reserve: Reserve, stock: Stock) -> str:
+    """Why a reserve cannot be checked: a count it needs did not read."""
+    if not reserve.by_star:
+        return f"读不清「{name}」每一格的库存数量，无法核对要保留的 {reserve.total} 个"
+    pool = next(pool for pool in stock.pools if pool.total is None and pool.keep > 0)
+    level = f"{pool.stars}★ " if pool.stars else ""
+    return f"读不清「{name}」{level}每一格的库存数量，无法核对{'这一级' if level else ''}要保留的 {pool.keep} 个"

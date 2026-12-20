@@ -16,6 +16,14 @@ launchers can choose the ingredient of a slot, bound the stars used for it, and 
 reserve of an ingredient (``保留数量``) that the chosen slots leave alone. They keep their own
 settings; nothing here reads the other's.
 
+A reserve is set per ingredient and star level, ``{material id: {"stars": [1], "keep": {"1": 4,
+"3": 6}}}``: the slots chosen for it use only the star levels in ``stars`` (the task's 食材星级范围
+when left out), and leave at least ``keep`` units of each level (a level left out keeps none).
+A material without star levels keeps its units under ``"0"`` and has no ``stars``. A level may
+give what it holds beyond its reserve; the ingredient, the sum over the levels it may use
+(``l3.cooking_budget``). The old format, ``{material id: n}`` for every level together, is still
+read and kept as it was.
+
 The task options edit the plan and the reserve the way the workbench tab does and save them
 as JSON text of the same list and mapping the tab sends, so both go through the same parsing.
 Plain text is still read (``菜名*份数（食材，食材）``: a name in the brackets goes to the first
@@ -25,8 +33,9 @@ be read is left out and logged one by one. A list that is given but has no dish 
 nothing: only an empty list (none, blank, ``[]``) means the selected dish. A reserve that cannot
 be read, in whole or (as text) in part, ends the task before anything is cooked, and so does a
 value that is there but wrong: a negative or non-integer portion count, or a reserve for a known
-ingredient that is not a whole number of 0 or more. A count left out takes the default; an
-explicit 0 keeps its meaning (cook until the ingredients run out, or only unlock).
+ingredient that is not a whole number of 0 or more, names a star level the ingredient does not
+have or has an empty star range. A count left out takes the default; an explicit 0 keeps its
+meaning (cook until the ingredients run out, or only unlock).
 
 How the task ends is decided in one place for the selected dish and a plan alike (``outcome``):
 done, a dish skipped by the rules, failed, or unknown (a click whose effect cannot be known).
@@ -56,12 +65,16 @@ from maapetit.agent.action.recipe_hint import recipe_key
 from maapetit.agent.cuisine_catalog import CuisineCatalog, load_catalog
 from maapetit.agent.recipe_inventory import INVENTORY_TABS
 from maapetit.agent.next.l3 import (
+    NO_RESERVE,
+    NO_STARS,
     QUALITY_DESC,
     QUALITY_STOPS,
+    STAR_LEVELS,
     CookRun,
     FreeCookMacros,
     MacroFailed,
     RecipeCatalogMacros,
+    Reserve,
     SlotChoice,
     StoveMacros,
 )
@@ -150,17 +163,20 @@ class Recipes:
     slots: Mapping[str, Sequence[Sequence[str]]] = field(default_factory=dict)  # id → names each slot accepts
     materials: Mapping[str, str] = field(default_factory=dict)  # material id → name
     tags: Mapping[str, Sequence[str]] = field(default_factory=dict)  # material name → cooking tags
+    starred: frozenset[str] = frozenset()  # names of the materials with star levels (1★ to 3★)
 
     @classmethod
     def load(cls, catalog: CuisineCatalog | None = None) -> "Recipes":
-        """From the game catalog (the bundled one by default)."""
+        """From the game catalog (the bundled one by default). A material with star levels has a
+        price for each of them."""
         catalog = catalog or load_catalog()
         materials = catalog.materials.values()
         return cls({name: recipe.category for name, recipe in catalog.recipes.items()},
                    {name: [slot.names or () for slot in recipe.slots] for name, recipe in catalog.recipes.items()
                     if any(slot.names is not None for slot in recipe.slots)},
                    {str(material.id): material.name for material in materials},
-                   {material.name: material.cooking_tags for material in materials})
+                   {material.name: material.cooking_tags for material in materials},
+                   frozenset(material.name for material in materials if len(material.sell_prices) == len(STAR_LEVELS)))
 
     def tab(self, name: str) -> int:
         """The slot list's tab (``INVENTORY_TABS`` index) an ingredient sits under; 0 (全部)
@@ -181,12 +197,12 @@ class Recipes:
             return None
         return name if name in self._ingredients.values() else self._ingredients.get(recipe_key(name))
 
-    def _choice(self, index: int, name: str, accepts: tuple[str, ...], keep: Mapping[str, int]) -> SlotChoice:
+    def _choice(self, index: int, name: str, accepts: tuple[str, ...], keep: Mapping[str, Reserve]) -> SlotChoice:
         tabs = tuple((candidate, self.tab(candidate)) for candidate in accepts)
-        return SlotChoice(index, name, accepts, tabs, keep.get(name, 0))
+        return SlotChoice(index, name, accepts, tabs, keep.get(name, NO_RESERVE))
 
     def choices(self, recipe: str, materials: Any,
-                keep: Mapping[str, int] | None = None) -> tuple[tuple[SlotChoice, ...], tuple[int, ...]]:
+                keep: Mapping[str, Reserve] | None = None) -> tuple[tuple[SlotChoice, ...], tuple[int, ...]]:
         """The workbench's per-slot material ids, as slot choices the stove can act on, and the
         slots whose chosen id has no known name here. ``keep`` is the reserve by ingredient name."""
         if not isinstance(materials, list):
@@ -206,7 +222,7 @@ class Recipes:
         return tuple(chosen), tuple(unknown)
 
     def text_choices(self, recipe: str, text: str,
-                     keep: Mapping[str, int] | None = None) -> tuple[tuple[SlotChoice, ...], list[str]]:
+                     keep: Mapping[str, Reserve] | None = None) -> tuple[tuple[SlotChoice, ...], list[str]]:
         """The ingredients written in brackets after a dish, as slot choices, and a note for each
         item left out. Items with a slot number (``2:鲑鱼``) are placed first; then each name goes
         to the first slot from the top not chosen yet that accepts it, and ``自动`` keeps the next
@@ -369,7 +385,7 @@ def _option_json(raw: Any) -> Any:
     return raw
 
 
-def parse_plan(raw: Any, recipes: Recipes, default_portions: int, *, keep: Mapping[str, int] | None = None,
+def parse_plan(raw: Any, recipes: Recipes, default_portions: int, *, keep: Mapping[str, Reserve] | None = None,
                notes: list[str] | None = None, errors: list[str] | None = None) -> tuple[list[PlanEntry], list[str]]:
     """A plan from the workbench or the task option (``[{"recipe", "portions", "materials",
     "target"}]``, the option as JSON text), or plain text (``菜名*12（食材，2:食材），菜名``).
@@ -432,13 +448,65 @@ def _keep_count(value: Any) -> int | None:
     return None if count is None else min(MAX_PORTIONS, count)
 
 
-def parse_reserve(raw: Any, recipes: Recipes, *, errors: list[str] | None = None) -> tuple[dict[str, int], list[str]]:
-    """How many of each ingredient to leave, by name: from the workbench or the task option
-    (``{material id: n}``, the option as JSON text), or plain text (``鲑鱼*5，香菇*3``). A count of
-    0 keeps nothing. Returns them and a note for each item left out, user-facing. A known
-    ingredient whose count is not a whole number of 0 or more is named in ``errors`` (in the
-    notes when not given): the task must not run with it, the reserve may be what is meant."""
-    keep: dict[str, int] = {}
+def _level(stars: int) -> str:
+    return f"{stars}★ " if stars else ""
+
+
+def _is_level(value: Any, levels: Sequence[int]) -> bool:
+    """``value`` is one of the star levels ``levels`` (an int, not a bool)."""
+    return isinstance(value, int) and not isinstance(value, bool) and value in levels
+
+
+def _reserve(where: str, value: Any, starred: bool, errors: list[str]) -> Reserve | None:
+    """One ingredient's reserve: per star level (``{"stars": [1], "keep": {"1": 4}}``), or the old
+    format (a count of every level together). None, with what is wrong in ``errors``, for a value
+    that is there but wrong: a count that is not a whole number of 0 or more, a star level the
+    ingredient does not have (1 to 3 with stars, ``"0"`` without), or an empty star range."""
+    if not isinstance(value, Mapping):
+        count = _keep_count(value)
+        if count is None:
+            errors.append(f"{where}的数量「{value}」不是 0 或正整数")
+        return None if count is None else Reserve(total=count)
+    stars = value.get("stars")
+    if stars is not None:
+        if not starred:
+            errors.append(f"{where}没有星级，不能设星级范围")
+            return None
+        if (not isinstance(stars, (list, tuple)) or not stars
+                or any(not _is_level(level, STAR_LEVELS) for level in stars)):
+            errors.append(f"{where}的星级范围「{stars}」不对，要从 1★、2★、3★ 里选至少一个")
+            return None
+        stars = tuple(sorted(set(stars)))
+    kept = value.get("keep")
+    if kept is None:
+        kept = {}
+    if not isinstance(kept, Mapping):
+        errors.append(f"{where}的「keep」不是按星级填的个数")
+        return None
+    levels = STAR_LEVELS if starred else (NO_STARS,)
+    keep = [0, 0, 0, 0]
+    for key, raw in kept.items():
+        level = int(key) if isinstance(key, str) and key.strip().isdecimal() else key
+        if not _is_level(level, levels):
+            errors.append(f"{where}的星级「{key}」不对，" + ("只能是 1、2、3" if starred else "没有星级的食材只用「0」"))
+            return None
+        count = _keep_count(raw)
+        if count is None:
+            errors.append(f"{where}{_level(level)}的数量「{raw}」不是 0 或正整数")
+            return None
+        keep[level] = count
+    return Reserve((keep[0], keep[1], keep[2], keep[3]), stars)
+
+
+def parse_reserve(raw: Any, recipes: Recipes, *,
+                  errors: list[str] | None = None) -> tuple[dict[str, Reserve], list[str]]:
+    """What to leave of each ingredient, by name: from the workbench or the task option (a
+    mapping by material id, the option as JSON text; see ``_reserve`` for each value), or plain
+    text in the old format (``鲑鱼*5，香菇*3``). A reserve with nothing to honour (counts of 0, no
+    star range) is left out. Returns them and a note for each item left out, user-facing. A
+    known ingredient whose value is there but wrong is named in ``errors`` (in the notes when
+    not given): the task must not run with it, the reserve may be what is meant."""
+    keep: dict[str, Reserve] = {}
     notes: list[str] = []
     errors = errors if errors is not None else notes
     raw = _option_json(raw)
@@ -449,13 +517,12 @@ def parse_reserve(raw: Any, recipes: Recipes, *, errors: list[str] | None = None
         unknown = 0
         for key, value in raw.items():
             name = recipes.materials.get(str(key)) or recipes.ingredient(str(key))
-            count = _keep_count(value)
             if name is None:
                 unknown += 1
-            elif count is None:
-                errors.append(f"保留数量里「{name}」的数量「{value}」不是 0 或正整数")
-            elif count:
-                keep[name] = count
+                continue
+            reserve = _reserve(f"保留数量里「{name}」", value, name in recipes.starred, errors)
+            if reserve is not None and not reserve.empty:
+                keep[name] = reserve
         if unknown:
             notes.append(f"保留数量里有 {unknown} 种食材认不出，已忽略")
     elif isinstance(raw, str):
@@ -470,7 +537,7 @@ def parse_reserve(raw: Any, recipes: Recipes, *, errors: list[str] | None = None
             elif name is None or match is None:
                 notes.append(f"保留数量里的「{part}」认不出是哪种食材，已忽略")
             elif count := _keep_count(match["count"]):
-                keep[name] = count
+                keep[name] = Reserve(total=count)
     return keep, notes
 
 
@@ -540,7 +607,7 @@ class PlanResult:
 
 def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..., None], settings: Settings,
              plan: Sequence[PlanEntry], recipes: Recipes, result: PlanResult | None = None, *,
-             unlocker: Unlocker | None = None, keep: Mapping[str, int] | None = None,
+             unlocker: Unlocker | None = None, keep: Mapping[str, Reserve] | None = None,
              proficiency: Callable[[str], int | None] | None = None) -> PlanResult:
     """Look up, select and cook each dish of the plan in turn. ``result`` collects the lines as
     dishes finish, so a stop (``TaskStopped``, re-raised) still leaves what was done. An entry to
@@ -598,7 +665,8 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
                       "交给游戏自动放。")
         if entry.choices:
             stove.log(f"「{entry.recipe}」指定食材：" + "、".join(
-                f"第 {choice.index + 1} 格用{choice.name}" + (f"（保留 {choice.keep} 个）" if choice.keep else "")
+                f"第 {choice.index + 1} 格用{choice.name}"
+                + (f"（{choice.reserve.describe()}）" if not choice.reserve.empty else "")
                 for choice in entry.choices))
         tier = None if unlocked_now or proficiency is None else proficiency(entry.recipe)
         run = _cook(stove, settings, entry.portions,
@@ -624,12 +692,18 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
     return result
 
 
-def log_reserve(log: Callable[[str], None], keep: Mapping[str, int], plan: Sequence[PlanEntry]) -> None:
-    """Say which reserves apply: only slots with a chosen ingredient keep them."""
+def log_reserve(log: Callable[[str], None], keep: Mapping[str, Reserve], plan: Sequence[PlanEntry]) -> None:
+    """Say which reserves apply, star level by star level: only slots with a chosen ingredient
+    keep them. A reserve in the old format (every level together) is named, so it can be set
+    again per level."""
     if not keep:
         return
-    log("保留数量：" + "、".join(f"{name} {count} 个" for name, count in keep.items())
-              + "（所有星级合计，只在指定了这种食材的槽位遵守）。")
+    log("保留数量（只在指定了这种食材的槽位遵守）：" + "；".join(
+        f"{name}：{reserve.describe()}" for name, reserve in keep.items()) + "。")
+    old = [name for name, reserve in keep.items() if not reserve.by_star]
+    if old:
+        log("、".join(f"「{name}」" for name in old[:10]) + "的保留数量是旧格式（所有星级合计），照旧遵守；"
+            "在编辑器里改一下就换成按星级填。")
     chosen = {choice.name for entry in plan for choice in entry.choices}
     loose = [name for name in keep if name not in chosen]
     if loose:
@@ -759,10 +833,11 @@ def auto_cook_task(kitchen: KitchenParts, params: Mapping[str, Any]) -> bool:
         return False
     plan, unknown = parse_plan(raw_plan, recipes, settings.max_portions, keep=keep, notes=notes, errors=errors)
     if errors:
-        # Checked before anything is done in the game: a wrong count could cook more than meant.
+        # Checked before anything is done in the game: a wrong count or star level could cook
+        # more than meant.
         for error in errors[:20]:
             stove.log(error)
-        stove.log("任务选项里有不合法的数量，没有做菜。请在任务选项里改正后重新运行。")
+        stove.log("任务选项里有不合法的数量或星级，没有做菜。请在任务选项里改正后重新运行。")
         return False
     if unknown:
         stove.log("菜谱清单里这些名字不是菜谱，已忽略：" + "、".join(unknown[:10]))
