@@ -196,6 +196,13 @@ export function plannable(recipe: CuisineRecipe): boolean {
   return AUTO_COOK_CATEGORIES.includes(recipe.category);
 }
 
+/** 「自动探索」还能加自由烹饪专属的菜（什锦类）：不在菜谱列表里，智能体直接到自由烹饪试做 */
+export const EXPLORE_CATEGORIES: readonly DishCategoryId[] = [...AUTO_COOK_CATEGORIES, 'free'];
+
+export function explorePlannable(recipe: CuisineRecipe): boolean {
+  return EXPLORE_CATEGORIES.includes(recipe.category);
+}
+
 export function clampPortions(value: unknown): number {
   const portions = Math.trunc(Number(value));
   return Number.isFinite(portions) ? Math.min(AUTO_COOK_MAX_PORTIONS, Math.max(0, portions)) : PORTIONS_PER_ROUND;
@@ -277,7 +284,7 @@ function sanitizeMaterials(recipe: CuisineRecipe, value: unknown): (string | nul
 }
 
 /** 校验从本机读回或外部传入的方案：去掉不认识或找不到的菜、重复的菜和越界的轮数 */
-export function sanitizePlan(value: unknown): AutoCookPlan {
+export function sanitizePlan(value: unknown, accept: (recipe: CuisineRecipe) => boolean = plannable): AutoCookPlan {
   if (!value || typeof value !== 'object') return { ...DEFAULT_AUTO_COOK_PLAN, entries: [] };
   const raw = value as Partial<Record<keyof AutoCookPlan, unknown>>;
   const entries: AutoCookPlanEntry[] = [];
@@ -286,7 +293,7 @@ export function sanitizePlan(value: unknown): AutoCookPlan {
     const fields = item as { recipe?: unknown; portions?: unknown; rounds?: unknown; materials?: unknown; target?: unknown };
     if (typeof fields.recipe !== 'string') continue;
     const found = recipeById.get(fields.recipe);
-    if (!found || !plannable(found) || entries.some((entry) => entry.recipe === fields.recipe)) continue;
+    if (!found || !accept(found) || entries.some((entry) => entry.recipe === fields.recipe)) continue;
     // 早期开发版按轮保存，换算成份数（每轮 5 份）
     const portions = fields.portions !== undefined ? fields.portions : Number(fields.rounds ?? 1) * PORTIONS_PER_ROUND;
     entries.push({
@@ -306,12 +313,15 @@ export function sanitizePlan(value: unknown): AutoCookPlan {
   return { entries, maxQuality, maxStars, reserve: sanitizeReserve(raw.reserve), stopWhenFull: raw.stopWhenFull === true };
 }
 
-export function loadAutoCookPlan(key: string = AUTO_COOK_PLAN_KEY): AutoCookPlan {
+export function loadAutoCookPlan(
+  key: string = AUTO_COOK_PLAN_KEY,
+  accept: (recipe: CuisineRecipe) => boolean = plannable,
+): AutoCookPlan {
   try {
     const text = localStorage.getItem(key);
-    return sanitizePlan(text ? JSON.parse(text) : null);
+    return sanitizePlan(text ? JSON.parse(text) : null, accept);
   } catch {
-    return sanitizePlan(null);
+    return sanitizePlan(null, accept);
   }
 }
 
@@ -453,8 +463,12 @@ export function addPlanEntries(
   return recipes.reduce<AutoCookPlanEntry[]>((next, recipe) => addPlanEntry(next, recipe, undefined, target), [...entries]);
 }
 
-/** 能加进「自动探索」的菜：在菜谱列表的分页签里，还没学会，自由烹饪放得下 */
-export function explorable(info: RecipeStatusInfo | undefined, recipe: CuisineRecipe): boolean {
+/**
+ * 能加进「自动探索」的菜：在菜谱列表的分页签里、还没学会、自由烹饪放得下；
+ * 或者是自由烹饪专属的菜，图鉴里还没收集（``collected``）
+ */
+export function explorable(info: RecipeStatusInfo | undefined, recipe: CuisineRecipe, collected = false): boolean {
+  if (recipe.category === 'free') return unlockable(recipe) && !collected;
   return plannable(recipe) && needsUnlock(info, recipe);
 }
 

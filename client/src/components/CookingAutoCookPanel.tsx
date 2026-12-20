@@ -10,6 +10,7 @@ import { useAutoCookPlanStore, useExplorePlanStore } from '@/stores/cookingAutoC
 import {
   AUTO_COOK_MAX_DISHES,
   AUTO_COOK_QUALITIES,
+  EXPLORE_CATEGORIES,
   AUTO_COOK_STARS,
   autoCookParams,
   explorable as canExplore,
@@ -93,10 +94,13 @@ export function CookingAutoCookPanel({
   statusById,
   inventory,
   mode = 'cook',
+  collected,
 }: {
   statusById: Map<string, RecipeStatusInfo>;
   inventory: CuisineInventory | null;
   mode?: PanelMode;
+  /** 图鉴已收集的菜：自由烹饪专属的菜只在没收集时能探索 */
+  collected?: ReadonlySet<string>;
 }) {
   const { t } = useTranslation();
   const explore = mode === 'explore';
@@ -104,8 +108,8 @@ export function CookingAutoCookPanel({
   const plan = store((state) => state.plan);
   const { setEntries, setReserveAll, setQuality, setStars, setStopWhenFull, clear } = store.getState();
   const explorable = useCallback(
-    (recipe: CuisineRecipe) => canExplore(statusById.get(recipe.id), recipe),
-    [statusById],
+    (recipe: CuisineRecipe) => canExplore(statusById.get(recipe.id), recipe, collected?.has(recipe.id) ?? false),
+    [statusById, collected],
   );
   const qualityOptions = AUTO_COOK_QUALITIES.map((quality) => ({
     value: quality,
@@ -128,6 +132,7 @@ export function CookingAutoCookPanel({
           statusById={statusById}
           onChange={setEntries}
           only={explore ? explorable : undefined}
+          categories={explore ? EXPLORE_CATEGORIES : undefined}
         />
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <RunButton plan={plan} mode={mode} />

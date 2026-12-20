@@ -255,7 +255,7 @@ export function CookingWorkbenchModal({
         ) &&
         (levelFilter.length === 0 || levelFilter.includes(unlockLevelKey(recipe))) &&
         matchesNeighborGift(neighborGift, recipe) &&
-        (!exploreOnly || explorable(statusById.get(recipe.id), recipe)) &&
+        (!exploreOnly || explorable(statusById.get(recipe.id), recipe, owned.has(recipe.id))) &&
         (!itemId || recipeUsesItem(recipe, itemId)),
     );
   }, [
@@ -390,7 +390,7 @@ export function CookingWorkbenchModal({
     ).length;
     const uncollected = CUISINE_RECIPES.length - CUISINE_RECIPES.filter((r) => owned.has(r.id)).length;
     const uncooked = [...uncookedById.values()].filter((reason) => reason !== null).length;
-    const explore = CUISINE_RECIPES.filter((r) => explorable(statusById.get(r.id), r)).length;
+    const explore = CUISINE_RECIPES.filter((r) => explorable(statusById.get(r.id), r, owned.has(r.id))).length;
     return { unlock, proficiency, cookable, uncollected, uncooked, explore };
   }, [statusById, cookableById, owned, uncookedById]);
 
@@ -879,7 +879,7 @@ export function CookingWorkbenchModal({
                                 uncooked={uncookedById.get(recipe.id) ?? null}
                                 compact
                               />
-                              {explorable(statusById.get(recipe.id), recipe) && <ExploreToggleButton recipeId={recipe.id} />}
+                              {explorable(statusById.get(recipe.id), recipe, owned.has(recipe.id)) && <ExploreToggleButton recipeId={recipe.id} />}
                             </>
                           }
                         />
@@ -899,7 +899,7 @@ export function CookingWorkbenchModal({
                           uncooked={uncookedById.get(recipeId) ?? null}
                           compact
                         />
-                        {cuisineById.get(recipeId) && explorable(statusById.get(recipeId), cuisineById.get(recipeId)!) && (
+                        {cuisineById.get(recipeId) && explorable(statusById.get(recipeId), cuisineById.get(recipeId)!, owned.has(recipeId)) && (
                           <ExploreToggleButton recipeId={recipeId} />
                         )}
                       </>
@@ -934,7 +934,7 @@ export function CookingWorkbenchModal({
 
           {/* ── Tab 4: 自动探索（只放还没学会的菜，每道只探索；菜谱页卡片上的指南针按钮也加到这里） ── */}
           {tab === 'explore' && (
-            <CookingAutoCookPanel key="explore" mode="explore" statusById={statusById} inventory={cuisineRecord?.inventory ?? null} />
+            <CookingAutoCookPanel key="explore" mode="explore" statusById={statusById} inventory={cuisineRecord?.inventory ?? null} collected={owned} />
           )}
 
           </>}

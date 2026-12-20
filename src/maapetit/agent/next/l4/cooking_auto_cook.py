@@ -84,7 +84,7 @@ from maapetit.agent.next.l3 import (
 from maapetit.agent.task_control import TaskStopped
 from maapetit.paths import app_root
 
-from .cooking_unlock import UnlockData, Unlocker
+from .cooking_unlock import FREE_ONLY, LISTED, UnlockData, Unlocker
 
 STOPPED = "任务已停止"
 DEFAULT_SCREENSHOT_DIR = Path("config/cooking_screenshots/miracle_feast")
@@ -689,6 +689,9 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
             catalog.enter_catalog()  # unlocking may end in free cooking; every dish starts from the list
             if unlocked.status == "skipped" or entry.portions <= 0:
                 continue
+        if category not in LISTED:
+            lines.append(f"{entry.recipe}：不在菜谱列表里，自动做菜只能探索它，不做份数")
+            continue
         show(f"{title}\n在菜谱列表里查找")
         if not catalog.select_dish(entry.recipe, category, recipes.names(category)):
             lines.append(f"{entry.recipe}：菜谱列表里没有找到（可能还没到解锁等级或不在四个分类里）")
@@ -903,6 +906,17 @@ class Account:
         entry = self._recipes.get(name)
         return entry if isinstance(entry, Mapping) and entry.get("state") == "unlocked" else None
 
+    def collected(self, name: str) -> bool:
+        """The record's handbook collection has the dish (False when it keeps none)."""
+        from maapetit.agent.cuisine_record import CuisineRecordError, read_record
+
+        try:
+            collected = read_record(self.key()).get("collected_recipes")
+        except (CuisineRecordError, OSError, RuntimeError, ValueError):
+            return False
+        items = collected.get("items") if isinstance(collected, Mapping) else None
+        return isinstance(items, list) and name in items
+
     def learned(self, name: str) -> bool:
         """The record has the dish as learned (a scan saw it cookable, or a cook taught it)."""
         return self._recipe(name) is not None
@@ -1023,19 +1037,26 @@ class Account:
 def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMacros,
               account: Account | None = None) -> Unlocker:
     """The 探索 step, writing each dish it finds learned into the account record read off the screen."""
-    from maapetit.agent.cuisine_record import mark_unlocked
+    from maapetit.agent.cuisine_record import mark_collected, mark_unlocked
 
     known = account or Account(catalog)
 
+    data = UnlockData.load()
+
     def record(name: str, explored: bool) -> None:
+        recipe = data.recipes.get(name)
+        if recipe is not None and recipe.category == FREE_ONLY:
+            if not mark_collected(known.key(), [name]):
+                stove.log(f"料理记录还没有图鉴收集（没同步过万象收藏），「{name}」没有记进去。")
+            return
         mark_unlocked(known.key(), [name], explored=explored)
 
     def spend(stacks: Sequence[Stack]) -> None:
         known.consume([Used(stack.name, stack.rank, stack.stars, 1) for stack in stacks], stove.log)
         stove.log("库存记录已扣掉探索用掉的：" + "、".join(stack.describe() for stack in stacks))
 
-    return Unlocker(catalog, free, stove, UnlockData.load(), record, learned=known.learned, supply=known.supply,
-                    spend=spend)
+    return Unlocker(catalog, free, stove, data, record, learned=known.learned, supply=known.supply,
+                    spend=spend, collected=known.collected)
 
 
 class KitchenParts(Protocol):

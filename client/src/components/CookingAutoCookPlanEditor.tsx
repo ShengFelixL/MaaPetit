@@ -28,7 +28,6 @@ import {
   materialShortages,
   movePlanEntry,
   needsUnlock,
-  plannable,
   removePlanEntry,
   removeReserve,
   reserveLevels,
@@ -52,7 +51,7 @@ import {
 } from '@/utils/cookingAutoCookPlan';
 import { cookingItems } from '@/utils/handbookCooking';
 import { localizedItemName } from '@/utils/handbook';
-import { CUISINE_RECIPES, getCategoryLabel, getRecipeName, getSlotLabel, type CuisineRecipe } from '@/utils/cuisineRecipes';
+import { CUISINE_RECIPES, getCategoryLabel, getRecipeName, getSlotLabel, type CuisineRecipe, type DishCategoryId } from '@/utils/cuisineRecipes';
 import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
 
 const recipeById = new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, recipe]));
@@ -93,6 +92,7 @@ export function AutoCookAddRecipe({
   onChange,
   disabled = false,
   only,
+  categories = AUTO_COOK_CATEGORIES,
 }: {
   entries: readonly AutoCookPlanEntry[];
   statusById: Map<string, RecipeStatusInfo>;
@@ -100,6 +100,8 @@ export function AutoCookAddRecipe({
   disabled?: boolean;
   /** 只列这些菜（自动探索：还没学会、自由烹饪放得下的菜） */
   only?: (recipe: CuisineRecipe) => boolean;
+  /** 下拉列表里的分类（自动探索多一个自由烹饪） */
+  categories?: readonly DishCategoryId[];
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
@@ -111,16 +113,16 @@ export function AutoCookAddRecipe({
     const rank = (recipe: CuisineRecipe) => (statusById.get(recipe.id)?.status === 'unlocked' ? 0 : 1);
     const matches = CUISINE_RECIPES.filter(
       (recipe) =>
-        plannable(recipe) &&
+        categories.includes(recipe.category) &&
         (!only || only(recipe)) &&
         !planned.has(recipe.id) &&
         (!needle || recipe.name.toLowerCase().includes(needle) || getRecipeName(recipe).toLowerCase().includes(needle)),
     );
-    return AUTO_COOK_CATEGORIES.map((category) => ({
+    return categories.map((category) => ({
       category,
       recipes: matches.filter((recipe) => recipe.category === category).sort((a, b) => rank(a) - rank(b)),
     })).filter((group) => group.recipes.length > 0);
-  }, [query, statusById, planned, only]);
+  }, [query, statusById, planned, only, categories]);
   const full = planned.size >= AUTO_COOK_MAX_DISHES;
   const blocked = full || disabled;
   // A click outside closes the list. Focus alone cannot tell: a result clicked away from the

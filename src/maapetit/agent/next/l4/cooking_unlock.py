@@ -18,6 +18,11 @@ the bottom up:
 - not in the list (locked by level, or a secret recipe not obtained yet): skipped. Like the
   stable 菜谱探索, a recipe the list does not show is never tried, so nothing is spent on it.
 
+A free-cooking-only dish (the 什锦 ones, category ``free``) is in no list: it is tried in free
+cooking straight away, unless the handbook collection in the record has it, and counts as
+explored only when a result page names it. Other dishes outside the list (奇迹盛宴, 神秘料理)
+cannot be explored this way and are skipped.
+
 Slot data (tool, per-slot quality, label and candidates) come from the game catalog
 (``cuisine_catalog``), as the plan's do. Rivals follow ``recipe_inventory.alternative_recipes``
 at a58ae498: specific dishes outrank mixed ones, and among them a dish of the same or a higher
@@ -51,6 +56,9 @@ SLOT_QUALITY_NAMES = {"blue": "蓝色", "purple": "紫色", "gold": "金色"}
 FREE_SLOT_LIMIT = 3
 # What the selected card's action area says about a dish the game has learned.
 LEARNED = ("cookable", "daily_full", "no_ingredients")
+LISTED = ("simple", "signature", "banquet", "secret")  # the recipe list's tabs
+FREE_ONLY = "free"  # dishes made only in free cooking
+NOT_EXPLORABLE = "这类菜不在菜谱列表里，也不能在自由烹饪里试做（奇迹盛宴、神秘料理），没有尝试探索"
 NOT_LISTED = "菜谱列表里没有找到，没有尝试探索（按等级解锁的菜要先到等级，秘制菜要先拿到食谱）"
 
 
@@ -175,7 +183,8 @@ class Unlocker:
                  data: UnlockData, record: Callable[[str, bool], None], *,
                  learned: Callable[[str], bool] | None = None,
                  supply: Callable[[FreeSlot, Mapping[str, Reserve], int], bool | None] | None = None,
-                 spend: Callable[[Sequence[Stack]], None] | None = None):
+                 spend: Callable[[Sequence[Stack]], None] | None = None,
+                 collected: Callable[[str], bool] | None = None):
         self._catalog = catalog
         self._free = free
         self._stove = stove
@@ -184,6 +193,7 @@ class Unlocker:
         self._learned = learned
         self._supply = supply
         self._spend = spend
+        self._collected = collected
 
     def _short(self, dish: FreeDish, max_stars: int) -> str:
         """The first slot the inventory record has nothing usable for; "" when it cannot tell."""
@@ -210,6 +220,32 @@ class Unlocker:
             return "，写入料理记录失败"
         return ""
 
+    def _free_only(self, name: str, *, tab: Callable[[str], int], max_quality: str, max_stars: int,
+                   choices: Sequence[SlotChoice], keep: Mapping[str, Reserve] | None) -> UnlockOutcome:
+        """A dish made only in free cooking: no list to look it up in or to confirm it by."""
+        stove = self._stove
+        if self._collected is not None and self._collected(name):
+            return UnlockOutcome("already", "图鉴收集里已经有了，不用探索")
+        max_rank = QUALITY_RANK.get(max_quality, 1)
+        dish, why = self._data.dish(name, tab, max_rank, choices, keep)
+        if dish is not None:
+            why = self._short(dish, max_stars)
+        if dish is None or why:
+            stove.log(f"「{name}」没有探索：{why}")
+            return UnlockOutcome("skipped", f"没有探索：{why}")
+        stove.log(f"「{name}」只能在自由烹饪里做，直接到自由烹饪做一份来探索。")
+        self._free.enter()
+        result = self._free.unlock(dish, max_stars=max_stars, allow_hq=max_rank >= 2)
+        used = "、".join(unit.describe() for unit in result.used)
+        if result.outcome == "unlocked":
+            self._spent(result.used)
+            return UnlockOutcome("unlocked", f"探索成功（自由烹饪用了{used}）" + self._mark(name, True))
+        if result.outcome == "skipped":
+            return UnlockOutcome("skipped", f"没有探索：{result.reason}")
+        # No list confirms it: a cook of a dish the game knew shows no 探索成功 page either.
+        return UnlockOutcome("skipped", f"用{used}做了一次自由烹饪，但没有看到探索成功：{result.reason}"
+                                        "（游戏如果早就会做这道菜，也是这样；库存记录没有扣）")
+
     def _spent(self, used: Sequence[Stack]) -> None:
         if used and self._spend is not None:
             self._spend(used)
@@ -221,6 +257,11 @@ class Unlocker:
         """``then_cook``: the entry has portions to cook after, so a dish the checks before the
         screen rule out is still looked up (the game may know it already)."""
         catalog, stove = self._catalog, self._stove
+        if category == FREE_ONLY:
+            return self._free_only(name, tab=tab, max_quality=max_quality, max_stars=max_stars,
+                                   choices=choices, keep=keep)
+        if category not in LISTED:
+            return UnlockOutcome("skipped", NOT_EXPLORABLE)
         if self._learned is not None and self._learned(name):
             return UnlockOutcome("already", "料理记录里已经学会，不用探索")
         max_rank = QUALITY_RANK.get(max_quality, 1)

@@ -440,6 +440,31 @@ def mark_unlocked(key: str, names: Iterable[str], *, explored: bool = False,
     return record
 
 
+def mark_collected(key: str, names: Iterable[str], *, root: Path | None = None) -> bool:
+    """Add dishes a first cook just taught to the handbook collection (``collected_recipes``),
+    for dishes the recipe list does not show (free cooking only), whose record has no state or
+    proficiency. False, and nothing written, when the record keeps no collection yet: one entry
+    would read as the only collected dish."""
+    names = list(dict.fromkeys(names))
+    if any(not _valid_recipe_id(name) for name in names):
+        raise CuisineRecordError("菜谱编号无效。")
+    with _store_lock(root):
+        record = read_record(key, root)
+        collected = record.get("collected_recipes")
+        if not (isinstance(collected, dict) and isinstance(collected.get("items"), list)):
+            return False
+        items = sorted({*(item for item in collected["items"] if isinstance(item, str)), *names})
+        if len(items) > MAX_RECIPES:
+            raise CuisineRecordError("料理记录条目过多。")
+        stamp = _now()
+        record["collected_recipes"] = {"items": items, "updated_at": stamp}
+        record["updated_at"] = stamp
+        path = record_path(key, root)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_json(path, record)
+    return True
+
+
 class MaterialIndex:
     """Ingredient name and background rank to material id, from the game catalog's materials."""
 

@@ -38,7 +38,7 @@ from maapetit.agent.next.l3 import (
     Stack,
 )
 from maapetit.agent.next.l4.cooking_auto_cook import PlanEntry, Recipes, Settings, parse_plan, run_plan
-from maapetit.agent.next.l4.cooking_unlock import NOT_LISTED, UnlockData, Unlocker, slot_ranks
+from maapetit.agent.next.l4.cooking_unlock import NOT_EXPLORABLE, NOT_LISTED, UnlockData, Unlocker, slot_ranks
 from maapetit.agent.task_control import TaskStopped
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -753,6 +753,32 @@ class UnlockerTest(unittest.TestCase):
             self.assertEqual(spent, expected)
             self.assertEqual(marks, [("甲", True)] if expected else [])
 
+    def test_a_free_cooking_only_dish_is_cooked_without_the_list(self):
+        data = UnlockData({"什锦": Recipe("什锦", "free", "pot", "c", 1, (), (
+            Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ()), Slot("鱼类", (), "normal", ("鲑鱼",), None, ())), None),
+            "盛宴": Recipe("盛宴", "miracle", "any", "c", 1, (), (), None)})
+        marks: list[tuple[str, bool]] = []
+        spent: list[tuple] = []
+        catalog = FakeCatalog(set())
+        free = FakeFree(UNLOCKED)
+        unlocker = Unlocker(catalog, free, FakeStove(catalog, {}), data,
+                            lambda name, explored: marks.append((name, explored)),
+                            spend=lambda stacks: spent.append(tuple(stacks)), collected=lambda name: False)
+        run = lambda name, category: unlocker.run(name, category, set(), tab=lambda n: 0, max_quality="blue", max_stars=3)
+        outcome = run("什锦", "free")
+        self.assertEqual((outcome.status, catalog.entered, catalog.pending, free.entered), ("unlocked", 0, [], 1))
+        self.assertEqual((marks, spent), ([("什锦", True)], [UNLOCKED.used]))
+        # No 探索成功 page: no list to confirm it by, nothing spent or recorded.
+        free.result = FreeCookResult("unclear", "回到了烹饪界面，但没有看到学会这道菜的提示", UNLOCKED.used)
+        marks.clear(); spent.clear()
+        self.assertEqual(run("什锦", "free").status, "skipped")
+        self.assertEqual((marks, spent), ([], []))
+        # Collected in the handbook already, or not a dish free cooking makes: not tried.
+        unlocker._collected = lambda name: True
+        self.assertEqual(run("什锦", "free").status, "already")
+        self.assertEqual(run("盛宴", "miracle").text, NOT_EXPLORABLE)
+        self.assertEqual(free.entered, 2)
+
     def test_a_learned_dish_in_the_record_is_not_looked_up(self):
         catalog = FakeCatalog({"甲"})
         free = FakeFree(UNLOCKED)
@@ -941,6 +967,22 @@ class MarkUnlockedTest(unittest.TestCase):
             record = read_record(key, root)
             self.assertEqual((record["recipes"]["甲"]["state"], record["recipes"]["甲"]["proficiency"]), ("unlocked", 1))
             self.assertEqual(record["collected_recipes"]["items"], ["乙", "甲"])
+
+    def test_a_free_cooking_dish_goes_only_into_a_kept_collection(self):
+        from maapetit.agent.cuisine_record import mark_collected
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, key = Path(folder), "CN:123456789"
+            path = record_path(key, root)
+            path.parent.mkdir(parents=True)
+            base = {"schema_version": 1, "cooking_level": 3, "updated_at": None, "inventory": None, "recipes": {}}
+            path.write_text(json.dumps(base), encoding="utf-8")
+            self.assertFalse(mark_collected(key, ["什锦"], root=root))  # never synced: one entry would mislead
+            self.assertNotIn("collected_recipes", read_record(key, root) or {})
+            path.write_text(json.dumps({**base, "collected_recipes": {"items": ["乙"], "updated_at": None}}), encoding="utf-8")
+            self.assertTrue(mark_collected(key, ["什锦"], root=root))
+            record = read_record(key, root)
+            self.assertEqual((record["collected_recipes"]["items"], record["recipes"]), (["乙", "什锦"], {}))
 
 
 if __name__ == "__main__":

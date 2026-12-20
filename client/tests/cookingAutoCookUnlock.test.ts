@@ -116,6 +116,17 @@ describe('auto-explore tab', () => {
     expect(useAutoCookPlanStore.getState().plan.entries).toEqual([]);
   });
 
+  it('takes a free cooking dish until the handbook has it', async () => {
+    const { useExplorePlanStore } = await import('@/stores/cookingAutoCookPlanStore');
+    const assorted = CUISINE_RECIPES.find((recipe) => recipe.category === 'free')!;
+    expect([explorable(info('na'), assorted), explorable(info('na'), assorted, true)]).toEqual([true, false]);
+    useExplorePlanStore.getState().add(assorted.id);
+    expect(useExplorePlanStore.getState().plan.entries.map(({ recipe, target }) => [recipe, target])).toEqual([
+      [assorted.id, 'unlock'],
+    ]);
+    expect(sanitizePlan({ entries: [{ recipe: assorted.id, portions: 0 }] }).entries).toEqual([]); // not on the auto-cook tab
+  });
+
   it('offers only dishes not learned yet that fit in free cooking', () => {
     const three = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === FREE_COOK_SLOT_LIMIT)!;
     expect([explorable(info('locked'), three), explorable(info('unlocked', 0), three)]).toEqual([true, true]);
