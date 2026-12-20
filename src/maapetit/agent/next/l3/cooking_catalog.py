@@ -118,14 +118,69 @@ class RecipeCatalogMacros:
 
         return self._walk(index, names, visit)
 
-    def select_dish(self, name: str, category: str, names: Collection[str]) -> bool:
+    def select_dish(self, name: str, category: str, names: Collection[str], *, pending: bool = False) -> bool:
         """Open the dish's tab and select cards from the top until ``name`` is the selected dish.
-        The list re-sorts when a dish changes state, so every search starts from the top."""
+        The list re-sorts when a dish changes state, so every search starts from an end.
+
+        With ``pending`` (a dish the game has not learned, shown 待掌握) its 待掌握 cards are
+        looked through first from the bottom up: the game sorts them there, with only learned
+        dishes short of ingredients below them. The walk from the top follows if that misses."""
         index = next((i for i, (_, tab) in enumerate(RECIPE_TABS) if tab == category), None)
         if index is None:
             return False
+        if pending and self._from_bottom(index, name, names):
+            return True
         found = self._walk(index, names, lambda reading, card, read: read == name, stop_early=True, select=True)
         return found.found
+
+    def _from_bottom(self, index: int, target: str, names: Collection[str]) -> bool:
+        """Select ``target`` among the 待掌握 cards of tab ``index``, from the bottom of the list
+        up. Stops on a page that shows a learned dish with its ingredients (everything above it
+        is learned too) or at the top; False when the target was not among them."""
+        label = CATALOG_TABS[index][0]
+        catalog = self._catalog
+        try:
+            observation = catalog.open_tab(index)
+            for _ in range(MAX_PAGES):
+                lower = catalog.scroll(observation)
+                if lower is None:
+                    break
+                observation = lower
+            else:
+                return False
+            for _ in range(MAX_PAGES):
+                if self.stopped:
+                    raise TaskStopped("任务已停止")
+                observation = catalog.settle(observation)
+                page = catalog.page(observation)
+                waiting = sorted((card for card in page.cards if card.tier == PENDING),
+                                 key=lambda card: (-card.center[1], card.center[0]))
+                pictures = self._pictures(observation, waiting, names, {})
+                latest = observation
+                for card in waiting:
+                    name, clicked = pictures.get(card.center), False
+                    if name is not None and not self._picture_checked:
+                        (name, latest), clicked = self._check_picture(latest, card, name, names), True
+                    if name is None and not clicked:
+                        (name, latest), clicked = self._name_of(latest, card, names), True
+                    if name != target:
+                        continue
+                    if not clicked:
+                        read, latest = self._name_of(latest, card, names)
+                        if read != target:
+                            self._distrust_pictures(f"选中的卡片不是「{target}」")
+                            continue
+                    return True
+                if any(card.tier not in (PENDING, None) and not card.dimmed for card in page.cards):
+                    return False
+                upper = catalog.scroll(catalog.observe(), upward=True)
+                if upper is None:
+                    return False
+                observation = upper
+            catalog.log(f"「{label}」从底部往上找待掌握的菜，翻页超过上限。")
+            return False
+        except DetectionFailed as error:
+            raise MacroFailed(str(error)) from error
 
     def _walk(self, index: int, names: Collection[str],
               visit: Callable[[TabReading, CatalogCard, str], bool], *, stop_early: bool = False,

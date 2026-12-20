@@ -394,6 +394,32 @@ class ReadTabTest(unittest.TestCase):
         self.assertEqual(catalog.clicked, [(190, 170)])
         self.assertEqual(catalog.selected, "丁")
 
+    def test_a_pending_dish_is_looked_for_from_the_bottom_up(self):
+        """Only 待掌握 cards are clicked, from the bottom; a page with a learned dish ends that."""
+        pages = [
+            [((80, 170), "甲", 1), ((190, 170), "乙", 2)],
+            [((80, 170), "丙", 3), ((190, 400), "丁", PENDING)],
+            [((80, 170), "戊", PENDING), ((190, 170), "己", PENDING), ((80, 400), "庚", 2)],
+        ]
+        names = {"甲", "乙", "丙", "丁", "戊", "己", "庚"}
+
+        class Dimmed(FakeCatalog):
+            def page(self, observation):  # 庚: learned, short of ingredients (sorted below)
+                return CatalogPage(tuple(CatalogCard(center, tier, name == "庚")
+                                         for center, name, tier in self.pages[self.index]), 0, (100, 200))
+
+        catalog = Dimmed(pages, (3, 44))
+        macros = RecipeCatalogMacros(catalog, None)
+        self.assertTrue(macros.select_dish("丁", "simple", names, pending=True))
+        self.assertEqual(catalog.clicked, [(80, 170), (190, 170), (190, 400)])
+        self.assertEqual(catalog.selected, "丁")
+        # Not among them: the walk from the top follows.
+        catalog = Dimmed(pages, (3, 44))
+        macros = RecipeCatalogMacros(catalog, None)
+        self.assertTrue(macros.select_dish("乙", "simple", names, pending=True))
+        self.assertEqual(catalog.clicked, [(80, 170), (190, 170), (190, 400), (80, 170), (190, 170)])
+        self.assertEqual(catalog.selected, "乙")
+
     def test_a_walk_that_cannot_reach_the_top_does_not_start_halfway(self):
         class Endless(FakeCatalog):
             def scroll(self, observation, *, upward=False):

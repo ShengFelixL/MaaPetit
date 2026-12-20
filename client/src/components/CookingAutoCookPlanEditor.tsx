@@ -1,5 +1,5 @@
 /**
- * 自动做菜的方案编辑组件：选菜加入清单、每道菜的份数、轮数提示、每格食材、先解锁、上下移和删除，
+ * 自动做菜的方案编辑组件：选菜加入清单、每道菜的份数、轮数提示、每格食材、先探索、上下移和删除，
  * 以及每种食材的保留数量（每个星级留几个、这种食材的星级范围）。都是受控组件（value + onChange），
  * 工作台「自动做菜」页签用 store 驱动，自动流里「自动做菜（重构版）」的「菜谱清单」「保留数量」选项用选项值驱动，
  * 两边外观和能设的内容一样。
@@ -212,7 +212,7 @@ export function AutoCookAddRecipe({
   );
 }
 
-/** 「先解锁」开关：开着时先到自由烹饪做一份来解锁，份数是解锁后再做的 */
+/** 「先探索」开关：开着时先到自由烹饪做一份来探索，份数是探索后再做的 */
 function UnlockToggle({ on, onToggle, disabled }: { on: boolean; onToggle: () => void; disabled: boolean }) {
   const { t } = useTranslation();
   return (
@@ -289,7 +289,7 @@ function SlotMaterials({ recipe, entry, inventory, limits, onSet, disabled }: {
   );
 }
 
-/** 清单里的菜：份数、轮数、库存估算、每格食材、先解锁、上下移、删除 */
+/** 清单里的菜：份数、轮数、库存估算、每格食材、先探索、上下移、删除 */
 export function AutoCookPlanList({
   entries,
   statusById,

@@ -42,7 +42,7 @@ done, a dish skipped by the rules, failed, or unknown (a click whose effect cann
 Failed and unknown end it as not completed; what was cooked is still reported and recorded, and
 nothing is cooked again on its own after an unknown.
 
-A plan entry can ask to unlock (解锁) the dish first: one cook in free cooking makes a dish the
+A plan entry can ask to explore (探索, unlock in the code) the dish first: one cook in free cooking makes a dish the
 game has not learned yet known to it (``cooking_unlock``), then the entry's portions are cooked
 as usual.
 
@@ -72,10 +72,12 @@ from maapetit.agent.next.l3 import (
     STAR_LEVELS,
     CookRun,
     FreeCookMacros,
+    FreeSlot,
     MacroFailed,
     RecipeCatalogMacros,
     Reserve,
     SlotChoice,
+    Stack,
     StoveMacros,
     Used,
 )
@@ -155,7 +157,7 @@ class PlanEntry:
     portions: int  # 0 = until the ingredients run out
     choices: tuple[SlotChoice, ...] = ()  # ingredients chosen for some slots
     unknown: tuple[int, ...] = ()  # slots whose chosen ingredient this build cannot name; left to the game
-    unlock: bool = False  # 解锁 first: cook it once in free cooking if the game has not learned it (``cooking_unlock``)
+    unlock: bool = False  # 探索 first: cook it once in free cooking if the game has not learned it (``cooking_unlock``)
 
 
 @dataclass(frozen=True)
@@ -402,7 +404,7 @@ def parse_plan(raw: Any, recipes: Recipes, default_portions: int, *, keep: Mappi
         notes.append("菜谱清单的内容读不出来，已忽略")
         raw = None
     items: list[tuple[str, int, Any, str]] = []  # recipe text, portions, materials, as written
-    unlock: dict[str, bool] = {}  # recipe text → 解锁 first (entries with target "unlock")
+    unlock: dict[str, bool] = {}  # recipe text → 探索 first (entries with target "unlock")
     if isinstance(raw, list):
         for item in raw:
             if isinstance(item, Mapping) and isinstance(item.get("recipe"), str):
@@ -662,11 +664,14 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
         category = recipes.category[entry.recipe]
         unlocked_now = False
         if entry.unlock and unlocker is not None:
-            show(f"{title}\n解锁：在菜谱列表里查找")
+            show(f"{title}\n先探索：检查能不能做，再在菜谱列表里查找")
             unlocked = unlocker.run(entry.recipe, category, recipes.names(category),
                                     tab=recipes.tab, max_quality=settings.max_quality,
-                                    max_stars=settings.max_stars, choices=entry.choices, keep=keep or {})
+                                    max_stars=settings.max_stars, choices=entry.choices, keep=keep or {},
+                                    then_cook=entry.portions > 0)
             lines.append(f"{entry.recipe}：{unlocked.text}")
+            if unlocked.status == "skipped":
+                show(f"{title}\n{unlocked.text}")
             unlocked_now = unlocked.status == "unlocked"
             result.unlocked += unlocked_now
             if unlocked.used and account is not None:
@@ -686,7 +691,7 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
                 continue
         show(f"{title}\n在菜谱列表里查找")
         if not catalog.select_dish(entry.recipe, category, recipes.names(category)):
-            lines.append(f"{entry.recipe}：菜谱列表里没有找到（可能未解锁或不在四个分类里）")
+            lines.append(f"{entry.recipe}：菜谱列表里没有找到（可能还没到解锁等级或不在四个分类里）")
             continue
         status = stove.dish_status()
         if status is None:
@@ -885,10 +890,9 @@ class Account:
             self._key = read
         return self._key
 
-    def proficiency(self, name: str) -> int | None:
-        """The dish's proficiency in the record (0 待掌握 to 4 完美); None when it is not recorded
-        as unlocked with a tier, or the record cannot be read."""
-        from maapetit.agent.cuisine_record import PROFICIENCY_LEVELS, CuisineRecordError, read_record
+    def _recipe(self, name: str) -> Mapping[str, Any] | None:
+        """The dish's entry in the record when it is recorded as learned (state ``unlocked``)."""
+        from maapetit.agent.cuisine_record import CuisineRecordError, read_record
 
         if self._recipes is None:
             try:
@@ -897,7 +901,19 @@ class Account:
                 recipes = None
             self._recipes = recipes if isinstance(recipes, Mapping) else {}
         entry = self._recipes.get(name)
-        if not isinstance(entry, Mapping) or entry.get("state") != "unlocked":
+        return entry if isinstance(entry, Mapping) and entry.get("state") == "unlocked" else None
+
+    def learned(self, name: str) -> bool:
+        """The record has the dish as learned (a scan saw it cookable, or a cook taught it)."""
+        return self._recipe(name) is not None
+
+    def proficiency(self, name: str) -> int | None:
+        """The dish's proficiency in the record (0 待掌握 to 4 完美); None when it is not recorded
+        as unlocked with a tier, or the record cannot be read."""
+        from maapetit.agent.cuisine_record import PROFICIENCY_LEVELS
+
+        entry = self._recipe(name)
+        if entry is None:
             return None
         tier = entry.get("proficiency")
         return tier if isinstance(tier, int) and not isinstance(tier, bool) and tier in PROFICIENCY_LEVELS else None
@@ -931,6 +947,51 @@ class Account:
                 return sum(counts)
         return None
 
+    def supply(self, slot: FreeSlot, keep: Mapping[str, Reserve], max_stars: int) -> bool | None:
+        """Whether the inventory record has a unit ``slot`` may take: one of its candidates at
+        one of its ranks, a star level in range, beyond what ``keep`` leaves. False only when a
+        whole-list scan shows none and no stack it could not read might be one; None when the
+        record cannot tell."""
+        from maapetit.agent.cuisine_record import MAX_STARS, CuisineRecordError, MaterialIndex, read_record
+
+        try:
+            inventory = read_record(self.key()).get("inventory")
+        except (CuisineRecordError, OSError, RuntimeError, ValueError):
+            return None
+        if not isinstance(inventory, Mapping) or inventory.get("coverage") == "partial":
+            return None
+        items = inventory.get("items")
+        if not isinstance(items, Mapping) or not items:
+            return None
+        unread = [entry for entry in inventory.get("unresolved") or [] if isinstance(entry, Mapping)]
+        if self._index is None:
+            self._index = MaterialIndex.load()
+        unsure = False
+        for name in slot.candidates:
+            materials = [(m, rank) for m, rank in self._index.materials(name) if rank in slot.ranks]
+            if not self._index.materials(name):
+                unsure = True
+            reserve = keep.get(name) or Reserve()
+            for material, rank in materials:
+                if any(str(entry.get("material")) == str(material) if entry.get("material") is not None
+                       else entry.get("rank") in (None, rank) for entry in unread):
+                    unsure = True
+                counts = items.get(str(material))
+                if not isinstance(counts, list) or not all(
+                        isinstance(count, int) and not isinstance(count, bool) for count in counts):
+                    continue
+                if len(counts) == MAX_STARS:
+                    levels = [(stars, counts[stars - 1]) for stars in range(1, MAX_STARS + 1)
+                              if reserve.allows(stars, max_stars)]
+                else:
+                    levels = [(0, sum(counts))]
+                usable = sum(max(0, count - reserve.kept(stars)) for stars, count in levels)
+                if reserve.total:
+                    usable = min(usable, sum(counts) - reserve.total)
+                if usable > 0:
+                    return True
+        return None if unsure else False
+
     def consume(self, used: Sequence[Used], log: Callable[[str], None]) -> None:
         """Take ``used`` off the inventory record (``cuisine_record.consume_inventory``). An
         ingredient without a count there, or a record that cannot be written, is said once."""
@@ -961,15 +1022,20 @@ class Account:
 
 def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMacros,
               account: Account | None = None) -> Unlocker:
-    """The 解锁 step, writing each unlock into the account record read off the screen."""
+    """The 探索 step, writing each dish it finds learned into the account record read off the screen."""
     from maapetit.agent.cuisine_record import mark_unlocked
 
     known = account or Account(catalog)
 
-    def record(name: str) -> None:
-        mark_unlocked(known.key(), [name])
+    def record(name: str, explored: bool) -> None:
+        mark_unlocked(known.key(), [name], explored=explored)
 
-    return Unlocker(catalog, free, stove, UnlockData.load(), record)
+    def spend(stacks: Sequence[Stack]) -> None:
+        known.consume([Used(stack.name, stack.rank, stack.stars, 1) for stack in stacks], stove.log)
+        stove.log("库存记录已扣掉探索用掉的：" + "、".join(stack.describe() for stack in stacks))
+
+    return Unlocker(catalog, free, stove, UnlockData.load(), record, learned=known.learned, supply=known.supply,
+                    spend=spend)
 
 
 class KitchenParts(Protocol):
@@ -1083,7 +1149,7 @@ def auto_cook_task(kitchen: KitchenParts, params: Mapping[str, Any]) -> bool:
         lines = result.lines or []
         finished = completed(result.endings)
         summary = (f"自动做菜{'结束' if finished else '未完成'}：共 {result.rounds} 轮"
-                   + (f"，解锁 {result.unlocked} 道" if unlocker else "") + "。")
+                   + (f"，探索成功 {result.unlocked} 道" if unlocker else "") + "。")
         stove.log(summary + "\n" + "\n".join(lines))
         show(summary + "\n" + "\n".join(lines[-6:]))
         record_task_metrics(rounds=result.rounds, stop_reason=result.stop_reason or "plan_done",

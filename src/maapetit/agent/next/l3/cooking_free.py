@@ -1,5 +1,5 @@
 """L3 macros for free cooking (自由烹饪): put one portion of a dish's ingredients into the tray
-and cook it once, so that the game learns the dish (解锁).
+and cook it once, so that the game learns the dish (探索; 解锁 is what the cooking level does).
 
 What the stable 菜谱探索 does in free cooking (``recipe_explore._ExploreSession.explore_one``
 with ``free_target``, a58ae498), on the L2 free-cooking vision, with these choices:
@@ -197,7 +197,7 @@ def plan_units(dish: FreeDish, stock: Mapping[Stack, int]) -> tuple[list[Stack] 
         return None, "库存不够每格各放一份"
     names = [rival.name for rival in dish.rivals if rival.claims(cheapest)][:3]
     return None, (f"能凑出的食材组合也可能做成别的菜（{'、'.join(names)}），没有选料；"
-                  "可以在菜谱列表里选中它，点「探索菜肴」手动解锁")
+                  "可以在菜谱列表里选中它，点「探索菜肴」手动探索")
 
 
 class FreeCookMacros:
@@ -609,7 +609,7 @@ class FreeCookMacros:
                 elif verified:
                     return FreeCookResult("unlocked", used=tuple(units))
                 elif "reward" in taps or other or now - back_since >= t.reward_grace:
-                    reason = f"结算显示做出了「{other}」" if other else "回到了烹饪界面，但没有看到解锁这道菜的提示"
+                    reason = f"结算显示做出了「{other}」" if other else "回到了烹饪界面，但没有看到学会这道菜的提示"
                     return FreeCookResult("unclear", reason, tuple(units), other)
             vision.wait(t.poll)
 

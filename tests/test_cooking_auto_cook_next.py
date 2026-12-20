@@ -634,7 +634,7 @@ class NoBatchControlTest(unittest.TestCase):
             return cook(**kwargs)
 
         macros.cook = spy  # type: ignore[method-assign]
-        unlocker = SimpleNamespace(run=lambda *args, **kwargs: UnlockOutcome("unlocked", "已解锁"))
+        unlocker = SimpleNamespace(run=lambda *args, **kwargs: UnlockOutcome("unlocked", "探索成功"))
         recipes = Recipes({"田园蔬荟披萨": "signature"})
         result = run_plan(FakeCatalog(), macros, lambda *args: None, RunPlanTest.SETTINGS,  # type: ignore[arg-type]
                           [PlanEntry("田园蔬荟披萨", 3, unlock=True)], recipes, unlocker=unlocker,  # type: ignore[arg-type]
@@ -2898,6 +2898,30 @@ class StockRecordTest(unittest.TestCase):
             account.consume([Used("苹果", 0, None, 5), Used("青鱼", 0, 3, 2), Used("鲑鱼", 0, None, 1)], logs.append)
             self.assertEqual((account.stock("苹果"), account.stock("青鱼")), (7, 6))
         self.assertEqual(logs, ["库存记录里没有「鲑鱼」的数量，没有扣。"])
+
+    def test_the_inventory_record_says_whether_a_slot_has_a_unit(self):
+        from maapetit.agent.cuisine_record import replace_inventory
+        from maapetit.agent.next.l3 import FreeSlot
+        from maapetit.agent.next.l4.cooking_auto_cook import Account
+
+        account = Account(SimpleNamespace(account_key=lambda: self.KEY))  # type: ignore[arg-type]
+        wheat = FreeSlot("小麦", ("奇异小麦", "丰硕小麦"), (2,))
+        fruit = FreeSlot("水果类", ("苹果",), (0, 1))
+        with patch("maapetit.agent.cuisine_record._root", lambda root=None: self.root):
+            replace_inventory(self.KEY, {"30215": [23], "30161": [3]}, root=self.root)
+            self.assertIs(account.supply(wheat, {}, 3), False)  # only the blue 小麦
+            self.assertIs(account.supply(fruit, {}, 3), True)
+            self.assertIs(account.supply(fruit, {"苹果": Reserve(total=3)}, 3), False)
+            replace_inventory(self.KEY, {"30216": [0, 2, 0]}, root=self.root)
+            self.assertIs(account.supply(wheat, {}, 1), False)  # 2★ only, the range ends at 1★
+            self.assertIs(account.supply(wheat, {}, 2), True)
+            self.assertIs(account.supply(wheat, {"奇异小麦": Reserve(keep=(0, 0, 2, 0))}, 3), False)
+            # A stack the scan could not read, or a scan of part of the list, cannot rule it out.
+            replace_inventory(self.KEY, {"30215": [23]}, root=self.root,
+                              unresolved=[{"rank": 2, "stars": 0, "count": None}])
+            self.assertIsNone(account.supply(wheat, {}, 3))
+            replace_inventory(self.KEY, {"30215": [23]}, root=self.root, complete=False)
+            self.assertIsNone(account.supply(wheat, {}, 3))
 
     RECIPES = Recipes({"派对": "simple"}, {"派对": [["苹果", "梨"], ["小麦"]]})
 

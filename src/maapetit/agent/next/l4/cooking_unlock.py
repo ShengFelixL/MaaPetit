@@ -1,6 +1,14 @@
-"""自动做菜（重构版）的「解锁」目标: cook a dish the game has not learned yet once in free cooking.
+"""自动做菜（重构版）的「探索」目标: cook a dish the game has not learned yet once in free cooking.
 
-A dish to unlock is first looked up in the recipe list, as the plan does for cooking:
+(The code says unlock; the user-facing word is 探索, as the game's 探索菜肴 button, since 解锁
+is what the cooking level does to a recipe.)
+
+Before the screen is touched, the account record and the catalog say whether to go at all: a
+dish recorded as learned needs nothing, and one with a slot that needs a quality beyond
+「食材品质范围」, or that the inventory record has nothing usable for, is skipped with that
+reason. Such a dish is still looked up when the entry has portions to cook after (the record
+may be behind the game). Otherwise it is looked up in the recipe list, 待掌握 cards first from
+the bottom up:
 
 - shown with 开始烹饪 or 食材不足: the game knows it already. It is recorded as unlocked and
   nothing is cooked for it.
@@ -43,7 +51,7 @@ SLOT_QUALITY_NAMES = {"blue": "蓝色", "purple": "紫色", "gold": "金色"}
 FREE_SLOT_LIMIT = 3
 # What the selected card's action area says about a dish the game has learned.
 LEARNED = ("cookable", "daily_full", "no_ingredients")
-NOT_LISTED = "菜谱列表里没有找到，没有尝试解锁（按等级解锁的菜要先到等级，秘制菜要先拿到食谱）"
+NOT_LISTED = "菜谱列表里没有找到，没有尝试探索（按等级解锁的菜要先到等级，秘制菜要先拿到食谱）"
 
 
 def slot_ranks(requirement: str, limit: int) -> tuple[int, ...]:
@@ -122,7 +130,7 @@ class UnlockData:
             return None, "缺少这道菜的厨具资料"
         if len(groups) > FREE_SLOT_LIMIT:
             return None, (f"自由烹饪最多放 {FREE_SLOT_LIMIT} 份食材，这道菜要 {len(groups)} 格；"
-                          "请在菜谱列表里点「探索菜肴」手动解锁")
+                          "请在菜谱列表里点「探索菜肴」手动探索")
         chosen = {choice.index: choice.name for choice in choices}
         free_slots = []
         for index, (slot, group) in enumerate(zip(recipe.slots, groups)):
@@ -155,56 +163,100 @@ class UnlockOutcome:
 
 
 class Unlocker:
-    """The 解锁 step of one plan entry, over the plan's recipe list and stove macros."""
+    """The 探索 step of one plan entry, over the plan's recipe list and stove macros.
+
+    ``record`` writes a dish the game knows into the account record, with True when this run's
+    cook taught it (proficiency 入门, collected in the handbook).     ``learned`` says whether the account record has the dish as learned; ``supply`` whether the
+    inventory record has a unit for a slot (False only when it is sure there is none); ``spend``
+    takes what a successful cook used off the inventory record (the game spends it and puts the
+    dish in the bag, as for any cook; a failed one spends nothing)."""
 
     def __init__(self, catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMacros,
-                 data: UnlockData, record: Callable[[str], None]):
+                 data: UnlockData, record: Callable[[str, bool], None], *,
+                 learned: Callable[[str], bool] | None = None,
+                 supply: Callable[[FreeSlot, Mapping[str, Reserve], int], bool | None] | None = None,
+                 spend: Callable[[Sequence[Stack]], None] | None = None):
         self._catalog = catalog
         self._free = free
         self._stove = stove
         self._data = data
         self._record = record
+        self._learned = learned
+        self._supply = supply
+        self._spend = spend
 
-    def _mark(self, name: str) -> str:
-        """Write the unlock into the account record; the note to add when that failed."""
+    def _short(self, dish: FreeDish, max_stars: int) -> str:
+        """The first slot the inventory record has nothing usable for; "" when it cannot tell."""
+        if self._supply is None:
+            return ""
+        keep = dict(dish.reserves)
+        for index, slot in enumerate(dish.slots):
+            if self._supply(slot, keep, max_stars) is False:
+                shown = "、".join(slot.candidates[:4]) + ("等" if len(slot.candidates) > 4 else "")
+                color = (SLOT_QUALITY_NAMES.get(SLOT_QUALITY[slot.ranks[0]], "")
+                         if len(slot.ranks) == 1 and slot.ranks[0] > 0 else "")
+                return (f"第 {index + 1} 格（{slot.label}）要{color}{shown}，库存记录里没有能用的"
+                        "（品质、星级范围和保留数量都算上）；拿到后重新扫描库存再试")
+        return ""
+
+    def _mark(self, name: str, explored: bool = False) -> str:
+        """Write the dish into the account record; the note to add when that failed."""
         try:
-            self._record(name)
+            self._record(name, explored)
         except TaskStopped:
             raise
         except (OSError, RuntimeError, ValueError) as error:  # a lost record must not end the plan
-            self._stove.log(f"「{name}」已解锁，但写入料理记录失败（{type(error).__name__}）。")
+            self._stove.log(f"「{name}」已探索，但写入料理记录失败（{type(error).__name__}）。")
             return "，写入料理记录失败"
         return ""
 
+    def _spent(self, used: Sequence[Stack]) -> None:
+        if used and self._spend is not None:
+            self._spend(used)
+
     def run(self, name: str, category: str, names: Collection[str], *,
             tab: Callable[[str], int], max_quality: str, max_stars: int,
-            choices: Sequence[SlotChoice] = (), keep: Mapping[str, Reserve] | None = None) -> UnlockOutcome:
+            choices: Sequence[SlotChoice] = (), keep: Mapping[str, Reserve] | None = None,
+            then_cook: bool = False) -> UnlockOutcome:
+        """``then_cook``: the entry has portions to cook after, so a dish the checks before the
+        screen rule out is still looked up (the game may know it already)."""
         catalog, stove = self._catalog, self._stove
+        if self._learned is not None and self._learned(name):
+            return UnlockOutcome("already", "料理记录里已经学会，不用探索")
+        max_rank = QUALITY_RANK.get(max_quality, 1)
+        dish, why = self._data.dish(name, tab, max_rank, choices, keep)
+        if dish is not None:
+            why = self._short(dish, max_stars)
+        if why and not then_cook:
+            stove.log(f"「{name}」没有探索：{why}")
+            return UnlockOutcome("skipped", f"没有探索：{why}")
         catalog.enter_catalog()
-        if not catalog.select_dish(name, category, names):
+        if not catalog.select_dish(name, category, names, pending=True):
             return UnlockOutcome("skipped", NOT_LISTED)
         status = stove.dish_status()
         if status is None:
             return UnlockOutcome("stop", "烹饪界面已关闭", "cooking_ui_closed")
         if status in LEARNED:
-            return UnlockOutcome("already", "已经学会，记为已解锁" + self._mark(name))
+            return UnlockOutcome("already", "已经学会，记入料理记录" + self._mark(name))
         if status != "unlearned":
-            return UnlockOutcome("skipped", "菜谱卡片的状态没看清，没有尝试解锁")
-        max_rank = QUALITY_RANK.get(max_quality, 1)
-        dish, why = self._data.dish(name, tab, max_rank, choices, keep)
-        if dish is None:
-            return UnlockOutcome("skipped", f"没有解锁：{why}")
-        stove.log(f"「{name}」还没学会，到自由烹饪做一份来解锁。")
+            return UnlockOutcome("skipped", "菜谱卡片的状态没看清，没有尝试探索")
+        if dish is None or why:
+            stove.log(f"「{name}」没有探索：{why}")
+            return UnlockOutcome("skipped", f"没有探索：{why}")
+        stove.log(f"「{name}」还没学会，到自由烹饪做一份来探索。")
         self._free.enter()
         result = self._free.unlock(dish, max_stars=max_stars, allow_hq=max_rank >= 2)
         used = "、".join(unit.describe() for unit in result.used)
         if result.outcome == "unlocked":
-            return UnlockOutcome("unlocked", f"已解锁（自由烹饪用了{used}）" + self._mark(name), used=result.used)
+            self._spent(result.used)
+            return UnlockOutcome("unlocked", f"探索成功（自由烹饪用了{used}）" + self._mark(name, True),
+                                 used=result.used)
         if result.outcome == "skipped":
-            return UnlockOutcome("skipped", f"没有解锁：{result.reason}")
+            return UnlockOutcome("skipped", f"没有探索：{result.reason}")
         # One cook went through without a page naming the dish: the recipe list has the last word.
         catalog.enter_catalog()
         if catalog.select_dish(name, category, names) and stove.dish_status() in LEARNED:
-            return UnlockOutcome("unlocked", f"已解锁（{result.reason}，菜谱列表里已经能做）" + self._mark(name),
+            self._spent(result.used)
+            return UnlockOutcome("unlocked", f"探索成功（{result.reason}，菜谱列表里已经能做）" + self._mark(name, True),
                                  used=result.used)
-        return UnlockOutcome("skipped", f"用{used}做了一次自由烹饪，但没有确认解锁：{result.reason}", used=result.used)
+        return UnlockOutcome("skipped", f"用{used}做了一次自由烹饪，但没有确认探索成功：{result.reason}", used=result.used)

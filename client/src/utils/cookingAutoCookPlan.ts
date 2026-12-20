@@ -15,7 +15,7 @@ import { readPlanOption, readReserveOption } from '@/utils/cookingPlanOption';
 export type AutoCookQuality = 'white' | 'blue' | 'purple' | 'gold';
 /** 指定食材最高用到几星；3 表示不限 */
 export type AutoCookStars = 1 | 2 | 3;
-/** 这道菜的目标：照常做，或先到自由烹饪做一份来解锁（游戏还没学会的菜） */
+/** 这道菜的目标：照常做，或先到自由烹饪做一份来探索（游戏还没学会的菜） */
 export type AutoCookTarget = 'cook' | 'unlock';
 /** 保留数量按星级填：有星级的食材 1～3，没有星级的食材只有一级，用 0（NO_STAR_LEVEL） */
 export type ReserveLevel = 0 | 1 | 2 | 3;
@@ -43,7 +43,7 @@ export interface AutoCookPlanEntry {
   portions: number;
   /** 每个槽位指定的食材（材料 id），null 表示用游戏自动放的 */
   materials: (string | null)[];
-  /** 'unlock' 时先解锁，portions 是解锁后再做的份数（0 表示只解锁）；旧方案没有这一项，按 'cook' */
+  /** 'unlock' 时先探索，portions 是探索后再做的份数（0 表示只探索）；旧方案没有这一项，按 'cook' */
   target?: AutoCookTarget;
 }
 
@@ -321,7 +321,7 @@ export function saveAutoCookPlan(plan: AutoCookPlan): void {
   }
 }
 
-/** 交给智能体的清单条目；先解锁的菜带上 target: 'unlock'，没有这一项时照常做 */
+/** 交给智能体的清单条目；先探索的菜带上 target: 'unlock'，没有这一项时照常做 */
 export type AutoCookPlanParam = Pick<AutoCookPlanEntry, 'recipe' | 'portions' | 'materials'> & { target?: 'unlock' };
 
 export function planParam(entries: readonly AutoCookPlanEntry[]): AutoCookPlanParam[] {
@@ -410,25 +410,25 @@ export function estimateServings(
   return servings;
 }
 
-/** 自由烹饪的托盘最多放几份食材；格数更多的菜智能体不会去解锁（要在菜谱列表里点「探索菜肴」手动解锁） */
+/** 自由烹饪的托盘最多放几份食材；格数更多的菜智能体不会去探索（要在菜谱列表里点「探索菜肴」手动探索） */
 export const FREE_COOK_SLOT_LIMIT = 3;
 
-/** 智能体能不能用自由烹饪解锁这道菜：最多 3 格 */
+/** 智能体能不能用自由烹饪探索这道菜：最多 3 格 */
 export function unlockable(recipe: CuisineRecipe): boolean {
   return recipe.ingredients.length <= FREE_COOK_SLOT_LIMIT;
 }
 
 /**
- * 加进方案时默认先解锁的菜：记录为未解锁，或记录为待掌握（还没做过，游戏里显示「探索菜肴」）。
+ * 加进方案时默认先探索的菜：记录为未解锁，或记录为待掌握（还没做过，游戏里显示「探索菜肴」）。
  * 待确认的菜照常做；做不了时智能体会跳过并说明。给了 recipe 时，自由烹饪放不下的四格菜不算
- * （智能体会跳过它的解锁，默认标上只会白跑一趟）。
+ * （智能体会跳过它的探索，默认标上只会白跑一趟）。
  */
 export function needsUnlock(info: RecipeStatusInfo | undefined, recipe?: CuisineRecipe): boolean {
   if (recipe && !unlockable(recipe)) return false;
   return info?.status === 'locked' || (info?.status === 'unlocked' && info.proficiency === 0);
 }
 
-/** 先解锁的菜默认只解锁（0 份），其余默认一轮 5 份 */
+/** 先探索的菜默认只探索（0 份），其余默认一轮 5 份 */
 export function defaultPortions(target: AutoCookTarget): number {
   return target === 'unlock' ? 0 : PORTIONS_PER_ROUND;
 }
