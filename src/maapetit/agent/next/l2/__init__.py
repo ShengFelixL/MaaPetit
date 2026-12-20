@@ -12,9 +12,12 @@ from .cooking_inventory import (
     DetectionFailed,
     PageCells,
     RankMatcher,
+    StaleBudget,
 )
+from .cooking_resources import IngredientPictures, dish_icons, ingredient_pictures
 
 __all__ = [
     "CATALOG_TABS", "PENDING", "CatalogCard", "CatalogPage", "Cell", "CookingCatalogVision",
-    "CookingInventoryVision", "DetectionFailed", "Observation", "PageCells", "RankMatcher",
+    "CookingInventoryVision", "DetectionFailed", "IngredientPictures", "Observation", "PageCells", "RankMatcher",
+    "StaleBudget", "dish_icons", "ingredient_pictures",
 ]

@@ -8,6 +8,15 @@ sent, sent or uncertain (``Command``). Higher layers decide on ``Command.state``
 they re-observe after anything but "not sent", and ask L1 (``BasicOps.is_current``)
 whether an observation still holds instead of comparing numbers themselves.
 
+Inputs aimed at a place (``AIMED``: ``click``, ``click_panel``, ``native_click``, ``wheel``,
+``native_wheel``, ``drag``, ``move``) take ``basis``, the observation their coordinates and the
+decision to send them came from. When it is no longer current (an input through any component
+of the callback, a focus change, unseen work), L1 sends nothing and returns a "not sent" command
+that is also ``stale``: the picture is out of date, so look again and aim anew from the new
+picture; never resend the same coordinates. A plain "not sent" keeps its meaning. ``press``
+aims at nothing and takes no basis. L2 passes ``basis`` on every aimed input
+(``tests/test_next_layers.py``).
+
 The adapter over the stable edition's ``Runtime`` lives in ``runtime_adapter`` and
 is constructed only by ``maapetit.agent.next.wiring``; it is not re-exported here.
 """
@@ -54,11 +63,16 @@ class Command:
     only once a fresh observation shows the first one did nothing.
 
     Held inputs (drags) also say whether the release was confirmed (``released``, None when
-    unknown) and whether focus was lost while they ran."""
+    unknown) and whether focus was lost while they ran.
+
+    ``stale`` (read-only, always with ``Sent.NOT_SENT``): refused unsent because the ``basis``
+    observation it was aimed from is no longer current. Look again and aim from the new picture;
+    sending the same coordinates again would be refused the same way."""
 
     state: Sent
     released: bool | None = None
     focus_lost: bool = False
+    stale: bool = False
 
     def __bool__(self) -> bool:
         raise TypeError("Command has no truth value: use .sent, .uncertain or .not_sent")
@@ -75,11 +89,15 @@ class Command:
 
     @property
     def not_sent(self) -> bool:
-        """Nothing reached the game: safe to try again or another way without looking."""
+        """Nothing reached the game: safe to try again or another way without looking, unless
+        ``stale`` (then the picture it was aimed from is out of date: look first)."""
         return self.state is Sent.NOT_SENT
 
 
 NOT_SENT = Command(Sent.NOT_SENT)
+STALE = Command(Sent.NOT_SENT, stale=True)
+# The commands aimed at a place: each takes ``basis`` (the observation it was aimed from).
+AIMED = frozenset({"click", "click_panel", "native_click", "wheel", "native_wheel", "drag", "move"})
 
 
 @dataclass(eq=False)
@@ -134,7 +152,8 @@ class BasicOps(Protocol):
 
     Commands (click to move) return a ``Command``; once stopped they raise ``TaskStopped``
     instead of returning. Any command that may have reached the game, and anything L1
-    cannot see (``invalidate``), makes earlier observations stale."""
+    cannot see (``invalidate``), makes earlier observations stale. An aimed command given a
+    ``basis`` that is no longer current sends nothing and returns ``STALE``."""
 
     @property
     def stopped(self) -> bool: ...
@@ -145,25 +164,26 @@ class BasicOps(Protocol):
 
     def invalidate(self) -> None: ...
 
-    def click(self, x: int, y: int, *, post_delay: float = 0.45) -> Command: ...
+    def click(self, x: int, y: int, *, post_delay: float = 0.45, basis: Observation | None = None) -> Command: ...
 
-    def click_panel(self, x: int, y: int, *, post_delay: float = 0.45) -> Command: ...
+    def click_panel(self, x: int, y: int, *, post_delay: float = 0.45,
+                    basis: Observation | None = None) -> Command: ...
 
     def press(self, key: int, *, post_delay: float = 0.08) -> Command: ...
 
-    def native_click(self, x: int, y: int) -> Command: ...
+    def native_click(self, x: int, y: int, *, basis: Observation | None = None) -> Command: ...
 
-    def wheel(self, x: int, y: int, *, dy: int, ticks: int) -> Command: ...
+    def wheel(self, x: int, y: int, *, dy: int, ticks: int, basis: Observation | None = None) -> Command: ...
 
-    def native_wheel(self, x: int, y: int, *, delta: int) -> Command: ...
+    def native_wheel(self, x: int, y: int, *, delta: int, basis: Observation | None = None) -> Command: ...
 
     def drag(self, start: tuple[int, int], end: tuple[int, int], *, duration_ms: int,
-             end_hold_ms: int = 0, post_delay: float = 0.22) -> Command: ...
+             end_hold_ms: int = 0, post_delay: float = 0.22, basis: Observation | None = None) -> Command: ...
 
     @property
     def can_move(self) -> bool: ...
 
-    def move(self, x: int, y: int) -> Command: ...
+    def move(self, x: int, y: int, *, basis: Observation | None = None) -> Command: ...
 
     def wait(self, seconds: float) -> None: ...
 

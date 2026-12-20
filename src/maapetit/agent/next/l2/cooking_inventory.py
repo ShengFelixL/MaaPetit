@@ -11,6 +11,9 @@ Ported from the stable edition at e13f8338:
 Icon identification, star and digit checks call the stable edition's pure
 functions (``IngredientAtlas.identify``, ``stack_stars``, ``quantity_has_digit``,
 ``stack_count``, ``minus_centers``) directly.
+
+Every input here is aimed from an observation and names it (``basis``). When L1 refuses one as
+stale, the action looks again and decides from the new picture (``StaleBudget``).
 """
 
 from __future__ import annotations
@@ -19,7 +22,6 @@ from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 import math
-from pathlib import Path
 from typing import cast
 
 import cv2
@@ -34,6 +36,8 @@ from maapetit.agent.next.l1.ops import text_key
 from maapetit.agent.recipe_inventory import category_index, stack_count
 from maapetit.agent.recipe_vision import SWATCHES, IngredientAtlas, minus_centers, quantity_has_digit, stack_stars
 from maapetit.agent.task_control import TaskStopped
+
+from .cooking_resources import IngredientPictures
 
 # Free cooking: the list area, its scroll track and the category strip (720p panel coordinates).
 LIST_AREA = (79, 136, 377, 658)  # left, top, right, bottom
@@ -73,6 +77,9 @@ MIN_THUMB_DRAG = 10  # thumb px: shorter drags may not register
 # ingredients) and none above; one unit shows no number at all, so a count drawn on a stack
 # is 2 to 99 without a leading zero.
 MAX_STACK = 99
+SCROLL_METHODS = ("拖动滑块", "滚轮", "前台滚轮", "拖动列表")
+# Fresh pictures one action may take after L1 refused its input as stale (``Command.stale``).
+STALE_LOOKS = 2
 
 
 def shown_count(text: str) -> int | None:
@@ -94,6 +101,28 @@ def thumb_step(length: int) -> int:
 
 class DetectionFailed(RuntimeError):
     """A closed-loop action could not confirm its result. The message is user-facing."""
+
+
+class StaleBudget:
+    """The fresh looks one closed-loop action may take after L1 refuses its input as stale.
+
+    A stale refusal sent nothing: the picture the input was aimed from no longer holds (focus
+    came back, another component sent an input). The action looks again and decides again from
+    the new picture, never from the old coordinates; past the limit it fails like any action
+    that could not confirm its result (``DetectionFailed``)."""
+
+    def __init__(self, ops: BasicOps, action: str, limit: int = STALE_LOOKS):
+        self._ops = ops
+        self._action = action
+        self._left = limit
+
+    def look_again(self) -> Observation:
+        """A fresh observation to decide from, or ``DetectionFailed`` once the looks are spent."""
+        if self._left <= 0:
+            raise DetectionFailed(f"{self._action}时画面一再过期（游戏窗口失焦后恢复，或有别的操作），"
+                                  "没有按旧画面继续操作。请保持游戏在前台后重试。")
+        self._left -= 1
+        return self._ops.observe()
 
 
 @dataclass(frozen=True)
@@ -308,11 +337,6 @@ class RankMatcher:
             vectors = ((small - background) * weight).reshape(len(index), -1)
             self._ranks[rank] = ([names[i] for i in index], vectors, np.linalg.norm(vectors, axis=1))
 
-    @classmethod
-    def load(cls, icons_path: Path, candidates: Mapping[int, Collection[str]]) -> "RankMatcher":
-        with np.load(icons_path) as data:
-            return cls(data["names"].tolist(), data["icons"], candidates)
-
     def identify(self, panel: Frame, center: tuple[int, int], rank: int) -> str | None:
         entry = self._ranks.get(rank)
         if entry is None:
@@ -427,20 +451,20 @@ class DigitReader:
 
 
 class CookingInventoryVision:
-    """L2 for the cooking screens' ingredient list. Holds only an L1 ``BasicOps``."""
+    """L2 for the cooking screens' ingredient list. Holds an L1 ``BasicOps`` and the shared,
+    read-only ingredient pictures (``cooking_resources.ingredient_pictures``)."""
 
-    def __init__(self, ops: BasicOps, atlas: IngredientAtlas, *, icons_path: Path | None = None):
+    def __init__(self, ops: BasicOps, pictures: IngredientPictures):
         self._ops = ops
-        self._atlas = atlas
-        self._icons_path = icons_path
+        self._pictures = pictures
         self._matcher: RankMatcher | None = None
         self._digits = DigitReader()
-        self._scroll_method = "拖动滑块"
+        self._scroll_method = SCROLL_METHODS[0]
 
     def set_candidates(self, candidates: Mapping[int, Collection[str]] | None) -> None:
         """Names a stack of each background rank can be. Enables ``RankMatcher`` for unnamed stacks."""
-        self._matcher = (RankMatcher.load(self._icons_path, candidates)
-                         if candidates is not None and self._icons_path is not None else None)
+        pictures = self._pictures
+        self._matcher = RankMatcher(pictures.names, pictures.icons, candidates) if candidates is not None else None
 
     # ── passthroughs for the layer above ────────────────────────────────
     @property
@@ -576,7 +600,7 @@ class CookingInventoryVision:
         for rank, center, clipped in cell_centers(panel):
             if self._ops.stopped:
                 raise TaskStopped("任务已停止")  # never hand back half a page as if it were whole
-            name = identify(panel, self._atlas, center, rank)
+            name = identify(panel, self._pictures.atlas, center, rank)
             if name is None and self._matcher is not None and not clipped:
                 name = self._matcher.identify(panel, center, rank)
             stars = stack_stars(panel, center)
@@ -593,7 +617,9 @@ class CookingInventoryVision:
 
     # ── commands and closed-loop actions ───────────────────────────────
     def toggle_mode(self, observation: Observation) -> Command:
-        return self._ops.click(*observation.hud_point(*TOGGLE_POINT))
+        """Click the bottom-left mode button seen on ``observation``; ``stale`` when that picture
+        no longer holds (nothing sent: look again before deciding)."""
+        return self._ops.click(*observation.hud_point(*TOGGLE_POINT), basis=observation)
 
     def select_category(self, target: int, label: str) -> Observation:
         """Click a category on the strip until its label shows (``select_inventory_tab``, free mode)."""
@@ -602,7 +628,9 @@ class CookingInventoryVision:
             return bool(read) and (read == text_key(label) or text_key(label) in read)
 
         observation = self._ops.observe()
-        for attempt in range(5):
+        looks = StaleBudget(self._ops, f"切换到「{label}」")
+        attempt = 0
+        while attempt < 5:
             current_label = self.category(observation)
             if shows(current_label):
                 return observation
@@ -615,25 +643,41 @@ class CookingInventoryVision:
             y, is_arrow = point
             if is_arrow:
                 direction = 1 if y < 300 else -1
-                self._ops.drag(observation.panel_point(64, 390), observation.panel_point(64, 390 + direction * 178),
-                               duration_ms=265, end_hold_ms=110)
+                command = self._ops.drag(observation.panel_point(64, 390),
+                                         observation.panel_point(64, 390 + direction * 178),
+                                         duration_ms=265, end_hold_ms=110, basis=observation)
+                if command.stale:
+                    observation = looks.look_again()
+                    continue
+                attempt += 1
                 observation = self._ops.observe()
                 continue
             x, y = observation.panel_point(63, y)
             if attempt % 2:
                 # Every other try goes through the foreground click (the stable edition's retry).
-                command = self._ops.native_click(x, y)
+                command = self._ops.native_click(x, y, basis=observation)
+                if command.stale:
+                    observation = looks.look_again()
+                    continue
                 if command.uncertain:
-                    # It may have landed: click again only if the header shows it did not.
+                    # It may have landed: click again only if the header shows it did not, and aim
+                    # that click from the picture that shows it.
                     observation = self._ops.observe()
-                    if self.category(observation) != current_label:
+                    point = strip_position(observation.panel(), current, target)
+                    if self.category(observation) != current_label or point is None or point[1]:
+                        attempt += 1
                         continue  # something changed: decide again from this picture
+                    x, y = observation.panel_point(63, point[0])
                 if not command.sent:
                     if self._ops.stopped:
                         raise TaskStopped("任务已停止")
-                    self._ops.click(x, y)
+                    command = self._ops.click(x, y, basis=observation)
             else:
-                self._ops.click(x, y)
+                command = self._ops.click(x, y, basis=observation)
+            if command.stale:
+                observation = looks.look_again()
+                continue
+            attempt += 1
             observation = self._ops.observe()
             if shows(self.category(observation)):
                 return observation
@@ -642,6 +686,25 @@ class CookingInventoryVision:
         if shows(self.category(observation)):
             return observation
         raise DetectionFailed(f"未能切换到「{label}」，当前识别为「{self.category(observation) or '无'}」。")
+
+    def _scroll_gesture(self, method: str, basis: Observation, thumb: tuple[int, int], upward: bool) -> Command:
+        """One way to move the list a page, aimed from ``basis`` (whose thumb is ``thumb``)."""
+        top, bottom = thumb
+        mid = (top + bottom) // 2
+        end = TRACK_TOP - 5 if upward else min(TRACK_BOTTOM, mid + thumb_step(bottom - top + 1))
+        dy = 120 if upward else -120
+        # Three ticks: the stable edition's four keep a row of overlap, not a whole row on both pages.
+        ticks = 8 if upward else 3
+        point = basis.panel_point(204, 382)
+        if method == "拖动滑块":
+            return self._ops.drag(basis.panel_point(TRACK_X, mid), basis.panel_point(TRACK_X, end),
+                                  duration_ms=450, basis=basis)
+        if method == "滚轮":
+            return self._ops.wheel(*point, dy=dy, ticks=ticks, basis=basis)
+        if method == "前台滚轮":
+            return self._ops.native_wheel(*point, delta=dy * ticks, basis=basis)
+        return self._ops.drag(basis.panel_point(237, 425), basis.panel_point(237, 610 if upward else 240),
+                              duration_ms=520, basis=basis)
 
     def scroll(self, observation: Observation, *, upward: bool = False) -> Observation | None:
         """Move the list one page. Returns the new observation, or None at the end.
@@ -661,30 +724,25 @@ class CookingInventoryVision:
             return observation
         if not upward and hi >= TRACK_BOTTOM - 2:
             return None
-        mid = (lo + hi) // 2
-        end = TRACK_TOP - 5 if upward else min(TRACK_BOTTOM, mid + thumb_step(hi - lo + 1))
-        dy = 120 if upward else -120
-        # Three ticks: the stable edition's four keep a row of overlap, not a whole row on both pages.
-        ticks = 8 if upward else 3
-        point = observation.panel_point(204, 382)
         # The free-cooking list ignores the wheel on some setups, and every attempt moves the
         # real cursor (seize input), so drag the scrollbar first and keep whatever worked.
-        methods = {
-            "拖动滑块": lambda: self._ops.drag(observation.panel_point(TRACK_X, mid),
-                                           observation.panel_point(TRACK_X, end), duration_ms=450),
-            "滚轮": lambda: self._ops.wheel(*point, dy=dy, ticks=ticks),
-            "前台滚轮": lambda: self._ops.native_wheel(*point, delta=dy * ticks),
-            "拖动列表": lambda: self._ops.drag(observation.panel_point(237, 425),
-                                           observation.panel_point(237, 610 if upward else 240), duration_ms=520),
-        }
-        order = sorted(methods, key=lambda name: name != self._scroll_method)
-        attempts = [(name, methods[name]) for name in order]
-        for method, move in attempts:
+        methods = sorted(SCROLL_METHODS, key=lambda name: name != self._scroll_method)
+        looks = StaleBudget(self._ops, "翻动食材列表")
+        # Each gesture is aimed from the latest picture: ``observation`` first, then the one that
+        # showed the previous way did not move the list (its thumb where ``observation`` had it).
+        basis, aim = observation, thumb
+        while methods:
+            method = methods[0]
             if self._ops.stopped:
                 raise TaskStopped("任务已停止")
-            command = move()
+            command = self._scroll_gesture(method, basis, aim, upward)
             if self._ops.stopped:
                 raise TaskStopped("任务已停止")
+            if command.stale:
+                basis = looks.look_again()
+                aim = self.thumb(basis) or aim
+                continue
+            methods.pop(0)
             if command.not_sent:
                 self._ops.log(f"食材列表{method}没有发出，换一种方式。")
                 continue
@@ -712,4 +770,5 @@ class CookingInventoryVision:
                 raise DetectionFailed("食材列表向反方向移动。")
             note = "" if command.sent else "（输入没有确认发出）"
             self._ops.log(f"食材列表{method}没有滚动{note}，换一种方式。")
+            basis, aim = refreshed, after
         raise DetectionFailed(f"食材列表未滚动（滑块 {lo}–{hi}），尚未查完。请保持游戏在前台。")

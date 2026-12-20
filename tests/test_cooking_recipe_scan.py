@@ -10,9 +10,11 @@ import cv2
 import numpy as np
 
 from maapetit.agent.cuisine_record import CuisineRecordError, apply_recipe_scan, read_record, record_path
-from maapetit.agent.next.l1 import Command, Observation, Sent
+from maapetit.agent.next.l1 import STALE, Command, Observation, Sent
 from maapetit.agent.next.l2 import PENDING, CatalogCard, CatalogPage, CookingCatalogVision, DetectionFailed
 from maapetit.agent.next.l2.cooking_catalog import THUMB_BOTTOM, DishAtlas, DishGuess
+from maapetit.agent.next.l2.cooking_inventory import STALE_LOOKS
+from maapetit.agent.next.l2.cooking_resources import DISH_ATLAS
 from maapetit.agent.next.l2.cooking_catalog import card_tier, parse_count
 from maapetit.agent.next.l3 import MacroFailed, RecipeCatalogMacros, TabReading
 from maapetit.agent.next.l4.cooking_recipe_scan import load_categories, recipe_changes
@@ -69,8 +71,10 @@ class DishAtlasTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.atlas = DishAtlas()
-        cls.names = [str(name) for name in np.load(DishAtlas.__init__.__defaults__[0])["names"]][:40]
+        atlas = DishAtlas.load()
+        assert atlas is not None
+        cls.atlas = atlas
+        cls.names = [str(name) for name in np.load(DISH_ATLAS)["names"]][:40]
 
     def card(self, name, scales=(1.0, 1.0), fade=0.0):
         sx, sy = scales
@@ -330,6 +334,25 @@ class ReadTabTest(unittest.TestCase):
         self.assertTrue(reading.complete)
         self.assertEqual(len(progress), 4)
 
+    def test_each_click_on_a_page_is_aimed_from_the_picture_the_click_before_took(self):
+        # A click makes the page's picture stale. The next card is aimed from the picture the
+        # last selection took, so no screenshot is added for it.
+        catalog = FakeCatalog(self.PAGES, (3, 44))
+        given, taken = [], []
+        select = catalog.select
+
+        def recording(observation, card):
+            given.append(observation)
+            taken.append(select(observation, card))
+            return taken[-1]
+
+        catalog.select = recording  # type: ignore[method-assign]
+        RecipeCatalogMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda reading: None)  # type: ignore[arg-type]
+        self.assertEqual(len(given), 4)  # 甲 乙 丙 on the first page, 丁 on the second
+        self.assertIs(given[1], taken[0])
+        self.assertIs(given[2], taken[1])
+        self.assertIsNot(given[3], taken[2])  # a new page starts from its own picture
+
     def test_an_unread_name_keeps_the_tab_incomplete(self):
         catalog = FakeCatalog(self.PAGES, (3, 44), unreadable={"丁"})
         reading = RecipeCatalogMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda reading: None)
@@ -410,31 +433,45 @@ class ReadTabTest(unittest.TestCase):
 
 
 class CatalogOps:
-    """A scripted L1 for the recipe list: each input returns a ``Command`` in the state given."""
+    """A scripted L1 for the recipe list: each input returns a ``Command`` in the state given, or
+    the states of a list in turn (the last one repeats). A ``STALE`` command sends nothing.
+
+    ``aims`` records each input's point (when it has one) and the observation it named as basis."""
 
     stopped = False
 
     def __init__(self, **results):
-        self.results = results
+        self.results = {name: list(state) if isinstance(state, list) else [state] for name, state in results.items()}
         self.sent = []
+        self.aims = []
+        self.looks = 0
 
-    def _send(self, name):
-        self.sent.append(name)
-        return Command(self.results.get(name, Sent.SENT))
+    def _send(self, name, point=None, basis=None):
+        states = self.results.get(name, [Sent.SENT])
+        state = states.pop(0) if len(states) > 1 else states[0]
+        command = state if isinstance(state, Command) else Command(state)
+        self.aims.append((name, point, basis))
+        if not command.stale:
+            self.sent.append(name)
+        return command
 
     def observe(self):
+        self.looks += 1
         return Observation(np.zeros((720, 1280, 3), np.uint8))
 
-    def drag(self, start, end, **kwargs):
-        return self._send("drag")
+    def drag(self, start, end, *, duration_ms, end_hold_ms=0, basis=None):
+        return self._send("drag", start, basis)
 
-    def native_wheel(self, x, y, *, delta):
-        return self._send("native_wheel")
+    def native_wheel(self, x, y, *, delta, basis=None):
+        return self._send("native_wheel", (x, y), basis)
 
-    def click(self, x, y, **kwargs):
-        return self._send("click")
+    def click(self, x, y, *, post_delay=0.45, basis=None):
+        return self._send("click", (x, y), basis)
 
     def wait(self, seconds):
+        pass
+
+    def log(self, text):
         pass
 
 
@@ -481,14 +518,101 @@ class CatalogScrollTest(unittest.TestCase):
         self.assertIsNone(self.scroll(ops, None, [False]))
         self.assertEqual(ops.sent, ["drag"])
 
+    def selecting(self, ops, pages, selected=(True,)):
+        """A vision whose pictures show ``pages`` in turn (card centres per picture, the last
+        repeating) and whose selection border shows as ``selected`` says, in turn."""
+        vision = CookingCatalogVision(ops)  # type: ignore[arg-type]
+        shown = {}
+        borders = list(selected)
+
+        def page(observation):
+            if observation.seq not in shown:
+                centres = pages.pop(0) if len(pages) > 1 else pages[0]
+                shown[observation.seq] = CatalogPage(tuple(CatalogCard(c, 1, False) for c in centres), 0, None)
+            return shown[observation.seq]
+
+        def border(*args):
+            return borders.pop(0) if len(borders) > 1 else borders[0]
+
+        return vision, page, border
+
+    def select(self, ops, card, pages, selected=(True,), observation=None):
+        vision, page, border = self.selecting(ops, pages, selected)
+        with patch.object(vision, "page", side_effect=page), patch(f"{self.MODULE}.card_selected", side_effect=border):
+            return vision.select(observation or ops.observe(), card)
+
     def test_select_gives_up_only_on_a_click_that_was_not_sent(self):
         card = CatalogCard((200, 300), 1, False)
-        with patch(f"{self.MODULE}.card_selected", return_value=True):
-            self.assertIsNone(CookingCatalogVision(CatalogOps(click=Sent.NOT_SENT)).select(CatalogOps().observe(), card))  # type: ignore[arg-type]
-            ops = CatalogOps(click=Sent.UNCERTAIN)
-            self.assertIsNotNone(CookingCatalogVision(ops).select(ops.observe(), card))  # type: ignore[arg-type]
-            self.assertEqual(ops.sent, ["click"])  # it landed: no second click
+        self.assertIsNone(self.select(CatalogOps(click=Sent.NOT_SENT), card, [[(200, 300)]]))
+        ops = CatalogOps(click=Sent.UNCERTAIN)
+        self.assertIsNotNone(self.select(ops, card, [[(200, 300)]]))
+        self.assertEqual(ops.sent, ["click"])  # it landed: no second click
 
+    def test_each_click_is_aimed_from_the_picture_it_names(self):
+        # The card was read on an earlier picture; the latest one shows it 3 px lower.
+        card = CatalogCard((200, 300), 1, False)
+        ops = CatalogOps()
+        latest = ops.observe()
+        self.assertIsNotNone(self.select(ops, card, [[(80, 303), (200, 303)]], observation=latest))
+        self.assertEqual(ops.aims, [("click", (200, 303), latest)])
+
+    def test_a_second_click_is_aimed_from_the_picture_that_showed_no_border(self):
+        card = CatalogCard((200, 300), 1, False)
+        ops = CatalogOps()
+        self.assertIsNotNone(self.select(ops, card, [[(200, 300)]], selected=(False, False, True)))
+        (_, _, first), (_, _, second) = ops.aims
+        self.assertIsNot(first, second)
+        self.assertEqual(ops.looks, 1 + 2 + 1)  # the caller's, two looks for the border, one after the second click
+
+    def test_a_card_no_longer_where_it_was_is_not_clicked(self):
+        card = CatalogCard((200, 300), 1, False)
+        ops = CatalogOps()
+        self.assertIsNone(self.select(ops, card, [[(200, 300 + 154)]]))  # the list moved a row
+        self.assertEqual(ops.aims, [])
+        self.assertEqual(ops.looks, 2)  # the caller's picture and one fresh look
+
+    def test_a_card_missing_from_a_picture_caught_mid_change_is_found_on_a_fresh_look(self):
+        card = CatalogCard((200, 300), 1, False)
+        ops = CatalogOps()
+        old = ops.observe()
+        self.assertIsNotNone(self.select(ops, card, [[], [(200, 300)]], observation=old))
+        (_, point, basis), = ops.aims
+        self.assertEqual(point, (200, 300))
+        self.assertIsNot(basis, old)
+
+    def test_a_stale_click_looks_again_and_aims_from_the_new_picture(self):
+        card = CatalogCard((200, 300), 1, False)
+        ops = CatalogOps(click=[STALE, Sent.SENT])
+        old = ops.observe()
+        self.assertIsNotNone(self.select(ops, card, [[(200, 300)], [(201, 300)]], observation=old))
+        (_, point, refused), (_, aimed, basis) = ops.aims
+        self.assertIs(refused, old)
+        self.assertIsNot(basis, old)
+        self.assertEqual((point, aimed), ((200, 300), (201, 300)))
+        self.assertEqual(ops.sent, ["click"])
+
+    def test_pictures_that_keep_going_stale_fail_the_action_without_sending(self):
+        card = CatalogCard((200, 300), 1, False)
+        ops = CatalogOps(click=STALE)
+        with self.assertRaises(DetectionFailed):
+            self.select(ops, card, [[(200, 300)]])
+        self.assertEqual(ops.sent, [])
+        self.assertEqual(len(ops.aims), 1 + STALE_LOOKS)
+
+    def test_a_stale_scroll_aims_again_from_a_fresh_picture(self):
+        ops = CatalogOps(drag=[STALE, Sent.SENT])
+        self.assertIsNotNone(self.scroll(ops, (300, 360), [True]))
+        (_, _, first), (_, _, second) = ops.aims
+        self.assertIsNot(first, second)
+        self.assertEqual(ops.sent, ["drag"])
+
+    def test_a_tab_click_refused_as_stale_reads_the_header_again_first(self):
+        ops = CatalogOps(click=[STALE, Sent.SENT])
+        vision = CookingCatalogVision(ops)  # type: ignore[arg-type]
+        headers = iter([(False, None), (True, None)])
+        with patch.object(vision, "tab_header", side_effect=lambda *a: next(headers)):
+            vision.open_tab(1)  # the fresh picture already shows the tab: no click goes out
+        self.assertEqual(ops.sent, [])
 
 if __name__ == "__main__":
     unittest.main()

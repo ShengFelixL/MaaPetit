@@ -18,6 +18,7 @@ from maapetit.agent.task_control import TaskStopped
 
 ALL_CATEGORY = "全部"
 MAX_PAGES = 64
+STALE_FAILURE = "切换烹饪模式时画面一再过期（游戏窗口失焦后恢复，或有别的操作），没有按旧画面继续操作。请保持游戏在前台后重试。"
 LIST_COLUMNS = len(COLUMN_X)
 
 
@@ -283,21 +284,27 @@ class CookingMacros:
     # ── macros ──────────────────────────────────────────────────────────
     def enter_free_cooking(self) -> None:
         """From the recipe list or free cooking, end up in free cooking."""
+        stale = False
         for _ in range(3):
             observation = self._vision.observe()
             mode = self._vision.mode(observation)
             if mode == "free":
                 return
+            stale = False
             if mode == "catalog":
                 if self.stopped:
                     raise TaskStopped("任务已停止")
-                self._vision.toggle_mode(observation)
+                if self._vision.toggle_mode(observation).stale:
+                    stale = True
+                    continue  # nothing was sent: the picture went out of date, so look again
                 for _ in range(6):
                     self._vision.wait(0.4)
                     if self._vision.mode(self._vision.observe()) == "free":
                         return
                 continue
             self._vision.wait(0.6)
+        if stale:
+            raise MacroFailed(STALE_FAILURE)
         raise MacroFailed("没有识别到烹饪界面。请先在灶台打开菜谱列表或自由烹饪，再开始扫描。")
 
     def open_all_category(self) -> None:

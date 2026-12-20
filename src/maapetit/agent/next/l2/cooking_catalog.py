@@ -4,11 +4,14 @@ Card geometry, the scroll thumb and the level padlocks reuse the stable edition'
 ``recipe_explore`` (#401/#812/#822), which work on the 1280x720 capture with its residual
 squeeze. This module adds what a full recipe scan needs on top: each card's proficiency from
 its bottom row, the tab header's ``unlocked/total`` count and the cooking level.
+
+Every input here is aimed from an observation and names it (``basis``). When L1 refuses one as
+stale, the action looks again and decides from the new picture (``StaleBudget``).
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -30,12 +33,12 @@ from maapetit.agent.action.recipe_explore import (
 from maapetit.agent.action.recipe_hint import dish_title_roi, recipe_key
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.img_types import Frame
-from maapetit.agent.next.l1 import BasicOps, Observation
+from maapetit.agent.next.l1 import BasicOps, Command, Observation
 from maapetit.agent.next.l1.ops import text_key
-from maapetit.paths import app_root
 from maapetit.agent.task_control import TaskStopped
 
-from .cooking_inventory import CATALOG_ROI, CookingInventoryVision, DetectionFailed
+from .cooking_inventory import CATALOG_ROI, CookingInventoryVision, DetectionFailed, StaleBudget
+from .cooking_resources import DISH_ATLAS, dish_icons
 
 # (label, record category, x to click while the previous tab is open, header label x while open)
 CATALOG_TABS = (
@@ -54,7 +57,7 @@ LEVEL_ROI = (994, 29, 36, 26)  # the number in the Lv badge, top right
 TITLE_ROI = (450, 173, 230, 51)  # the selected dish's name on the centre panel
 THUMB_TOP, THUMB_BOTTOM = 94, 651
 PENDING = "pending"  # 待掌握: known recipe that was never cooked
-DISH_ATLAS = app_root() / "resource" / "data" / "cuisine_dish_icons.npz"
+CARD_SLACK = 8  # px a card's centre may differ between two pictures of a list that did not move
 DISH_CROP = 46  # half the square around a card's centre that holds its picture
 DISH_SIZES = (54, 60, 65, 71)  # the picture's size on a 1280x720 card, a little either way
 # A card counts as read from its picture when it matches this well and clearly beats the
@@ -132,17 +135,20 @@ class DishGuess:
 class DishAtlas:
     """The wiki's dish pictures (``resource/data/cuisine_dish_icons.npz``), matched against a
     card's art. A card shows the same picture whatever the language, so this works for every
-    client; the proficiency row under it is left out, and the 待掌握 cards' faded art still matches."""
+    client; the proficiency row under it is left out, and the 待掌握 cards' faded art still matches.
 
-    def __init__(self, path: Path = DISH_ATLAS):
-        with np.load(path, allow_pickle=False) as data:
-            self._icons = {str(name): icon for name, icon in zip(data["names"], data["icons"])}
+    The pictures are shared read-only by the process (``cooking_resources.dish_icons``); the
+    templates scaled to one window are kept per instance, one instance per callback."""
+
+    def __init__(self, icons: Mapping[str, Frame]):
+        self._icons = icons
         self._scaled: dict[tuple[str, float, float], list[tuple[Frame, Frame]]] = {}
 
     @classmethod
     def load(cls, path: Path = DISH_ATLAS) -> "DishAtlas | None":
+        """Over the shared pictures at ``path``, or None when they cannot be read."""
         try:
-            return cls(path)
+            return cls(dish_icons(path))
         except (OSError, ValueError, KeyError):
             return None
 
@@ -194,6 +200,7 @@ class CookingCatalogVision:
     def __init__(self, ops: BasicOps, dishes: DishAtlas | None = None):
         self._ops = ops
         self._dishes = dishes
+        self._page: tuple[int, CatalogPage] | None = None  # the last page read, by observation
 
     # ── passthroughs for the layer above ────────────────────────────────
     @property
@@ -247,13 +254,25 @@ class CookingCatalogVision:
         return cast(tuple[int, int] | None, catalog_thumb(observation.frame, observation.scales))
 
     def page(self, observation: Observation) -> CatalogPage:
+        if self._page is not None and self._page[0] == observation.seq:
+            return self._page[1]
         frame, scales = observation.frame, observation.scales
         bright = catalog_cards(frame, scales, include_dimmed=False)
         cards = [CatalogCard((cx, cy), card_tier(frame, (cx, cy), scales), False) for cx, cy, _ in bright]
         cards += [CatalogCard((cx, cy), card_tier(frame, (cx, cy), scales), True)
                   for cx, cy in _dimmed_catalog_cards(frame, scales, bright)]
         cards.sort(key=lambda card: (card.center[1] // 15, card.center[0]))
-        return CatalogPage(tuple(cards), len(locked_rows(frame, scales)), catalog_thumb(frame, scales))
+        page = CatalogPage(tuple(cards), len(locked_rows(frame, scales)), catalog_thumb(frame, scales))
+        self._page = (observation.seq, page)
+        return page
+
+    def locate(self, observation: Observation, card: CatalogCard) -> tuple[int, int] | None:
+        """Where ``card``, read on this or an earlier picture of the list, is on ``observation``:
+        the nearest card within ``CARD_SLACK`` of its centre, or None (the list moved)."""
+        x, y = card.center
+        near = [other.center for other in self.page(observation).cards
+                if abs(other.center[0] - x) <= CARD_SLACK and abs(other.center[1] - y) <= CARD_SLACK]
+        return min(near, key=lambda c: abs(c[0] - x) + abs(c[1] - y)) if near else None
 
     def identify(self, observation: Observation, card: CatalogCard, names: Collection[str]) -> DishGuess:
         """Which of ``names`` the card shows, from its picture alone (no click)."""
@@ -291,13 +310,19 @@ class CookingCatalogVision:
         """Click a tab icon until its label shows in the header."""
         label, _, click_x, _ = CATALOG_TABS[index]
         observation = self._ops.observe()
-        for _ in range(3):
+        looks = StaleBudget(self._ops, f"切换到「{label}」分类")
+        clicks = 0
+        while clicks < 3:
             if self._ops.stopped:
                 raise TaskStopped("任务已停止")
             if self.tab_header(observation, index)[0]:
                 return observation
             sx, sy = observation.scales
-            self._ops.click(round(click_x * sx), round(TAB_Y * sy), post_delay=0.6)
+            command = self._ops.click(round(click_x * sx), round(TAB_Y * sy), post_delay=0.6, basis=observation)
+            if command.stale:
+                observation = looks.look_again()
+                continue
+            clicks += 1
             observation = self._ops.observe()
         if self.tab_header(observation, index)[0]:
             return observation
@@ -318,19 +343,42 @@ class CookingCatalogVision:
         return observation
 
     def select(self, observation: Observation, card: CatalogCard) -> Observation | None:
-        """Click a card and confirm its selection border."""
-        x, y = card.center
-        for _ in range(2):
+        """Click a card and confirm its selection border; the picture showing it, or None.
+
+        ``observation`` is the latest picture the caller has; ``card`` may come from an earlier
+        one of the same list (a click makes every picture before it stale). The card is found on
+        ``observation`` first (``locate``) and clicked there, so no screenshot is added for it.
+        None when it is on neither that picture nor one fresh look, the click was not sent, or
+        no selection border showed.
+        """
+        basis = observation
+        looks = StaleBudget(self._ops, "点选菜谱卡片")
+        clicks = 0
+        missing = False
+        while clicks < 2:
             if self._ops.stopped:
                 raise TaskStopped("任务已停止")
-            if self._ops.click(x, y, post_delay=0.32).not_sent:
+            target = self.locate(basis, card)
+            if target is None and not missing:
+                missing = True  # perhaps caught mid-change: one fresh look before giving up
+                basis = self._ops.observe()
+                target = self.locate(basis, card)
+            if target is None:
+                self._ops.log("要点的菜谱卡片不在原来的位置，没有点击。")
                 return None
+            command = self._ops.click(*target, post_delay=0.32, basis=basis)
+            if command.stale:
+                basis = looks.look_again()
+                continue
+            if command.not_sent:
+                return None
+            clicks += 1
             for check in range(2):
                 if check:
                     self._ops.wait(0.18)
-                current = self._ops.observe()
-                if card_selected(current.frame, x, y, current.scales):
-                    return current
+                basis = self._ops.observe()
+                if card_selected(basis.frame, *target, basis.scales):
+                    return basis
         return None
 
     def end_visible(self, page: CatalogPage, scales: tuple[float, float]) -> bool:
@@ -340,6 +388,14 @@ class CookingCatalogVision:
             return False
         lowest = max(card.center[1] for card in page.cards)
         return lowest + round((CARD_ROW_PITCH + CARD_BELOW_CENTER) * scales[1]) <= 720 - round(LIST_BOTTOM_MARGIN * scales[1])
+
+    def _scroll_gesture(self, method: str, basis: Observation, upward: bool) -> Command:
+        """One way to move the list a page, aimed from ``basis``."""
+        if method == "拖动列表":
+            start, end = (180, 562) if upward else (535, 260)
+            return self._ops.drag(basis.panel_point(163, start), basis.panel_point(163, end),
+                                  duration_ms=310, end_hold_ms=120, basis=basis)
+        return self._ops.native_wheel(*basis.panel_point(230, 375), delta=480 if upward else -480, basis=basis)
 
     def scroll(self, observation: Observation, *, upward: bool = False) -> Observation | None:
         """Move the list one page and return the new observation.
@@ -353,17 +409,19 @@ class CookingCatalogVision:
         thumb = catalog_thumb(observation.frame, observation.scales)
         if thumb and (thumb[0] <= THUMB_TOP if upward else thumb[1] >= THUMB_BOTTOM):
             return None
-        start, end = (180, 562) if upward else (535, 260)
-        attempts = (
-            ("拖动列表", lambda: self._ops.drag(observation.panel_point(163, start), observation.panel_point(163, end),
-                                            duration_ms=310, end_hold_ms=120)),
-            ("前台滚轮", lambda: self._ops.native_wheel(*observation.panel_point(230, 375), delta=480 if upward else -480)),
-        )
+        methods = ["拖动列表", "前台滚轮"]
+        looks = StaleBudget(self._ops, "翻动菜谱列表")
+        basis = observation  # the latest picture: each gesture is aimed from it
         tried = []
-        for method, move in attempts:
+        while methods:
+            method = methods[0]
             if self._ops.stopped:
                 raise TaskStopped("任务已停止")  # a stop is not the end of the list
-            command = move()
+            command = self._scroll_gesture(method, basis, upward)
+            if command.stale:
+                basis = looks.look_again()
+                continue
+            methods.pop(0)
             if command.not_sent:
                 tried.append(f"{method}没有发出")
                 continue
@@ -381,6 +439,7 @@ class CookingCatalogVision:
             if thumb is None and command.sent:
                 return None  # a short list without a thumb: nothing more to see
             tried.append(f"{method}没有滚动" + ("" if command.sent else "（输入没有确认发出）"))
+            basis = current
         if thumb is None:
             return None
         direction = "向上" if upward else "向下"

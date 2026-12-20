@@ -10,6 +10,8 @@
   parameter decoding, and resource loaders. It never reaches ``Runtime`` directly.
 - L2 to L4 never reach ``Runtime``; side services never import a behaviour layer.
 - Nothing in the new package takes a ``Command``'s truth value: callers decide on its state.
+- Every input L2 aims at a place names the observation it was aimed from (``basis=``), so L1
+  can refuse it once that picture is out of date.
 """
 
 import ast
@@ -28,11 +30,10 @@ L1_BORROWED_ACTIONS = {
     "maapetit.agent.action.recipe_explore": "native_inventory_input: foreground retry for missed list input",
 }
 # What a wiring module may import besides the new package and the standard library.
+# Resources are loaded through ``l2.cooking_resources`` (once per process), not opened here.
 WIRING_ALLOWED = {
     "maa.custom_action",
     "maapetit.agent.registration",
-    "maapetit.agent.recipe_vision",
-    "maapetit.paths",
 }
 STDLIB = {"__future__", "dataclasses", "pathlib", "typing", "collections.abc"}
 
@@ -90,6 +91,25 @@ def _own(path: Path) -> str:
 
 # L1's commands (``BasicOps``); functions annotated to return a Command are added from the source.
 L1_COMMANDS = {"click", "click_panel", "press", "native_click", "wheel", "native_wheel", "drag", "move"}
+# The commands aimed at a place, which take the observation they were aimed from (``basis``).
+AIMED = {"click", "click_panel", "native_click", "wheel", "native_wheel", "drag", "move"}
+
+
+def _unaimed(tree: ast.AST) -> list[int]:
+    """Lines where an aimed command is called without ``basis=`` (or with ``basis=None``), or
+    taken as a value (``send = ops.click``), which would let a later call skip the keyword."""
+    called = set()
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in AIMED:
+            called.add(id(node.func))
+            basis = next((keyword.value for keyword in node.keywords if keyword.arg == "basis"), None)
+            if basis is None or (isinstance(basis, ast.Constant) and basis.value is None):
+                lines.append(node.lineno)
+    lines += [node.lineno for node in ast.walk(tree)
+              if isinstance(node, ast.Attribute) and node.attr in AIMED and id(node) not in called
+              and isinstance(node.ctx, ast.Load)]
+    return sorted(set(lines))
 
 
 def _returns_command(node: ast.AST) -> bool:
@@ -223,6 +243,41 @@ class NextLayerImportTest(unittest.TestCase):
             "        pass\n"
         )
         self.assertEqual(_truth_tests(ast.parse(source), {"click", "drag", "press", "native_click", "move"}), [2, 5, 6])
+
+    def test_l2_aims_every_input_from_an_observation(self):
+        # Every L2 module, those of later layers included. L1 can refuse an input whose picture
+        # is out of date only when the input names that picture.
+        problems = []
+        for path in (NEXT / "l2").rglob("*.py"):
+            tree, _ = _parse(path)
+            problems += [f"{path.relative_to(ROOT)}:{line}" for line in _unaimed(tree)]
+        self.assertEqual(problems, [])
+
+    def test_the_aim_check_finds_the_usual_forms(self):
+        source = (
+            "def f(self, observation, o):\n"
+            "    self._ops.click(1, 2)\n"
+            "    self._ops.drag(a, b, duration_ms=1, basis=None)\n"
+            "    send = self._ops.native_click\n"
+            "    self._ops.move(1, 2, basis=observation)\n"
+            "    self._ops.press(27)\n"
+            "    self._ops.wheel(1, 2, dy=1, ticks=1, **options)\n"
+            "    self._ops.click_panel(1, 2, basis=o)\n"
+        )
+        self.assertEqual(_unaimed(ast.parse(source)), [2, 3, 4, 7])
+
+    def test_the_aimed_inputs_are_the_ones_l1_lets_aim(self):
+        import inspect
+
+        from maapetit.agent.next.l1 import AIMED as L1_AIMED, BasicOps
+        from maapetit.agent.next.l1.runtime_adapter import RuntimeOps
+
+        self.assertEqual(set(L1_AIMED), AIMED)
+        for kind in (BasicOps, RuntimeOps):
+            with self.subTest(kind.__name__):
+                takes_basis = {name for name in L1_COMMANDS
+                               if "basis" in inspect.signature(getattr(kind, name)).parameters}
+                self.assertEqual(takes_basis, AIMED)
 
     def test_side_services_do_not_import_behaviour(self):
         for name in _imports(AGENT / "cuisine_record.py"):

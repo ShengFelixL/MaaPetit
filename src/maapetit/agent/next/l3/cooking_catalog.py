@@ -14,9 +14,10 @@ from maapetit.agent.next.l2 import (
     CookingCatalogVision,
     CookingInventoryVision,
     DetectionFailed,
+    Observation,
 )
 
-from .cooking import MacroFailed
+from .cooking import STALE_FAILURE, MacroFailed
 
 MAX_PAGES = 40
 # (label, record category) of each tab, in the order the scan opens them.
@@ -85,15 +86,21 @@ class RecipeCatalogMacros:
     # ── macros ──────────────────────────────────────────────────────────
     def enter_catalog(self) -> int | None:
         """From free cooking or the recipe list, end on the recipe list. Returns the cooking level."""
+        stale = False
         for _ in range(3):
             observation = self._catalog.observe()
             if self._catalog.is_catalog(observation):
                 return self._catalog.cooking_level(observation)
+            stale = False
             if self._stove.mode(observation) == "free":
-                self._stove.toggle_mode(observation)
+                if self._stove.toggle_mode(observation).stale:
+                    stale = True
+                    continue  # nothing was sent: the picture went out of date, so look again
                 self._catalog.wait(1.0)
                 continue
             break
+        if stale:
+            raise MacroFailed(STALE_FAILURE)
         raise MacroFailed("没有找到菜谱列表。请在灶台打开菜谱列表或自由烹饪后再运行。")
 
     def read_tab(self, index: int, names: Collection[str], progress: Callable[[TabReading], None]) -> TabReading:
@@ -156,14 +163,17 @@ class RecipeCatalogMacros:
                 prior_thumb, previous, anchor = page.thumb, known, None
                 fresh = 0
                 pictures = self._pictures(observation, page.cards, names, previous)
+                # Card centres come from ``observation``; each click makes it stale, so every click
+                # is aimed from the latest picture, which the previous selection already took.
+                latest = observation
                 for card in page.cards:
                     if card.center in previous:
                         continue
                     name, clicked = pictures.get(card.center) if self.trust_pictures else None, False
                     if name is not None and not self._picture_checked:
-                        name, clicked = self._check_picture(observation, card, name, names), True
+                        (name, latest), clicked = self._check_picture(latest, card, name, names), True
                     if name is None and not clicked:
-                        name, clicked = self._name_of(observation, card, names), True
+                        (name, latest), clicked = self._name_of(latest, card, names), True
                     if name is None:
                         reading.missed += 1
                         catalog.log(f"「{label}」有一张卡片没读出菜名。")
@@ -175,9 +185,11 @@ class RecipeCatalogMacros:
                     if clicked:
                         anchor = (card.center[0], card.center[1], name)
                     if visit(reading, card, name):
-                        if select and not clicked and self._name_of(observation, card, names) != name:
-                            self._distrust_pictures(f"选中的卡片不是「{name}」")
-                            continue
+                        if select and not clicked:
+                            read, latest = self._name_of(latest, card, names)
+                            if read != name:
+                                self._distrust_pictures(f"选中的卡片不是「{name}」")
+                                continue
                         reading.found = True
                         return reading
                 # The end needs positive evidence: the thumb at the bottom, or (a short list with
@@ -217,26 +229,31 @@ class RecipeCatalogMacros:
         claimed = [name for name in sure.values()]
         return {center: name for center, name in sure.items() if claimed.count(name) == 1}
 
-    def _check_picture(self, observation, card: CatalogCard, guessed: str, names: Collection[str]) -> str | None:
+    def _check_picture(self, observation: Observation, card: CatalogCard, guessed: str,
+                       names: Collection[str]) -> tuple[str | None, Observation]:
         """Click the first card named by its picture and compare with its title."""
-        read = self._name_of(observation, card, names)
+        read, latest = self._name_of(observation, card, names)
         if read is None:
-            return None
+            return None, latest
         self._picture_checked = True
         if read != guessed:
             self._distrust_pictures(f"「{guessed}」读出来是「{read}」")
-        return read
+        return read, latest
 
     def _distrust_pictures(self, detail: str) -> None:
         self.trust_pictures = False
         self._catalog.log(f"卡片图片和菜名对不上（{detail}），这次改为逐张点选读菜名。")
 
-    def _name_of(self, observation, card: CatalogCard, names: Collection[str]) -> str | None:
+    def _name_of(self, observation: Observation, card: CatalogCard,
+                 names: Collection[str]) -> tuple[str | None, Observation]:
+        """Select ``card`` from the latest picture ``observation`` and read its title. Also returns
+        the latest picture after that, for the next click on the page."""
         selected = self._catalog.select(observation, card)
         if selected is None:
-            return None
+            return None, observation
         name = self._catalog.selected_name(selected, names)
         if name is None:
             self._catalog.wait(0.2)
-            name = self._catalog.selected_name(self._catalog.observe(), names)
-        return name
+            selected = self._catalog.observe()
+            name = self._catalog.selected_name(selected, names)
+        return name, selected

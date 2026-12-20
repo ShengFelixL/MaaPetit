@@ -23,7 +23,7 @@ from maapetit.agent.game_view import GameViewport, ocr_roi
 from maapetit.agent.img_types import Frame
 from maapetit.agent.task_control import TaskStopped, active_session
 
-from .ops import NOT_SENT, Command, Observation, Sent, TextHit
+from .ops import NOT_SENT, STALE, Command, Observation, Sent, TextHit
 
 STOPPED = "任务已停止"
 
@@ -40,7 +40,11 @@ class RuntimeOps:
 
     Observation validity is (host focus generation, this adapter's invalidation version).
     The focus part is read from the host's session and never changed here; the version
-    goes up with every command that may have reached the game, sent or uncertain."""
+    goes up with every command that may have reached the game, sent or uncertain.
+
+    An aimed command checks its ``basis`` right before sending (after the stop check) and
+    sends nothing when it is no longer current. A focus loss that ``Runtime`` itself waits out
+    inside the input call happens after that check: the command then reports ``focus_lost``."""
 
     def __init__(self, runtime: Any):
         self._rt = runtime
@@ -64,9 +68,11 @@ class RuntimeOps:
         """Something L1 cannot see may have changed the screen (a nested call, an interruption)."""
         self._version += 1
 
-    def _send(self, send: Callable[[], Any], *, held: bool = False) -> Command:
+    def _send(self, send: Callable[[], Any], *, held: bool = False, basis: Observation | None = None) -> Command:
         if self.stopped:
             raise TaskStopped(STOPPED)
+        if basis is not None and not self.is_current(basis):
+            return STALE  # aimed from a picture that no longer holds: nothing goes out
         generation = self._focus_generation()
         try:
             succeeded = bool(send())
@@ -89,49 +95,51 @@ class RuntimeOps:
         return Observation(frame, scales, validity=self._validity())
 
     # ── commands ────────────────────────────────────────────────────────
-    def click(self, x: int, y: int, *, post_delay: float = 0.45) -> Command:
-        return self._send(lambda: self._rt.click(x, y, post_delay=post_delay))
+    def click(self, x: int, y: int, *, post_delay: float = 0.45, basis: Observation | None = None) -> Command:
+        return self._send(lambda: self._rt.click(x, y, post_delay=post_delay), basis=basis)
 
-    def click_panel(self, x: int, y: int, *, post_delay: float = 0.45) -> Command:
+    def click_panel(self, x: int, y: int, *, post_delay: float = 0.45,
+                    basis: Observation | None = None) -> Command:
         """A hard-coded point in the centred 16:9 panel band (``game_view.click_panel``)."""
         from maapetit.agent.game_view import click_panel
 
-        return self._send(lambda: click_panel(self._rt, x, y, post_delay=post_delay))
+        return self._send(lambda: click_panel(self._rt, x, y, post_delay=post_delay), basis=basis)
 
     def press(self, key: int, *, post_delay: float = 0.08) -> Command:
         return self._send(lambda: self._rt.press_key(key, post_delay=post_delay))
 
-    def native_click(self, x: int, y: int) -> Command:
+    def native_click(self, x: int, y: int, *, basis: Observation | None = None) -> Command:
         # Foreground Win32 click with a borrowed cursor; the stable edition's retry path.
         from maapetit.agent.action.recipe_explore import native_inventory_input
 
-        return self._send(lambda: native_inventory_input(self._rt, x, y))
+        return self._send(lambda: native_inventory_input(self._rt, x, y), basis=basis)
 
-    def wheel(self, x: int, y: int, *, dy: int, ticks: int) -> Command:
-        return self._send(lambda: self._rt.scroll(x, y, dy=dy, steps=ticks, step_interval=0.04, post_delay=0.23))
+    def wheel(self, x: int, y: int, *, dy: int, ticks: int, basis: Observation | None = None) -> Command:
+        return self._send(lambda: self._rt.scroll(x, y, dy=dy, steps=ticks, step_interval=0.04, post_delay=0.23),
+                          basis=basis)
 
-    def native_wheel(self, x: int, y: int, *, delta: int) -> Command:
+    def native_wheel(self, x: int, y: int, *, delta: int, basis: Observation | None = None) -> Command:
         from maapetit.agent.action.recipe_explore import native_inventory_input
 
-        return self._send(lambda: native_inventory_input(self._rt, x, y, wheel=delta))
+        return self._send(lambda: native_inventory_input(self._rt, x, y, wheel=delta), basis=basis)
 
     def drag(self, start: tuple[int, int], end: tuple[int, int], *, duration_ms: int,
-             end_hold_ms: int = 0, post_delay: float = 0.22) -> Command:
+             end_hold_ms: int = 0, post_delay: float = 0.22, basis: Observation | None = None) -> Command:
         swipe = getattr(self._rt, "swipe", None)
         if not callable(swipe):
             return NOT_SENT
         return self._send(lambda: swipe(*start, *end, duration_ms=duration_ms, end_hold_ms=end_hold_ms,
-                                        post_delay=post_delay), held=True)
+                                        post_delay=post_delay), held=True, basis=basis)
 
     @property
     def can_move(self) -> bool:
         """Whether the foreground cursor can be moved without a click (never in background input)."""
         return callable(getattr(self._rt, "move", None)) and not getattr(self._rt, "allow_background", False)
 
-    def move(self, x: int, y: int) -> Command:
+    def move(self, x: int, y: int, *, basis: Observation | None = None) -> Command:
         if not self.can_move:
             return NOT_SENT
-        return self._send(lambda: self._rt.move(x, y))
+        return self._send(lambda: self._rt.move(x, y), basis=basis)
 
     def wait(self, seconds: float) -> None:
         self._rt.sleep(seconds)

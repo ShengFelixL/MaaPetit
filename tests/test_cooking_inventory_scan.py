@@ -26,7 +26,7 @@ from maapetit.agent.cuisine_record import (
     replace_inventory,
 )
 from maapetit.agent.game_view import hud_x
-from maapetit.agent.next.l1 import Command, Observation, Sent, TextHit
+from maapetit.agent.next.l1 import STALE, Command, Observation, Sent, TextHit
 from maapetit.agent.next.l1.overlay import MAX_PICTURES, _thumbnails, guarded
 from maapetit.agent.next.l2 import Cell, CookingInventoryVision, DetectionFailed, PageCells, RankMatcher
 from maapetit.agent.next.l2.cooking_inventory import (
@@ -39,6 +39,7 @@ from maapetit.agent.next.l2.cooking_inventory import (
     RING_RADIUS,
     ROW_PITCH,
     SCROLL_VIEW,
+    STALE_LOOKS,
     TRACK_X,
     VIEW_BOTTOM,
     VIEW_TOP,
@@ -444,12 +445,15 @@ class FakeList:
         self.offsets = {}
         self.pages_read = 0
         self.toggles = 0
+        self.stale_toggles = 0
+        self.looks = 0
         self.stopped = False
         self.logs = []
         last = 171 + (len(rows) - 1) * ROW_PITCH + RING_RADIUS + 12 if rows else 0
         self.end = max(0.0, last - VIEW_BOTTOM)
 
     def observe(self):
+        self.looks += 1
         observation = Observation(np.zeros((720, 1280, 3), np.uint8))
         self.offsets[observation.seq] = self.offset
         return observation
@@ -458,9 +462,12 @@ class FakeList:
         return self.modes.pop(0) if len(self.modes) > 1 else self.modes[0]
 
     def toggle_mode(self, observation):
+        if self.stale_toggles:
+            self.stale_toggles -= 1
+            return STALE  # nothing sent: the mode stays
         self.toggles += 1
         self.modes = ["free"]
-        return True
+        return Command(Sent.SENT)
 
     def wait(self, seconds):
         pass
@@ -614,6 +621,19 @@ class MacroTest(unittest.TestCase):
         CookingMacros(vision).enter_free_cooking()  # type: ignore[arg-type]
         self.assertEqual(vision.toggles, 1)
 
+    def test_a_mode_switch_refused_as_stale_looks_again_without_waiting_for_it(self):
+        vision = FakeList([], modes=["catalog"])
+        vision.stale_toggles = 1
+        CookingMacros(vision).enter_free_cooking()  # type: ignore[arg-type]
+        self.assertEqual(vision.toggles, 1)
+        self.assertEqual(vision.looks, 3)  # catalog, stale: look again, catalog, click, then free
+        vision = FakeList([], modes=["catalog"])
+        vision.stale_toggles = 3
+        with self.assertRaises(MacroFailed) as failure:
+            CookingMacros(vision).enter_free_cooking()  # type: ignore[arg-type]
+        self.assertIn("过期", str(failure.exception))
+        self.assertEqual(vision.toggles, 0)
+
     def test_unknown_screen_and_tray_items_stop_the_scan(self):
         with self.assertRaises(MacroFailed):
             CookingMacros(FakeList([], modes=[None])).enter_free_cooking()  # type: ignore[arg-type]
@@ -697,17 +717,24 @@ class FakeOps:
         self.stop_on_wait = stop_on_wait
         self.scales = scales
         self.sent = []
+        self.refused = []
+        self.bases = []
         self.logs = []
         self.rois = []
 
-    def _send(self, name, *details):
-        self.sent.append((name, *details))
-        if name == self.stop_after:
-            self.stopped = True
+    def _send(self, name, *details, basis=None):
         state = self.results.get(name, Sent.SENT)
         if isinstance(state, list):
             state = state.pop(0) if len(state) > 1 else state[0]
-        return Command(state)
+        command = state if isinstance(state, Command) else Command(state)
+        self.bases.append(basis)
+        if command.stale:
+            self.refused.append(name)  # L1 sends nothing aimed from a stale picture
+            return command
+        self.sent.append((name, *details))
+        if name == self.stop_after:
+            self.stopped = True
+        return command
 
     def observe(self):
         frame = self.frames.pop(0) if len(self.frames) > 1 else self.frames[0]
@@ -717,20 +744,20 @@ class FakeOps:
         self.rois.append(roi)
         return [TextHit(self.texts.pop(0), 0.99)] if self.texts else []
 
-    def native_wheel(self, x, y, *, delta):
-        return self._send("native_wheel", delta)
+    def native_wheel(self, x, y, *, delta, basis=None):
+        return self._send("native_wheel", delta, basis=basis)
 
-    def wheel(self, x, y, *, dy, ticks):
-        return self._send("wheel", dy, ticks)
+    def wheel(self, x, y, *, dy, ticks, basis=None):
+        return self._send("wheel", dy, ticks, basis=basis)
 
-    def drag(self, start, end, *, duration_ms, end_hold_ms=0):
-        return self._send("drag", start, end)
+    def drag(self, start, end, *, duration_ms, end_hold_ms=0, basis=None):
+        return self._send("drag", start, end, basis=basis)
 
-    def click(self, x, y, *, post_delay=0.45):
-        return self._send("click", x, y)
+    def click(self, x, y, *, post_delay=0.45, basis=None):
+        return self._send("click", x, y, basis=basis)
 
-    def native_click(self, x, y):
-        return self._send("native_click", x, y)
+    def native_click(self, x, y, *, basis=None):
+        return self._send("native_click", x, y, basis=basis)
 
     def wait(self, seconds):
         if self.stop_on_wait:
@@ -835,11 +862,11 @@ class VisionTest(unittest.TestCase):
 
     def test_scroll_advances_only_after_the_thumb_moves(self):
         ops = FakeOps([list_frame((140, 195))])
-        vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
         with self.assertRaises(DetectionFailed):
             vision.scroll(Observation(list_frame((140, 195))))  # never moves
         ops = FakeOps([list_frame((175, 230))])
-        vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
         moved = vision.scroll(Observation(list_frame((140, 195))))
         self.assertIsNotNone(moved)
         self.assertEqual([call[0] for call in ops.sent], ["drag"])  # the scrollbar goes first
@@ -850,7 +877,7 @@ class VisionTest(unittest.TestCase):
 
         ops = FakeOps([list_frame((175, 230))])
         ops.stopped = True
-        vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
         with self.assertRaises(TaskStopped):
             vision.scroll(Observation(list_frame((140, 195))))
 
@@ -858,7 +885,7 @@ class VisionTest(unittest.TestCase):
         still = list_frame((140, 195))
         # The drag does nothing (two looks), the wheel moves the list.
         ops = FakeOps([still, still, list_frame((175, 230))])
-        vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(Observation(still)))
         self.assertEqual([call[0] for call in ops.sent], ["drag", "wheel"])
         ops.sent.clear()
@@ -869,21 +896,21 @@ class VisionTest(unittest.TestCase):
     def test_an_uncertain_scroll_is_checked_before_another_method(self):
         # 004: a wheel can fail after some ticks took effect. The thumb moved: take the page.
         ops = FakeOps([list_frame((175, 230))], results={"drag": Sent.UNCERTAIN})
-        vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(Observation(list_frame((140, 195)))))
         self.assertEqual([call[0] for call in ops.sent], ["drag"])
 
     def test_an_uncertain_scroll_that_left_the_list_still_tries_the_next_method(self):
         still = list_frame((140, 195))
         ops = FakeOps([still, still, list_frame((175, 230))], results={"drag": Sent.UNCERTAIN})
-        vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(Observation(still)))
         self.assertEqual([call[0] for call in ops.sent], ["drag", "wheel"])
         self.assertIn("输入没有确认发出", ops.logs[0])
 
     def test_a_scroll_that_was_not_sent_goes_straight_to_the_next_method(self):
         ops = FakeOps([list_frame((175, 230))], results={"drag": Sent.NOT_SENT})
-        vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(Observation(list_frame((140, 195)))))
         self.assertEqual([call[0] for call in ops.sent], ["drag", "wheel"])
         self.assertIn("没有发出", ops.logs[0])
@@ -891,17 +918,17 @@ class VisionTest(unittest.TestCase):
     def test_a_short_thumb_is_dragged_no_further_than_one_screen_minus_a_row(self):
         # A long list has a short thumb: each thumb pixel moves about 40 px of content.
         class Following(FakeOps):
-            def drag(self, start, end, *, duration_ms, end_hold_ms=0):
+            def drag(self, start, end, *, duration_ms, end_hold_ms=0, basis=None):
                 top, bottom = self.thumb
                 moved = end[1] - start[1]
                 self.frames = [list_frame((top + moved, bottom + moved))]
-                return super().drag(start, end, duration_ms=duration_ms, end_hold_ms=end_hold_ms)
+                return super().drag(start, end, duration_ms=duration_ms, end_hold_ms=end_hold_ms, basis=basis)
 
         for length in (12, 13, 14, 15, 63):
             with self.subTest(length=length):
                 ops = Following([list_frame(None)])
                 ops.thumb = (300, 300 + length - 1)
-                vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+                vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
                 self.assertIsNotNone(vision.scroll(Observation(list_frame(ops.thumb))))
                 (_, start, end), = ops.sent
                 self.assertLessEqual((end[1] - start[1] + 1) * SCROLL_VIEW / length, MAX_PAGE_SHIFT)
@@ -918,21 +945,56 @@ class VisionTest(unittest.TestCase):
         for texts, state, expected in cases:
             with self.subTest(state=state, texts=texts):
                 ops = FakeOps([frame], texts=texts, results={"native_click": state})
-                vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+                vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
                 vision.select_category(0, "全部")
                 self.assertEqual([call[0] for call in ops.sent], expected)
 
     def test_a_stop_during_a_scroll_sends_nothing_more(self):
         ops = FakeOps([list_frame((140, 195))], results={"drag": Sent.UNCERTAIN}, stop_after="drag")
-        vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
         with self.assertRaises(TaskStopped):
             vision.scroll(Observation(list_frame((140, 195))))
         self.assertEqual([call[0] for call in ops.sent], ["drag"])
 
+    def test_a_stale_category_click_looks_again_before_clicking(self):
+        frame = list_frame((140, 195))
+        ops = FakeOps([frame], texts=["水果类", "水果类", "全部"], results={"click": [STALE, Sent.SENT]})
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision.select_category(0, "全部")
+        self.assertEqual(([call[0] for call in ops.sent], ops.refused), (["click"], ["click"]))
+        first, second = ops.bases
+        self.assertIsNotNone(first)
+        self.assertIsNot(first, second)  # aimed again from the fresh picture, its header read again
+
+    def test_a_stale_scroll_aims_again_from_a_fresh_picture(self):
+        start = Observation(list_frame((140, 195)))
+        ops = FakeOps([list_frame((140, 195)), list_frame((175, 230))], results={"drag": [STALE, Sent.SENT]})
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        self.assertIsNotNone(vision.scroll(start))
+        self.assertEqual(([call[0] for call in ops.sent], ops.refused), (["drag"], ["drag"]))
+        self.assertIs(ops.bases[0], start)
+        self.assertIsNot(ops.bases[1], start)
+
+    def test_a_second_way_to_scroll_is_aimed_from_the_picture_that_showed_the_first_did_nothing(self):
+        start = Observation(list_frame((140, 195)))
+        ops = FakeOps([list_frame((140, 195)), list_frame((140, 195)), list_frame((175, 230))])
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        self.assertIsNotNone(vision.scroll(start))
+        self.assertEqual([call[0] for call in ops.sent], ["drag", "wheel"])
+        self.assertIs(ops.bases[0], start)
+        self.assertIsNot(ops.bases[1], start)
+
+    def test_pictures_that_keep_going_stale_fail_the_scroll_without_sending(self):
+        ops = FakeOps([list_frame((140, 195))], results={"drag": STALE})
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        with self.assertRaises(DetectionFailed):
+            vision.scroll(Observation(list_frame((140, 195))))
+        self.assertEqual((ops.sent, len(ops.refused)), ([], 1 + STALE_LOOKS))
+
     def test_a_stop_after_a_category_click_clicks_no_more(self):
         frame = list_frame((140, 195))
         ops = FakeOps([frame], texts=["水果类", "水果类"], stop_on_wait=True)
-        vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
         with self.assertRaises(TaskStopped):
             vision.select_category(0, "全部")
         self.assertEqual([call[0] for call in ops.sent], ["click"])
@@ -941,7 +1003,7 @@ class VisionTest(unittest.TestCase):
         thumb = (140, 195)
         length = thumb[1] - thumb[0] + 1
         ops = FakeOps([list_frame((175, 230))])
-        vision = CookingInventoryVision(ops, atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
         vision.scroll(Observation(list_frame(thumb)))
         (_, start, end), = ops.sent
         planned = CookingInventoryVision.content_shift((start[1], start[1] + length - 1), (end[1], end[1] + length - 1))
@@ -951,10 +1013,10 @@ class VisionTest(unittest.TestCase):
         too_far = round(MAX_PAGE_SHIFT * length / SCROLL_VIEW) + 3
         ops = FakeOps([list_frame((140 + too_far, 195 + too_far))])
         with self.assertRaises(DetectionFailed):
-            CookingInventoryVision(ops, atlas=None).scroll(Observation(list_frame(thumb)))  # type: ignore[arg-type]
+            CookingInventoryVision(ops, pictures=None).scroll(Observation(list_frame(thumb)))  # type: ignore[arg-type]
 
     def test_a_short_list_ends_only_with_blank_space_below(self):
-        vision = CookingInventoryVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), pictures=None)  # type: ignore[arg-type]
         frame, cells = short_list(2, columns=3)
         self.assertTrue(vision.fits_one_screen(Observation(frame), cells))
         self.assertTrue(vision.fits_one_screen(Observation(short_list(0)[0]), []))  # an empty list, all blank
@@ -972,7 +1034,7 @@ class VisionTest(unittest.TestCase):
         self.assertFalse(vision.fits_one_screen(Observation(short_list(2, columns=2)[0]), clipped))
 
     def test_a_short_list_whose_last_row_is_full_fits_even_a_little_off_the_grid(self):
-        vision = CookingInventoryVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), atlas=None)  # type: ignore[arg-type]
+        vision = CookingInventoryVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), pictures=None)  # type: ignore[arg-type]
         for dx in (0, 2, 4):
             with self.subTest(dx=dx):
                 frame, cells = short_list(2, dx=dx)
@@ -1012,7 +1074,7 @@ class VisionTest(unittest.TestCase):
         panel[y - CROP:y + CROP, x - CROP:x + CROP] = count_crop("7")  # ink where the count goes
         for read, expected in (("7", 7), ("46", 46), ("1", None), ("0", None), ("05", None), ("120", None)):
             with self.subTest(read=read):
-                vision = CookingInventoryVision(FakeOps([panel], [read] * 3), atlas=None)  # type: ignore[arg-type]
+                vision = CookingInventoryVision(FakeOps([panel], [read] * 3), pictures=None)  # type: ignore[arg-type]
                 self.assertEqual(vision.count_at(panel, center, 1.0), expected)
 
 

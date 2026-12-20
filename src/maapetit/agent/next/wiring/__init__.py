@@ -7,6 +7,7 @@ and the decoded parameters to the L4 task function. Assembly takes no screenshot
 no input and writes nothing (``tests/test_next_wiring.py`` checks this with a fake L1).
 
 ``maapetit.agent.main`` imports only these modules; no layer imports this package.
-Resources (picture atlases, templates) are opened here, so a layer never reaches for a
-resource path of its own.
+Read-only resources (picture atlases, templates) are loaded through ``l2.cooking_resources``,
+once per process, and handed to the components here; no component opens a resource path of
+its own, and nothing that changes during a run is shared between callbacks.
 """

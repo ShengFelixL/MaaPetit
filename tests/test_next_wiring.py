@@ -4,10 +4,13 @@
   no screenshot, input or record write while assembling.
 - L1 commands are not sent / sent / uncertain; anything but "not sent" makes earlier
   observations stale for every component over the same adapter, and so does a focus change.
+- An input aimed from a stale observation is refused unsent; aimed again from a fresh one, it goes.
 - A stop raises ``TaskStopped`` before anything is sent.
+- Read-only pictures are loaded once per process and shared; what changes is built per callback.
 """
 
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -16,7 +19,8 @@ import numpy as np
 from maapetit.agent.next.l1 import Command, Observation, Sent
 from maapetit.agent.next.l1 import runtime_adapter
 from maapetit.agent.next.l1.runtime_adapter import RuntimeOps
-from maapetit.agent.next.l2 import CookingCatalogVision, CookingInventoryVision, DetectionFailed
+from maapetit.agent.next.l2 import CatalogCard, CatalogPage, CookingCatalogVision, CookingInventoryVision, DetectionFailed
+from maapetit.agent.next.l2 import cooking_resources
 from maapetit.agent.next.wiring import cooking_inventory_scan, cooking_recipe_scan
 from maapetit.agent.task_control import TaskStopped
 
@@ -44,6 +48,14 @@ class FakeRuntime:
 
     def press_key(self, key, **_):
         self.sent.append(("press", key))
+        return True
+
+    def swipe(self, *points, **_):
+        self.sent.append(("swipe", *points))
+        return True
+
+    def move(self, x, y):
+        self.sent.append(("move", x, y))
         return True
 
     def sleep(self, seconds):
@@ -228,6 +240,127 @@ class ValidityTest(unittest.TestCase):
         ops.invalidate()
         self.assertFalse(ops.is_current(seen))
         self.assertFalse(ops.is_current(Observation(FRAME)))
+
+
+class StaleBasisTest(unittest.TestCase):
+    """Over the real adapter: an input aimed from a picture that no longer holds never reaches the game."""
+
+    CARD = CatalogCard((200, 300), 1, False)
+
+    def setUp(self):
+        self.runtime = FakeRuntime()
+        self.ops = RuntimeOps(self.runtime)
+        self.catalog = CookingCatalogVision(self.ops)
+        self.inventory = CookingInventoryVision(self.ops, SimpleNamespace())  # type: ignore[arg-type]
+
+    def test_a_click_from_a_picture_another_component_sent_input_after_is_refused(self):
+        seen = self.inventory.observe()  # A looks at the cooking screen
+        with patch("maapetit.agent.next.l2.cooking_catalog.catalog_thumb", return_value=(300, 360)), \
+                patch("maapetit.agent.next.l2.cooking_catalog.catalog_moved", return_value=True):
+            self.assertIsNotNone(self.catalog.scroll(self.catalog.observe()))  # B scrolls the recipe list
+        received = list(self.runtime.sent)
+        command = self.inventory.toggle_mode(seen)  # A clicks from its old picture
+        self.assertEqual((command.state, command.stale), (Sent.NOT_SENT, True))
+        self.assertEqual(self.runtime.sent, received)  # the game got nothing
+        self.assertTrue(self.inventory.toggle_mode(self.inventory.observe()).sent)  # looked again: it goes
+        self.assertEqual(len(self.runtime.sent), len(received) + 1)
+
+    def test_a_click_from_before_a_focus_loss_and_return_is_refused(self):
+        session = SimpleNamespace(generation=1)
+        with patch.object(runtime_adapter, "active_session", return_value=session):
+            seen = self.inventory.observe()
+            session.generation += 1  # focus lost
+            session.generation += 1  # and back
+            self.assertTrue(self.inventory.toggle_mode(seen).stale)
+            self.assertEqual(self.runtime.sent, [])
+            self.assertTrue(self.inventory.toggle_mode(self.inventory.observe()).sent)
+        self.assertEqual(len(self.runtime.sent), 1)
+
+    def test_a_closed_loop_action_looks_again_and_aims_from_the_new_picture(self):
+        old = self.catalog.observe()
+        self.assertTrue(self.inventory.toggle_mode(self.inventory.observe()).sent)  # makes ``old`` stale
+        page = CatalogPage((CatalogCard((201, 300), 1, False),), 0, None)
+        with patch.object(self.catalog, "page", return_value=page), \
+                patch("maapetit.agent.next.l2.cooking_catalog.card_selected", return_value=True):
+            self.assertIsNotNone(self.catalog.select(old, self.CARD))
+        self.assertEqual([name for name, *_ in self.runtime.sent], ["click", "click"])
+        self.assertEqual(self.runtime.sent[-1], ("click", 201, 300))  # aimed from the fresh picture
+
+    def test_every_aimed_command_checks_its_basis(self):
+        old = self.ops.observe()
+        self.ops.invalidate()
+        commands = {
+            "click": lambda: self.ops.click(1, 2, basis=old),
+            "click_panel": lambda: self.ops.click_panel(1, 2, basis=old),
+            "native_click": lambda: self.ops.native_click(1, 2, basis=old),
+            "wheel": lambda: self.ops.wheel(1, 2, dy=1, ticks=1, basis=old),
+            "native_wheel": lambda: self.ops.native_wheel(1, 2, delta=1, basis=old),
+            "drag": lambda: self.ops.drag((1, 2), (3, 4), duration_ms=10, basis=old),
+            "move": lambda: self.ops.move(1, 2, basis=old),
+        }
+        with patch("maapetit.agent.action.recipe_explore.native_inventory_input") as native, \
+                patch("maapetit.agent.game_view.click_panel") as panel:
+            for name, send in commands.items():
+                with self.subTest(name):
+                    self.assertTrue(send().stale)
+        self.assertEqual((self.runtime.sent, native.call_count, panel.call_count), ([], 0, 0))
+        self.assertFalse(self.ops.click(1, 2).stale)  # no basis: sent as before
+        self.assertTrue(self.ops.press(27).sent)  # aims at nothing
+
+    def test_a_stop_still_raises_before_the_basis_is_looked_at(self):
+        old = self.ops.observe()
+        self.runtime.stopped = True
+        with self.assertRaises(TaskStopped):
+            self.ops.click(1, 2, basis=old)
+
+
+class SharedResourceTest(unittest.TestCase):
+    """Two callbacks share the read-only pictures and nothing that changes during a run."""
+
+    def setUp(self):
+        cooking_resources._ingredient_pictures.cache_clear()
+        cooking_resources._dish_icons.cache_clear()
+
+    def build(self):
+        macros = cooking_inventory_scan.assemble(object())
+        macros.expect_ingredients({0: frozenset({"小麦", "玉米"})})
+        return macros, cooking_recipe_scan.assemble(object())
+
+    def test_atlases_are_read_once_per_process(self):
+        opened = []
+        load = np.load
+
+        def counting(file, *args, **kwargs):
+            opened.append(Path(file).name)
+            return load(file, *args, **kwargs)
+
+        with patch.object(runtime_adapter, "runtime_ops", side_effect=lambda context: RecordingOps()), \
+                patch("numpy.load", side_effect=counting):
+            (inventory, catalog), first = self.build(), list(opened)
+            (inventory2, catalog2), second = self.build(), opened[len(first):]
+        # The first callback loads each atlas; the stable IngredientAtlas opens its file itself.
+        self.assertEqual(sorted(first), ["cuisine_dish_icons.npz", *["cuisine_ingredient_icons.npz"] * 2])
+        self.assertEqual(second, [])
+        shared = inventory._vision._pictures
+        self.assertIs(inventory2._vision._pictures, shared)
+        self.assertIs(catalog._stove._pictures, shared)
+        self.assertIs(catalog2._catalog._dishes._icons, catalog._catalog._dishes._icons)
+        # What changes during a run is the callback's own.
+        self.assertIsNot(inventory2._vision, inventory._vision)
+        self.assertIsNot(inventory2._vision._digits, inventory._vision._digits)
+        self.assertIsNot(inventory2._vision._matcher, inventory._vision._matcher)
+        self.assertIsNot(catalog2._catalog._dishes, catalog._catalog._dishes)
+
+    def test_shared_pictures_cannot_be_changed(self):
+        pictures = cooking_resources.ingredient_pictures()
+        dishes = cooking_resources.dish_icons()
+        arrays = [pictures.icons, next(iter(pictures.by_name.values())), pictures.atlas.templates[0],
+                  next(iter(pictures.atlas.backgrounds.values())), next(iter(dishes.values()))]
+        for array in arrays:
+            with self.subTest(shape=array.shape), self.assertRaises(ValueError):
+                array[0] = 0
+        with self.assertRaises(TypeError):
+            dishes["新菜"] = pictures.icons[0]  # type: ignore[index]
 
 
 if __name__ == "__main__":
