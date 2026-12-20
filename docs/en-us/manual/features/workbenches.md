@@ -124,7 +124,7 @@ In **Sync Album**, you can select **Fish**, **Insects** and **Shore** separately
 
 ## Starsea Exploration
 
-Open **Starsea Exploration** to browse **two galaxies, three regions, and 45 islets**: 12 each in Hexia H83, snowy-season Hexia H84, and Tafa T31, plus nine Neighbor encounters. Search islet names, creatures, or specialties, switch between star map, grid, and list, and mark visited islets. Star maps are available for the three mapped regions; Neighbor encounters use cards.
+Open **Starsea Exploration** to browse **two galaxies, three regions, and 45 islets**: 12 each in Hexia H83, snowy-season Hexia H84, and Tafa T31, plus nine Neighbor encounters. Search islet names, creatures, or specialties, switch between star map, grid, and list, and mark visited islets, one at a time or all listed islets at once with the batch mark button (this only records the visit and does not mark the islet's creatures as collected). Star maps are available for the three mapped regions; Neighbor encounters use cards.
 
 - **Interactive Star Map**: Select a node to inspect its islet or a gate to switch regions. Arriving from a creature detail highlights matching islets, with an option to clear the highlight. H84 coordinates are still being organized; use the in-game map as the authority.
 - **Islet Details & Links**: Inspect unlock prerequisites, creatures, relevant items from the 167-specialty catalog, recommended companions, tier ratios, similar islets, and galaxy notes. Highlight a creature on the map or open its detail, open a specialty flower's color detail, or open a companion's Neighbor profile. Experts appear before enthusiasts. Tier ratios follow the available source data, and unverified entries carry a notice.

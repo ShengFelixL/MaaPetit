@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
 import { Check, ChevronRight, Map as MapIcon, MapPin, X } from 'lucide-react';
 import { CollectionCheck } from './handbook/CollectionCheck';
+import { HandbookBatchMarkButton } from './handbook/HandbookBatchMarkButton';
 import clsx from 'clsx';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { handbookName, isVietnameseLanguage, localizedItemName, neighborText } from '@/utils/handbook';
@@ -728,7 +729,8 @@ export function StarseaWorkbenchModal({
   const isMobile = useIsMobile();
   const [query, setQuery] = useState('');
   const detailSectionId = useId();
-  const { owned, saveFailed, toggle } = useHandbookProgress('maapetit-starsea-visited-v1', IDS, open);
+  // 只记星屿去没去过；批量标记也只改这一份，不会把岛上的生物记成已收集
+  const { owned, saveFailed, toggle, mark } = useHandbookProgress('maapetit-starsea-visited-v1', IDS, open);
 
   const lastAppliedJumpSeqRef = useRef<number>(0);
   const initializedModalRef = useRef(false);
@@ -878,6 +880,7 @@ export function StarseaWorkbenchModal({
                     total: fullRegion.length,
                   })}
                 </span>
+                <HandbookBatchMarkButton ids={visible.map((item) => item.id)} owned={owned} onApply={mark} />
                 <StarViewToggle
                   value={effectiveView}
                   withMap={!!map}
@@ -1345,12 +1348,15 @@ export function StarseaWorkbenchModal({
                 label: `${getRegion(id)} (${filterIslets(id, '').length})`,
               }))}
             />
-            <p className="text-sm text-text-secondary">
-              {t('handbook.visitedCount', {
-                count: fullRegion.filter((item) => owned.has(item.id)).length,
-                total: fullRegion.length,
-              })}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-text-secondary">
+                {t('handbook.visitedCount', {
+                  count: fullRegion.filter((item) => owned.has(item.id)).length,
+                  total: fullRegion.length,
+                })}
+              </p>
+              <HandbookBatchMarkButton ids={visible.map((item) => item.id)} owned={owned} onApply={mark} />
+            </div>
           </>
         )}
         {highlightCreature && (
