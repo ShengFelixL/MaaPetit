@@ -61,6 +61,11 @@ QUANTITY_PLUS_HUD_X = 986
 QUANTITY_BAR_LEFT_HUD_X, QUANTITY_BAR_RIGHT_HUD_X = 766, 978
 QUANTITY_BUBBLE_DY = (-54, -18)  # bubble rows relative to the button's centre row
 QUANTITY_STEP_DELAY = 0.15
+QUANTITY_PASSES = 3  # look at the bar this many times in one ``set_quantity``
+# Clicks of − and + in one ``set_quantity``: one blind pass (down to 1, then up) needs at most
+# 5 + 4, and the bar is read only within 1 to ``MAX_BATCH``, so a pass from a reading needs at
+# most 4. A reading never decides more clicks than this.
+QUANTITY_MAX_CLICKS = 12
 MAX_BATCH = 5
 
 DishStatus = Literal["cookable", "daily_full", "unlearned", "no_ingredients", "unknown"]
@@ -153,7 +158,9 @@ class CookingStoveVision:
         return "cookable" if button.enabled else "unknown"
 
     def quantity(self, observation: Observation, button: CookStartButton) -> int | None:
-        """The batch size in the bubble above the bar's knob, or None when it cannot be read."""
+        """The batch size in the bubble above the bar's knob, or None when it cannot be read.
+        Only 1 to ``MAX_BATCH`` reads as a count: the bar goes no further, so anything else is a
+        misread and counts as unknown."""
         sx = observation.scales[0]
         cy = button.click_point[1]
         x0, x1 = hud_x(QUANTITY_BAR_LEFT_HUD_X, sx), hud_x(QUANTITY_BAR_RIGHT_HUD_X, sx)
@@ -176,7 +183,7 @@ class CookingStoveVision:
         for roi in (inner, outer):
             for hit in self._ops.read(observation.frame, roi, zoom=2.0, min_score=0.3):
                 digits = "".join(ch for ch in unicodedata.normalize("NFKC", hit.text) if ch.isdecimal())
-                if digits and 1 <= int(digits) <= 99:
+                if digits and 1 <= int(digits) <= MAX_BATCH:
                     return int(digits)
         return None
 
@@ -205,12 +212,25 @@ class CookingStoveVision:
         return skipper.step(observation.frame, now, tab_visible=False, foreground=True,
                             allow_standalone_reward=True, check_menu_guards=False)
 
+    def current(self, observation: Observation) -> bool:
+        """Nothing recorded since ``observation`` was taken: no input from any component and no
+        focus change (``BasicOps.is_current``). It does not say the picture is unchanged."""
+        return self._ops.is_current(observation)
+
     # ── commands and closed-loop actions ───────────────────────────────
     def start(self, button: CookStartButton | HighQualityWarningHit) -> Command:
         """Click 开始烹饪, on the menu or inside the high-quality modal."""
         if isinstance(button, HighQualityWarningHit):
             return self._ops.click(*button.confirm_point, post_delay=0.25)
         return self._ops.click(*button.click_point, post_delay=0.18)
+
+    def start_on(self, observation: Observation, button: CookStartButton) -> Command | None:
+        """Click the menu's 开始烹饪 found on ``observation``, only while that picture is still
+        current. None, with nothing sent, when it is not: look again and check again before
+        clicking, never at the old point."""
+        if not self.current(observation):
+            return None
+        return self.start(button)
 
     def skip(self, decision: CookingStepDecision) -> Command:
         """Esc past the cutscene; tap the safe blank spot on the showcase and reward pages."""
@@ -315,9 +335,12 @@ class CookingStoveVision:
     def set_quantity(self, observation: Observation, button: CookStartButton, target: int, *,
                      delay: float = QUANTITY_STEP_DELAY) -> Quantity:
         """Bring the batch to ``target`` with − and +, reading the bubble after each pass. When
-        the ingredients allow fewer, it ends at the most they allow; ``count`` is what the bar
-        finally shows (None when it never could be read). When − presses do not land in three
-        passes, ``count`` stays above ``target``: the caller must not cook that batch."""
+        the ingredients allow fewer, it ends at the most they allow. ``count`` is what the bar
+        finally shows, None when it could not be read: this only reports, the layer above
+        decides whether that batch may be cooked.
+
+        At most ``QUANTITY_MAX_CLICKS`` clicks in all. A click that was not certainly sent, or
+        that saw the focus change, ends its pass: the bar is looked at again before any more."""
         sx = observation.scales[0]
         cy = button.click_point[1]
         minus, plus = (hud_x(QUANTITY_MINUS_HUD_X, sx), cy), (hud_x(QUANTITY_PLUS_HUD_X, sx), cy)
@@ -325,9 +348,9 @@ class CookingStoveVision:
         done = 0
         current: CookStartButton | None = button
         count = self.quantity(observation, button)
-        for _ in range(3):
+        for _ in range(QUANTITY_PASSES):
             self._check_stop()
-            if current is None or not current.enabled or count == target:
+            if current is None or not current.enabled or count == target or done >= QUANTITY_MAX_CLICKS:
                 break
             # Unreadable: walk down to 1 first, then count the steps up.
             if count is None:
@@ -336,11 +359,20 @@ class CookingStoveVision:
                 presses = [(plus, target - count)]
             else:
                 presses = [(minus, count - target)]
+            cut = False  # the pass ended early: a click not certainly sent, or the click budget
             for point, times in presses:
                 for _ in range(times):
                     self._check_stop()
-                    self._ops.click(*point, post_delay=delay)
+                    if done >= QUANTITY_MAX_CLICKS:
+                        cut = True
+                        break
+                    command = self._ops.click(*point, post_delay=delay)
                     done += 1
+                    if not command.sent or command.focus_lost:
+                        cut = True
+                        break
+                if cut:
+                    break
             fresh = self._after_adjust(plus, 0.0)
             if fresh is None:
                 break
@@ -352,10 +384,11 @@ class CookingStoveVision:
             if current is None:
                 break
             before, count = count, self.quantity(observation, current)
+            if cut:
+                continue  # look again and go on from what the bar shows now
             if count is None:
-                break  # unreadable bar: the counted presses are all there is to go on
+                break  # a whole pass and still unreadable: more blind clicks would tell nothing
             if before is not None and count == before and count < target:
                 break  # + no longer moves it: the ingredients allow no more
-            # Still above the target after − (a press that did not land): go round again. The
-            # layer above refuses to cook a batch the bar still shows above the target.
+            # Still above the target after − (a press that did not land): go round again.
         return Quantity(observation, current, done, None, count)

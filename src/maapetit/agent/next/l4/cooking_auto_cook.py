@@ -23,7 +23,15 @@ slot from the top not chosen yet that accepts it, ``2:食材`` puts it in the se
 ``自动`` leaves the next slot to the game), though the options no longer write it. What cannot
 be read is left out and logged one by one. A list that is given but has no dish to cook cooks
 nothing: only an empty list (none, blank, ``[]``) means the selected dish. A reserve that cannot
-be read, in whole or (as text) in part, ends the task before anything is cooked.
+be read, in whole or (as text) in part, ends the task before anything is cooked, and so does a
+value that is there but wrong: a negative or non-integer portion count, or a reserve for a known
+ingredient that is not a whole number of 0 or more. A count left out takes the default; an
+explicit 0 keeps its meaning (cook until the ingredients run out, or only unlock).
+
+How the task ends is decided in one place for the selected dish and a plan alike (``outcome``):
+done, a dish skipped by the rules, failed, or unknown (a click whose effect cannot be known).
+Failed and unknown end it as not completed; what was cooked is still reported and recorded, and
+nothing is cooked again on its own after an unknown.
 
 A plan entry can ask to unlock (解锁) the dish first: one cook in free cooking makes a dish the
 game has not learned yet known to it (``cooking_unlock``), then the entry's portions are cooked
@@ -63,8 +71,17 @@ DEFAULT_SCREENSHOT_DIR = Path("config/cooking_screenshots/miracle_feast")
 MAX_PLAN = 30
 MAX_PORTIONS = 999
 QUALITY_BLOCK_LIMIT = 3  # dishes in a row stopped by the quality cap end the plan
-# Endings that mean the task could not do its job (the rest are normal, reported stops).
-FAILED = ("missing_templates", "cooking_ui_not_found")
+# What each ending means for the task (``outcome``). Done: the run did what was asked or stopped
+# where it is meant to (out of ingredients, the day's proficiency, a full backpack). Skipped: the
+# rules kept a dish from being cooked (the quality range, a chosen ingredient's stock). Failed:
+# the task could not do its job. Unknown: whether the last click cooked cannot be known.
+DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
+        "backpack_full")
+SKIPPED = ("hq_warning_modal", "blue_slot", "purple_slot", "gold_slot", "no_slots", "unknown_slot",
+           "ingredient_choice_failed")
+FAILED = ("missing_templates", "cooking_ui_not_found", "cooking_ui_closed", "quantity_not_set", "quantity_unknown",
+          "cook_start_no_response", "hq_confirm_no_response", "round_timeout", "start_stale")
+UNKNOWN = ("cook_start_unknown",)
 # Per-dish endings after which the plan moves on to the next dish.
 DISH_DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
              "ingredient_choice_failed")
@@ -81,6 +98,9 @@ STOP_TEXT = {
     "round_timeout": "等待结算超时",
     "missing_templates": "缺少识别模板",
     "quantity_not_set": "数量没能调到要做的份数",
+    "quantity_unknown": "数量条上的份数读不出来",
+    "cook_start_unknown": "点击开始烹饪后结果不明，请到背包核对食材",
+    "start_stale": "开火前画面一直在变，没有点击",
     "ingredient_choice_failed": "指定食材没有完成",
     "blue_slot": "槽位里有蓝色食材，超出品质范围",
     "purple_slot": "槽位里有紫色食材，超出品质范围",
@@ -90,6 +110,24 @@ STOP_TEXT = {
     "hq_warning_modal": "出现高品质食材确认框，已取消",
     "hq_confirm_no_response": "确认高品质食材后没有开始烹饪",
 }
+
+
+def outcome(reason: str) -> str:
+    """``done``, ``skipped``, ``failed`` or ``unknown`` for a stop reason (see ``DONE``); a reason
+    not listed counts as failed."""
+    if reason in DONE:
+        return "done"
+    if reason in UNKNOWN:
+        return "unknown"
+    if reason in SKIPPED:
+        return "skipped"
+    return "failed"
+
+
+def completed(reasons: Sequence[str]) -> bool:
+    """The task's result from how its runs ended, for the selected dish and a plan alike: True
+    unless one of them failed or ended unknown."""
+    return all(outcome(reason) in ("done", "skipped") for reason in reasons)
 
 
 @dataclass(frozen=True)
@@ -223,12 +261,26 @@ class Recipes:
         return key if key in self.category else None
 
 
-def _portions(value: Any, default: int) -> int:
-    try:
-        portions = int(value)
-    except (TypeError, ValueError):
+def _count(value: Any) -> int | None:
+    """A whole number of 0 or more (an int, or text of digits), else None. Bools are not counts."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, float):
+        return int(value) if value.is_integer() and value >= 0 else None
+    if isinstance(value, str) and value.strip().isdecimal():
+        return int(value.strip())
+    return None
+
+
+def _portions(value: Any, default: int) -> int | None:
+    """Portions to cook: ``default`` when left out, else 0 to ``MAX_PORTIONS`` (0 = until the
+    ingredients run out, or only unlock). None for a value that is there but not a count."""
+    if value is None or (isinstance(value, str) and not value.strip()):
         return default
-    return min(MAX_PORTIONS, max(0, portions))
+    portions = _count(value)
+    return None if portions is None else min(MAX_PORTIONS, portions)
 
 
 def _stars(value: Any) -> int:
@@ -313,13 +365,16 @@ def _option_json(raw: Any) -> Any:
 
 
 def parse_plan(raw: Any, recipes: Recipes, default_portions: int, *, keep: Mapping[str, int] | None = None,
-               notes: list[str] | None = None) -> tuple[list[PlanEntry], list[str]]:
+               notes: list[str] | None = None, errors: list[str] | None = None) -> tuple[list[PlanEntry], list[str]]:
     """A plan from the workbench or the task option (``[{"recipe", "portions", "materials",
     "target"}]``, the option as JSON text), or plain text (``菜名*12（食材，2:食材），菜名``).
     Returns the entries and the names that are not recipes; whatever else was left out (an
     ingredient, a repeated dish, a value that cannot be read) is added to ``notes``, user-facing.
+    A dish whose portion count is there but wrong (negative, not a whole number) is left out and
+    named in ``errors`` (in ``notes`` when not given): the task must not run with it.
     ``keep`` is the reserve by ingredient name, put on the chosen slots."""
     notes = notes if notes is not None else []
+    errors = errors if errors is not None else notes
     raw = _option_json(raw)
     if raw is _UNREADABLE or isinstance(raw, Mapping):
         notes.append("菜谱清单的内容读不出来，已忽略")
@@ -330,14 +385,18 @@ def parse_plan(raw: Any, recipes: Recipes, default_portions: int, *, keep: Mappi
         for item in raw:
             if isinstance(item, Mapping) and isinstance(item.get("recipe"), str):
                 recipe = str(item["recipe"])
-                items.append((recipe, _portions(item.get("portions"), default_portions), item.get("materials"), recipe))
+                portions = _portions(item.get("portions"), default_portions)
+                if portions is None:
+                    errors.append(f"菜谱清单里「{recipe}」的份数「{item.get('portions')}」不是 0 或正整数")
+                    continue
+                items.append((recipe, portions, item.get("materials"), recipe))
                 unlock.setdefault(recipe, item.get("target") == "unlock")
     elif isinstance(raw, str):
         for head, inner, closed in _plan_items(raw):
             written = head + (f"（{inner}" + ("）" if closed else "") if inner is not None else "")
             match = _ITEM.fullmatch(head)
             if match and recipes.resolve(match["name"]) is not None:
-                items.append((match["name"], _portions(match["count"], default_portions), inner, written))
+                items.append((match["name"], min(MAX_PORTIONS, int(match["count"])), inner, written))
             else:
                 items.append((head, default_portions, inner, written))
             if not closed:
@@ -362,20 +421,21 @@ def parse_plan(raw: Any, recipes: Recipes, default_portions: int, *, keep: Mappi
     return entries, unknown
 
 
-def _keep_count(value: Any) -> int:
-    try:
-        count = int(value)
-    except (TypeError, ValueError):
-        return 0
-    return min(MAX_PORTIONS, max(0, count))
+def _keep_count(value: Any) -> int | None:
+    """Units to keep: 0 to ``MAX_PORTIONS``; None for a value that is not a whole number of 0 or more."""
+    count = _count(value)
+    return None if count is None else min(MAX_PORTIONS, count)
 
 
-def parse_reserve(raw: Any, recipes: Recipes) -> tuple[dict[str, int], list[str]]:
+def parse_reserve(raw: Any, recipes: Recipes, *, errors: list[str] | None = None) -> tuple[dict[str, int], list[str]]:
     """How many of each ingredient to leave, by name: from the workbench or the task option
     (``{material id: n}``, the option as JSON text), or plain text (``鲑鱼*5，香菇*3``). A count of
-    0 keeps nothing. Returns them and a note for each item left out, user-facing."""
+    0 keeps nothing. Returns them and a note for each item left out, user-facing. A known
+    ingredient whose count is not a whole number of 0 or more is named in ``errors`` (in the
+    notes when not given): the task must not run with it, the reserve may be what is meant."""
     keep: dict[str, int] = {}
     notes: list[str] = []
+    errors = errors if errors is not None else notes
     raw = _option_json(raw)
     if raw is _UNREADABLE or isinstance(raw, list):
         notes.append("保留数量的内容读不出来，已忽略")
@@ -384,10 +444,13 @@ def parse_reserve(raw: Any, recipes: Recipes) -> tuple[dict[str, int], list[str]
         unknown = 0
         for key, value in raw.items():
             name = recipes.materials.get(str(key)) or recipes.ingredient(str(key))
+            count = _keep_count(value)
             if name is None:
                 unknown += 1
-            elif _keep_count(value):
-                keep[name] = _keep_count(value)
+            elif count is None:
+                errors.append(f"保留数量里「{name}」的数量「{value}」不是 0 或正整数")
+            elif count:
+                keep[name] = count
         if unknown:
             notes.append(f"保留数量里有 {unknown} 种食材认不出，已忽略")
     elif isinstance(raw, str):
@@ -401,8 +464,8 @@ def parse_reserve(raw: Any, recipes: Recipes) -> tuple[dict[str, int], list[str]
                 notes.append(f"保留数量里的「{part}」没写保留几个，已忽略")
             elif name is None or match is None:
                 notes.append(f"保留数量里的「{part}」认不出是哪种食材，已忽略")
-            elif _keep_count(match["count"]):
-                keep[name] = _keep_count(match["count"])
+            elif count := _keep_count(match["count"]):
+                keep[name] = count
     return keep, notes
 
 
@@ -445,6 +508,7 @@ class PlanResult:
     stop_reason: str = ""
     lines: list[str] | None = None
     unlocked: int = 0
+    endings: list[str] = field(default_factory=list)  # how each run of the plan ended, for ``completed``
 
 
 def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..., None], settings: Settings,
@@ -474,6 +538,7 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
             result.unlocked += unlocked.status == "unlocked"
             if unlocked.status == "stop":
                 result.stop_reason = unlocked.stop_reason
+                result.endings.append(unlocked.stop_reason)
                 break
             catalog.enter_catalog()  # unlocking may end in free cooking; every dish starts from the list
             if unlocked.status == "skipped" or entry.portions <= 0:
@@ -485,6 +550,7 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
         status = stove.dish_status()
         if status is None:
             result.stop_reason = "cooking_ui_closed"
+            result.endings.append("cooking_ui_closed")
             lines.append(f"{entry.recipe}：烹饪界面已关闭")
             break
         skip = {"unlearned": "还没学会（需要先探索）", "no_ingredients": "食材不足"}.get(status)
@@ -506,6 +572,7 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
                     lambda run, title=title, target=entry.portions: show(f"{title}\n{_done(run, target)}"),
                     wait_for_menu=False, choices=entry.choices)
         result.rounds += run.rounds
+        result.endings.append(run.stop_reason)
         made = f"{run.portions} 份（{run.rounds} 轮）" if entry.portions else f"{run.rounds} 轮"
         why = run.notes[-1] if run.stop_reason == "ingredient_choice_failed" and run.notes else \
             STOP_TEXT.get(run.stop_reason, run.stop_reason)
@@ -536,7 +603,9 @@ def log_reserve(log: Callable[[str], None], keep: Mapping[str, int], plan: Seque
                   "游戏自动放它时不受保留数量限制。")
 
 
-def settings_from(params: Mapping[str, Any]) -> Settings:
+def settings_from(params: Mapping[str, Any], errors: list[str] | None = None) -> Settings:
+    """The task's settings. A portion count that is there but not a whole number of 0 or more is
+    named in ``errors`` (and taken as 0 when the caller does not ask)."""
     from maapetit.agent.cooking_vision import DEFAULT_COOK_MAX_QUALITY, normalize_cook_max_quality
 
     screenshots = None
@@ -550,8 +619,13 @@ def settings_from(params: Mapping[str, Any]) -> Settings:
             screenshots = directory if directory.is_absolute() else data_directory(app_root()) / directory
         except (ValueError, RuntimeError):
             screenshots = None
+    max_portions = _portions(params.get("max_portions"), 0)
+    if max_portions is None:
+        if errors is not None:
+            errors.append(f"份数「{params.get('max_portions')}」不是 0 或正整数")
+        max_portions = 0
     return Settings(
-        max_portions=_portions(params.get("max_portions"), 0),
+        max_portions=max_portions,
         max_quality=normalize_cook_max_quality(params.get("max_quality", DEFAULT_COOK_MAX_QUALITY)),
         auto_max=params.get("auto_max_batch") is not False,
         max_stars=_stars(params.get("max_stars")),
@@ -578,15 +652,17 @@ def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMa
 def auto_cook_task(catalog: RecipeCatalogMacros, stove: StoveMacros, params: Mapping[str, Any],
                    free: FreeCookMacros | None = None) -> bool:
     """The task ``maapetit.next.auto_cook`` (registered in ``next.wiring``). ``free`` is the
-    free-cooking screen, used by entries to unlock first."""
-    settings = settings_from(params)
+    free-cooking screen, used by entries to unlock first. True when the task completed: every
+    run ended done or skipped by the rules (``completed``)."""
+    errors: list[str] = []  # values that are there but wrong: nothing is done with them
+    settings = settings_from(params, errors)
     recipes = Recipes.load()
     raw_reserve = _option_json(params.get("reserve"))
     if raw_reserve is _UNREADABLE or not (raw_reserve is None or isinstance(raw_reserve, (str, Mapping))):
         # The reserve keeps ingredients from being used up: never cook without it.
         stove.log("保留数量的内容读不出来，没有做菜。请在任务选项里清空保留数量后重新添加。")
         return False
-    keep, notes = parse_reserve(raw_reserve, recipes)
+    keep, notes = parse_reserve(raw_reserve, recipes, errors=errors)
     if isinstance(raw_reserve, str) and notes:
         # Plain text the reserve could not read may be an ingredient meant to be kept.
         for note in notes[:20]:
@@ -598,7 +674,13 @@ def auto_cook_task(catalog: RecipeCatalogMacros, stove: StoveMacros, params: Map
         # A list was asked for but cannot be read: do not fall back to the selected dish.
         stove.log("菜谱清单的内容读不出来，没有做菜。请在任务选项里清空菜谱清单后重新添加。")
         return False
-    plan, unknown = parse_plan(raw_plan, recipes, settings.max_portions, keep=keep, notes=notes)
+    plan, unknown = parse_plan(raw_plan, recipes, settings.max_portions, keep=keep, notes=notes, errors=errors)
+    if errors:
+        # Checked before anything is done in the game: a wrong count could cook more than meant.
+        for error in errors[:20]:
+            stove.log(error)
+        stove.log("任务选项里有不合法的数量，没有做菜。请在任务选项里改正后重新运行。")
+        return False
     if unknown:
         stove.log("菜谱清单里这些名字不是菜谱，已忽略：" + "、".join(unknown[:10]))
     for note in notes[:20]:
@@ -626,7 +708,9 @@ def auto_cook_task(catalog: RecipeCatalogMacros, stove: StoveMacros, params: Map
             except TaskStopped:
                 stove.log("自动做菜已停止" + (f"（{last[0]}）" if last else "") + "。")
                 raise
-            summary = f"自动做菜结束：{_done(run, settings.max_portions)}，{STOP_TEXT.get(run.stop_reason, run.stop_reason)}。"
+            done = completed([run.stop_reason])
+            summary = (f"自动做菜{'结束' if done else '未完成'}：{_done(run, settings.max_portions)}，"
+                       f"{STOP_TEXT.get(run.stop_reason, run.stop_reason)}。")
             stove.log(summary)
             show(summary)
             record_task_metrics(rounds=run.rounds, stop_reason=run.stop_reason, hq_cancels=run.hq_cancels,
@@ -635,7 +719,7 @@ def auto_cook_task(catalog: RecipeCatalogMacros, stove: StoveMacros, params: Map
                                 portions=run.portions, max_portions=settings.max_portions,
                                 max_quality=settings.max_quality,
                                 auto_max_batch=settings.auto_max)
-            return run.stop_reason not in FAILED
+            return done
         if not stove.ready:
             stove.log("缺少自动做菜识别模板（resource/image/cooking/cook_*.png），任务无法启动。")
             return False
@@ -654,10 +738,12 @@ def auto_cook_task(catalog: RecipeCatalogMacros, stove: StoveMacros, params: Map
             stove.log("自动做菜已停止" + (f"（{last[0]}）" if last else "") + "。" + (f"\n{done}" if done else ""))
             raise
         lines = result.lines or []
-        summary = f"自动做菜结束：共 {result.rounds} 轮" + (f"，解锁 {result.unlocked} 道" if unlocker else "") + "。"
+        finished = completed(result.endings)
+        summary = (f"自动做菜{'结束' if finished else '未完成'}：共 {result.rounds} 轮"
+                   + (f"，解锁 {result.unlocked} 道" if unlocker else "") + "。")
         stove.log(summary + "\n" + "\n".join(lines))
         show(summary + "\n" + "\n".join(lines[-6:]))
         record_task_metrics(rounds=result.rounds, stop_reason=result.stop_reason or "plan_done",
                             plan_dishes=len(plan), max_quality=settings.max_quality,
                             unlocked=result.unlocked if unlocker else None)
-    return result.stop_reason not in FAILED
+    return finished

@@ -118,13 +118,12 @@ class UpstreamFixesTest(unittest.TestCase):
         menu = self.menu()
         batch = [menu] * 3 + [self.screens._make_skip_screen()]
         rt = stable._FakeAutoCookRuntime(batch + [menu] * 6)
-        status_reads = []
 
         def ocr(*, roi, frame):
-            if tuple(roi) == BACKPACK_TOAST_ROI:
+            # The game shows the line once a cook has used up the day's proficiency.
+            if tuple(roi) == BACKPACK_TOAST_ROI or not rt.clicks:
                 return []
-            status_reads.append(roi)
-            return [SimpleNamespace(text="今日熟练度已满")] if len(status_reads) > 1 else []
+            return [SimpleNamespace(text="今日熟练度已满")]
 
         rt.ocr = ocr
         result = refactored_loop(rt, self.vision, max_rounds=0, auto_max_batch=False, stop_when_daily_full=True)
@@ -173,6 +172,9 @@ class BarStove:
     def set_quantity(self, observation, button, target, **kwargs):
         from maapetit.agent.next.l2.cooking_stove import Quantity
         return Quantity(observation, button, 3, None, self.count)
+
+    def quantity(self, observation, button):
+        return self.count
 
     def wait(self, seconds):
         pass
@@ -247,14 +249,15 @@ class QuantityGuardTest(unittest.TestCase):
         self.assertEqual(run.stop_reason, "quantity_not_set")
         run = CookRun()
         macros = StoveMacros(BarStove(2), StoveTimings(double_check=0))
-        self.assertEqual(macros._prepare(run, "blue", False, False, 2)[1], 2)
+        ready = macros._prepare(run, "blue", False, False, 2)
+        self.assertEqual(ready.batch if ready is not None else None, 2)
         self.assertEqual(run.stop_reason, "")
 
 
 class StopTextTest(unittest.TestCase):
     def test_every_stop_reason_reads_as_text(self):
         """The summary and the overlay show ``STOP_TEXT``, never the reason's own name."""
-        from maapetit.agent.next.l3.cooking_stove import PREPARE_REQUIRES, QUALITY_STOPS
+        from maapetit.agent.next.l3.cooking_stove import PREPARE_REQUIRES, QUALITY_STOPS, START_REQUIRES
         from maapetit.agent.next.l4.cooking_auto_cook import STOP_TEXT
 
         source = (ROOT / "src/maapetit/agent/next/l3/cooking_stove.py").read_text(encoding="utf-8")
@@ -262,14 +265,68 @@ class StopTextTest(unittest.TestCase):
         reasons = set(re.findall(r'stop_reason = "(\w+)"', source))
         reasons |= set(re.findall(r'"(\w+)" if current is not None else "(\w+)"', source)[0])
         reasons |= set(re.findall(r'blocked_reason="(\w+)"', vision))
-        reasons |= {requirement.reason for requirement in PREPARE_REQUIRES} | set(QUALITY_STOPS)
+        reasons |= {requirement.reason for requirement in PREPARE_REQUIRES + START_REQUIRES} | set(QUALITY_STOPS)
         self.assertGreater(len(reasons), 15)
         self.assertEqual(sorted(reasons - set(STOP_TEXT)), [])
         self.assertEqual([text for text in STOP_TEXT.values() if re.search(r"[A-Za-z_]", text)], [])
 
 
+class BarRuntime(stable._FakeAutoCookRuntime):
+    """The cooking screen with a working batch bar, read by the real ``CookingStoveVision``: −
+    and + move it between 1 and what the ingredients allow, the bubble above the knob shows it,
+    and 开始烹饪 cooks that many, plays the cutscene and brings the menu back."""
+
+    BUBBLE = ((828, 620), (872, 640))  # inside the band read above the bar
+
+    def __init__(self, menu, cutscene, *, bar=5, most=5, readable=True, minus_lands=True, reading=None):
+        super().__init__([])
+        self.cutscene = cutscene
+        self.use(menu)
+        self.bar, self.most = bar, most
+        self.readable, self.minus_lands, self.reading = readable, minus_lands, reading
+        self.queue = []
+        self.cooked = []  # the batch each click of 开始烹饪 cooked
+        self.shown = None  # the batch on the last picture taken
+        self.on_read = None  # called on every read of the bubble
+
+    def use(self, menu):
+        self.plain, self.bubbled = menu, menu.copy()
+        cv2.rectangle(self.bubbled, *self.BUBBLE, (87, 205, 251), -1)
+
+    def capture(self):
+        if self.queue:
+            self.shown = None
+            return self.queue.pop(0)
+        self.shown = self.bar
+        return self.bubbled if self.readable else self.plain
+
+    def click(self, x, y, *, post_delay=0.0):
+        self.clicks.append((int(x), int(y)))
+        if x == QUANTITY_MINUS_HUD_X:
+            if not self.minus_lands:
+                return False  # refused midway: ``RuntimeOps`` reports it as uncertain
+            self.bar = max(1, self.bar - 1)
+        elif x == QUANTITY_PLUS_HUD_X:
+            self.bar = min(self.most, self.bar + 1)
+        elif x > 1000:
+            self.cooked.append(self.bar)
+            self.queue = [self.cutscene]
+        return True
+
+    def ocr(self, *, roi, frame, anchor="world"):
+        if frame.shape[0] < 100 and self.shown is not None:  # the bubble, cropped and enlarged
+            if self.on_read is not None:
+                self.on_read()
+            return [SimpleNamespace(text=self.reading or str(self.shown), score=0.95)]
+        return []
+
+    def starts(self):
+        return [click for click in self.clicks if click[0] > 1000]
+
+
 class PortionsTest(unittest.TestCase):
-    """Portions are cooked in rounds of up to 5, the last set to what is left."""
+    """Portions are cooked in rounds of up to 5, the last set to what is left, and a round counts
+    what the bar showed on the last picture before its click."""
 
     @classmethod
     def setUpClass(cls):
@@ -279,19 +336,67 @@ class PortionsTest(unittest.TestCase):
 
     menu = UpstreamFixesTest.menu
 
+    def runtime(self, **kwargs):
+        return BarRuntime(self.menu(), self.screens._make_skip_screen(), **kwargs)
+
+    def cook(self, rt, portions):
+        stove = CookingStoveVision(RuntimeOps(rt), self.vision)
+        timings = StoveTimings(settle=0, double_check=0, poll=0)
+        return StoveMacros(stove, timings).cook(max_portions=portions, wait_for_menu=False)
+
     def test_twelve_portions_cook_as_five_five_two(self):
-        menu = self.menu()
-        batch = [menu] * 4 + [self.screens._make_skip_screen()]
-        rt = stable._FakeAutoCookRuntime(batch * 3 + [menu] * 4)
-        result = refactored_loop(rt, self.vision, max_portions=12, auto_max_batch=True, double_check_sec=0)
-        self.assertEqual((result.rounds, result.stop_reason), (3, "portions_reached"))
-        starts = [click for click in rt.clicks if click[0] > 1050]
-        minus = [click for click in rt.clicks if click[0] == QUANTITY_MINUS_HUD_X]
-        plus = [click for click in rt.clicks if click[0] == QUANTITY_PLUS_HUD_X]
-        self.assertEqual(len(starts), 3)
-        # The bubble cannot be read on these frames: each round walks down to 1 and counts up.
-        self.assertEqual(len(minus), 15)
-        self.assertEqual(len(plus), 4 + 4 + 1)
+        rt = self.runtime()
+        run = self.cook(rt, 12)
+        self.assertEqual((run.rounds, run.portions, run.stop_reason), (3, 12, "portions_reached"))
+        self.assertEqual(rt.cooked, [5, 5, 2])
+        self.assertEqual([x for x, _ in rt.clicks].count(QUANTITY_MINUS_HUD_X), 3)
+
+    def test_a_round_counts_what_the_bar_allows_and_the_next_cooks_the_rest(self):
+        rt = self.runtime(bar=3, most=3)  # the ingredients allow 3 at a time
+        run = self.cook(rt, 5)
+        self.assertEqual((run.portions, rt.cooked, run.stop_reason), (5, [3, 2], "portions_reached"))
+
+    def test_a_bar_never_read_with_a_minus_that_does_not_land_is_not_cooked(self):
+        from maapetit.agent.next.l2.cooking_stove import QUANTITY_MAX_CLICKS
+        rt = self.runtime(readable=False, minus_lands=False)
+        run = self.cook(rt, 1)
+        self.assertEqual((rt.starts(), rt.cooked, run.rounds, run.portions), ([], [], 0, 0))
+        self.assertEqual(run.stop_reason, "quantity_unknown")
+        self.assertLessEqual(len(rt.clicks), QUANTITY_MAX_CLICKS)
+        self.assertTrue(any("读不出数量条上的份数" in text for text in rt.logs), rt.logs)
+
+    def test_a_bar_misread_as_99_bounds_the_clicks_and_is_not_cooked(self):
+        from maapetit.agent.next.l2.cooking_stove import QUANTITY_MAX_CLICKS
+        rt = self.runtime(reading="99")
+        run = self.cook(rt, 1)
+        self.assertEqual((rt.starts(), run.rounds, run.portions), ([], 0, 0))
+        self.assertEqual(run.stop_reason, "quantity_unknown")
+        self.assertLessEqual(len(rt.clicks), QUANTITY_MAX_CLICKS)  # it was 294 − presses
+
+    def test_a_picture_gone_stale_before_the_click_is_looked_at_again(self):
+        """Focus lost between the last check and the click: no click at the old point; the
+        round is checked again on fresh pictures and clicked where the button is now."""
+        rt = self.runtime(bar=1)
+        session = SimpleNamespace(generation=0)
+        reads = [0]
+        moved = self.menu()
+        button = moved[647:689, 1052:1232].copy()
+        moved[647:689, 1052:1232] = (120, 130, 140)
+        moved[647:689, 1032:1212] = button  # the menu redrawn 20 px to the left when focus comes back
+
+        def lose_focus():
+            reads[0] += 1
+            if reads[0] == 2:  # the final check's read of the bar
+                session.generation += 1
+                rt.use(moved)
+
+        rt.on_read = lose_focus
+        with patch("maapetit.agent.next.l1.runtime_adapter.active_session", return_value=session):
+            run = self.cook(rt, 1)
+        self.assertEqual((run.portions, run.stop_reason, rt.cooked), (1, "portions_reached", [1]))
+        start, = rt.starts()
+        self.assertEqual(start, self.vision.detect_cook_button(moved).click_point)
+        self.assertTrue(any("画面已经过期" in text for text in rt.logs), rt.logs)
 
 
 class PlanParseTest(unittest.TestCase):
@@ -541,6 +646,9 @@ class FakeKitchen:
         self.tab = 5  # the list opens on the tab used last (谷物, say)
         self.tab_trail = []
         self.tab_of = {"蓝带荷包鱼": 3, "鲑鱼": 3, "黄脚立": 3}  # 水生生物
+        self.bar = 5  # the batch bar
+        self.starts = 0
+        self.logs = []
 
     def free(self, center):
         return self.stacks[center][3] - self.slot.count(center) - self.other.count(center)
@@ -551,16 +659,39 @@ class FakeKitchen:
 
     def slots(self, observation, tier):
         return SimpleNamespace(slots=[SimpleNamespace(center=self.SLOT, rarity="normal"),
-                                      SimpleNamespace(center=self.OTHER, rarity="normal")])
+                                      SimpleNamespace(center=self.OTHER, rarity="normal")],
+                               allowed=True, blocked_reason="")
 
     def button(self, observation):
-        return None if self.open else SimpleNamespace(enabled=True)
+        return None if self.open else SimpleNamespace(enabled=True, dimmed=False, kind="start", click_point=(1154, 668))
+
+    def warning(self, observation, *, structural=False):
+        return None
+
+    def holds(self):
+        """Portions the slots allow: one unit from each slot per portion."""
+        return min(len(self.slot), len(self.other)) if self.other else len(self.slot)
+
+    def set_quantity(self, observation, button, target, **kwargs):
+        from maapetit.agent.next.l2.cooking_stove import Quantity
+        self.bar = max(1, min(target, self.holds()))
+        return Quantity(observation, button, 1, None, self.bar)
+
+    def quantity(self, observation, button):
+        return self.bar
+
+    def current(self, observation):
+        return True
+
+    def start_on(self, observation, button):
+        self.starts += 1
+        return SENT
 
     def wait(self, seconds):
         pass
 
     def log(self, text):
-        pass
+        self.logs.append(text)
 
     # picker side
     def slot_icon(self, observation, center, candidates):
@@ -661,27 +792,19 @@ class FakeKitchen:
 
 
 class KitchenMacros(StoveMacros):
-    """The cook loop over ``FakeKitchen``: the quality checks pass and a round cooks the batch."""
+    """The cook loop over ``FakeKitchen``: the real checks before each click, and a round cooks
+    what the batch bar showed on the last picture before it."""
 
     def __init__(self, kitchen):
         super().__init__(kitchen, picker=kitchen)
         self.kitchen = kitchen
         self.batches = []
 
-    def _prepare(self, run, tier, auto_max, daily_full_stops, want=None):
-        return SimpleNamespace(enabled=True), want
-
-    def _round(self, run, button, tier, screenshots, mask_uid):
-        self.batches.append(button and self.pending)
-        self.kitchen.cook(self.pending)
+    def _round(self, run, ready, command, screenshots, mask_uid):
+        self.batches.append(ready.batch)
+        self.kitchen.cook(ready.batch)
         run.rounds += 1
         return True
-
-    def _prepare_choices(self, run, plans, tier, max_portions, cooked, stock_limit, daily_full_stops, max_stars=3):
-        prepared, batch = super()._prepare_choices(run, plans, tier, max_portions, cooked, stock_limit,
-                                                   daily_full_stops, max_stars)
-        self.pending = batch
-        return prepared, batch
 
 
 class ChooseIngredientTest(unittest.TestCase):
@@ -893,7 +1016,8 @@ class CookWithChoicesTest(unittest.TestCase):
             kitchen.slot[:] = [self.BLUE] * len(kitchen.slot)  # the game put its own choice back
 
         kitchen.cook = cook_and_swap
-        macros.slot_matches = lambda plan, calls=[0]: (calls.__setitem__(0, calls[0] + 1) or calls[0] == 1)
+        macros.slot_matches = lambda plan, observation=None, calls=[0]: (calls.__setitem__(0, calls[0] + 1)
+                                                                         or calls[0] == 1)
         run = macros.cook(max_portions=10, wait_for_menu=False, choices=[ChooseIngredientTest.CHOICE])
         self.assertEqual((run.stop_reason, run.rounds), ("ingredient_choice_failed", 1))
 
@@ -912,6 +1036,8 @@ class CookWithChoicesTest(unittest.TestCase):
         run = macros.cook(max_portions=0, wait_for_menu=False, choices=choices)
         self.assertEqual((run.stop_reason, macros.batches), ("ingredients_exhausted", [2]))
         self.assertEqual(kitchen.stacks[self.SALMON1][3], 6)
+        # The bar read 2 on the last picture before the one click, and 2 were counted once.
+        self.assertEqual((kitchen.starts, run.portions, run.rounds), (1, 2, 1))
 
     def test_a_shared_ingredient_is_split_between_its_slots(self):
         # 4 salmon make 2 portions; the first slot must not take all 4 and leave the second empty.
@@ -1201,3 +1327,214 @@ class PickerDetectorsTest(unittest.TestCase):
         assert bar is not None
         self.assertEqual((bar.plus, bar.minus, bar.count), ((645, 430), (424, 430), 2))
         self.assertIsNone(self.picker().popup(Observation(np.full((720, 1280, 3), (120, 150, 170), np.uint8))))
+
+
+class RoundKitchen(FakeKitchen):
+    """``FakeKitchen`` with the cooking screen's clock, focus and 开始烹饪: a click the game
+    ignores leaves the menu up, and ``after_click`` changes what else changes after the first."""
+
+    def __init__(self, *args, after_click=None, click_focus_lost=False, lose_focus_after=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.clock = 0.0
+        self.generation = 0
+        self.after_click = after_click
+        self.click_focus_lost = click_focus_lost
+        self.lose_focus_after = lose_focus_after  # waits after the first click until focus changes
+        self.waits_since_click = None
+
+    def now(self):
+        return self.clock
+
+    def wait(self, seconds):
+        self.clock += max(seconds, 0.05)
+        if self.waits_since_click is not None:
+            self.waits_since_click += 1
+            if self.waits_since_click == self.lose_focus_after:
+                self.generation += 1
+
+    def observe(self):
+        return Observation(np.zeros((720, 1280, 3), np.uint8), validity=self.generation)
+
+    def current(self, observation):
+        return observation.validity == self.generation
+
+    def backpack_full(self, observation):
+        return False
+
+    def skipper(self, *, screenshots):
+        return SimpleNamespace(phase="idle")
+
+    def start(self, button):
+        self.starts += 1
+        if self.starts == 1:
+            self.waits_since_click = 0
+            if self.after_click is not None:
+                self.after_click(self)
+        return Command(Sent.SENT, focus_lost=self.click_focus_lost and self.starts == 1)
+
+    def start_on(self, observation, button):
+        return self.start(button) if self.current(observation) else None
+
+
+class StartRetryTest(unittest.TestCase):
+    """The retry after a click the menu did not react to goes through the same check as the
+    first click, and only when nothing could have happened in between."""
+
+    BLUE, SALMON1, PERCH = ChooseIngredientTest.BLUE, ChooseIngredientTest.SALMON1, ChooseIngredientTest.PERCH
+
+    def cook(self, **kwargs):
+        kitchen = RoundKitchen({self.BLUE: ("蓝带荷包鱼", 1, 0, 20), self.SALMON1: ("鲑鱼", 1, 0, 20),
+                                self.PERCH: ("黄脚立", 1, 0, 40)}, [self.BLUE] * 5, [self.PERCH] * 5, **kwargs)
+        run = StoveMacros(kitchen, picker=kitchen).cook(max_portions=5, wait_for_menu=False,
+                                                        choices=[ChooseIngredientTest.CHOICE])
+        return kitchen, run
+
+    def test_a_slot_changed_to_another_ingredient_of_the_same_quality_is_not_clicked_again(self):
+        def swap(kitchen):
+            kitchen.slot[:] = [self.PERCH] * len(kitchen.slot)  # 黄脚立, as plain as the 鲑鱼
+
+        kitchen, run = self.cook(after_click=swap)
+        self.assertEqual((kitchen.starts, run.rounds, run.portions), (1, 0, 0))
+        self.assertEqual(run.stop_reason, "ingredient_choice_failed")
+        self.assertIn("重试前", run.notes[-1])
+
+    def test_a_batch_changed_before_the_retry_is_not_clicked_again(self):
+        def lower(kitchen):
+            kitchen.bar -= 1
+
+        kitchen, run = self.cook(after_click=lower)
+        self.assertEqual((kitchen.starts, run.rounds, run.portions, run.stop_reason), (1, 0, 0, "quantity_not_set"))
+
+    def test_a_focus_change_after_the_click_leaves_the_result_unknown(self):
+        for kwargs in ({"click_focus_lost": True}, {"lose_focus_after": 3}):
+            with self.subTest(**kwargs):
+                kitchen, run = self.cook(**kwargs)
+                self.assertEqual((kitchen.starts, run.rounds, run.portions), (1, 0, 0))
+                self.assertEqual(run.stop_reason, "cook_start_unknown")
+                self.assertTrue(any("核对实际消耗" in text for text in kitchen.logs), kitchen.logs)
+
+    def test_with_nothing_changed_one_retry_is_still_made(self):
+        kitchen, run = self.cook()
+        self.assertEqual((kitchen.starts, run.rounds, run.stop_reason), (2, 0, "cook_start_no_response"))
+
+
+class BadValueTest(unittest.TestCase):
+    """A value that is there but wrong ends the task before anything is done in the game; left
+    out takes the default, and an explicit 0 keeps its meaning."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.recipes = Recipes.load()
+        cls.salmon = next(mid for mid, name in cls.recipes.materials.items() if name == "鲑鱼")
+
+    def run_task(self, params):
+        return OptionValueTest.run_task(self, params)  # type: ignore[arg-type]
+
+    def test_zero_means_until_used_up_or_only_unlock_and_a_missing_count_the_default(self):
+        entries, _ = parse_plan([{"recipe": "时鱼汤", "portions": 0}, {"recipe": "菌菇汤", "portions": 0, "target": "unlock"},
+                                 {"recipe": "天然沙拉"}, {"recipe": "乡蔬小麦面", "portions": "4"}], self.recipes, 7)
+        self.assertEqual([(entry.recipe, entry.portions, entry.unlock) for entry in entries],
+                         [("时鱼汤", 0, False), ("菌菇汤", 0, True), ("天然沙拉", 7, False), ("乡蔬小麦面", 4, False)])
+        for params in ({"plan": [{"recipe": "时鱼汤", "portions": 0}]},
+                       {"plan": [{"recipe": "菌菇汤", "portions": 0, "target": "unlock"}]},
+                       {"plan": [{"recipe": "时鱼汤"}], "reserve": {self.salmon: 0}}):
+            with self.subTest(params=params):
+                self.assertEqual(self.run_task(params)[:3], (True, False, True))
+
+    def test_a_wrong_count_names_the_dish_or_ingredient_and_does_nothing(self):
+        for params, name in (({"plan": [{"recipe": "时鱼汤", "portions": -3}]}, "时鱼汤"),
+                             ({"plan": json.dumps([{"recipe": "时鱼汤", "portions": "abc"}])}, "时鱼汤"),
+                             ({"plan": [{"recipe": "时鱼汤", "portions": True}]}, "时鱼汤"),
+                             ({"plan": [{"recipe": "时鱼汤", "portions": 2}], "reserve": {self.salmon: "bad"}}, "鲑鱼"),
+                             ({"plan": "", "reserve": json.dumps({self.salmon: -1})}, "鲑鱼"),
+                             ({"max_portions": -2}, "份数")):
+            with self.subTest(params=params):
+                done, single, planned, logs = self.run_task(params)
+                self.assertEqual((done, single, planned), (False, False, False))
+                self.assertTrue(any(name in text and "不是 0 或正整数" in text for text in logs), logs)
+                self.assertIn("任务选项里有不合法的数量，没有做菜。请在任务选项里改正后重新运行。", logs)
+
+
+class TaskEndingTest(unittest.TestCase):
+    """One place decides the task's result for the selected dish and a plan alike."""
+
+    ENDINGS = {
+        "done": ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
+                 "backpack_full"),
+        "skipped": ("hq_warning_modal", "blue_slot", "purple_slot", "gold_slot", "no_slots", "unknown_slot",
+                    "ingredient_choice_failed"),
+        "failed": ("missing_templates", "cooking_ui_not_found", "cooking_ui_closed", "quantity_not_set",
+                   "quantity_unknown", "cook_start_no_response", "hq_confirm_no_response", "round_timeout",
+                   "start_stale"),
+        "unknown": ("cook_start_unknown",),
+    }
+
+    def test_every_stop_reason_has_one_meaning(self):
+        from maapetit.agent.next.l4.cooking_auto_cook import STOP_TEXT, outcome
+        classified = {reason: kind for kind, reasons in self.ENDINGS.items() for reason in reasons}
+        self.assertEqual(sorted(set(STOP_TEXT) - set(classified)), ["manual_stop"])  # a stop raises TaskStopped
+        for reason, kind in classified.items():
+            with self.subTest(reason=reason):
+                self.assertEqual(outcome(reason), kind)
+
+    def test_the_selected_dish_reports_failed_and_unknown_endings(self):
+        for kind, reasons in self.ENDINGS.items():
+            for reason in reasons:
+                with self.subTest(reason=reason):
+                    with patch("maapetit.agent.next.l4.cooking_auto_cook.run_single",
+                               return_value=CookRun(rounds=1, stop_reason=reason)):
+                        done, _, _, logs = self.run_selected()
+                    self.assertEqual(done, kind in ("done", "skipped"))
+                    self.assertIn("自动做菜结束" if done else "自动做菜未完成", logs[-1])
+
+    def run_selected(self):
+        class Catalog(FakeCatalog):
+            @contextlib.contextmanager
+            def overlay(self):
+                yield lambda *args, **kwargs: None
+
+        class Stove(FakeStove):
+            ready = True
+
+        stove = Stove({}, {})
+        with patch("maapetit.agent.telemetry.record_task_metrics"):
+            done = auto_cook_task(Catalog(), stove, {})  # type: ignore[arg-type]
+        return done, None, None, stove.logs
+
+    def test_a_plan_whose_next_dish_times_out_keeps_what_was_cooked_and_is_not_completed(self):
+        names = list(Recipes.load().category)[:3]
+
+        class Catalog(FakeCatalog):
+            @contextlib.contextmanager
+            def overlay(self):
+                yield lambda *args, **kwargs: None
+
+        class Stove(FakeStove):
+            ready = True
+
+        catalog, stove = Catalog(), Stove({}, {names[0]: (2, "portions_reached"), names[1]: (0, "round_timeout")})
+        original = catalog.select_dish
+
+        def select(name, category, names_):
+            stove.current = name
+            return original(name, category, names_)
+
+        catalog.select_dish = select
+        with patch("maapetit.agent.telemetry.record_task_metrics") as metrics:
+            done = auto_cook_task(catalog, stove, {"plan": [{"recipe": name, "portions": 2} for name in names]})  # type: ignore[arg-type]
+        self.assertFalse(done)
+        self.assertEqual([name for name, _ in stove.cooked], names[:2])  # the timed-out dish is not cooked again
+        self.assertIn("自动做菜未完成", stove.logs[-1])
+        self.assertIn(f"{names[0]}：2 份", stove.logs[-1])
+        self.assertIn(f"{names[1]}：0 份（0 轮），等待结算超时", stove.logs[-1])
+        self.assertEqual(metrics.call_args.kwargs["rounds"], 2)
+
+    def test_a_plan_that_goes_on_past_a_failed_dish_is_still_not_completed(self):
+        stove = FakeStove({}, {"甲": (0, "hq_confirm_no_response")})
+        result = RunPlanTest().run_plan([PlanEntry("甲", 1), PlanEntry("乙", 1)], FakeCatalog(), stove)
+        from maapetit.agent.next.l4.cooking_auto_cook import completed
+        self.assertEqual([name for name, _ in stove.cooked], ["甲", "乙"])  # the plan goes on as before
+        self.assertFalse(completed(result.endings))
+        stove = FakeStove({}, {"甲": (0, "blue_slot")})
+        result = RunPlanTest().run_plan([PlanEntry("甲", 1), PlanEntry("乙", 1)], FakeCatalog(), stove)
+        self.assertTrue(completed(result.endings))
