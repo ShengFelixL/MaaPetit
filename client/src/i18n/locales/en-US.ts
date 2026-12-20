@@ -2960,7 +2960,6 @@ export default {
     closeAria: 'Close Flower Hybrid Workbench',
     tabRecipes: 'Recipes & Lookup',
     tabSimulator: 'Dual-Constraint Solver',
-    tabCollection: 'Collection',
     tabBoard: 'Breeding Board',
     boardHint: 'Enter how many of each flower you have; the crosses you can do right now show up below (each cross uses one of each parent, self-crossing needs two).',
     boardInventory: 'Your Flowers',
@@ -2983,7 +2982,6 @@ export default {
     totalColors: '{{count}} colors',
     genBase: 'Base',
     searchPlaceholder: "Search flowers or colors",
-    categoryGroupAria: "Flower family categories",
     genHybrid: "Gen {{generation}} hybrid",
     priceCoins: "{{price}} Dough",
     simulateRecipe: "Simulate",
@@ -3139,14 +3137,12 @@ export default {
     generate: 'Select',
     blockedWarning:
       'Blocked plants ({{count}}) have no empty tile in their 8 surrounding tiles. They get zero checks of their own. Other plants can still pair with them.',
-    collectionTitle: 'Flower Catalog Collection Progress',
-    collectionDesc:
-      'Check off colors you already own to automatically see which new hybrids you can breed next.',
     resetToBase: 'Reset to Base Only',
-    nextUnlockablesTitle: 'Unlockable in One Step Now ({{count}})',
     goLayout: 'Layout',
     noNextUnlockables:
       'No one-step unlocks available right now (check off base colors you own, or you have completed the catalog!).',
+    nextUnlockablesShort: "New in one cross: {{count}}",
+    familyProgress: "{{family}}: {{owned}} / {{total}} collected",
     keepBaseOnly: 'Base Only',
     selectAllFamily: 'Select All',
   },

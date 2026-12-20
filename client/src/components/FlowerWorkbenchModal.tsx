@@ -55,6 +55,7 @@ import { HandbookBatchMarkButton } from './handbook/HandbookBatchMarkButton';
 import clsx from 'clsx';
 import { SelectDropdown } from './ui/SelectDropdown';
 import {
+  ChevronDown,
   AlertTriangle,
   ArrowDown,
   ArrowRight,
@@ -80,7 +81,6 @@ import {
 } from 'lucide-react';
 import {
   COLOR_SWATCHES,
-  FLOWER_CATEGORIES,
   FLOWER_FAMILIES,
   WATER_BONUS_INFO,
   buildBreedingTree,
@@ -99,7 +99,6 @@ import {
   getWaterBonusPct,
   minimumFlowerParents,
   type BreedingTreeNode,
-  type FlowerCategoryId,
   type FlowerColorId,
   type FlowerFamilyId,
   type FlowerPlantCell,
@@ -122,7 +121,10 @@ const GARDEN_SIZE_PRESETS = [
   { rows: 9, cols: 9, label: '9×9' },
 ] as const;
 
-type WorkbenchTab = 'recipes' | 'simulator' | 'board' | 'collection';
+type WorkbenchTab = 'recipes' | 'simulator' | 'board';
+
+/** 花系点选按这三类各占一行 */
+const FLOWER_FAMILY_GROUPS = ['permanent', 'starsea', 'seasonal'] as const;
 
 interface FlowerWorkbenchModalProps {
   open: boolean;
@@ -626,16 +628,6 @@ function BreedingTreeView({
   );
 }
 
-// Search can select a family outside the visible part of the row.
-function revealFamily(button: HTMLButtonElement | null) {
-  const row = button?.parentElement;
-  if (!button || !row) return;
-  const bounds = row.getBoundingClientRect();
-  const item = button.getBoundingClientRect();
-  if (item.left < bounds.left) row.scrollLeft += item.left - bounds.left;
-  else if (item.right > bounds.right) row.scrollLeft += item.right - bounds.right;
-}
-
 export function FlowerWorkbenchModal({
   open,
   onClose,
@@ -664,8 +656,8 @@ export function FlowerWorkbenchModal({
     setBoardTarget(editFamily);
     setTab(next);
   };
-  const [category, setCategory] = useState<FlowerCategoryId | 'all'>('all');
-  const [collectionCategory, setCollectionCategory] = useState<FlowerCategoryId | 'all'>('all');
+  // 「下一步可直接杂交出的新花」默认收起，点进度条旁的按钮展开
+  const [showNext, setShowNext] = useState(false);
   const [selectedFamily, setSelectedFamily] = useState<FlowerFamilyId>('moon_rose');
   const [selectedTargetColor, setSelectedTargetColor] = useState<FlowerColorId>('black_velvet');
 
@@ -688,7 +680,6 @@ export function FlowerWorkbenchModal({
       initializedModalRef.current = true;
     }
     if (initialTarget && KNOWN_FLOWER_KEYS.has(flowerKey(initialTarget.family, initialTarget.color))) {
-      setCategory('all');
       setQuery('');
       setProgressFilter('all');
       setSelectedFamily(initialTarget.family);
@@ -758,23 +749,13 @@ export function FlowerWorkbenchModal({
     return () => window.removeEventListener('mouseup', onMouseUp);
   }, [open]);
 
-  const collectionFamilies = useMemo(
-    () =>
-      collectionCategory === 'all'
-        ? FLOWER_FAMILIES
-        : FLOWER_FAMILIES.filter((f) => f.category === collectionCategory),
-    [collectionCategory],
-  );
-
   const familyTiers = useMemo(() => getFamilyColorTiers(selectedFamily), [selectedFamily]);
   const familyRecipes = useMemo(() => getFamilyRecipes(selectedFamily), [selectedFamily]);
   const matchesFamily = (family: FlowerFamilyId, color: FlowerColorId, search = query) =>
     matchesHandbookQuery(search, getFamilyName(family), flowerPinyin[family], getFlowerDisplayName(family, color), getFlowerIconName(family, color));
-  const matchingFamilies = (group: typeof category, search: string) =>
-    FLOWER_FAMILIES.filter(({ id, category }) =>
-      (group === 'all' || category === group) &&
-      getFamilyColorTiers(id).some(({ color }) => matchesFamily(id, color, search)));
-  const visibleFamilies = matchingFamilies(category, query);
+  const matchingFamilies = (search: string) =>
+    FLOWER_FAMILIES.filter(({ id }) => getFamilyColorTiers(id).some(({ color }) => matchesFamily(id, color, search)));
+  const visibleFamilies = matchingFamilies(query);
   const visibleColors = familyTiers.filter(({ color }) => matchesFamily(selectedFamily, color) &&
     matchesProgress(progressFilter, owned.has(flowerKey(selectedFamily, color))));
   const qualityOf = (color: FlowerColorId, generation: number) =>
@@ -1129,7 +1110,6 @@ export function FlowerWorkbenchModal({
     () => FLOWER_FAMILIES.reduce((sum, fam) => sum + getFamilyColorTiers(fam.id).length, 0),
     [],
   );
-  const ownedPercent = Math.round((owned.size / Math.max(1, totalCatalogColors)) * 100);
   const nextUnlockables = useMemo(() => {
     const known = new Set(owned);
     for (const key of Object.keys(inventory)) if (inventory[key] > 0) known.add(key);
@@ -1143,16 +1123,15 @@ export function FlowerWorkbenchModal({
   if (!open) return null;
 
   const flowerTabs = [
-    { id: 'recipes', label: t('flowerWorkbench.tabRecipes'), icon: BookOpen },
+    {
+      id: 'recipes',
+      label: t('flowerWorkbench.tabRecipes'),
+      badge: `${owned.size}/${totalCatalogColors}`,
+      icon: BookOpen,
+    },
     { id: 'simulator', label: t('flowerWorkbench.tabSimulator'), icon: Grid3X3 },
     // #212 种花辅助看板：勾库存 → 现场算能配的组合
     { id: 'board', label: t('flowerWorkbench.tabBoard'), icon: Sprout },
-    {
-      id: 'collection',
-      label: t('flowerWorkbench.tabCollection'),
-      badge: `${owned.size}/${totalCatalogColors}`,
-      icon: Sparkles,
-    },
   ] as const;
 
   const workbenchContent = (
@@ -1277,31 +1256,11 @@ export function FlowerWorkbenchModal({
                     placeholder={t('flowerWorkbench.searchPlaceholder')}
                     onChange={(value) => {
                       setQuery(value);
-                      const matches = matchingFamilies(category, value);
+                      const matches = matchingFamilies(value);
                       if (matches.length && (value.trim() || !matches.some(f => f.id === selectedFamily))) {
                         handleSelectFamily(matches[0].id);
                       }
                     }}
-                  />
-                  <SelectDropdown
-                    triggerClassName="mp-control-sm"
-                    className="w-28"
-                    ariaLabel={t('flowerWorkbench.categoryGroupAria')}
-                    value={category}
-                    onChange={(id) => {
-                      const value = FLOWER_CATEGORIES.find((cat) => cat.id === id)?.id;
-                      if (!value) return;
-                      setCategory(value);
-                      const matches = matchingFamilies(value, query);
-                      const list = matches.length ? matches : matchingFamilies(value, '');
-                      if (list.length > 0 && !list.some((f) => f.id === selectedFamily)) {
-                        handleSelectFamily(list[0].id);
-                      }
-                    }}
-                    options={FLOWER_CATEGORIES.map((cat) => ({
-                      value: cat.id,
-                      label: getFlowerCategoryLabel(cat.id),
-                    }))}
                   />
                   <SelectDropdown
                     triggerClassName="mp-control-sm"
@@ -1335,36 +1294,130 @@ export function FlowerWorkbenchModal({
                   <HandbookLayoutToggle value={layout} onChange={setLayout} />
                 </HandbookFilterRow>
 
-                <HandbookFilterRow className="pt-2 border-t border-border/60">
-                  {visibleFamilies.map((fam) => {
-                    const active = fam.id === selectedFamily;
-                    const tiers = getFamilyColorTiers(fam.id);
-                    const famOwned = tiers.filter((item) =>
-                      owned.has(flowerKey(fam.id, item.color)),
-                    ).length;
+                {/* 花系按常驻 / 星海 / 赛季分三行，每行自动换行，不用横向滚动 */}
+                <div className="pt-2 border-t border-border/60 flex flex-col gap-1.5" data-flower-family-rows>
+                  {FLOWER_FAMILY_GROUPS.map((group) => {
+                    const families = visibleFamilies.filter((fam) => fam.category === group);
+                    if (families.length === 0) return null;
                     return (
-                      <button
-                        key={fam.id}
-                        aria-pressed={active}
-                        ref={active ? revealFamily : undefined}
-                        type="button"
-                        onClick={() => handleSelectFamily(fam.id)}
-                        className={clsx('mp-dex-chip sm', active && 'active')}
-                      >
-                        {tiers[0] && (
-                          <HandbookItemIcon
-                            name={getFlowerIconName(fam.id, tiers[0].color)}
-                            size={15}
-                          />
-                        )}
-                        <span>{getFamilyName(fam.id)}</span>
-                        <span className="opacity-70 tabular-nums text-caption">
-                          {famOwned}/{tiers.length}
+                      <div key={group} className="flex items-start gap-2" data-flower-family-group={group}>
+                        <span className="w-16 shrink-0 pt-1 text-caption font-semibold text-text-muted">
+                          {getFlowerCategoryLabel(group)}
                         </span>
-                      </button>
+                        <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+                          {families.map((fam) => {
+                            const active = fam.id === selectedFamily;
+                            const tiers = getFamilyColorTiers(fam.id);
+                            const famOwned = tiers.filter((item) =>
+                              owned.has(flowerKey(fam.id, item.color)),
+                            ).length;
+                            return (
+                              <button
+                                key={fam.id}
+                                aria-pressed={active}
+                                type="button"
+                                onClick={() => handleSelectFamily(fam.id)}
+                                className={clsx('mp-dex-chip sm', active && 'active')}
+                              >
+                                {tiers[0] && (
+                                  <HandbookItemIcon
+                                    name={getFlowerIconName(fam.id, tiers[0].color)}
+                                    size={15}
+                                  />
+                                )}
+                                <span>{getFamilyName(fam.id)}</span>
+                                <span className="opacity-70 tabular-nums text-caption">
+                                  {famOwned}/{tiers.length}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     );
                   })}
-                </HandbookFilterRow>
+                </div>
+              </div>
+
+              {/* 收集（原「收集进度」页签）：总数在页头或页签上，这里是当前花系和下一步能直接杂交出的新花 */}
+              <div className="mp-surface px-3.5 py-2.5 space-y-2.5" data-flower-progress>
+                {(() => {
+                  const famOwned = familyTiers.filter((item) => owned.has(flowerKey(selectedFamily, item.color))).length;
+                  const allOwned = famOwned === familyTiers.length;
+                  return (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-text-secondary">
+                      <span className="text-sm font-semibold text-text-primary">
+                        {t('flowerWorkbench.familyProgress', {
+                          family: getFamilyName(selectedFamily),
+                          owned: famOwned,
+                          total: familyTiers.length,
+                        })}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setFamilyOwnedAll(selectedFamily, !allOwned)}
+                        className="font-semibold text-text-primary hover:underline"
+                      >
+                        {allOwned ? t('flowerWorkbench.keepBaseOnly') : t('flowerWorkbench.selectAllFamily')}
+                      </button>
+                      <span className="ml-auto inline-flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowNext((value) => !value)}
+                          aria-expanded={showNext}
+                          className="mp-btn mp-btn-sm"
+                          data-flower-next-toggle
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-accent" />
+                          {t('flowerWorkbench.nextUnlockablesShort', { count: nextUnlockables.length })}
+                          <ChevronDown className={clsx('h-3.5 w-3.5 transition-transform', showNext && 'rotate-180')} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOwned(new Set(getAllBaseFlowerKeys()))}
+                          className="mp-btn mp-btn-sm mp-btn-ghost"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          {t('flowerWorkbench.resetToBase')}
+                        </button>
+                      </span>
+                    </div>
+                  );
+                })()}
+                {showNext && (
+                  nextUnlockables.length > 0 ? (
+                    <div className="grid grid-cols-1 gap-x-3 md:grid-cols-2" data-flower-next-list>
+                      {nextUnlockables.map((recipe) => (
+                        <div
+                          key={recipe.id}
+                          className="flex items-center justify-between gap-3 border-b border-border px-1 py-2"
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                            <span className="font-semibold text-text-primary mr-1">
+                              {getFamilyName(recipe.family)}
+                            </span>
+                            <ColorChip family={recipe.family} color={recipe.parentA} size="sm" />
+                            <span className="text-text-secondary font-bold">+</span>
+                            <ColorChip family={recipe.family} color={recipe.parentB} size="sm" />
+                            <ArrowRight className="h-4 w-4 text-text-secondary" />
+                            <ColorChip family={recipe.family} color={recipe.result} size="sm" />
+                            <RouteDetails recipe={recipe} stock={available} />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSimulateRecipe(recipe)}
+                            className="mp-btn mp-btn-sm shrink-0"
+                          >
+                            <Wand2 className="h-3.5 w-3.5" />
+                            {t('flowerWorkbench.goLayout')}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-text-secondary">{t('flowerWorkbench.noNextUnlockables')}</p>
+                  )
+                )}
               </div>
 
               {/* 自适应网格 / 容器响应列表 */}
@@ -3117,184 +3170,6 @@ export function FlowerWorkbenchModal({
           )}
 
           {/* ── Tab 4: 收集进度 & 下一步推荐 ── */}
-          {tab === 'collection' && (
-            <div className="space-y-5">
-              {/* 总进度横幅 */}
-              <div className="mp-surface p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-bold text-text-primary">
-                      {t('flowerWorkbench.collectionTitle')}
-                    </h3>
-                    <p className="mt-0.5 text-xs text-text-secondary">
-                      {t('flowerWorkbench.collectionDesc')}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-lg font-bold text-text-primary tabular-nums">
-                      {owned.size} / {totalCatalogColors}
-                      <span className="ml-1.5 text-sm font-semibold text-text-secondary">
-                        ({ownedPercent}%)
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setOwned(new Set(getAllBaseFlowerKeys()))}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg-secondary px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      {t('flowerWorkbench.resetToBase')}
-                    </button>
-                  </div>
-                </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-bg-tertiary">
-                  <div
-                    className="h-full rounded-full bg-accent transition-all duration-300"
-                    style={{ width: `${ownedPercent}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* 下一步可直接杂交出的新花 */}
-              <div className="mp-surface p-5 space-y-3.5">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4.5 w-4.5 text-accent" />
-                  <h3 className="text-base font-semibold text-text-primary">
-                    {t('flowerWorkbench.nextUnlockablesTitle', { count: nextUnlockables.length })}
-                  </h3>
-                </div>
-                {nextUnlockables.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    {nextUnlockables.map((recipe) => (
-                      <div
-                        key={recipe.id}
-                        className="flex items-center justify-between gap-3 border-b border-border px-4 py-3"
-                      >
-                        <div className="flex flex-wrap items-center gap-1.5 text-sm">
-                          <span className="font-semibold text-text-primary mr-1">
-                            {getFamilyName(recipe.family)}
-                          </span>
-                          <ColorChip family={recipe.family} color={recipe.parentA} size="sm" />
-                          <span className="text-text-secondary font-bold">+</span>
-                          <ColorChip family={recipe.family} color={recipe.parentB} size="sm" />
-                          <ArrowRight className="h-4 w-4 text-text-secondary" />
-                          <ColorChip family={recipe.family} color={recipe.result} size="sm" />
-                          <RouteDetails recipe={recipe} stock={available} />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleSimulateRecipe(recipe)}
-                          className="mp-btn mp-btn-sm shrink-0"
-                        >
-                          <Wand2 className="h-3.5 w-3.5" />
-                          {t('flowerWorkbench.goLayout')}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-text-secondary">
-                    {t('flowerWorkbench.noNextUnlockables')}
-                  </p>
-                )}
-              </div>
-
-              {/* 分类筛选 + 全花系收集勾选表 */}
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  {FLOWER_CATEGORIES.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setCollectionCategory(cat.id)}
-                      className={clsx(
-                        'rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors border',
-                        collectionCategory === cat.id
-                          ? handbookSelected
-                          : 'bg-bg-primary text-text-secondary border-border hover:bg-bg-hover hover:text-text-primary',
-                      )}
-                    >
-                      {getFlowerCategoryLabel(cat.id)}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  {collectionFamilies.map((fam) => {
-                    const tiers = getFamilyColorTiers(fam.id);
-                    const famOwned = tiers.filter((item) => owned.has(flowerKey(fam.id, item.color))).length;
-                    const allOwned = famOwned === tiers.length;
-                    const famPct = Math.round((famOwned / Math.max(1, tiers.length)) * 100);
-                    return (
-                      <div
-                        key={fam.id}
-                        className="mp-surface p-4 space-y-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <span className="text-base font-semibold text-text-primary">
-                              {getFamilyName(fam.id)}
-                            </span>
-                            <span
-                              className={clsx(
-                                'rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums',
-                                allOwned
-                                  ? 'bg-success/15 text-text-primary'
-                                  : 'bg-bg-tertiary text-text-secondary',
-                              )}
-                            >
-                              {famOwned} / {tiers.length}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setFamilyOwnedAll(fam.id, !allOwned)}
-                            className="text-xs font-semibold text-text-primary hover:underline"
-                          >
-                            {allOwned
-                              ? t('flowerWorkbench.keepBaseOnly')
-                              : t('flowerWorkbench.selectAllFamily')}
-                          </button>
-                        </div>
-
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg-tertiary">
-                          <div
-                            className={clsx(
-                              'h-full rounded-full transition-all duration-200',
-                              allOwned ? 'bg-success' : 'bg-accent',
-                            )}
-                            style={{ width: `${famPct}%` }}
-                          />
-                        </div>
-
-                        <div className="flex flex-wrap gap-2">
-                          {tiers.map(({ color }) => {
-                            const checked = owned.has(flowerKey(fam.id, color));
-                            return (
-                              <button
-                                key={color}
-                                type="button"
-                                onClick={() => toggleOwned(fam.id, color)}
-                                className={clsx(
-                                  'inline-flex items-center gap-1.5 rounded-xl border px-2 py-1 transition-all',
-                                  checked
-                                    ? 'border-success/55 bg-success/12'
-                                    : 'border-border bg-bg-secondary hover:bg-bg-hover',
-                                )}
-                              >
-                                <ColorChip family={fam.id} color={color} size="sm" />
-                                {checked && <Check className="h-3.5 w-3.5 text-success" />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
           </>}
       </div>
       {isPage && detailColor && (

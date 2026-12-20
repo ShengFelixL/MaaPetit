@@ -44,7 +44,8 @@ Open **Flower Hybrid Workbench** to browse **14 flower families and 93 colors** 
 
 - **Recipes & Lookup**:
   - Select any family and target color to inspect its multi-generation breeding tree, single-step parent formulas, byproduct colors, and friend/Neighbor watering bonus multipliers.
-  - Check **Unlockable in One Step Now** to reverse-search new hybrid colors you can breed immediately from colors marked as owned.
+  - Below the search bar, flower families are listed in three rows, Permanent, Starsea and Seasonal, each with the number of its colors you have collected.
+  - The collection bar below shows how many colors you have collected in all families and in the current one. You can mark the whole current family, keep only its base colors, or reset everything to the base colors. Expand **New in one cross** to reverse-search new hybrid colors you can breed immediately from colors marked as owned, and send one to the layout solver.
 - **Dual-Constraint Solver**:
   - **Open Ground (Count-First)** shows a one-tile grass margin for new buds. **Custom Terrain** lets you set the rows and columns independently from 3 to 32 and switch between **Open Grass Edge** and **Walled Edge**. Drag to mark obstacles such as rivers, paths or buildings, right-click to erase them, or switch to manual planting.
   - **Set Parent Counts** starts with the counts from the Breeding Board. Enter a number or drag a slider to preview a layout. Select **Revert** to discard your edits. Only **Save to Breeding Board** updates the edited parents in the current family. **Max** defaults to 99 and can be set from 4 to 999. It limits each parent color in a simulation or the total for automatic splits. If stock exceeds the limit, the calculator shows the affected colors and their actual counts. Raise **Max** to use the full stock. Lowering it leaves board inventory intact. The board holds up to 99 plants per color.
@@ -58,8 +59,6 @@ Open **Flower Hybrid Workbench** to browse **14 flower families and 93 colors** 
   - The solver automatically calculates a quick layout. Select **Optimize Further** to try more layouts in the background. Only a higher-scoring layout that meets your constraints replaces the original. For mixed layouts, each target retains at least its previous check count. The original stays in place if you select **Cancel Optimization**, the search exceeds five seconds, or no better layout is found. Quick layouts remain available if background optimization is unsupported. The solver cannot guarantee a global optimum or a yield for every target.
   - **Edit in Custom Terrain** copies the current plants and leaves a grass margin where possible. Layouts larger than 32×32 cannot be copied. Background results never overwrite manual placements. Select **Re-solve** to resume automatic planning.
   - Switching back to a flower family restores its selected recipes, target priority mode and custom order. All families share the solver objective, terrain and obstacles. Editing a color on the board updates only that color in the layout and keeps trial counts for other colors. Reopening the workbench clears hand-placed plants and unsaved counts and recalculates the layout from board inventory. Switching pages keeps the strict byproduct setting, watering counts and base rate for the current session.
-- **Collection**:
-  - Locally tracks unlocked base seeds and hybrid colors across all 14 flower families.
 
 ### Scanning stock and placing flowers
 

@@ -2881,7 +2881,6 @@ export default {
     closeAria: 'Đóng công cụ lai hoa',
     tabRecipes: 'Công thức & Tra cứu',
     tabSimulator: 'Cách bố trí hoa',
-    tabCollection: 'Sưu tập',
     tabBoard: 'Bảng lai tạo',
     boardHint: 'Nhập số lượng mỗi loại hoa bạn có; các phép lai thực hiện được ngay sẽ hiện bên dưới (mỗi phép lai dùng một cây mỗi bên bố mẹ, tự lai cần hai cây).',
     boardInventory: 'Hoa của bạn',
@@ -2904,7 +2903,6 @@ export default {
     totalColors: '{{count}} màu',
     genBase: 'Gốc',
     searchPlaceholder: "Tìm hoa hoặc màu (gõ có dấu hay không dấu đều được)",
-    categoryGroupAria: "Phân loại họ hoa",
     genHybrid: "Lai đời {{generation}}",
     priceCoins: "{{price}} xu",
     simulateRecipe: "Đưa vào mô phỏng",
@@ -3060,14 +3058,12 @@ export default {
     generate: 'Tạo bố cục',
     blockedWarning:
       '{{count}} cây không còn ô trống nào trong 8 ô xung quanh nên có 0 lượt lai riêng. Các cây khác vẫn có thể ghép đôi với chúng.',
-    collectionTitle: 'Tiến độ sưu tập danh mục hoa',
-    collectionDesc:
-      'Đánh dấu các màu bạn đã có để tự động xem những màu lai mới có thể lai tiếp.',
     resetToBase: 'Đặt lại chỉ còn gốc',
-    nextUnlockablesTitle: 'Mở khóa được ngay trong một bước ({{count}})',
     goLayout: 'Bố trí',
     noNextUnlockables:
       'Hiện không có mục mở khóa một bước nào (hãy đánh dấu các màu gốc bạn có, hoặc bạn đã hoàn thành danh mục!).',
+    nextUnlockablesShort: "Hoa mới lai được ngay: {{count}}",
+    familyProgress: "{{family}}: đã thu thập {{owned}} / {{total}}",
     keepBaseOnly: 'Chỉ gốc',
     selectAllFamily: 'Chọn tất cả',
   },
