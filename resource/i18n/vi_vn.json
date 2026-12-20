@@ -159,7 +159,7 @@
   "option.TaskUidMask.label": "Che UID",
   "option.TaskUidMask.description": "Mặc định bật. Khi trò chơi đang mở, một thanh không chặn nhấp chuột sẽ che UID ở góc dưới bên phải (kiểu che chọn ở mục «Kiểu che» bên dưới), không cần chạy tác vụ hay trợ lý thường trực. Ảnh chụp trong trò chơi và bản ghi cửa sổ vẫn có thể hiện UID.",
   "option.TaskUidMaskStyle.label": "Kiểu che",
-  "option.TaskUidMaskStyle.description": "Màu trơn che UID bằng một màu. Khảm chỉ lấy màu ngay bên ngoài thanh để ghép thành các ô rồi phủ một lớp trắng mờ; thanh không vẽ điểm ảnh nào của UID.",
+  "option.TaskUidMaskStyle.description": "Màu trơn che UID bằng một màu. Khảm chỉ lấy màu ngay bên trái thanh để ghép thành các ô rồi phủ một lớp trắng mờ; thanh không vẽ điểm ảnh nào của UID.",
   "option.TaskUidMaskStyle.case.black": "Màu trơn: đen",
   "option.TaskUidMaskStyle.case.white": "Màu trơn: trắng",
   "option.TaskUidMaskStyle.case.custom": "Màu trơn: màu tùy chỉnh",

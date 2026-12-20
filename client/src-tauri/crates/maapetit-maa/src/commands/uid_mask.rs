@@ -118,12 +118,9 @@ impl MaaState {
                             );
                         }
                         pump_messages();
-                    } else if target == Target::Idle && !show {
-                        if rx.recv().is_err() {
-                            break;
-                        }
                     } else if target == Target::Idle {
-                        // The game is not open: look again a second later, or at a task's start.
+                        // The game is not open, or the cover is off: look again (the game, the
+                        // switch) a second later, or at a task's start.
                         if let Err(mpsc::RecvTimeoutError::Disconnected) =
                             rx.recv_timeout(GAME_SEARCH)
                         {
@@ -328,15 +325,11 @@ fn paint(hwnd: HWND, hdc: HDC) {
     });
 }
 
-/// Colours just above the cover (one per mosaic column) and just left of it (one per row), read
-/// off the screen `EDGE_GAP` pixels outside its `bounds`. Never a pixel under the cover.
-fn sample_edges(
-    bounds: (i32, i32, i32, i32),
-    columns: usize,
-    rows: usize,
-) -> Option<(Vec<Rgb>, Vec<Rgb>)> {
-    let (x, y, width, height) = bounds;
-    let (copy_width, copy_height) = (width + EDGE_GAP + 1, height + EDGE_GAP + 1);
+/// Colours just left of the cover, one per mosaic row, read off the screen `EDGE_GAP` pixels
+/// outside its `bounds`: never a pixel under the cover, nor the key hints just above it.
+fn sample_edges(bounds: (i32, i32, i32, i32), rows: usize) -> Option<Vec<Rgb>> {
+    let (x, y, _, height) = bounds;
+    let (copy_width, copy_height) = (EDGE_GAP + 1, height);
     // SAFETY: Every DC and bitmap made here is released here; only the screen is read.
     unsafe {
         let screen = GetDC(None);
@@ -345,10 +338,10 @@ fn sample_edges(
         }
         let memory = CreateCompatibleDC(Some(screen));
         let bitmap = CreateCompatibleBitmap(screen, copy_width, copy_height);
-        let mut edges = None;
+        let mut edge = None;
         if !memory.is_invalid() && !bitmap.is_invalid() {
             let previous = SelectObject(memory, bitmap.into());
-            // The copy starts one pixel further out, so (1, 1) is EDGE_GAP above and left of it.
+            // The copy starts one pixel further left, so its column 1 is EDGE_GAP left of it.
             if BitBlt(
                 memory,
                 0,
@@ -357,7 +350,7 @@ fn sample_edges(
                 copy_height,
                 Some(screen),
                 x - EDGE_GAP - 1,
-                y - EDGE_GAP - 1,
+                y,
                 SRCCOPY,
             )
             .is_ok()
@@ -372,16 +365,9 @@ fn sample_edges(
                         ]
                     })
                 };
-                let inside = EDGE_GAP + 1;
-                let top: Option<Vec<Rgb>> = (0..columns as i32)
-                    .map(|column| {
-                        pixel(inside + (2 * column + 1) * width / (2 * columns as i32), 1)
-                    })
+                edge = (0..rows as i32)
+                    .map(|row| pixel(1, (2 * row + 1) * height / (2 * rows as i32)))
                     .collect();
-                let left: Option<Vec<Rgb>> = (0..rows as i32)
-                    .map(|row| pixel(1, inside + (2 * row + 1) * height / (2 * rows as i32)))
-                    .collect();
-                edges = top.zip(left);
             }
             let _ = SelectObject(memory, previous);
         }
@@ -392,7 +378,7 @@ fn sample_edges(
             let _ = DeleteDC(memory);
         }
         ReleaseDC(None, screen);
-        edges
+        edge
     }
 }
 
@@ -548,7 +534,7 @@ impl Window {
             GetClientRect(self.game, &mut area)?;
             ClientToScreen(self.game, &mut origin).ok()?;
         }
-        let [x, y, right, bottom] = maapetit_telemetry::uid_mask_bounds(
+        let [x, y, right, bottom] = maapetit_telemetry::uid_cover_bounds(
             area.right.max(0) as u32,
             area.bottom.max(0) as u32,
         )
@@ -633,8 +619,8 @@ impl Window {
         {
             self.sampled = Some((now, bounds));
             let (columns, rows) = mosaic_grid(bounds.2, bounds.3);
-            if let Some((top, left)) = sample_edges(bounds, columns, rows) {
-                tiles = Some((columns, rows, mosaic_tiles(&top, &left, columns, rows)));
+            if let Some(left) = sample_edges(bounds, rows) {
+                tiles = Some((columns, rows, mosaic_tiles(&left, columns, rows)));
             }
         }
         PAINT.with_borrow_mut(|paint| {

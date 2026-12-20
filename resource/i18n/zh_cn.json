@@ -165,7 +165,7 @@
   "option.TaskUidMask.label": "遮挡 UID",
   "option.TaskUidMask.description": "默认开启。游戏开着时，用可穿透点击的遮挡条盖住右下角 UID（样式见下方「遮挡样式」），不用先运行任务或常驻辅助。游戏内截图和窗口采集可能仍显示 UID。",
   "option.TaskUidMaskStyle.label": "遮挡样式",
-  "option.TaskUidMaskStyle.description": "纯色用一种颜色盖住 UID；马赛克只取遮挡条上方和左边紧挨着的颜色拼成色块，再蒙一层白，遮挡条里不画 UID 的任何像素。",
+  "option.TaskUidMaskStyle.description": "纯色用一种颜色盖住 UID；马赛克只取遮挡条左边紧挨着的颜色拼成色块，再蒙一层白，遮挡条里不画 UID 的任何像素。",
   "option.TaskUidMaskStyle.case.black": "纯色：黑",
   "option.TaskUidMaskStyle.case.white": "纯色：白",
   "option.TaskUidMaskStyle.case.custom": "纯色：自定义颜色",

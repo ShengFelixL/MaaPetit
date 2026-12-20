@@ -154,7 +154,7 @@
   "option.TaskUidMask.label": "UID を隠す",
   "option.TaskUidMask.description": "初期設定はオンです。ゲームを開いている間、右下の UID をクリック透過の帯で隠します（スタイルは下の「隠し方」で選べます）。タスクや常駐アシストを動かす必要はありません。ゲーム内のスクリーンショットやウィンドウキャプチャには UID が映る場合があります。",
   "option.TaskUidMaskStyle.label": "隠し方",
-  "option.TaskUidMaskStyle.description": "単色は 1 色で UID を覆います。モザイクは帯のすぐ外側の色だけでブロックを作り、白を薄く重ねます。帯の中に UID の画素は描きません。",
+  "option.TaskUidMaskStyle.description": "単色は 1 色で UID を覆います。モザイクは帯のすぐ左側の色だけでブロックを作り、白を薄く重ねます。帯の中に UID の画素は描きません。",
   "option.TaskUidMaskStyle.case.black": "単色：黒",
   "option.TaskUidMaskStyle.case.white": "単色：白",
   "option.TaskUidMaskStyle.case.custom": "単色：カスタム色",

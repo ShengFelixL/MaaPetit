@@ -1,6 +1,6 @@
 //! How the desktop UID cover looks: a solid colour (black, white or one of the user's), or a
-//! mosaic. The mosaic is made only from the colours just outside the cover, so it holds nothing
-//! of the UID under it and nothing in a screenshot can bring the digits back.
+//! mosaic. The mosaic is made only from the colours just left of the cover, so no pixel of the
+//! UID under it goes in.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 pub(crate) type Rgb = [u8; 3];
@@ -78,26 +78,18 @@ pub(crate) fn mosaic_grid(width: i32, height: i32) -> (usize, usize) {
     (columns.max(1) as usize, TILE_ROWS as usize)
 }
 
-/// Tile colours, row by row, from the colours sampled just above the cover (one per column)
-/// and just left of it (one per row). A tile near the top edge takes the colour above it, one
-/// near the left edge the colour beside it, and the rest blend the two by distance; each tile
-/// is nudged a little so the blocks show, and the whole is frosted with a little white.
-pub(crate) fn mosaic_tiles(top: &[Rgb], left: &[Rgb], columns: usize, rows: usize) -> Vec<Rgb> {
+/// Tile colours, row by row, from the colours sampled just left of the cover (one per row:
+/// above it sit the game's key hints, which would streak it white). Each tile takes its row's
+/// colour, nudged a little so the blocks show, and the whole is frosted with a little white.
+pub(crate) fn mosaic_tiles(left: &[Rgb], columns: usize, rows: usize) -> Vec<Rgb> {
     let mut tiles = Vec::with_capacity(columns * rows);
     for row in 0..rows {
+        let beside = left.get(row).or(left.last()).copied().unwrap_or(BLACK);
         for column in 0..columns {
-            let above = top.get(column).or(top.last()).copied().unwrap_or(BLACK);
-            let beside = left.get(row).or(left.last()).copied().unwrap_or(above);
-            // Distances to the two edges, in half tiles from the tile centre.
-            let to_left = 2 * column as u32 + 1;
-            let to_top = 2 * row as u32 + 1;
             let nudge = [-8i32, 5, -3, 9, -6, 2, 7, -4][(column * 3 + row * 5) % 8];
             let mut tile = BLACK;
             for channel in 0..3 {
-                let blend = (u32::from(above[channel]) * to_left
-                    + u32::from(beside[channel]) * to_top)
-                    / (to_left + to_top);
-                let frosted = (blend * (100 - FROST) + 255 * FROST) / 100;
+                let frosted = (u32::from(beside[channel]) * (100 - FROST) + 255 * FROST) / 100;
                 tile[channel] = (frosted as i32 + nudge).clamp(0, 255) as u8;
             }
             tiles.push(tile);
@@ -165,28 +157,30 @@ mod tests {
     }
 
     #[test]
-    fn the_mosaic_comes_only_from_the_edge_colours() {
+    fn the_mosaic_comes_only_from_the_left_edge_colours() {
         assert_eq!(mosaic_grid(210, 30), (21, 3));
         assert_eq!(mosaic_grid(8, 6), (2, 3)); // tiles never shrink below 4 pixels
         let (columns, rows) = (4, 3);
-        let top = vec![[200, 0, 0]; columns];
-        let left = vec![[0, 0, 200]; rows];
-        let tiles = mosaic_tiles(&top, &left, columns, rows);
+        let left = [[200, 0, 0], [0, 200, 0], [0, 0, 200]];
+        let tiles = mosaic_tiles(&left, columns, rows);
         assert_eq!(tiles.len(), columns * rows);
-        // Far right on the top row: mostly the colour above; low on the left: mostly beside.
-        let top_right = tiles[columns - 1];
-        let bottom_left = tiles[(rows - 1) * columns];
-        assert!(top_right[0] > 150 && top_right[2] < 100, "{top_right:?}");
-        assert!(
-            bottom_left[2] > 150 && bottom_left[0] < 100,
-            "{bottom_left:?}"
-        );
-        // The same edges give the same tiles: nothing else goes in.
-        assert_eq!(mosaic_tiles(&top, &left, columns, rows), tiles);
+        // Each row takes its own edge colour, frosted and nudged.
+        for (row, colour) in left.iter().enumerate() {
+            let channel = colour.iter().position(|&value| value == 200).unwrap();
+            for tile in &tiles[row * columns..(row + 1) * columns] {
+                assert!(
+                    tile[channel] > 150 && tile.iter().filter(|&&v| v < 100).count() == 2,
+                    "{tile:?}"
+                );
+            }
+        }
+        // The same edge gives the same tiles: nothing else goes in.
+        assert_eq!(mosaic_tiles(&left, columns, rows), tiles);
         // Missing samples fall back to the last one, never to a panic.
         assert_eq!(
-            mosaic_tiles(&top[..1], &[], columns, rows).len(),
+            mosaic_tiles(&left[..1], columns, rows).len(),
             columns * rows
         );
+        assert_eq!(mosaic_tiles(&[], columns, rows).len(), columns * rows);
     }
 }
