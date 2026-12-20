@@ -921,7 +921,10 @@ class Account:
         """The record has the dish as learned (a scan saw it cookable, or a cook taught it).
         待掌握 (proficiency 0) is unlocked in the list but never cooked, so it still needs exploring."""
         entry = self._recipe(name)
-        return entry is not None and entry.get("proficiency") != 0
+        if entry is None:
+            return False
+        tier = entry.get("proficiency")
+        return not (isinstance(tier, int) and not isinstance(tier, bool) and tier == 0)
 
     def proficiency(self, name: str) -> int | None:
         """The dish's proficiency in the record (0 待掌握 to 4 完美); None when it is not recorded
