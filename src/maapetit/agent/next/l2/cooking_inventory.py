@@ -33,7 +33,7 @@ from maapetit.agent.img_types import Frame
 
 from maapetit.agent.next.l1 import BasicOps, Command, Observation
 from maapetit.agent.next.l1.ops import text_key
-from maapetit.agent.recipe_inventory import category_index, stack_count
+from maapetit.agent.recipe_inventory import INVENTORY_TABS, category_index, stack_count
 from maapetit.agent.recipe_vision import SWATCHES, IngredientAtlas, minus_centers, quantity_has_digit, stack_stars
 from maapetit.agent.task_control import TaskStopped
 
@@ -265,11 +265,9 @@ def grid_row(y: float, reference: float) -> int | None:
 def strip_icons(panel: Frame, layout: ListLayout = FREE_LIST) -> list[int]:
     """Centres of the category icons drawn on the strip, top to bottom.
 
-    Every icon (the dark ones and the coloured selected one) stands out from the cream list
-    background; a run of such rows at least 12 px tall is one icon. Used when the strip shows no
-    arrows: then it does not scroll, shows every category from 全部 down, and may sit higher than
-    a strip that scrolls (探索菜肴 of 2026-12-20 16:21: seven categories at 222, 286, ... 610 with
-    no arrows, where a scrolling strip puts the first one at 250)."""
+    Every icon stands out from the cream list background; a run of such rows at least 12 px tall
+    is one icon. The 探索菜肴 page of 2026-12-20 16:21 showed seven of the eight categories
+    (水果类 to 其他, 全部 scrolled out above) at 222, 286, ... 610 and no arrows."""
     strip_top, strip_bottom, _ = layout.strip
     top = max(0, strip_top - 40)
     band = panel[top:strip_bottom, 45:85].astype(np.int16)
@@ -297,16 +295,10 @@ def strip_position(panel: Frame, current: int | None, target: int,
         return cv2.countNonZero(_mask(hsv, (15, 32, 215), (42, 255, 255))) >= 90
 
     up, down = arrow(strip_top), arrow(strip_bottom)
-    if not up and not down:
-        # A strip without arrows shows every category, so the icons themselves say where each
-        # one is; trust them only when they are evenly spaced like the strip draws them.
-        icons = strip_icons(panel, layout)
-        steps = [b - a for a, b in zip(icons, icons[1:])]
-        if target < len(icons) and all(abs(step - STRIP_STEP) <= 8 for step in steps):
-            return icons[target], False
     first = strip_first
     if up and not down:
         first = strip_bottom - 29 - 7 * STRIP_STEP
+    selected = False
     if current is not None:
         mask = _mask(panel[strip_top:strip_bottom, 33:95], (0, 30, 55), (75, 94, 123))
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -314,7 +306,20 @@ def strip_position(panel: Frame, current: int | None, target: int,
             x, y, w, h = cv2.boundingRect(contour)
             if 44 <= w <= 55 and 44 <= h <= 55 and abs(x + w // 2 - 31) <= 4:
                 first = strip_top + y + h // 2 - current * STRIP_STEP
+                selected = True
                 break
+    if not selected and not up and not down and current in (0, len(INVENTORY_TABS) - 1):
+        # The strip scrolls without arrows and the selected category is out of view. With one
+        # category hidden that can only mean the strip sits at its other end: 全部 selected and
+        # out of view shows 水果类 at the top, 其他 out of view shows 全部 there.
+        icons = strip_icons(panel, layout)
+        steps = [b - a for a, b in zip(icons, icons[1:])]
+        if len(icons) == len(INVENTORY_TABS) - 1 and all(abs(step - STRIP_STEP) <= 8 for step in steps):
+            shown = target - (1 if current == 0 else 0)
+            if 0 <= shown < len(icons):
+                return icons[shown], False
+            # The hidden one: scroll the strip toward it (the caller drags it like an arrow).
+            return (strip_top, True) if shown < 0 else (strip_bottom, True)
     y = first + target * STRIP_STEP
     if y < strip_top + 20:
         return (strip_top, True) if up else None

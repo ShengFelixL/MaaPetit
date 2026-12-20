@@ -718,20 +718,27 @@ class ExploreListLayoutTest(unittest.TestCase):
         self.assertEqual(strip_position(panel, 5, 6, EXPLORE_LIST), (636, True))
 
 
-    def test_a_strip_without_arrows_is_clicked_where_its_icons_are(self):
-        """Run of 2026-12-20 16:21: the 探索菜肴 page of 番笋红宋汤 shows all seven categories with
-        no arrows, 全部 at 222 and the rest every 65 px; clicking where a scrolling strip puts
-        them (250 and down) missed 蔬菜类."""
+    def test_a_strip_scrolled_past_the_selected_category_is_read_from_its_icons(self):
+        """Run of 2026-12-20 16:21: the 探索菜肴 page of 番笋红宋汤 opened on 全部 with the strip
+        scrolled one category down, so 水果类 to 其他 sat at 222, 286, ... 610, no arrows and no
+        selected box in view; clicking where a strip at its top puts them (250 and down) missed
+        蔬菜类 and 水果类."""
         from maapetit.agent.next.l2.cooking_inventory import EXPLORE_LIST, strip_icons, strip_position
 
         panel = np.full((720, 1280, 3), (212, 234, 236), np.uint8)
         centres = [222, 286, 349, 415, 480, 545, 610]
-        cv2.ellipse(panel, (63, 222), (17, 14), 0, 0, 360, (60, 200, 245), -1)  # the selected 全部, yellow
-        for y in centres[1:]:
+        for y in centres:
             cv2.circle(panel, (63, y), 16, (39, 65, 89), -1)  # the dark icons
         self.assertEqual(strip_icons(panel, EXPLORE_LIST), centres)
-        self.assertEqual(strip_position(panel, None, 4, EXPLORE_LIST), (480, False))
-        self.assertEqual(strip_position(panel, 0, 5, EXPLORE_LIST), (545, False))
+        # 全部 (0) is selected and out of view: the icons are 水果类 (1) to 其他 (7).
+        self.assertEqual(strip_position(panel, 0, 6, EXPLORE_LIST), (545, False))  # 蔬菜类
+        self.assertEqual(strip_position(panel, 0, 1, EXPLORE_LIST), (222, False))  # 水果类
+        self.assertEqual(strip_position(panel, 0, 7, EXPLORE_LIST), (610, False))  # 其他
+        # 其他 (7) selected and out of view: the strip is at its top, 全部 first.
+        self.assertEqual(strip_position(panel, 7, 6, EXPLORE_LIST), (610, False))
+        self.assertEqual(strip_position(panel, 7, 0, EXPLORE_LIST), (222, False))
+        # Back to 全部 from 水果类 at the top: scroll the strip (drag) instead of guessing.
+        self.assertEqual(strip_position(panel, 0, 0, EXPLORE_LIST), (203, True))
 
 
 class AlignmentTest(unittest.TestCase):
