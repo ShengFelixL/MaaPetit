@@ -1,11 +1,11 @@
 /**
  * 友邻礼物 #标签 → 物品清单。
  *
- * 游戏里的礼物标签只带件数和几件预览（neighbors.json 的 itemCount / preview），没有完整清单。
+ * 友邻资料（neighbors.json，第三方整理）里的礼物标签只带件数和几件预览（itemCount / preview），没有完整清单。
  * - 鱼、赶海生物、花、料理类标签：直接用本地图鉴数据归类。
  * - 家具/服饰的颜色、材质、风格、细分，以及甲虫：来自 BWIKI 玩家整理的筛选表
  *   （neighborGiftTags.json 的 source 字段记录出处），不是官方数据，可能不全。
- * BWIKI 清单再并上游戏给出的预览物品（同一标签在所有友邻处的 preview），预览一定属于该标签。
+ * BWIKI 清单再并上友邻资料里的预览物品（同一标签在所有友邻处的 preview）。
  * 两边都查不到的标签返回 null，卡片保持纯展示。
  */
 import wiki from '@/data/handbook/neighborGiftTags.json';

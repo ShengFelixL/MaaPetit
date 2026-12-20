@@ -6,7 +6,7 @@ const tagGifts = neighbors.flatMap((neighbor) =>
   Object.values(neighbor.gifts).flatMap((gifts) => gifts.filter((gift) => gift.kind === 'tag')));
 
 describe('neighbor gift tag lists', () => {
-  it('lists every in-game preview item of a tag that has a list', () => {
+  it('lists every preview item of a tag that has a list', () => {
     for (const gift of tagGifts) {
       const list = giftTagItems(gift.name);
       if (!list) continue;
