@@ -744,7 +744,8 @@ def guard_slots(stove: StoveMacros, entry: PlanEntry, recipes: Recipes, keep: Ma
     - showing an ingredient with a reserve, the slot is taken over: it becomes a chosen slot
       for that ingredient, refilled through its list within the reserve;
     - showing another one, the dish is held to what that ingredient's inventory record allows
-      (one a dish for each slot showing it), so the game never has to make it up with one kept
+      (one a dish for each slot showing it and each slot chosen for it), so the game never has
+      to make it up with one kept
       back; without a count in the record the slot is taken over to read the list instead;
     - showing nothing that reads, the dish is not cooked.
     """
@@ -779,11 +780,14 @@ def guard_slots(stove: StoveMacros, entry: PlanEntry, recipes: Recipes, keep: Ma
                       "免得游戏拿设了保留数量的食材补。")
             extra.extend(recipes._choice(index, name, tuple(dict.fromkeys(names[index])), keep) for index in slots)
             continue
-        allowed = stock // len(slots)
+        # A chosen slot of the same ingredient takes one a dish from the same stock.
+        uses = len(slots) + sum(1 for choice in entry.choices if choice.name == name)
+        allowed = stock // uses
+        each = f"（每份用 {uses} 个，算上清单里指定了它的格子）" if uses > len(slots) else ""
         if allowed <= 0:
-            return entry.choices, entry.portions, (f"{where}游戏放的「{name}」按库存记录只剩 {stock} 个，再做可能让游戏"
+            return entry.choices, entry.portions, (f"{where}游戏放的「{name}」按库存记录只剩 {stock} 个{each}，再做可能让游戏"
                                                    "拿设了保留数量的食材补，没有做")
-        stove.log(f"「{entry.recipe}」{where}游戏放的「{name}」按库存记录还有 {stock} 个，这道菜最多做 {allowed} 份，"
+        stove.log(f"「{entry.recipe}」{where}游戏放的「{name}」按库存记录还有 {stock} 个{each}，这道菜最多做 {allowed} 份，"
                   "免得游戏拿设了保留数量的食材补。")
         cap = allowed if cap is None else min(cap, allowed)
     portions = entry.portions
@@ -862,10 +866,15 @@ class Account:
         self._failed = False
 
     def key(self) -> str:
+        """The account read off the screen; until one is read, the client's default, asked again
+        each time (a first picture without the UID must not pin every later round to it)."""
         if self._key is None:
             from maapetit.agent.cuisine_record import default_account_key
 
-            self._key = self._source.account_key() or default_account_key()
+            read = self._source.account_key()
+            if read is None:
+                return default_account_key()
+            self._key = read
         return self._key
 
     def proficiency(self, name: str) -> int | None:

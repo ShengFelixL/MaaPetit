@@ -35,9 +35,12 @@ from maapetit.agent.recipe_vision import SWATCHES, minus_centers, stack_stars
 from .cooking_inventory import (
     LIST_AREA,
     MIN_THUMB_DRAG,
+    RING_RADIUS,
     TRACK_BOTTOM,
     TRACK_TOP,
     TRACK_X,
+    VIEW_BOTTOM,
+    VIEW_TOP,
     CookingInventoryVision,
     DetectionFailed,
     StaleBudget,
@@ -358,12 +361,17 @@ class IngredientPicker:
         a greyed 菠萝 read as 苹果 (realtest 2026-12-20).
 
         The stack the game shows as picked wears a bright ring the ring search misses; it is
-        taken from its badge instead (realtest 2026-12-20: 苹果 in a slot that takes it alone)."""
+        taken from its badge instead (realtest 2026-12-20: 苹果 in a slot that takes it alone).
+        A badge over a stack the list edge cuts adds nothing: its count is cut too."""
         panel = observation.panel()
-        rings = [ring for ring in cell_centers(panel) if not ring[2]]
+        every = cell_centers(panel)
+        rings = [ring for ring in every if not ring[2]]
         for center in self._badged(panel):
-            if not any(abs(center[0] - x) <= 14 and abs(center[1] - y) <= 14 for _, (x, y), _ in rings):
-                rings.append((_ring_rank(panel, center), center, None))
+            if any(abs(center[0] - x) <= 14 and abs(center[1] - y) <= 14 for _, (x, y), _ in every):
+                continue  # its ring was found, whole or cut
+            if center[1] - RING_RADIUS < VIEW_TOP or center[1] + RING_RADIUS > VIEW_BOTTOM:
+                continue  # the list edge cuts it
+            rings.append((_ring_rank(panel, center), center, None))
         found = []
         for rank, center, _ in rings:
             name = identify(panel, self._atlas, center, rank)

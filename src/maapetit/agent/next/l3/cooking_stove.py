@@ -229,7 +229,8 @@ class StoveMacros:
     @property
     def slots(self) -> SlotMacros | None:
         """The slot macros for chosen ingredients. Given as a function, they are built the first
-        time a round has chosen ingredients, so cooking the selected dish never builds them."""
+        time a round has chosen ingredients or a round's use is noted (``track_use``), so
+        cooking the selected dish without noting what it uses never builds them."""
         if self._slots is not None and not isinstance(self._slots, SlotMacros):
             self._slots = self._slots()
         return self._slots
@@ -896,10 +897,13 @@ class StoveMacros:
         record puts at 掌握 that shows no control stops the run (``batch_bar_missing``).
 
         With ``track_use`` each round notes in ``run.used`` what each slot gave (``Used``), read
-        off the picture the round was started from; ``slot_names`` are the names each slot accepts
-        (every ingredient picture when not given)."""
+        off the picture the round was started from; ``slot_names`` are the names each slot accepts.
+        Without them (the selected dish, whose recipe is not known) the first round matches each
+        slot against every ingredient picture, and later rounds only against what it found there:
+        the full match runs once, not every round."""
         stove = self._stove
         run = CookRun()
+        use_names: list[Sequence[str]] | None = list(slot_names) if slot_names is not None else None
         if not stove.ready:
             stove.log("缺少自动做菜识别模板（resource/image/cooking/cook_*.png），任务无法启动。")
             run.stop_reason = "missing_templates"
@@ -965,20 +969,24 @@ class StoveMacros:
             if ready.batch is not None:
                 run.portions += done
             if track_use:
-                self._note_use(run, ready, plans, slot_names, untracked)
+                found = self._note_use(run, ready, plans, use_names, untracked)
+                if use_names is None and found:
+                    # A slot read as nothing keeps the full match: it may read next time.
+                    use_names = [(name,) if name else () for name in found]
             if progress is not None:
                 progress(run)
         return run
 
     def _note_use(self, run: CookRun, ready: _Ready, plans: Sequence[SlotPlan],
-                  names: Sequence[Sequence[str]] | None, untracked: set[int]) -> None:
+                  names: Sequence[Sequence[str]] | None, untracked: set[int]) -> list[str | None]:
         """Note what the round just cooked took: one unit a dish from each slot, of the ingredient
         the slot showed on the picture the round was started from. The dishes are the batch read
         before the click, or read off that picture now when the batch was not limited. A slot or
-        a batch that does not read is left out, and said once."""
+        a batch that does not read is left out, and said once. Returns what each slot showed
+        (None where it did not read; empty when nothing was read)."""
         slots = self.slots
         if slots is None:
-            return
+            return []
         dishes = ready.batch
         if dishes is None:
             batch = self._stove.batch(ready.observation, ready.button)
@@ -987,9 +995,10 @@ class StoveMacros:
             if -1 not in untracked:
                 untracked.add(-1)
                 self._stove.log("这一轮的份数没读出来，用掉的食材没有记进库存记录。")
-            return
+            return []
         chosen = {plan.choice.index: plan for plan in plans}
-        for seen in slots.shown(ready.observation, names):
+        shown = slots.shown(ready.observation, names)
+        for seen in shown:
             name = seen.name
             if name is None:
                 if seen.index not in untracked:
@@ -999,6 +1008,7 @@ class StoveMacros:
             plan = chosen.get(seen.index)
             stars = plan.stack[0] if plan is not None and plan.stack is not None and plan.choice.name == name else None
             run.used.append(Used(name, seen.rank, stars, dishes))
+        return [seen.name for seen in shown]
 
     def _prepare_choices(self, run: CookRun, plans: Sequence[SlotPlan], tier: str, max_portions: int, cooked: int,
                          stock_limit: int | None, daily_full_stops: bool, max_stars: int = 3,

@@ -1116,6 +1116,10 @@ class FakeKitchen:
         self.logs.append(text)
 
     # picker side
+    def names(self):
+        """Every ingredient picture's name (``IngredientPicker.names``)."""
+        return tuple(dict.fromkeys(name for name, *_ in self.stacks.values()))
+
     def slot_icon(self, observation, center, candidates):
         from maapetit.agent.next.l2.cooking_picker import SlotIcon
         if center in self.stacks:
@@ -2179,6 +2183,19 @@ class PickerDetectorsTest(unittest.TestCase):
         self.assertEqual([(cell.name, cell.center) for cell in cells], [(None, (340, 171)), ("苹果", (135, 172))])
         whole.assert_not_called()  # (340, 171) is flat grey: greyed out, never matched against 苹果 alone
 
+    def test_a_badge_over_a_stack_the_list_edge_cuts_adds_nothing(self):
+        # Review of #955 (6ea900eb): the badge sits at the top right, so a stack whose bottom (and
+        # count) the list edge cuts still shows one.
+        base = "maapetit.agent.next.l2.cooking_picker."
+        observation = Observation(np.full((720, 1280, 3), 200, np.uint8))
+        picker = self.picker()
+        badge = lambda x, y: (x + 13 - 79 - 20, y - 24 - 136)  # noqa: E731 - the badge over a stack at (x, y)
+        with patch(base + "cell_centers", return_value=[(0, (135, 590), "bottom")]), \
+                patch(base + "minus_centers", return_value=[badge(135, 590), badge(204, 595)]), \
+                patch(base + "identify", return_value="苹果"), patch(base + "stack_stars", return_value=0):
+            cells = picker.cells(observation, {"苹果"}, ())
+        self.assertEqual(cells, [])  # its cut ring was found; the other one crosses the edge
+
     def test_slot_icon_names_the_ingredient(self):
         picker = self.picker()
         names = list(picker._icons)[:30]
@@ -2895,6 +2912,56 @@ class StockRecordTest(unittest.TestCase):
                          [("蓝带荷包鱼", 5), ("黄脚立", 5), ("蓝带荷包鱼", 3), ("黄脚立", 3)])
         run = KitchenMacros(ChooseIngredientTest().kitchen()).cook(max_portions=8, wait_for_menu=False)
         self.assertEqual(run.used, [])  # not asked for
+
+
+class ReviewSupplementTest(unittest.TestCase):
+    """The three edges of the supplementary review of #955 (6ea900eb), and its two small ones."""
+
+    def test_a_chosen_slot_of_the_same_ingredient_counts_against_its_record(self):
+        test = StockRecordTest()
+        test.RECIPES = Recipes({"派对": "simple"}, {"派对": [["苹果", "梨"], ["苹果", "梨"]]})
+        chosen = (SlotChoice(0, "梨", ("苹果", "梨"), (("苹果", 0), ("梨", 0))),)
+        (choices, portions, refused), logs, _ = test.guard(["梨", "梨"], stock={"梨": 10}, choices=chosen)
+        self.assertEqual((choices, portions, refused), (chosen, 5, None))  # 2 梨 a dish, not 1
+        self.assertIn("每份用 2 个", logs[0])
+        (_, _, refused), _, _ = test.guard(["梨", "梨"], stock={"梨": 1}, choices=chosen)
+        self.assertIn("只剩 1 个", refused)
+
+    def test_the_selected_dish_matches_every_picture_once_then_what_it_found(self):
+        from maapetit.agent.next.l3.cooking_slots import SlotMacros as Slots
+
+        seen = []
+        original = Slots.shown
+
+        def spy(self, observation, names=None):
+            seen.append(None if names is None else [tuple(accepts) for accepts in names])
+            return original(self, observation, names)
+
+        with patch.object(Slots, "shown", spy):
+            run = KitchenMacros(ChooseIngredientTest().kitchen()).cook(max_portions=8, wait_for_menu=False,
+                                                                       track_use=True)
+        self.assertEqual([(use.name, use.units) for use in run.used],
+                         [("蓝带荷包鱼", 5), ("黄脚立", 5), ("蓝带荷包鱼", 3), ("黄脚立", 3)])
+        self.assertEqual(seen, [None, [("蓝带荷包鱼",), ("黄脚立",)]])
+
+    def test_nothing_to_take_off_leaves_the_record_unwritten(self):
+        import tempfile
+        from maapetit.agent.cuisine_record import consume_inventory, read_record, record_path, replace_inventory
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, key = Path(folder), "CN:123456789"
+            replace_inventory(key, {"30161": [12]}, root=root)
+            before = (read_record(key, root)["updated_at"], record_path(key, root).stat().st_mtime_ns)
+            self.assertEqual(consume_inventory(key, {"99999": {0: 1}}, root=root), ["99999"])
+            self.assertEqual((read_record(key, root)["updated_at"], record_path(key, root).stat().st_mtime_ns), before)
+
+    def test_the_account_is_pinned_only_once_its_uid_is_read(self):
+        from maapetit.agent.next.l4.cooking_auto_cook import Account
+
+        reads = iter([None, "CN:123456789"])
+        account = Account(SimpleNamespace(account_key=lambda: next(reads)))  # type: ignore[arg-type]
+        with patch("maapetit.agent.cuisine_record.default_account_key", return_value="default"):
+            self.assertEqual([account.key(), account.key(), account.key()], ["default", "CN:123456789", "CN:123456789"])
 
 
 class ReviewRound3Test(unittest.TestCase):

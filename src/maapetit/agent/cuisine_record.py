@@ -329,6 +329,8 @@ def consume_inventory(key: str, used: Mapping[str, Mapping[int, int]], *, root: 
                     counts[index] -= take
                     units -= take
             table[material_id] = counts
+        if len(missing) == len(used):
+            return missing  # nothing to take off: the record stays as it was, unwritten
         record["updated_at"] = _now()
         path = record_path(key, root)
         path.parent.mkdir(parents=True, exist_ok=True)
