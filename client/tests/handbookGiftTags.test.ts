@@ -25,11 +25,13 @@ describe('neighbor gift tag lists', () => {
     expect(giftTagItems('竹制')).toMatchObject({ source: 'wiki' });
     expect(giftTagItems('竹制')?.items).toHaveLength(10);
     expect(giftTagItems('甲虫')).toMatchObject({ source: 'wiki' });
+    expect(giftTagItems('眼镜')?.items).toContain('灰色暖绒眼罩');
+    expect(giftTagItems('头戴物')?.items).toContain('露草斗笠');
     expect(giftTagWikiSource.license).toBe('CC BY-SA 4.0');
   });
 
   it('keeps tags without a trustworthy list unclickable', () => {
-    for (const tag of ['玩偶', '浴缸', '冰箱', '肥料袋', '含水果', '头戴物', '眼镜']) {
+    for (const tag of ['玩偶', '浴缸', '冰箱', '肥料袋', '含水果']) {
       expect(giftTagItems(tag), tag).toBeNull();
     }
   });
