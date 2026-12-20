@@ -125,6 +125,23 @@ class _Ledger:
     fills: list[tuple[SlotPlan, dict[int | None, int], int]] = field(default_factory=list)
 
 
+RARITY_RANK = {"normal": 0, "blue": 1, "purple": 2, "gold": 3}  # a slot's background, as a list rank
+
+
+@dataclass(frozen=True)
+class SlotShown:
+    """What slot ``index`` (top to bottom) shows on the cooking screen: its ingredient as matched
+    (``icon``; a name only when ``sure``) and the rank of its background (None when unknown)."""
+
+    index: int
+    icon: SlotIcon
+    rank: int | None
+
+    @property
+    def name(self) -> str | None:
+        return self.icon.name if self.icon.sure else None
+
+
 class SlotMacros:
     """L3 for the ingredient slots of the cooking screen. Holds only L2 visions: what it may use
     of the stove (``StoveView``) and the slot picker."""
@@ -278,6 +295,23 @@ class SlotMacros:
         """The cooking screen (``observation``, else a fresh picture) surely shows the chosen
         ingredient in the plan's slot."""
         return self.seen(plan, observation if observation is not None else self._stove.observe()).verdict is True
+
+    def shown(self, observation: Observation, names: Sequence[Sequence[str]] | None = None) -> list[SlotShown]:
+        """Each slot's ingredient on ``observation``, read off the cooking screen (nothing is
+        clicked): matched against ``names[i]``, the names slot ``i`` accepts, or against every
+        ingredient picture when they are not known. The game shows one ingredient in a slot even
+        when it made up a short stock with another, so this is what the slot shows, not all it holds."""
+        every: tuple[str, ...] | None = None
+        found = []
+        slots = sorted(self._stove.slots(observation, "gold").slots, key=lambda slot: slot.center[1])
+        for index, slot in enumerate(slots):
+            accepts = names[index] if names is not None and index < len(names) else ()
+            if not accepts:
+                every = every if every is not None else self._picker.names()
+                accepts = every
+            icon = self._picker.slot_icon(observation, slot.center, accepts)
+            found.append(SlotShown(index, icon, RARITY_RANK.get(slot.rarity)))
+        return found
 
     def _slot_centers(self, observation: Observation) -> list[tuple[int, int]]:
         return sorted((slot.center for slot in self._stove.slots(observation, "gold").slots), key=lambda c: c[1])

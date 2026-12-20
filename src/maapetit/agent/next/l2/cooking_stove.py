@@ -160,6 +160,10 @@ class CookingStoveVision:
         """Floating progress next to the game window (``BasicOps.overlay``)."""
         return self._ops.overlay()
 
+    def account_key(self, observation: Observation) -> str | None:
+        """The account the UID on ``observation`` names (``BasicOps.account_key``)."""
+        return self._ops.account_key(observation)
+
     # ── detections ──────────────────────────────────────────────────────
     def _use(self, observation: Observation) -> None:
         self._scales = observation.scales

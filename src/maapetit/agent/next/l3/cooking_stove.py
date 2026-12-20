@@ -47,7 +47,7 @@ from maapetit.agent.task_control import TaskStopped
 
 from .checkpoint import Requirement, Verdict, checkpoint
 from .cooking_budget import portions_from_stock, portions_left, round_cap
-from .cooking_slots import SlotChoice, SlotMacros, SlotPlan, SlotSeen
+from .cooking_slots import SlotChoice, SlotMacros, SlotPlan, SlotSeen, SlotShown
 
 SLOT_MAX_RETRIES = 2
 SLOT_ROW_TOLERANCE = 12  # adjacent ingredient rows are ~93 px apart at 720p
@@ -140,6 +140,18 @@ class CookRun:
     escape_fallbacks: int = 0
     portions: int = 0  # dishes made, read off the batch bar (only when the batch is limited)
     notes: list[str] = field(default_factory=list)
+    used: list[Used] = field(default_factory=list)  # what the rounds took from the stock (``track_use``)
+
+
+@dataclass(frozen=True)
+class Used:
+    """What one slot gave in one round: ``units`` of ``name`` (one a dish), its background
+    ``rank`` and its star level when the slot was filled from one known stack (None otherwise)."""
+
+    name: str
+    rank: int | None
+    stars: int | None
+    units: int
 
 
 @dataclass
@@ -237,6 +249,15 @@ class StoveMacros:
     def overlay(self):
         """Floating progress next to the game window."""
         return self._stove.overlay()
+
+    def account_key(self) -> str | None:
+        return self._stove.account_key(self._stove.observe())
+
+    def shown_slots(self, names: Sequence[Sequence[str]] | None = None) -> list[SlotShown]:
+        """Each slot's ingredient on the cooking screen now (``SlotMacros.shown``); empty without
+        the ingredient pictures."""
+        slots = self.slots
+        return [] if slots is None else slots.shown(self._stove.observe(), names)
 
     def _check_stop(self) -> None:
         """A stop ends every macro with ``TaskStopped``: it produces no result and says nothing
@@ -844,7 +865,8 @@ class StoveMacros:
              auto_max: bool = True,
              stop_when_daily_full: bool = False, screenshots: Path | None = None, mask_uid: bool = True,
              progress: Callable[[CookRun], None] | None = None, wait_for_menu: bool = True,
-             choices: Sequence[SlotChoice] = (), bar_expected: bool | None = None) -> CookRun:
+             choices: Sequence[SlotChoice] = (), bar_expected: bool | None = None,
+             slot_names: Sequence[Sequence[str]] | None = None, track_use: bool = False) -> CookRun:
         """Cook the selected dish. ``max_portions`` counts dishes: each round is set to at most 5
         and the last to what is left. ``max_rounds`` counts clicks of 开始烹饪. 0 means no limit.
         ``max_stars`` (1 to 3) bounds the stacks of chosen ingredients and the stock counted for
@@ -855,7 +877,11 @@ class StoveMacros:
         each round looks again, and once the controls appear the rounds go back to up to 5.
         ``bar_expected`` is what the account record says of the dish: True at 掌握 or above, False
         below it or unlocked just now, None when not known. The screen decides; only a dish the
-        record puts at 掌握 that shows no control stops the run (``batch_bar_missing``)."""
+        record puts at 掌握 that shows no control stops the run (``batch_bar_missing``).
+
+        With ``track_use`` each round notes in ``run.used`` what each slot gave (``Used``), read
+        off the picture the round was started from; ``slot_names`` are the names each slot accepts
+        (every ingredient picture when not given)."""
         stove = self._stove
         run = CookRun()
         if not stove.ready:
@@ -871,6 +897,7 @@ class StoveMacros:
         stock_limit: int | None = None  # portions the chosen ingredients allow, without a portion target
         stale = 0  # checks in a row whose picture went stale before the click
         bare: bool | None = None  # whether the last round with a limited batch had no batch control
+        untracked: set[int] = set()  # slots (-1: the batch) whose use was not noted, said once
         if wait_for_menu and not self._wait_for_menu(run, tier, screenshots, mask_uid):
             return run
         while True:
@@ -921,9 +948,41 @@ class StoveMacros:
                 plan.left -= done
             if ready.batch is not None:
                 run.portions += done
+            if track_use:
+                self._note_use(run, ready, plans, slot_names, untracked)
             if progress is not None:
                 progress(run)
         return run
+
+    def _note_use(self, run: CookRun, ready: _Ready, plans: Sequence[SlotPlan],
+                  names: Sequence[Sequence[str]] | None, untracked: set[int]) -> None:
+        """Note what the round just cooked took: one unit a dish from each slot, of the ingredient
+        the slot showed on the picture the round was started from. The dishes are the batch read
+        before the click, or read off that picture now when the batch was not limited. A slot or
+        a batch that does not read is left out, and said once."""
+        slots = self.slots
+        if slots is None:
+            return
+        dishes = ready.batch
+        if dishes is None:
+            batch = self._stove.batch(ready.observation, ready.button)
+            dishes = batch.count if batch.state in ("read", "none") else None
+        if not dishes:
+            if -1 not in untracked:
+                untracked.add(-1)
+                self._stove.log("这一轮的份数没读出来，用掉的食材没有记进库存记录。")
+            return
+        chosen = {plan.choice.index: plan for plan in plans}
+        for seen in slots.shown(ready.observation, names):
+            name = seen.name
+            if name is None:
+                if seen.index not in untracked:
+                    untracked.add(seen.index)
+                    self._stove.log(f"第 {seen.index + 1} 格的食材认不准，这一格用掉的没有记进库存记录。")
+                continue
+            plan = chosen.get(seen.index)
+            stars = plan.stack[0] if plan is not None and plan.stack is not None and plan.choice.name == name else None
+            run.used.append(Used(name, seen.rank, stars, dishes))
 
     def _prepare_choices(self, run: CookRun, plans: Sequence[SlotPlan], tier: str, max_portions: int, cooked: int,
                          stock_limit: int | None, daily_full_stops: bool, max_stars: int = 3,

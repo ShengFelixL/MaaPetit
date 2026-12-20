@@ -30,7 +30,7 @@ from maapetit.agent.img_types import Frame
 from maapetit.agent.next.l1 import NOT_SENT, REPEAT_INTERVAL, BasicOps, Command, Observation
 from maapetit.agent.next.l1.ops import text_key
 from maapetit.agent.recipe_inventory import INVENTORY_TABS
-from maapetit.agent.recipe_vision import minus_centers, stack_stars
+from maapetit.agent.recipe_vision import SWATCHES, minus_centers, stack_stars
 
 from .cooking_inventory import (
     LIST_AREA,
@@ -48,7 +48,8 @@ from .cooking_inventory import (
 from .cooking_resources import IngredientPictures
 
 TITLE_ROI = (100, 26, 260, 40)  # 需放入<类>, top left
-TITLE_WORD = "需放入"
+# A slot that takes one ingredient opens a list titled 当前菜谱需要<名> instead (realtest 2026-12-20).
+TITLE_WORDS = ("需放入", "菜谱需要")
 BACK_HUD = (1222, 40)  # the arrow at the top right
 # Icon sizes tried, px at 1280x720. Measured on a recorded slot list (2026-12-19): a list stack
 # draws its icon about 52 px across, a slot on the cooking screen about 58 (the best match of the
@@ -197,6 +198,34 @@ def _colour_distance(crop: Frame, placed: _Placed) -> float:
     return float(np.linalg.norm(_mean_lab(region, template.mask) - template.lab))
 
 
+GREYED_STD = 25.0  # brightness spread over a stack's icon below this: greyed out (vivid icons show 50 and up)
+
+
+def _greyed(panel: Frame, center: tuple[int, int]) -> bool:
+    """A stack the list greys out (the slot does not take it): its icon is washed out to nearly
+    flat brightness."""
+    x, y = center
+    area = panel[max(0, y - 22):y + 18, max(0, x - 22):x + 22]
+    if area.size == 0:
+        return True
+    return float(cv2.cvtColor(area, cv2.COLOR_BGR2HSV)[..., 2].std()) < GREYED_STD
+
+
+def _ring_rank(panel: Frame, center: tuple[int, int]) -> int:
+    """The background rank of a stack whose ring the search missed (the picked one's ring is
+    bright): the swatch most pixels around its edge match, white (0) when none does."""
+    x, y = center
+    yy, xx = np.ogrid[-31:32, -31:32]
+    ring = (xx * xx + yy * yy >= 22 * 22) & (xx * xx + yy * yy <= 30 * 30)
+    area = panel[y - 31:y + 32, x - 31:x + 32]
+    if area.shape[:2] != ring.shape:
+        return 0
+    pixels = area[ring].astype(np.int16)
+    shares = [float((np.abs(pixels - np.array(color, np.int16)).max(axis=1) <= 20).mean()) for color in SWATCHES]
+    best = int(np.argmax(shares))
+    return best if shares[best] >= 0.15 else 0
+
+
 def aim(ops: BasicOps, observation: Observation, locate: Callable[[Observation], tuple[int, int] | None], *,
         delay: float, action: str) -> tuple[Command, tuple[int, int] | None]:
     """Click where ``locate`` finds the target on ``observation``, aimed from it. When L1 refuses
@@ -226,12 +255,17 @@ class IngredientPicker:
         self._scaled: dict[tuple[str, float, float], list[_Template]] = {}
         self.pages = 0  # page turns and seeks so far, for the log
 
+    def names(self) -> tuple[str, ...]:
+        """Every ingredient there is a picture of, for a slot whose candidates are not known."""
+        return tuple(self._icons)
+
     # ── detections ──────────────────────────────────────────────────────
     def is_open(self, observation: Observation) -> bool:
         sx, sy = observation.scales
         x, y, w, h = TITLE_ROI
         roi = (round(x * sx), round(y * sy), round(w * sx), round(h * sy))
-        return any(TITLE_WORD in text_key(hit.text) for hit in self._ops.read(observation.frame, roi, min_score=0.5))
+        return any(word in text_key(hit.text) for hit in self._ops.read(observation.frame, roi, min_score=0.5)
+                   for word in TITLE_WORDS)
 
     def _templates(self, name: str, scales: tuple[float, float]) -> list[_Template]:
         sx, sy = scales
@@ -319,23 +353,36 @@ class IngredientPicker:
         A stack the list reading does not name (a badge over its icon when it is in use, or an
         icon the list atlas misses) is named by matching the whole icon against ``candidates``
         (the names the slot accepts) instead. Realtest 2026-12-19: a 青鱼 stack named through its
-        badge in the survey was not found again once its units were taken out."""
+        badge in the survey was not found again once its units were taken out. A greyed-out stack
+        (one the slot does not take) is never named that way: matched against a single candidate,
+        a greyed 菠萝 read as 苹果 (realtest 2026-12-20).
+
+        The stack the game shows as picked wears a bright ring the ring search misses; it is
+        taken from its badge instead (realtest 2026-12-20: 苹果 in a slot that takes it alone)."""
         panel = observation.panel()
+        rings = [ring for ring in cell_centers(panel) if not ring[2]]
+        for center in self._badged(panel):
+            if not any(abs(center[0] - x) <= 14 and abs(center[1] - y) <= 14 for _, (x, y), _ in rings):
+                rings.append((_ring_rank(panel, center), center, None))
         found = []
-        for rank, center, clipped in cell_centers(panel):
-            if clipped:
-                continue
+        for rank, center, _ in rings:
             name = identify(panel, self._atlas, center, rank)
             point = observation.panel_point(*center)
-            if name is None and candidates:
+            if name is None and candidates and not _greyed(panel, center):
                 guess = self.slot_icon(observation, point, candidates)
                 name = guess.name if guess.score >= 0.6 and guess.margin >= 0.04 else None
             if name not in names:
-                found.append(ListCell(None, rank, observation.panel_point(*center)))
+                found.append(ListCell(None, rank, point))
                 continue
             count = self._inventory.count_at(panel, center, observation.scales[0]) if counts else None
-            found.append(ListCell(name, rank, observation.panel_point(*center), stack_stars(panel, center), count))
+            found.append(ListCell(name, rank, point, stack_stars(panel, center), count))
         return found
+
+    def _badged(self, panel: Frame) -> list[tuple[int, int]]:
+        """The centres of the stacks in use (under a minus badge), in panel coordinates."""
+        left, top, right, bottom = LIST_AREA
+        return [(left + 20 + x + BADGE_TO_CELL[0], top + y + BADGE_TO_CELL[1])
+                for x, y in minus_centers(panel[top:bottom, left + 20:right + 1])]
 
     def badges(self, observation: Observation) -> list[tuple[tuple[int, int], tuple[int, int]]]:
         """(minus button, its stack's centre) for every stack in use, in frame coordinates."""

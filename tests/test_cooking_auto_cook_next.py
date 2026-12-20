@@ -1988,7 +1988,7 @@ class OptionValueTest(unittest.TestCase):
         seen = {}
 
         def capture(catalog, stove, show, settings, plan, recipes, result, *, unlocker=None, keep=None,
-                    proficiency=None):
+                    proficiency=None, account=None):
             seen.update(plan=plan, unlocker=unlocker, keep=keep, proficiency=proficiency)
             return result
 
@@ -2143,14 +2143,41 @@ class PickerDetectorsTest(unittest.TestCase):
         with patch(base + "cell_centers", return_value=[(0, (204, 300), None)]), \
                 patch(base + "identify", return_value=None), patch(base + "stack_stars", return_value=1), \
                 patch.object(picker, "slot_icon", return_value=SlotIcon("青鱼", 0.9, 0.3)) as whole:
-            cells = picker.cells(Observation(np.zeros((720, 1280, 3), np.uint8)), {"青鱼"}, ("青鱼", "草鱼"))
+            vivid = np.random.default_rng(2).integers(0, 255, (720, 1280, 3), dtype=np.uint8)
+            cells = picker.cells(Observation(vivid), {"青鱼"}, ("青鱼", "草鱼"))
         self.assertEqual([(cell.name, cell.stars) for cell in cells], [("青鱼", 1)])  # no badge over it
         whole.assert_called_once()
         with patch(base + "cell_centers", return_value=[(0, (204, 300), None)]), \
                 patch(base + "identify", return_value=None), \
                 patch.object(picker, "slot_icon", return_value=SlotIcon("青鱼", 0.5, 0.3)):
-            cells = picker.cells(Observation(np.zeros((720, 1280, 3), np.uint8)), {"青鱼"}, ("青鱼", "草鱼"))
+            cells = picker.cells(Observation(vivid), {"青鱼"}, ("青鱼", "草鱼"))
         self.assertEqual([cell.name for cell in cells], [None])  # an unsure match names nothing
+
+    def test_the_slot_list_is_known_by_either_title(self):
+        observation = Observation(np.zeros((720, 1280, 3), np.uint8))
+        for text, open_ in (("需放入水果", True), ("当前菜谱需要苹果", True), ("开始烹饪", False)):
+            with self.subTest(text=text):
+                self.assertIs(self.picker(text).is_open(observation), open_)
+
+    def test_the_picked_stack_is_taken_from_its_badge_and_greyed_stacks_are_not_guessed(self):
+        # Realtest 2026-12-20, a slot that takes 苹果 alone: the picked 苹果 wears a bright ring the
+        # ring search misses, and every other stack is greyed out.
+        from maapetit.agent.next.l2.cooking_picker import SlotIcon as Icon
+        base = "maapetit.agent.next.l2.cooking_picker."
+        frame = np.full((720, 1280, 3), 200, np.uint8)
+        rng = np.random.default_rng(1)
+        frame[150:190, 113:157] = rng.integers(0, 255, (40, 44, 3), dtype=np.uint8)  # a vivid icon at (135, 172)
+        observation = Observation(frame)
+        picker = self.picker()
+        with patch(base + "cell_centers", return_value=[(0, (340, 171), None)]), \
+                patch(base + "minus_centers", return_value=[(135 + 13 - 79 - 20, 172 - 24 - 136)]), \
+                patch(base + "identify", side_effect=lambda panel, atlas, center, rank:
+                      "苹果" if center == (135, 172) else None), \
+                patch(base + "stack_stars", return_value=0), \
+                patch.object(picker, "slot_icon", return_value=Icon("苹果", 0.9, 0.9)) as whole:
+            cells = picker.cells(observation, {"苹果"}, ("苹果",))
+        self.assertEqual([(cell.name, cell.center) for cell in cells], [(None, (340, 171)), ("苹果", (135, 172))])
+        whole.assert_not_called()  # (340, 171) is flat grey: greyed out, never matched against 苹果 alone
 
     def test_slot_icon_names_the_ingredient(self):
         picker = self.picker()
@@ -2756,3 +2783,115 @@ class StaleAimTest(unittest.TestCase):
         stove = CookingStoveVision(ops, vision)  # type: ignore[arg-type]
         stove.dismiss_warning(Observation(np.zeros((720, 1280, 3), np.uint8)), warning)  # type: ignore[arg-type]
         self.assertEqual(ops.clicks, [(530, 588, 1001)])
+
+
+class StockRecordTest(unittest.TestCase):
+    """What cooking uses comes off the inventory record, and the slots left to the game keep the
+    reserve (realtest 2026-12-20: 苹果 59, keep 57, plan 0 portions, the game's own 苹果 slot)."""
+
+    KEY = "CN:123456789"
+
+    def setUp(self):
+        import tempfile
+        from maapetit.agent.cuisine_record import replace_inventory
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        replace_inventory(self.KEY, {"41012": [3, 0, 5], "30161": [12]}, root=self.root)
+
+    def inventory(self):
+        from maapetit.agent.cuisine_record import read_record
+
+        return read_record(self.KEY, self.root)["inventory"]
+
+    def test_use_comes_off_known_levels_and_else_the_lowest_first(self):
+        from maapetit.agent.cuisine_record import consume_inventory
+
+        before = self.inventory()
+        missing = consume_inventory(self.KEY, {"41012": {1: 2, 0: 4}, "30161": {0: 5}, "99999": {0: 1}},
+                                    root=self.root)
+        after = self.inventory()
+        self.assertEqual(missing, ["99999"])
+        self.assertEqual(after["items"], {"41012": [0, 0, 2], "30161": [7]})
+        self.assertEqual((after["source"], after["updated_at"]), (before["source"], before["updated_at"]))
+        # A known level short of the use goes to 0; nothing more is taken from the others.
+        consume_inventory(self.KEY, {"41012": {2: 5}, "30161": {0: 50}}, root=self.root)
+        self.assertEqual(self.inventory()["items"], {"41012": [0, 0, 2], "30161": [0]})
+
+    def test_the_account_reads_and_takes_off_its_record(self):
+        from maapetit.agent.next.l3 import Used
+        from maapetit.agent.next.l4.cooking_auto_cook import Account
+
+        account = Account(SimpleNamespace(account_key=lambda: self.KEY))  # type: ignore[arg-type]
+        logs = []
+        with patch("maapetit.agent.cuisine_record._root", lambda root=None: self.root):
+            self.assertEqual((account.stock("苹果"), account.stock("青鱼"), account.stock("鲑鱼")), (12, 8, None))
+            account.consume([Used("苹果", 0, None, 5), Used("青鱼", 0, 3, 2), Used("鲑鱼", 0, None, 1)], logs.append)
+            self.assertEqual((account.stock("苹果"), account.stock("青鱼")), (7, 6))
+        self.assertEqual(logs, ["库存记录里没有「鲑鱼」的数量，没有扣。"])
+
+    RECIPES = Recipes({"派对": "simple"}, {"派对": [["苹果", "梨"], ["小麦"]]})
+
+    def guard(self, shown, *, portions=0, stock=None, keep=None, choices=()):
+        from maapetit.agent.next.l3 import SlotShown
+        from maapetit.agent.next.l4.cooking_auto_cook import PlanEntry, guard_slots
+
+        logs = []
+        calls = []
+
+        def shown_slots(names):
+            calls.append(names)
+            return [SlotShown(index, SlotIcon(name, 0.9 if name else 0.2, 0.3), 0) for index, name in enumerate(shown)]
+
+        stove = SimpleNamespace(shown_slots=shown_slots, log=logs.append)
+        account = SimpleNamespace(stock=lambda name, rank: (stock or {}).get(name))
+        keep = {"苹果": Reserve(total=57)} if keep is None else keep
+        result = guard_slots(stove, PlanEntry("派对", portions, tuple(choices)), self.RECIPES, keep,
+                             account)  # type: ignore[arg-type]
+        return result, logs, calls
+
+    def test_a_slot_the_game_filled_with_a_kept_ingredient_is_taken_over(self):
+        (choices, portions, refused), logs, _ = self.guard(["苹果", "小麦"])
+        self.assertIsNone(refused)
+        self.assertEqual([(choice.index, choice.name, choice.reserve) for choice in choices],
+                         [(0, "苹果", Reserve(total=57))])
+        self.assertEqual(portions, 0)  # the list read decides how many: 59 less 57 is 2
+        self.assertIn("接管这一格按保留放料", logs[0])
+
+    def test_another_ingredient_in_that_slot_holds_the_dish_to_its_record(self):
+        for portions, want in ((0, 7), (10, 7), (3, 3)):
+            with self.subTest(portions=portions):
+                (choices, got, refused), logs, _ = self.guard(["梨", "小麦"], portions=portions, stock={"梨": 7})
+                self.assertEqual((choices, got, refused), ((), want, None))
+                self.assertIn("这道菜最多做 7 份", logs[0])
+
+    def test_without_a_record_the_slot_is_taken_over_to_read_the_list(self):
+        (choices, portions, refused), logs, _ = self.guard(["梨", "小麦"], portions=5)
+        self.assertEqual([(choice.index, choice.name) for choice in choices], [(0, "梨")])
+        self.assertEqual((portions, refused), (5, None))
+        self.assertIn("库存记录里没有它的数量", logs[0])
+
+    def test_nothing_left_or_nothing_read_is_not_cooked(self):
+        (_, _, refused), _, _ = self.guard(["梨", "小麦"], stock={"梨": 0})
+        self.assertIn("按库存记录只剩 0 个", refused)
+        (_, _, refused), _, _ = self.guard([None, "小麦"])
+        self.assertIn("第 1 格认不准游戏放的食材", refused)
+
+    def test_slots_that_take_no_kept_ingredient_are_not_looked_at(self):
+        (choices, portions, refused), _, calls = self.guard(["苹果", "小麦"], keep={"小米": Reserve(total=3)},
+                                                             portions=4)
+        self.assertEqual((choices, portions, refused, calls), ((), 4, None, []))
+        chosen = (SlotChoice(0, "梨", ("苹果", "梨"), (("苹果", 0), ("梨", 0))),)
+        (choices, _, _), _, calls = self.guard(["梨", "小麦"], choices=chosen)
+        self.assertEqual((choices, calls), (chosen, []))  # the plan chose that slot already
+
+    def test_each_round_notes_what_each_slot_gave(self):
+        kitchen = ChooseIngredientTest().kitchen()
+        names = [["蓝带荷包鱼", "鲑鱼", "黄脚立"], ["蓝带荷包鱼", "鲑鱼", "黄脚立"]]
+        run = KitchenMacros(kitchen).cook(max_portions=8, wait_for_menu=False, track_use=True, slot_names=names)
+        self.assertEqual(run.portions, 8)
+        self.assertEqual([(use.name, use.units) for use in run.used],
+                         [("蓝带荷包鱼", 5), ("黄脚立", 5), ("蓝带荷包鱼", 3), ("黄脚立", 3)])
+        run = KitchenMacros(ChooseIngredientTest().kitchen()).cook(max_portions=8, wait_for_menu=False)
+        self.assertEqual(run.used, [])  # not asked for
