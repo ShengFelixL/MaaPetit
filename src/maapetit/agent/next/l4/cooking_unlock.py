@@ -1,4 +1,5 @@
-"""自动做菜（重构版）的「探索」目标: cook a dish the game has not learned yet once in free cooking.
+"""自动做菜（重构版）的「探索」目标: cook a dish the game has not learned yet once, on its own
+探索菜肴 page (a dish from the recipe list) or in free cooking (a 什锦 dish).
 
 (The code says unlock; the user-facing word is 探索, as the game's 探索菜肴 button, since 解锁
 is what the cooking level does to a recipe.)
@@ -12,9 +13,11 @@ the bottom up:
 
 - shown with 开始烹饪 or 食材不足: the game knows it already. It is recorded as unlocked and
   nothing is cooked for it.
-- shown with 探索菜肴: one cook in free cooking (``FreeCookMacros.unlock``) with the cheapest
-  ingredients in range. It is recorded as unlocked only when a result page names it or, when
-  the pages were missed, when the recipe list shows 开始烹饪 for it afterwards.
+- shown with 探索菜肴: that button opens the dish's own page, whose tray is free cooking's, and
+  one cook there (``FreeCookMacros.explore``) takes the cheapest ingredients in range. The page
+  makes only this dish, so no rival can claim the set. It is recorded as unlocked only when a
+  result page names it or, when the pages were missed, when the recipe list shows 开始烹饪 for
+  it afterwards.
 - not in the list (locked by level, or a secret recipe not obtained yet): skipped. Like the
   stable 菜谱探索, a recipe the list does not show is never tried, so nothing is spent on it.
 
@@ -24,7 +27,7 @@ explored only when a result page names it. Other dishes outside the list (奇迹
 cannot be explored this way and are skipped.
 
 Slot data (tool, per-slot quality, label and candidates) come from the game catalog
-(``cuisine_catalog``), as the plan's do. Rivals follow ``recipe_inventory.alternative_recipes``
+(``cuisine_catalog``), as the plan's do. Rivals (only a free cooking dish has them) follow ``recipe_inventory.alternative_recipes``
 at a58ae498: specific dishes outrank mixed ones, and among them a dish of the same or a higher
 quality tier claims a set it also fits.
 """
@@ -53,8 +56,7 @@ APPLIANCE_KEYS = ("pot", "oven", "juicer")
 QUALITY_RANK = {"white": 0, "blue": 1, "purple": 2, "gold": 3}
 SLOT_QUALITY = ("normal", "blue", "purple", "gold")
 SLOT_QUALITY_NAMES = {"blue": "蓝色", "purple": "紫色", "gold": "金色"}
-FREE_SLOT_LIMIT = 3  # free cooking's tray; more slots are explored on the dish's 探索菜肴 page
-EXPLORE_SLOT_LIMIT = 4
+SLOT_LIMIT = 4  # the tray of free cooking and of a 探索菜肴 page takes four units
 # What the selected card's action area says about a dish the game has learned.
 LEARNED = ("cookable", "daily_full", "no_ingredients")
 LISTED = ("simple", "signature", "banquet", "secret")  # the recipe list's tabs
@@ -127,7 +129,7 @@ class UnlockData:
 
     def dish(self, name: str, tab: Callable[[str], int], max_rank: int, choices: Sequence[SlotChoice] = (),
              keep: Mapping[str, Reserve] | None = None, *,
-             slot_limit: int = FREE_SLOT_LIMIT) -> tuple[FreeDish | None, str]:
+             slot_limit: int = SLOT_LIMIT) -> tuple[FreeDish | None, str]:
         """What free cooking needs to make ``name``, or None and why it cannot. A slot with an
         ingredient chosen in the plan takes only that one; ``keep`` is the reserve by name (per
         star level, with a star range of its own), honoured by every slot here, since the task
@@ -139,8 +141,7 @@ class UnlockData:
         if recipe.appliance not in APPLIANCE_KEYS:
             return None, "缺少这道菜的厨具资料"
         if len(groups) > slot_limit:
-            return None, (f"最多放 {slot_limit} 份食材，这道菜要 {len(groups)} 格；"
-                          "请在菜谱列表里点「探索菜肴」手动探索")
+            return None, f"最多放 {slot_limit} 份食材，这道菜要 {len(groups)} 格"
         chosen = {choice.index: choice.name for choice in choices}
         free_slots = []
         for index, (slot, group) in enumerate(zip(recipe.slots, groups)):
@@ -267,7 +268,7 @@ class Unlocker:
         if self._learned is not None and self._learned(name):
             return UnlockOutcome("already", "料理记录里已经学会，不用探索")
         max_rank = QUALITY_RANK.get(max_quality, 1)
-        dish, why = self._data.dish(name, tab, max_rank, choices, keep, slot_limit=EXPLORE_SLOT_LIMIT)
+        dish, why = self._data.dish(name, tab, max_rank, choices, keep)
         if dish is not None:
             why = self._short(dish, max_stars)
         if why and not then_cook:
@@ -286,21 +287,16 @@ class Unlocker:
         if dish is None or why:
             stove.log(f"「{name}」没有探索：{why}")
             return UnlockOutcome("skipped", f"没有探索：{why}")
-        if len(dish.slots) > FREE_SLOT_LIMIT:
-            # Four slots do not fit free cooking's tray: cook on the dish's own 探索菜肴 page,
-            # where the game knows the dish, so no rival can claim the set.
-            stove.log(f"「{name}」还没学会，要 {len(dish.slots)} 格，点「探索菜肴」在它的探索页做一份。")
-            if not self._free.open_explore():
-                return UnlockOutcome("skipped", "没能打开这道菜的「探索菜肴」页面，没有尝试探索")
-            result = self._free.explore(replace(dish, rivals=()), max_stars=max_stars, allow_hq=max_rank >= 2)
-        else:
-            stove.log(f"「{name}」还没学会，到自由烹饪做一份来探索。")
-            self._free.enter()
-            result = self._free.unlock(dish, max_stars=max_stars, allow_hq=max_rank >= 2)
+        # A listed dish is cooked on its own 探索菜肴 page: the game knows the dish there, so no
+        # rival can claim the set, and every slot count fits.
+        stove.log(f"「{name}」还没学会，点「探索菜肴」在它的探索页做一份。")
+        if not self._free.open_explore():
+            return UnlockOutcome("skipped", "没能打开这道菜的「探索菜肴」页面，没有尝试探索")
+        result = self._free.explore(replace(dish, rivals=()), max_stars=max_stars, allow_hq=max_rank >= 2)
         used = "、".join(unit.describe() for unit in result.used)
         if result.outcome == "unlocked":
             self._spent(result.used)
-            return UnlockOutcome("unlocked", f"探索成功（自由烹饪用了{used}）" + self._mark(name, True),
+            return UnlockOutcome("unlocked", f"探索成功（用了{used}）" + self._mark(name, True),
                                  used=result.used)
         if result.outcome == "skipped":
             return UnlockOutcome("skipped", f"没有探索：{result.reason}")
@@ -310,4 +306,4 @@ class Unlocker:
             self._spent(result.used)
             return UnlockOutcome("unlocked", f"探索成功（{result.reason}，菜谱列表里已经能做）" + self._mark(name, True),
                                  used=result.used)
-        return UnlockOutcome("skipped", f"用{used}做了一次自由烹饪，但没有确认探索成功：{result.reason}", used=result.used)
+        return UnlockOutcome("skipped", f"用{used}做了一次，但没有确认探索成功：{result.reason}", used=result.used)

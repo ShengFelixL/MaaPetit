@@ -430,14 +430,12 @@ export function estimateServings(
   return servings;
 }
 
-/** 自由烹饪的托盘最多放几份食材；菜谱列表里四格的菜由智能体点「探索菜肴」在它的探索页做 */
-export const FREE_COOK_SLOT_LIMIT = 3;
-/** 「探索菜肴」页面最多放几份食材（菜谱的格数上限） */
-export const EXPLORE_SLOT_LIMIT = 4;
+/** 托盘最多放几份食材：自由烹饪和「探索菜肴」页一样是 4 份（菜谱的格数上限） */
+export const SLOT_LIMIT = 4;
 
-/** 智能体能不能探索这道菜：菜谱列表里的菜最多 4 格（四格的在探索页做），自由烹饪专属的菜最多 3 格 */
+/** 智能体能不能探索这道菜：菜谱列表里的菜在它的「探索菜肴」页做，自由烹饪专属的菜在自由烹饪做，都最多 4 格 */
 export function unlockable(recipe: CuisineRecipe): boolean {
-  return recipe.ingredients.length <= (recipe.category === 'free' ? FREE_COOK_SLOT_LIMIT : EXPLORE_SLOT_LIMIT);
+  return recipe.ingredients.length <= SLOT_LIMIT;
 }
 
 /**

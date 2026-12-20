@@ -42,8 +42,7 @@ from maapetit.agent.task_control import TaskStopped
 from .cooking import MacroFailed
 from .cooking_budget import NO_RESERVE, Reserve
 
-FREE_SLOT_LIMIT = 3  # the tray takes at most three units
-EXPLORE_SLOT_LIMIT = 4  # a dish's 探索菜肴 page takes all its slots, four at most
+SLOT_LIMIT = 4  # the tray takes four units, in free cooking as on a dish's 探索菜肴 page
 HQ_CONFIRM_MAX_ATTEMPTS = 2  # as at the stove (``cooking_stove``)
 MAX_PAGES = 40
 PLAN_TRIES = 256
@@ -286,7 +285,7 @@ class FreeCookMacros:
         units = vision.tray(observation)
         if units:
             vision.log(f"正在取下托盘里的 {len(units)} 份食材。")
-        for _ in range((EXPLORE_SLOT_LIMIT if self._page == "explore" else FREE_SLOT_LIMIT) + 3):
+        for _ in range(SLOT_LIMIT + 3):
             if not units:
                 return True
             self._check_stop()
@@ -323,16 +322,15 @@ class FreeCookMacros:
     def unlock(self, dish: FreeDish, *, max_stars: int = 3, allow_hq: bool = False) -> FreeCookResult:
         """Cook ``dish`` once in free cooking with the cheapest ingredients in range.
 
-        Preconditions: at the stove in free cooking; the dish takes one to three units. Raises
+        Preconditions: at the stove in free cooking; the dish takes one to four units. Raises
         ``MacroFailed`` when the screen is not free cooking or the tray cannot be emptied or the
         tool switched, and after a cook whose pages never settled. ``allow_hq`` lets the
         high-quality modal be confirmed when a purple or gold unit is in the tray."""
         vision = self._vision
         if not vision.can_pick:
             return FreeCookResult("skipped", "缺少食材图标，无法自动选料")
-        limit = EXPLORE_SLOT_LIMIT if self._page == "explore" else FREE_SLOT_LIMIT
-        if not 1 <= len(dish.slots) <= limit:
-            return FreeCookResult("skipped", f"自由烹饪最多放 {limit} 份食材，这道菜要 {len(dish.slots)} 格")
+        if not 1 <= len(dish.slots) <= SLOT_LIMIT:
+            return FreeCookResult("skipped", f"托盘最多放 {SLOT_LIMIT} 份食材，这道菜要 {len(dish.slots)} 格")
         observation = vision.observe()
         if vision.mode(observation) != self._page:
             raise MacroFailed("不在「探索菜肴」页面，没有选料。" if self._page == "explore" else "不在自由烹饪界面，没有选料。")

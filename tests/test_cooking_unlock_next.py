@@ -228,7 +228,7 @@ class FakeFreeKitchen:
                 self.units.pop(index)
                 self.refused = None
                 return SENT
-        room = 4 if self.screen == "explore" else 3
+        room = 4  # free cooking's tray and a 探索菜肴 page's both take four
         if point in self.stacks and self.stacks[point][3] - self.units.count(point) > 0 and len(self.units) < room:
             self.units.append(point)
         return SENT
@@ -307,7 +307,6 @@ class ExplorePageTest(unittest.TestCase):
         self.assertEqual(result.outcome, "unlocked")
         self.assertEqual(kitchen.used(), ["鲈鱼", "香菇", "杏鲍菇", "鲑鱼"])
         self.assertEqual(kitchen.pages_used, ["explore", "free"])
-        self.assertEqual(macros.unlock(FEAST).reason, "自由烹饪最多放 3 份食材，这道菜要 4 格")  # not in free cooking
 
     def test_a_page_none_of_the_known_ones_is_closed_and_reported(self):
         kitchen = FakeFreeKitchen(STACKS, pages=("failed",))
@@ -429,8 +428,8 @@ class FreeCookUnlockTest(unittest.TestCase):
             self.unlock(kitchen)
         FreeCookMacros(kitchen, FAST).enter()
         self.assertEqual(kitchen.screen, "free")
-        four = FreeDish("四格菜", "pot", SOUP.slots * 2)
-        self.assertEqual(self.unlock(kitchen, four).outcome, "skipped")
+        five = FreeDish("五格菜", "pot", SOUP.slots * 2 + SOUP.slots[:1])
+        self.assertEqual(self.unlock(kitchen, five).reason, "托盘最多放 4 份食材，这道菜要 5 格")
         kitchen.stop_after_clicks = 1
         with self.assertRaises(TaskStopped):
             self.unlock(kitchen)
@@ -506,7 +505,7 @@ class CommandStateTest(unittest.TestCase):
 
     def test_the_tray_minus_is_sent_again_only_when_it_did_nothing(self):
         cases = (
-            ([(Sent.NOT_SENT, False)] * 20, False, 6),  # never sent: tried once per pass, then given up
+            ([(Sent.NOT_SENT, False)] * 20, False, 7),  # never sent: tried once per pass, then given up
             ([(Sent.NOT_SENT, False), (Sent.SENT, True)], True, 2),
             ([(Sent.UNCERTAIN, True)], True, 1),  # it went out: the tray shows it, nothing is repeated
             ([(Sent.UNCERTAIN, False), (Sent.SENT, True)], True, 2),  # unchanged after a look: once more
@@ -621,7 +620,9 @@ class UnlockDataTest(unittest.TestCase):
         self.assertIsNone(dish)
         self.assertIn("紫色", why)
         four = next(name for name, groups in recipes.slots.items() if len(groups) == 4 and name in data.recipes)
-        self.assertIn("探索菜肴", data.dish(four, recipes.tab, 3)[1])
+        dish, why = data.dish(four, recipes.tab, 3)  # four units fit the tray
+        self.assertEqual((why, len(dish.slots)), ("", 4))
+        self.assertIn("最多放 3 份", data.dish(four, recipes.tab, 3, slot_limit=3)[1])
         # Juicer mixed drinks never offer fish candidates or tab 3 (水生生物)
         for drink_name in ("家常什锦饮", "珍稀什锦饮", "梦幻什锦饮"):
             drink, err = data.dish(drink_name, recipes.tab, 3)
@@ -715,6 +716,7 @@ class FakeFree:
 
     def explore(self, dish, *, max_stars, allow_hq):
         self.explored = [*getattr(self, "explored", []), dish]
+        self.dishes.append(dish)
         return self.result
 
 
@@ -848,7 +850,7 @@ class UnlockerTest(unittest.TestCase):
         self.assertEqual(run("盛宴", "miracle").text, NOT_EXPLORABLE)
         self.assertEqual(free.entered, 2)
 
-    def test_a_dish_of_four_slots_is_cooked_on_its_explore_page(self):
+    def test_a_listed_dish_is_cooked_on_its_explore_page_without_rivals(self):
         slot = Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ())
         data = UnlockData({"丁": Recipe("丁", "banquet", "oven", "c", 1, (), (slot,) * 4, None)})
         catalog = FakeCatalog({"丁"})
@@ -857,8 +859,14 @@ class UnlockerTest(unittest.TestCase):
         unlocker = Unlocker(catalog, free, FakeStove(catalog, {"丁": ["unlearned"]}), data,
                             lambda name, explored: marks.append((name, explored)))
         outcome = unlocker.run("丁", "banquet", {"丁"}, tab=lambda name: 0, max_quality="blue", max_stars=3)
-        self.assertEqual((outcome.status, free.entered, free.opened, free.dishes), ("unlocked", 0, 1, []))
+        self.assertEqual((outcome.status, free.entered, free.opened), ("unlocked", 0, 1))
         self.assertEqual((len(free.explored[0].slots), free.explored[0].rivals), (4, ()))
+        # Two slots go the same way: free cooking is only for the 什锦 dishes.
+        catalog = FakeCatalog({"甲"})
+        free = FakeFree(UNLOCKED)
+        unlocker = Unlocker(catalog, free, FakeStove(catalog, {"甲": ["unlearned"]}), DATA, lambda name, explored: None)
+        self.assertEqual(self.run_one(unlocker).status, "unlocked")
+        self.assertEqual((free.entered, free.opened, len(free.explored[0].slots), free.explored[0].rivals), (0, 1, 2, ()))
         self.assertEqual(marks, [("丁", True)])
 
     def test_a_learned_dish_in_the_record_is_not_looked_up(self):

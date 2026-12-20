@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTO_COOK_PLAN_KEY,
   AUTO_EXPLORE_PLAN_KEY,
-  FREE_COOK_SLOT_LIMIT,
   autoCookParams,
   defaultPortions,
   explorable,
@@ -45,8 +44,8 @@ describe('unlock first', () => {
   });
 
   it('takes a four-slot dish too: the agent explores it on its own page', () => {
-    const four = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length > FREE_COOK_SLOT_LIMIT)!;
-    const three = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === FREE_COOK_SLOT_LIMIT)!;
+    const four = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === 4)!;
+    const three = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === 3)!;
     expect([four, three].every(Boolean)).toBe(true);
     expect([needsUnlock(info('locked'), four), needsUnlock(info('unlocked', 0), four)]).toEqual([true, true]);
     expect([needsUnlock(info('locked'), three), needsUnlock(info('unlocked', 0), three)]).toEqual([true, true]);
@@ -95,7 +94,7 @@ describe('unlock first', () => {
 describe('auto-explore tab', () => {
   it('keeps every dish as explore only, saved apart from the auto-cook plan', async () => {
     const { useAutoCookPlanStore, useExplorePlanStore } = await import('@/stores/cookingAutoCookPlanStore');
-    const four = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length > FREE_COOK_SLOT_LIMIT)!;
+    const four = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === 4)!;
     // A fresh explore plan allows ingredients up to gold; the auto-cook plan keeps blue.
     expect([useExplorePlanStore.getState().plan.maxQuality, useAutoCookPlanStore.getState().plan.maxQuality]).toEqual(['gold', 'blue']);
     const explore = useExplorePlanStore.getState();
@@ -132,7 +131,7 @@ describe('auto-explore tab', () => {
   });
 
   it('offers only dishes not learned yet that fit in free cooking', () => {
-    const three = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === FREE_COOK_SLOT_LIMIT)!;
+    const three = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === 3)!;
     expect([explorable(info('locked'), three), explorable(info('unlocked', 0), three)]).toEqual([true, true]);
     expect([explorable(info('unlocked', 1), three), explorable(info('unknown'), three)]).toEqual([false, false]);
   });
