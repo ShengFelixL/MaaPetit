@@ -144,3 +144,31 @@ describe('flower placement progress', () => {
     tracker.unsubscribe();
   });
 });
+
+describe('格连商店的花', () => {
+  it('卖种子的 21 种花都不计数量，在库存里当无限', async () => {
+    const { SHOP_FLOWER_KEYS, isShopFlower, shopSeedName, withShopFlowers } = await import('../src/utils/handbookFlowers');
+    expect(SHOP_FLOWER_KEYS.size).toBe(21);
+    expect(isShopFlower('moon_rose', 'pink')).toBe(true);
+    expect(isShopFlower('moon_rose', 'mauve')).toBe(false);
+    expect(shopSeedName('moon_rose', 'pink')).toBe('粉月季种子');
+    expect(shopSeedName('moon_rose', 'mauve')).toBeNull();
+    const stock = withShopFlowers({ [flowerKey('moon_rose', 'mauve')]: 2, [flowerKey('moon_rose', 'pink')]: 1 });
+    expect(stock[flowerKey('moon_rose', 'pink')]).toBe(Infinity);
+    expect(stock[flowerKey('moon_rose', 'mauve')]).toBe(2);
+    // 手头一朵商店花都没填，也能直接配粉月季 + 蓝月季
+    expect(buildBreedRecommendations(withShopFlowers({})).some(({ family, parentA, parentB }) =>
+      family === 'moon_rose' && parentA === 'pink' && parentB === 'blue')).toBe(true);
+  });
+
+  it('试算里商店花按上限算，不提示库存超过上限', async () => {
+    const { withShopFlowers } = await import('../src/utils/handbookFlowers');
+    const { getInventoryLayoutInputs } = await import('../src/utils/flowerBoard');
+    const { flowerRoutes } = await import('../src/utils/flowerHybrid');
+    const recipe = flowerRoutes('moon_rose').find(({ parentA, parentB }) => parentA === 'pink' && parentB === 'blue')!;
+    const inputs = getInventoryLayoutInputs([recipe], withShopFlowers({}), {}, 12);
+    expect(inputs.displayCounts).toEqual({ pink: 12, blue: 12 });
+    expect(inputs.cappedStock.size).toBe(0);
+    expect(inputs.recipes).toEqual([recipe]);
+  });
+});

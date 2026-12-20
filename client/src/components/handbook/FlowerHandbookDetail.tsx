@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { handbookName } from '@/utils/handbook';
-import { flowerGuide, flowerIsletName, getFlowerDetails, localizeFlowerText, readsFlowerDataText } from '@/utils/handbookFlowers';
+import { flowerGuide, flowerIsletName, getFlowerDetails, localizeFlowerText, readsFlowerDataText, shopSeedName } from '@/utils/handbookFlowers';
 import { neighborById } from '@/utils/handbookNeighbors';
 import {
   flowerRoutes, trialRecipe, getFlowerIconName, WATER_BONUS_INFO,
@@ -34,9 +34,11 @@ interface Props {
   onSimulate: (recipe: FlowerRecipe) => void;
   onNeighbor?: (id: string) => void;
   onStarsea?: (id: string) => void;
+  /** Opens the aggregator's shop channel searching for this seed (only for 格连商店 flowers). */
+  onShopSearch?: (query: string) => void;
 }
 
-export function FlowerHandbookDetail({ family, color, owned, onToggle, onFlower, onSimulate, onNeighbor, onStarsea }: Props) {
+export function FlowerHandbookDetail({ family, color, owned, onToggle, onFlower, onSimulate, onNeighbor, onStarsea, onShopSearch }: Props) {
   const { t, i18n } = useTranslation();
   const details = getFlowerDetails(family, color);
   const familyRecipes = flowerRoutes(family);
@@ -46,6 +48,7 @@ export function FlowerHandbookDetail({ family, color, owned, onToggle, onFlower,
   const readsChinese = readsFlowerDataText(i18n.language);
   const text = (value: string) => localizeFlowerText(value, t, i18n.language);
   const seedSources = (details?.seed?.sources ?? []).map(text).filter((value): value is string => !!value);
+  const seedName = shopSeedName(family, color);
   return (
     <div className="space-y-4">
       <HandbookHero name={getFlowerDisplayName(family, color)} icon={getFlowerIconName(family, color)} caption={getFamilyName(family)}>
@@ -56,9 +59,14 @@ export function FlowerHandbookDetail({ family, color, owned, onToggle, onFlower,
         </button>
       </HandbookHero>
       <HandbookSection title={t('handbook.flowerSource')}>
-        {details?.seed?.shops?.map((shop) => <p key={shop.name} className="text-sm">
-          {[text(shop.name), [shop.prices.join(' / '), text(shop.currency)].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}
-        </p>)}
+        {details?.seed?.shops?.map((shop) => <div key={shop.name} className="flex flex-wrap items-center gap-2">
+          <p className="text-sm">
+            {[text(shop.name), [shop.prices.join(' / '), text(shop.currency)].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}
+          </p>
+          {seedName && onShopSearch && <button type="button" className={handbookControl} data-flower-shop-search={seedName}
+            onClick={() => onShopSearch(seedName)}>{t('flowerWorkbench.shopSearch')}</button>}
+        </div>)}
+        {seedName && <p className="text-xs text-text-secondary">{t('flowerWorkbench.shopUnlimited')}</p>}
         {seedSources.map((source) => <p key={source} className="text-sm">{source}</p>)}
         {details?.acquisition.length ? <div className="flex flex-wrap gap-2">
           {details.acquisition.map((islet) => <HandbookLink key={islet.id} onClick={onStarsea && (() => onStarsea(islet.id))}>{flowerIsletName(islet, i18n.language)} ›</HandbookLink>)}

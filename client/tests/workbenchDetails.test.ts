@@ -186,6 +186,21 @@ describe('workbench detail navigation', () => {
     expect(list?.textContent).toContain('×2');
   });
 
+  it('marks shop flowers unlimited and searches their seed in the aggregator', async () => {
+    const onSearchAggregator = vi.fn();
+    await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose, onSearchAggregator }));
+    // 粉月季 is sold at Glenn's Market: its corner shows ∞ and has no stock to fill in.
+    const card = dom.document.body.elements('article').find((entry) => entry.getAttribute('data-flower-card') === 'pink')!;
+    const badge = card.elements('span').find((entry) => entry.getAttribute('data-flower-stock') === 'unlimited');
+    expect(text(badge!)).toBe('∞');
+    expect(card.elements('button').some((entry) => entry.getAttribute('data-flower-stock') !== null)).toBe(false);
+    await click(button(/粉月季/));
+    const search = buttons().find((entry) => entry.getAttribute('data-flower-shop-search') !== null)!;
+    expect(search.getAttribute('data-flower-shop-search')).toBe('粉月季种子');
+    await click(search);
+    expect(onSearchAggregator).toHaveBeenCalledWith('粉月季种子');
+  });
+
   it('mounts and removes the crop detail back button on repeated opens', async () => {
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
     expectBackCount(0);

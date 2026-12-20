@@ -121,7 +121,8 @@ export function getInventoryLayoutInputs(
   const count = (family: FlowerFamilyId, color: FlowerColorId) => {
     const stock = inventory[flowerKey(family, color)] ?? 0;
     const value = Math.min(limit, draft[color] ?? stock);
-    if (draft[color] === undefined && stock > limit) cappedStock.set(color, stock);
+    // 商店花是无限的，不算「库存超过上限」
+    if (draft[color] === undefined && stock > limit && Number.isFinite(stock)) cappedStock.set(color, stock);
     // 上限只约束试算，未手动修改的库存不能因截断而被写回。
     if (draft[color] !== undefined && draft[color] !== stock) editedCounts[color] = value;
     return value;

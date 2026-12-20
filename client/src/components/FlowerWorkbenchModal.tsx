@@ -15,7 +15,7 @@ import { HandbookBack, HandbookFilterRow, HandbookLayoutToggle, HandbookProgress
 import './flowerGarden.css';
 import { columnLabel, gardenHistogram, heatColor } from '../utils/flowerGardenView';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
-import { flowerIsletName, flowerPinyin, getFlowerDetails, localizeFlowerText } from '@/utils/handbookFlowers';
+import { flowerIsletName, flowerPinyin, getFlowerDetails, isShopFlower, localizeFlowerText, SHOP_FLOWER_KEYS, withShopFlowers } from '@/utils/handbookFlowers';
 import { getColorName, getFamilyName, getFlowerCategoryLabel, getFlowerDisplayName } from '@/utils/flowerLabels';
 import {
   FLOWER_INVENTORY_KEY,
@@ -137,6 +137,8 @@ interface FlowerWorkbenchModalProps {
   jumpSeq?: number;
   onJumpToNeighbor?: (id: string) => void;
   onJumpToStarsea?: (id: string) => void;
+  /** Opens the aggregator's shop channel with this search (a 格连商店 seed). */
+  onSearchAggregator?: (query: string) => void;
 }
 
 function loadMaxFlowerCount(): number {
@@ -273,6 +275,7 @@ function FlowerStockThumb({
   quality,
   owned,
   stock,
+  unlimited,
   onToggleOwned,
   onStock,
   className,
@@ -283,6 +286,8 @@ function FlowerStockThumb({
   quality: string;
   owned: boolean;
   stock: number;
+  /** 格连商店能买，要多少有多少：角上标 ∞，不填数量 */
+  unlimited: boolean;
   onToggleOwned: () => void;
   onStock: (count: number) => void;
   className: string;
@@ -318,7 +323,16 @@ function FlowerStockThumb({
           className={clsx(iconClassName, !owned && 'grayscale opacity-40')}
         />
       </button>
-      {editing ? (
+      {unlimited ? (
+        <span
+          title={t('flowerWorkbench.shopUnlimited')}
+          aria-label={t('flowerWorkbench.shopUnlimited')}
+          data-flower-stock="unlimited"
+          className="absolute -right-2 -bottom-2 min-w-6 h-5 px-1.5 rounded-full border border-border-strong bg-bg-secondary inline-flex items-center justify-center text-caption font-semibold text-text-primary"
+        >
+          ∞
+        </span>
+      ) : editing ? (
         <input
           autoFocus
           type="number"
@@ -415,6 +429,7 @@ function FlowerRecipeCard({
           quality={quality}
           owned={isOwned}
           stock={stock}
+          unlimited={isShopFlower(family, color)}
           onToggleOwned={onToggleOwned}
           onStock={onStock}
           className="w-[72px] h-[72px] rounded-panel p-1"
@@ -522,6 +537,7 @@ function FlowerRecipeListRow({
           quality={quality}
           owned={isOwned}
           stock={stock}
+          unlimited={isShopFlower(family, color)}
           onToggleOwned={onToggleOwned}
           onStock={onStock}
           className="w-[72px] h-[72px] rounded-panel p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:rounded-md @[940px]:p-[3px]"
@@ -729,6 +745,7 @@ export function FlowerWorkbenchModal({
   jumpSeq,
   onJumpToNeighbor,
   onJumpToStarsea,
+  onSearchAggregator,
 }: FlowerWorkbenchModalProps) {
   const { t, i18n } = useTranslation();
   const isPage = variant === 'page';
@@ -793,7 +810,8 @@ export function FlowerWorkbenchModal({
   const [inventory, setInventory] = useState(readInventory);
   const [ledger, setLedger] = useState(loadLedger);
   const ledgerFailed = useSaveWorkbenchProgress(LEDGER_KEY, ledger, open, undefined, { load: loadLedger, apply: setLedger });
-  const available = useMemo(() => availableStock(inventory, ledger), [inventory, ledger]);
+  // 格连商店能买的花要多少有多少：手头数量不计，凡是问「够不够」的地方都当无限
+  const available = useMemo(() => withShopFlowers(availableStock(inventory, ledger)), [inventory, ledger]);
   const [gardenView, setGardenView] = useState<'flowers' | 'text' | 'heat'>('flowers');
   const [diagnose, setDiagnose] = useState(false);
   const [inspected, inspect] = useState<number | null>(null);
@@ -942,7 +960,9 @@ export function FlowerWorkbenchModal({
     () => {
       const edited = { ...inputs.editedCounts };
       for (const color of Object.keys(edited) as FlowerColorId[]) {
-        edited[color] = edited[color]! + (ledger[flowerKey(simFamily, color)]?.reserve ?? 0);
+        // 商店花的试算数量不写回手头数量
+        if (isShopFlower(simFamily, color)) delete edited[color];
+        else edited[color] = edited[color]! + (ledger[flowerKey(simFamily, color)]?.reserve ?? 0);
       }
       return getParentStockUpdate(inventory, simFamily, edited);
     },
@@ -1211,7 +1231,7 @@ export function FlowerWorkbenchModal({
     [],
   );
   const nextUnlockables = useMemo(() => {
-    const known = new Set(owned);
+    const known = new Set([...owned, ...SHOP_FLOWER_KEYS]);
     for (const key of Object.keys(inventory)) if (inventory[key] > 0) known.add(key);
     return getNextUnlockableRecipes(known).map(recipe => {
       return flowerRoutes(recipe.family).find(r => r.result === recipe.result &&
@@ -1340,7 +1360,7 @@ export function FlowerWorkbenchModal({
           <FlowerHandbookDetail family={selectedFamily} color={detailColor}
             owned={owned.has(flowerKey(selectedFamily, detailColor))} onToggle={() => toggleOwned(selectedFamily, detailColor)}
             onFlower={setDetailColor} onSimulate={handleSimulateRecipe}
-            onNeighbor={onJumpToNeighbor} onStarsea={onJumpToStarsea} />
+            onNeighbor={onJumpToNeighbor} onStarsea={onJumpToStarsea} onShopSearch={onSearchAggregator} />
           <HandbookSection title={t('flowerWorkbench.breedingTreeTitle')}>
             <BreedingTreeView node={buildBreedingTree(selectedFamily, detailColor)} owned={owned} onSimulateRecipe={handleSimulateRecipe} />
           </HandbookSection>
@@ -3325,6 +3345,7 @@ export function FlowerWorkbenchModal({
             onSimulate={handleSimulateRecipe}
             onNeighbor={onJumpToNeighbor}
             onStarsea={onJumpToStarsea}
+            onShopSearch={onSearchAggregator}
           />
           <HandbookSection title={t('flowerWorkbench.breedingTreeTitle')}>
             <BreedingTreeView

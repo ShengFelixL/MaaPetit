@@ -110,7 +110,14 @@ export default function AggregatorPage() {
       }),
     [isDesktopRuntime, backendOS, projectInterface, preferredControllerName, hasRunningInstance, starVisit.phase],
   );
-  const [channel, setChannel] = useState<AggregatorChannel>('shop'), [search, setSearch] = useState(''), [debounced, setDebounced] = useState('');
+  const shell = useOptionalShell();
+  // 从花朵图鉴「去聚合站搜」跳来时，格连商店频道直接带着种子名搜索
+  const initialSearch = shell?.aggregatorInitialSearch ?? '';
+  const clearInitialSearch = shell?.clearAggregatorInitialSearch;
+  useEffect(() => {
+    if (initialSearch) clearInitialSearch?.();
+  }, [initialSearch, clearInitialSearch]);
+  const [channel, setChannel] = useState<AggregatorChannel>('shop'), [search, setSearch] = useState(initialSearch), [debounced, setDebounced] = useState(initialSearch);
   const [exactShopTarget, setExactShopTarget] = useState<{ display: string; canonical: string } | null>(null);
   const currentSiteUrl = getChannelSiteUrl(channel, aggregatorSource, i18n.language);
   const handlePublishClick = () => {
@@ -125,7 +132,7 @@ export default function AggregatorPage() {
   const [shopFilters, setShopFilters] = useState<AggregatorShopFilters>(EMPTY_SHOP_FILTERS);
   const [shopFilterOpen, setShopFilterOpen] = useState(false);
   const [view, setView] = useState<AggregatorViewMode>(loadSavedViewMode), [hiddenIds, setHiddenIds] = useState(getHiddenConsignmentIds), [offerIds, setOfferIds] = useState(getMyWantedOfferIds);
-  const initialPanel = useOptionalShell()?.aggregatorInitialPanel;
+  const initialPanel = shell?.aggregatorInitialPanel;
   const [favorites, setFavorites] = useState(loadAggregatorFavorites), [activePanel, setActivePanel] = useState<AggregatorPanel>(isDesktopRuntime && initialPanel ? initialPanel : 'channel');
   useEffect(() => {
     if (!isDesktopRuntime || (activePanel !== 'subscriptions' && activePanel !== 'priceSubscriptions')) return;
