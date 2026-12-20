@@ -19,6 +19,8 @@ from maapetit.agent.next.l2.cooking_picker import IngredientPicker
 from maapetit.agent.next.l2.cooking_stove import MAX_BATCH
 from maapetit.agent.task_control import TaskStopped
 
+from .cooking_budget import Stack, read_stock, slot_share
+
 MAX_PICKER_PAGES = 30
 STOPPED = "任务已停止"
 
@@ -212,25 +214,16 @@ class SlotMacros:
         tab = shown[0] if shown[0] is not None else 0
         if not stacks:
             return f"食材列表里没有找到「{choice.name}」", 0
-        # Stars bound only the stock counted and the stacks clicked; a stack without stars reads 0.
-        allowed = sorted((stack for stack in stacks if stack[1] <= max_rank and stack[0] <= max_stars),
-                         key=lambda stack: (stack[0], stack[1]))
+        stock = read_stock(stacks, max_rank=max_rank, max_stars=max_stars, keep=choice.keep)
         scope = "品质范围" if max_stars >= 3 else "品质和星级范围"
-        if not allowed:
+        if stock.problem == "out_of_range":
             return f"「{choice.name}」只有超出{scope}的", 0
-        counts = [stack[2] for stack in allowed]
-        if any(count is None for count in counts):
+        if stock.problem == "unreadable":
             return f"读不清「{choice.name}」的库存数量", 0
-        in_range = plan.stock = sum(count for count in counts if count is not None)
-        total: int | None = None
-        if choice.keep > 0:
-            # The reserve counts every stack, those outside the quality and star range too. A stack
-            # missed by the survey only lowers the total, so the slot gets less, never more.
-            if any(stack[2] is None for stack in stacks):
-                return f"读不清「{choice.name}」每一格的库存数量，无法核对要保留的 {choice.keep} 个", 0
-            total = sum(stack[2] or 0 for stack in stacks)
-            plan.stock = max(0, min(in_range, total - choice.keep))
-        reserved = total is not None and plan.stock < in_range
+        plan.stock = stock.usable
+        if stock.problem == "reserve_unreadable":
+            return f"读不清「{choice.name}」每一格的库存数量，无法核对要保留的 {choice.keep} 个", 0
+        total, reserved = stock.total, stock.reserved
         if budget is not None:
             # The round's first read of this ingredient counts for all its slots (see ``prepare``).
             plan.stock = budget.setdefault(choice.name, plan.stock)
@@ -243,7 +236,7 @@ class SlotMacros:
                     "指定食材时不做超出库存的份数"), 0
         if reserved and plan.stock <= 0:
             return f"「{choice.name}」共 {total} 个，要保留 {choice.keep} 个，没有可以用的了", 0
-        share = plan.stock // max(1, uses)
+        share = slot_share(plan.stock, uses)
         if share <= 0:
             usable = f"只能用 {plan.stock} 个" if reserved else f"在{scope}内只有 {plan.stock} 个"
             slots = f"，{uses} 格都用它" if uses > 1 else ""
@@ -258,7 +251,7 @@ class SlotMacros:
                 return problem, 0
         if not show(tab):
             return "食材列表没能切换分类", 0
-        units, used = self._fill(center, choice, min(want, share), allowed)
+        units, used = self._fill(center, choice, min(want, share), stock.allowed)
         if not units:
             return f"没能把「{choice.name}」放进槽位", 0
         if len(used) == 1:
@@ -267,11 +260,11 @@ class SlotMacros:
             plan.stack, plan.left = None, 0
         return None, units
 
-    def _survey(self, choice: SlotChoice) -> list[tuple[int, int, int | None]]:
+    def _survey(self, choice: SlotChoice) -> list[Stack]:
         """Every stack of the chosen ingredient as (stars, rank, count), top to bottom. Its stacks
         sit together in the list, so the walk stops at the first page past them."""
         picker = self._picker
-        stacks: list[tuple[int, int, int | None]] = []
+        stacks: list[Stack] = []
 
         def visit(observation: Observation) -> bool:
             found = [cell for cell in picker.cells(observation, {choice.name}, choice.candidates, counts=True)

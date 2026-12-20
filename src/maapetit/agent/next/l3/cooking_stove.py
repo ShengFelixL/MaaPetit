@@ -31,10 +31,11 @@ from uuid import uuid4
 
 from maapetit.agent.cooking_vision import CookStartButton, HighQualityWarningHit, normalize_cook_max_quality
 from maapetit.agent.next.l2 import CookingStoveVision, Observation
-from maapetit.agent.next.l2.cooking_stove import MAX_BATCH, Command
+from maapetit.agent.next.l2.cooking_stove import Command
 from maapetit.agent.task_control import TaskStopped
 
 from .checkpoint import Requirement, Verdict, checkpoint
+from .cooking_budget import portions_from_stock, portions_left, round_cap
 from .cooking_slots import SlotChoice, SlotMacros, SlotPlan
 
 SLOT_MAX_RETRIES = 2
@@ -776,7 +777,8 @@ class StoveMacros:
             if max_portions > 0 and run.portions >= max_portions:
                 run.stop_reason = "portions_reached"
                 break
-            want = min(MAX_BATCH, max_portions - run.portions) if max_portions > 0 else None
+            left = portions_left(target=max_portions, done=run.portions)
+            want = round_cap(left) if left is not None else None  # the round's cap: up to 5, the last what is left
             if plans:
                 ready = self._prepare_choices(run, plans, tier, max_portions, cooked, stock_limit,
                                               stop_when_daily_full, max_stars)
@@ -819,22 +821,17 @@ class StoveMacros:
         hold and ``MAX_BATCH``. Returns what ``_prepare`` returns."""
         stove = self._stove
         max_rank = QUALITY_RANK[tier]
-        if max_portions > 0:
-            left = max_portions - run.portions
-        elif stock_limit is not None:
-            left = stock_limit - cooked
-        else:
-            left = MAX_BATCH
-        if left <= 0:
+        left = portions_left(target=max_portions, done=run.portions, stock_limit=stock_limit, cooked=cooked)
+        if left is not None and left <= 0:
             run.stop_reason = "ingredients_exhausted"
             stove.log(f"指定的食材已用完（共完成 {run.rounds} 轮）。")
             return None
-        want = min(MAX_BATCH, left)
+        want = round_cap(left)
         units = []
         budget: dict[str, int] = {}  # usable units read this round, by ingredient
         for plan in plans:
             uses = _uses(plans, plan)
-            need = (left * uses, left) if max_portions > 0 else None
+            need = (left * uses, left) if max_portions > 0 and left is not None else None
             if plan.shared:
                 plan.stack = None
             if self.slots is None:
@@ -847,10 +844,10 @@ class StoveMacros:
                 stove.log(f"指定食材没有完成：{problem}。这道菜不再继续做（已完成 {run.rounds} 轮）。")
                 return None
             units.append(placed)
-        batch = min([want, *units])
         if max_portions <= 0 and stock_limit is None:
             # The first round: no more than the stock read allows, before the batch is set.
-            batch = min(batch, _stock_limit(plans))
+            units.append(_stock_limit(plans))
+        batch = round_cap(left, *units)
         if batch <= 0:
             run.stop_reason = "ingredients_exhausted"
             return None
@@ -865,4 +862,4 @@ def _uses(plans: Sequence[SlotPlan], plan: SlotPlan) -> int:
 def _stock_limit(plans: Sequence[SlotPlan]) -> int:
     """Portions the chosen ingredients allow, from the stock read for them: each portion takes
     one unit from every slot it is chosen for."""
-    return min((plan.stock or 0) // _uses(plans, plan) for plan in plans)
+    return portions_from_stock((plan.stock, _uses(plans, plan)) for plan in plans)

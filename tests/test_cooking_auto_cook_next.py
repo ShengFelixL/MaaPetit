@@ -1552,3 +1552,50 @@ class SlotMacrosTest(unittest.TestCase):
                   if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
         self.assertEqual(called & {"start", "start_on", "maximize", "set_quantity"}, set())
         self.assertFalse(any(hasattr(StoveView, name) for name in ("start", "start_on")))
+
+
+class BudgetTest(unittest.TestCase):
+    """The ingredient budget as plain arithmetic (``l3.cooking_budget``): no screen, no state."""
+
+    # 鲑鱼: 3★ ×10 and 1★ ×2 plain, and a gold stack of 10 outside a blue range.
+    STACKS = ((3, 0, 10), (1, 0, 2), (0, 3, 10))
+
+    def stock(self, stacks=STACKS, *, max_rank=1, max_stars=3, keep=0):
+        from maapetit.agent.next.l3.cooking_budget import read_stock
+        return read_stock(stacks, max_rank=max_rank, max_stars=max_stars, keep=keep)
+
+    def test_the_range_and_the_stars_bound_the_stacks_fewest_stars_first(self):
+        stock = self.stock()
+        self.assertEqual((stock.allowed, stock.in_range, stock.usable, stock.problem), (((1, 0, 2), (3, 0, 10)), 12, 12, None))
+        self.assertEqual(self.stock(max_stars=1).usable, 2)
+        self.assertEqual(self.stock(max_rank=3).usable, 22)
+        self.assertEqual(self.stock(((0, 3, 10),)).problem, "out_of_range")
+        self.assertEqual(self.stock(((1, 0, None), (3, 0, 4))).problem, "unreadable")
+
+    def test_a_reserve_counts_every_stack_and_caps_what_may_be_used(self):
+        for keep, usable, reserved in ((19, 3, True), (15, 7, True), (5, 12, False), (22, 0, True), (30, 0, True)):
+            with self.subTest(keep=keep):
+                stock = self.stock(keep=keep)
+                self.assertEqual((stock.total, stock.usable, stock.reserved), (22, usable, reserved))
+        unread = self.stock(((3, 0, 10), (1, 0, 2), (0, 3, None)), keep=1)
+        self.assertEqual((unread.problem, unread.in_range), ("reserve_unreadable", 12))
+        self.assertIsNone(self.stock(((3, 0, 10), (1, 0, 2), (0, 3, None))).problem)  # no reserve, no need
+
+    def test_slots_sharing_an_ingredient_split_it(self):
+        from maapetit.agent.next.l3.cooking_budget import portions_from_stock, slot_share
+        # 10 salmon, keep 6: 4 usable, 2 for each of the two slots, so 2 portions.
+        usable = self.stock(((1, 0, 10),), keep=6).usable
+        self.assertEqual((usable, slot_share(usable, 2)), (4, 2))
+        self.assertEqual(portions_from_stock([(usable, 2), (usable, 2)]), 2)
+        self.assertEqual(portions_from_stock([(7, 1), (9, 2)]), 4)
+        self.assertEqual(portions_from_stock([(None, 1)]), 0)
+        self.assertEqual(slot_share(1, 2), 0)
+
+    def test_what_is_left_and_the_rounds_cap(self):
+        from maapetit.agent.next.l3.cooking_budget import portions_left, round_cap
+        self.assertEqual(portions_left(target=12, done=10), 2)
+        self.assertEqual(portions_left(target=0, done=3, stock_limit=7, cooked=5), 2)
+        self.assertIsNone(portions_left(target=0, done=0))
+        self.assertEqual([round_cap(left) for left in (12, 7, 2, None)], [5, 5, 2, 5])
+        self.assertEqual(round_cap(5, 3, 4), 3)  # the slots hold only 3
+        self.assertEqual(round_cap(None, 5, 2), 2)  # the stock allows 2
