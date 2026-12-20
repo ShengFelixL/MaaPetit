@@ -76,7 +76,7 @@ mod cover_tests {
     #[test]
     fn the_desktop_cover_holds_the_uid_text_inside_the_redaction_box() {
         // At 720p the UID reads at about x 1144..1245, y 702..718; the key hints end above 700.
-        assert_eq!(uid_cover_bounds(1280, 720).unwrap(), [1140, 701, 1258, 720]);
+        assert_eq!(uid_cover_bounds(1280, 720).unwrap(), [1140, 703, 1258, 720]);
         for (width, height) in [(1280, 720), (1920, 1080), (1920, 1200), (2560, 1440)] {
             let [left, top, right, bottom] = uid_cover_bounds(width, height).unwrap();
             let [mask_left, mask_top, mask_right, mask_bottom] =

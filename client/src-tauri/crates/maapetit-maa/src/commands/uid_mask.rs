@@ -37,8 +37,9 @@ const FRAME: Duration = Duration::from_millis(32);
 // Resident Assist checks for the end of a queue once a second. Keep the same
 // popup while it hands off the window or resumes after a short queue.
 const HANDOFF: Duration = Duration::from_millis(1500);
-// How often the mosaic looks again at the colours around the cover.
-const MOSAIC_SAMPLE: Duration = Duration::from_millis(400);
+// How often the mosaic looks again at the colours beside the cover: every frame, so it follows
+// the scene without a visible lag (a few pixels copied off the screen each time).
+const MOSAIC_SAMPLE: Duration = FRAME;
 // The mosaic's colours are read this far outside the cover, never inside it.
 const EDGE_GAP: i32 = 3;
 // With no task running, how often to look for the game window on the desktop.
