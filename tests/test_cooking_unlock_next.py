@@ -187,7 +187,11 @@ class FakeFreeKitchen:
         self.tool = tool
         return True
 
-    def click(self, point, *, delay=0.35):
+    def click_found(self, observation, locate, *, delay=0.35):
+        point = locate(observation)
+        return (Command(Sent.NOT_SENT), None) if point is None else (self.click(observation, point, delay=delay), point)
+
+    def click(self, observation, point, *, delay=0.35):
         self.clicks.append(point)
         self.clock += delay
         if self.stop_after_clicks is not None and len(self.clicks) >= self.stop_after_clicks:
@@ -212,7 +216,7 @@ class FakeFreeKitchen:
             self.pages.pop(0)
         return SENT
 
-    def start(self, button):
+    def start(self, observation, button):
         self.starts += 1
         if hasattr(button, "confirm_point"):  # 开始烹饪 inside the high-quality modal
             if self.modal == "open" and not self.hq_ignores_confirm:
@@ -233,7 +237,7 @@ class FakeFreeKitchen:
         self.units = []
         self.pages = list(self.script)
 
-    def dismiss_warning(self, warning):
+    def dismiss_warning(self, observation, warning):
         self.cancels += 1
         self.modal = None
 
@@ -405,10 +409,10 @@ class CommandStateTest(unittest.TestCase):
         kitchen = FakeFreeKitchen(STACKS, tray=[SHIITAKE_BLUE])
         original, results = kitchen.click, list(results)
 
-        def click(point, *, delay=0.35):
+        def click(observation, point, *, delay=0.35):
             state, took = results.pop(0) if results else (Sent.SENT, True)
             if took:
-                original(point, delay=delay)
+                original(observation, point, delay=delay)
             else:
                 kitchen.clicks.append(point)
             return Command(state)

@@ -148,7 +148,7 @@ class KitchenOnDemandTest(unittest.TestCase):
             yield lambda *args, **kwargs: None
 
         ops = SimpleNamespace(stopped=False, overlay=overlay, log=lambda text: None)
-        heavy = ("DishAtlas", "IngredientAtlas", "IngredientPicker", "CookingCatalogVision",
+        heavy = ("DishAtlas", "ingredient_pictures", "IngredientPicker", "CookingCatalogVision",
                  "CookingInventoryVision", "FreeCookingVision")
         with contextlib.ExitStack() as stack:
             built = {name: stack.enter_context(patch.object(cooking, name)) for name in heavy}
@@ -167,6 +167,8 @@ class KitchenOnDemandTest(unittest.TestCase):
                 self.assertIsNotNone(kitchen.stove.slots)
             self.assertEqual((built["DishAtlas"].load.call_count, built["CookingInventoryVision"].call_count,
                               built["IngredientPicker"].call_count, built["FreeCookingVision"].call_count), (1, 1, 1, 1))
+            # The ingredient pictures come from the shared loader: the inventory and the picker ask it.
+            self.assertEqual(built["ingredient_pictures"].call_count, 2)
             self.assertEqual(stoves.call_count, 1)
             self.assertIs(built["FreeCookingVision"].call_args.args[2], kitchen.stove._stove)
 

@@ -29,6 +29,7 @@ import numpy as np
 
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.next.l1 import NOT_SENT, BasicOps, Command, Observation, Sent
+from maapetit.agent.next.l2.cooking_inventory import STALE_LOOKS
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.next.l1.ops import text_key
 
@@ -61,10 +62,9 @@ QUANTITY_PLUS_HUD_X = 986
 QUANTITY_BAR_LEFT_HUD_X, QUANTITY_BAR_RIGHT_HUD_X = 766, 978
 QUANTITY_BUBBLE_DY = (-54, -18)  # bubble rows relative to the button's centre row
 QUANTITY_STEP_DELAY = 0.15
-QUANTITY_PASSES = 3  # look at the bar this many times in one ``set_quantity``
-# Clicks of − and + in one ``set_quantity``: one blind pass (down to 1, then up) needs at most
-# 5 + 4, and the bar is read only within 1 to ``MAX_BATCH``, so a pass from a reading needs at
-# most 4. A reading never decides more clicks than this.
+# Clicks of − and + in one ``set_quantity``: the blind walk (down to 1, then up) needs at most
+# 5 + 4, and the bar is read only within 1 to ``MAX_BATCH``, so from a reading at most 4 are
+# needed. A reading never decides more clicks than this.
 QUANTITY_MAX_CLICKS = 12
 MAX_BATCH = 5
 
@@ -222,25 +222,24 @@ class CookingStoveVision:
         return self._ops.is_current(observation)
 
     # ── commands and closed-loop actions ───────────────────────────────
-    def start(self, button: CookStartButton | HighQualityWarningHit) -> Command:
-        """Click 开始烹饪, on the menu or inside the high-quality modal."""
+    # Every input aimed at a place names the picture it was aimed from (``basis``): L1 refuses it
+    # unsent (``Command.stale``) once that picture no longer holds. Single clicks hand that back to
+    # the layer above, which looks again and decides anew; the closed-loop actions below look
+    # again themselves, at most ``STALE_LOOKS`` times, and never resend old coordinates.
+    def start(self, observation: Observation, button: CookStartButton | HighQualityWarningHit) -> Command:
+        """Click 开始烹饪 found on ``observation``, on the menu or inside the high-quality modal.
+        Stale: nothing was sent; look again and check again before clicking."""
         if isinstance(button, HighQualityWarningHit):
-            return self._ops.click(*button.confirm_point, post_delay=0.25)
-        return self._ops.click(*button.click_point, post_delay=0.18)
+            return self._ops.click(*button.confirm_point, post_delay=0.25, basis=observation)
+        return self._ops.click(*button.click_point, post_delay=0.18, basis=observation)
 
-    def start_on(self, observation: Observation, button: CookStartButton) -> Command | None:
-        """Click the menu's 开始烹饪 found on ``observation``, only while that picture is still
-        current. None, with nothing sent, when it is not: look again and check again before
-        clicking, never at the old point."""
-        if not self.current(observation):
-            return None
-        return self.start(button)
-
-    def skip(self, decision: CookingStepDecision) -> Command:
-        """Esc past the cutscene; tap the safe blank spot on the showcase and reward pages."""
+    def skip(self, observation: Observation, decision: CookingStepDecision) -> Command:
+        """Esc past the cutscene; tap the safe blank spot on the showcase and reward pages, as
+        decided on ``observation`` (stale: nothing was sent, decide again on a new picture)."""
         if decision.kind == "skip":
             return self._ops.press(VK_ESCAPE, post_delay=0.08)
-        return self._ops.click_panel(*SAFE_CONTINUE_CLICK, post_delay=0.02 if decision.kind == "stage2" else 0.08)
+        return self._ops.click_panel(*SAFE_CONTINUE_CLICK, post_delay=0.02 if decision.kind == "stage2" else 0.08,
+                                     basis=observation)
 
     def save_screenshot(self, observation: Observation, path: Path, *, mask_uid: bool = True) -> None:
         self._ops.save_screenshot(observation, path, mask_uid=mask_uid)
@@ -256,24 +255,43 @@ class CookingStoveVision:
         skipper.on_acted(decision, now)
         return decision
 
-    def dismiss_warning(self, warning: HighQualityWarningHit) -> None:
-        """Click 取消 on the high-quality modal, and once more if it is still open."""
-        self._ops.click(*warning.cancel_point, post_delay=0.35)
-        self._check_stop()
-        still_open = self.warning(self.observe(), structural=True)
-        if still_open is not None:
-            self._ops.click(*still_open.cancel_point, post_delay=0.35)
+    def dismiss_warning(self, observation: Observation, warning: HighQualityWarningHit) -> None:
+        """Click 取消 on the high-quality modal seen on ``observation``, and once more if it is
+        still open. A stale click is aimed again from a new picture, at most ``STALE_LOOKS`` times."""
+        looks = STALE_LOOKS
+        for attempt in range(2):
+            if attempt:
+                self._check_stop()
+                observation = self.observe()
+                found = self.warning(observation, structural=True)
+                if found is None:
+                    return
+                warning = found
+            while self._ops.click(*warning.cancel_point, post_delay=0.35, basis=observation).stale:
+                if looks <= 0:
+                    self.log("高品质食材确认弹窗的画面一再过期，没有按旧画面点击「取消」。")
+                    return
+                looks -= 1
+                self._check_stop()
+                observation = self.observe()
+                found = self.warning(observation, structural=True)
+                if found is None:
+                    return
+                warning = found
 
-    def _park(self, plus_point: tuple[int, int]) -> Command:
+    def _park(self, observation: Observation, plus_point: tuple[int, int]) -> Command:
         """Move the cursor off ``+`` without clicking, so its sprite never hides ``+``."""
         if not self._ops.can_move:
             return NOT_SENT
         scale = min(1.0, max(0.4, float(self.vision.horizontal_scale())))
-        return self._ops.move(max(0, plus_point[0] - int(round(QUANTITY_PARK_DX * scale))), plus_point[1])
+        return self._ops.move(max(0, plus_point[0] - int(round(QUANTITY_PARK_DX * scale))), plus_point[1],
+                              basis=observation)
 
     def _after_adjust(self, plus_point: tuple[int, int], rest: float) -> Observation | None:
+        """The picture after an adjustment. With a cursor to move (foreground input only), it is
+        first moved off ``+``, aimed from a picture taken after the click."""
         if self._ops.can_move:
-            self._park(plus_point)
+            self._park(self.observe(), plus_point)
             if rest > 0:
                 self._ops.wait(rest)
             self._check_stop()
@@ -282,8 +300,11 @@ class CookingStoveVision:
     def maximize(self, observation: Observation, button: CookStartButton, *,
                  delay: float = QUANTITY_CLICK_DELAY, budget: int = QUANTITY_MAX_ACTIONS) -> Quantity:
         """Raise the batch to the most the ingredients allow (up to 5): one drag of the slider
-        knob to the end of its track, then ``+`` clicks until ``+`` dims or the button changes."""
+        knob to the end of its track, then ``+`` clicks until ``+`` dims or the button changes.
+        Each input is aimed from the picture taken after the one before; a stale one (nothing
+        sent) is aimed again from a new picture, at most ``STALE_LOOKS`` times."""
         done = 0
+        looks = STALE_LOOKS
         delay = max(0.0, delay)
         self._check_stop()
         if budget <= 0 or not button.enabled:
@@ -299,12 +320,17 @@ class CookingStoveVision:
         knob = self.vision.detect_quantity_slider_knob(observation.frame, button, plus)
         if knob is not None and knob.drag_end[0] - knob.center[0] >= QUANTITY_MIN_DRAG_PX:
             dragged = self._ops.drag(knob.center, knob.drag_end, duration_ms=QUANTITY_DRAG_MS,
-                                     end_hold_ms=QUANTITY_DRAG_HOLD_MS, post_delay=first_rest)
+                                     end_hold_ms=QUANTITY_DRAG_HOLD_MS, post_delay=first_rest, basis=observation)
             self._check_stop()
-            # Sent or uncertain: look again before pressing +. Not sent: go on with + on this picture.
-            if dragged.state is not Sent.NOT_SENT:
-                done += 1
-                fresh = self._after_adjust(plus.click_point, rest)
+            # Sent or uncertain: look again before pressing +. Not sent: go on with + on this
+            # picture. Stale (not sent, the picture out of date): look again too.
+            if dragged.stale or dragged.state is not Sent.NOT_SENT:
+                if dragged.stale:
+                    looks -= 1
+                    fresh = self.observe()
+                else:
+                    done += 1
+                    fresh = self._after_adjust(plus.click_point, rest)
                 if fresh is None:
                     return Quantity(observation, current, done, None)
                 observation = fresh
@@ -320,10 +346,16 @@ class CookingStoveVision:
             self._check_stop()
             if current is None or not current.enabled:
                 break
-            self._ops.click(*plus.click_point, post_delay=first_rest)
-            done += 1
+            pressed = self._ops.click(*plus.click_point, post_delay=first_rest, basis=observation)
             self._check_stop()
-            fresh = self._after_adjust(plus.click_point, rest)
+            if pressed.stale:
+                if looks <= 0:
+                    break  # the picture keeps going out of date: stop here, the layer above looks again
+                looks -= 1
+                fresh = self.observe()
+            else:
+                done += 1
+                fresh = self._after_adjust(plus.click_point, rest)
             if fresh is None:
                 break
             observation = fresh
@@ -338,46 +370,48 @@ class CookingStoveVision:
 
     def set_quantity(self, observation: Observation, button: CookStartButton, target: int, *,
                      delay: float = QUANTITY_STEP_DELAY) -> Quantity:
-        """Bring the batch to ``target`` with − and +, reading the bubble after each pass. When
-        the ingredients allow fewer, it ends at the most they allow. ``count`` is what the bar
-        finally shows, None when it could not be read: this only reports, the layer above
+        """Bring the batch to ``target`` with − and +, one click at a time, reading the bubble on
+        the picture taken after each click (the next click is aimed from it). When the
+        ingredients allow fewer, it ends at the most they allow. While the bar cannot be read, it
+        walks down to 1 and then counts the steps up, reading after each. ``count`` is what the
+        bar finally shows, None when it could not be read: this only reports, the layer above
         decides whether that batch may be cooked.
 
-        At most ``QUANTITY_MAX_CLICKS`` clicks in all. A click that was not certainly sent, or
-        that saw the focus change, ends its pass: the bar is looked at again before any more."""
+        At most ``QUANTITY_MAX_CLICKS`` clicks in all; a stale click (nothing sent) is aimed again
+        from a new picture, at most ``STALE_LOOKS`` times."""
         sx = observation.scales[0]
         cy = button.click_point[1]
         minus, plus = (hud_x(QUANTITY_MINUS_HUD_X, sx), cy), (hud_x(QUANTITY_PLUS_HUD_X, sx), cy)
         target = max(1, min(MAX_BATCH, target))
         done = 0
+        looks = STALE_LOOKS
         current: CookStartButton | None = button
         count = self.quantity(observation, button)
-        for _ in range(QUANTITY_PASSES):
+        blind: list[tuple[int, int]] | None = None  # the rest of the walk while the bar does not read
+        while done < QUANTITY_MAX_CLICKS:
             self._check_stop()
-            if current is None or not current.enabled or count == target or done >= QUANTITY_MAX_CLICKS:
+            if current is None or not current.enabled or count == target:
                 break
-            # Unreadable: walk down to 1 first, then count the steps up.
-            if count is None:
-                presses = [(minus, MAX_BATCH), (plus, target - 1)]
-            elif count < target:
-                presses = [(plus, target - count)]
+            if count is not None:
+                blind = None
+                point = plus if count < target else minus
             else:
-                presses = [(minus, count - target)]
-            cut = False  # the pass ended early: a click not certainly sent, or the click budget
-            for point, times in presses:
-                for _ in range(times):
-                    self._check_stop()
-                    if done >= QUANTITY_MAX_CLICKS:
-                        cut = True
-                        break
-                    command = self._ops.click(*point, post_delay=delay)
-                    done += 1
-                    if not command.sent or command.focus_lost:
-                        cut = True
-                        break
-                if cut:
+                if blind is None:
+                    blind = [minus] * MAX_BATCH + [plus] * (target - 1)
+                if not blind:
+                    break  # walked the whole way and still unreadable: more blind clicks would tell nothing
+                point = blind.pop(0)
+            command = self._ops.click(*point, post_delay=delay, basis=observation)
+            if command.stale:
+                if looks <= 0:
                     break
-            fresh = self._after_adjust(plus, 0.0)
+                looks -= 1
+                if blind is not None:
+                    blind.insert(0, point)  # nothing went out: the walk still needs this step
+                fresh = self.observe()
+            else:
+                done += 1
+                fresh = self._after_adjust(plus, 0.0)
             if fresh is None:
                 break
             observation = fresh
@@ -388,11 +422,6 @@ class CookingStoveVision:
             if current is None:
                 break
             before, count = count, self.quantity(observation, current)
-            if cut:
-                continue  # look again and go on from what the bar shows now
-            if count is None:
-                break  # a whole pass and still unreadable: more blind clicks would tell nothing
-            if before is not None and count == before and count < target:
+            if command.sent and point == plus and before is not None and count == before and count < target:
                 break  # + no longer moves it: the ingredients allow no more
-            # Still above the target after − (a press that did not land): go round again.
         return Quantity(observation, current, done, None, count)

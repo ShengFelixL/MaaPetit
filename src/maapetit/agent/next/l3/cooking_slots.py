@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from maapetit.agent.cooking_vision import CookStartButton, SlotSafetyReport
-from maapetit.agent.next.l2 import Observation
+from maapetit.agent.next.l2 import DetectionFailed, Observation
 from maapetit.agent.next.l2.cooking_picker import IngredientPicker
 from maapetit.agent.next.l2.cooking_stove import MAX_BATCH
 from maapetit.agent.task_control import TaskStopped
@@ -102,8 +102,8 @@ class SlotMacros:
         return False
 
     def prepare(self, plan: SlotPlan, want: int, max_rank: int = 3,
-                     need: tuple[int, int] | None = None, max_stars: int = 3, *,
-                     uses: int = 1, budget: dict[str, int] | None = None) -> tuple[int, str | None]:
+                need: tuple[int, int] | None = None, max_stars: int = 3, *,
+                uses: int = 1, budget: dict[str, int] | None = None) -> tuple[int, str | None]:
         """Make the slot of ``plan`` hold ``want`` units of its chosen ingredient, from the cooking
         screen back to it. Returns (units in the slot, None) or (0, why not, user-facing).
 
@@ -120,6 +120,15 @@ class SlotMacros:
         most its share of the usable units. ``budget`` holds the usable units read for each
         ingredient in this round: the first of its slots reads them, and the others go by that
         count, since a list that shows what is left drops once the first slot is filled."""
+        try:
+            return self._prepare(plan, want, max_rank, need, max_stars, uses=uses, budget=budget)
+        except DetectionFailed as error:  # the picture kept going out of date: nothing old was clicked
+            return 0, str(error)
+
+    def _prepare(self, plan: SlotPlan, want: int, max_rank: int = 3,
+                 need: tuple[int, int] | None = None, max_stars: int = 3, *,
+                 uses: int = 1, budget: dict[str, int] | None = None) -> tuple[int, str | None]:
+        """The steps of ``prepare``."""
         stove, picker = self._stove, self._picker
         choice = plan.choice
         observation = stove.observe()
@@ -137,7 +146,13 @@ class SlotMacros:
             return want, None
         if placed > 0 and (not held.sure or held.name is None):
             return 0, f"认不出第 {choice.index + 1} 个槽位里现在的食材"
-        picker.click(center, delay=0.4)
+        index = choice.index
+
+        def slot_center(seen: Observation) -> tuple[int, int] | None:
+            found = self._slot_centers(seen)
+            return found[index] if index < len(found) else None
+
+        picker.click_found(observation, slot_center, delay=0.4)  # aimed again on a new picture when stale
         for _ in range(4):
             if picker.is_open(stove.observe()):
                 break
@@ -303,8 +318,13 @@ class SlotMacros:
                 for _ in range(MAX_BATCH + 1):
                     before = placed
                     others_before = [picker.slot_counts(observation, other) for other in others]
-                    picker.click(minus)
+                    stale = picker.click(observation, minus).stale  # decided on the latest picture
                     observation, placed = self._read_placed(center)
+                    if stale:
+                        if placed is None:
+                            problem.append("读不到槽位里的数量")
+                            return True
+                        continue  # nothing went out: decide again on the new picture
                     if placed is None:
                         problem.append("读不到槽位里的数量")
                         return True
@@ -338,24 +358,30 @@ class SlotMacros:
             if not stack[2]:
                 continue
 
-            def visit(observation: Observation, stack: tuple[int, int, int | None] = stack) -> bool:
+            def find(observation: Observation, stack: tuple[int, int, int | None] = stack) -> tuple[int, int] | None:
                 same = [cell for cell in picker.cells(observation, {choice.name}, choice.candidates, counts=True)
                         if cell.name == choice.name and (cell.stars, cell.rank) == stack[:2]]
                 # Two stacks can share stars and quality; their counts tell them apart.
-                for cell in sorted(same, key=lambda cell: cell.count != stack[2])[:1]:
+                return min(same, key=lambda cell: cell.count != stack[2]).center if same else None
+
+            def visit(observation: Observation, stack: tuple[int, int, int | None] = stack) -> bool:
+                if find(observation) is not None:
                     _, held = self._read_placed(center)
                     if held is None or held >= count:
                         return True
                     before = held
-                    picker.click(cell.center, delay=0.35)
+                    picker.click_found(observation, find, delay=0.35)  # aimed again on a new picture when stale
                     fresh, held = self._read_placed(center)
                     bar = picker.popup(fresh)
                     for _ in range(MAX_BATCH):
                         if held is None or held >= count or bar is None:
                             break
                         step = held
-                        picker.click(bar.plus)
-                        _, held = self._read_placed(center)
+                        stale = picker.click(fresh, bar.plus).stale  # decided on the latest picture
+                        fresh, held = self._read_placed(center)
+                        if stale:
+                            bar = picker.popup(fresh) or bar
+                            continue  # nothing went out: decide again on the new picture
                         if held == step:
                             break  # this stack has no more
                     if held is not None and held > before:

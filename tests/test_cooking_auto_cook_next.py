@@ -19,7 +19,7 @@ from maapetit.agent.cooking_vision import SLOT_SWATCH_NORMAL_BGR
 from maapetit.agent.next.l1.runtime_adapter import RuntimeOps
 from maapetit.agent.next.l2 import CookingStoveVision
 from maapetit.agent.next.l2.cooking_stove import BACKPACK_TOAST_ROI, QUANTITY_MINUS_HUD_X, QUANTITY_PLUS_HUD_X
-from maapetit.agent.next.l1 import Command, Observation, Sent, TextHit
+from maapetit.agent.next.l1 import NOT_SENT, STALE, Command, Observation, Sent, TextHit
 from maapetit.agent.next.l3 import CookRun, SlotChoice, SlotMacros, SlotPlan, StoveMacros, StoveTimings
 from maapetit.agent.next.l4.cooking_auto_cook import (
     PlanEntry,
@@ -69,6 +69,11 @@ def refactored_loop(runtime, vision, *, max_rounds=0, max_quality="blue", auto_m
 # test_missing_reward_keeps_quality_and_backpack_guards) now pass here too. #912's custom round
 # count is an option of the stable task only; its test reads the task file, not the loop.
 MISSED_SKIP = {"test_auto_cook_dismisses_reward_after_8s_when_stage1_skip_misses"}  # #687: one Esc
+# With a cursor to move (foreground input), the cursor is parked off + after each adjustment as in
+# the stable loop, but that move is aimed from a picture taken after the adjustment (L1 refuses an
+# input aimed from an older one): one more capture per adjustment, so the scenario's frame list no
+# longer lines up. ``ParkAfterAdjustingTest`` replays it with those pictures and the same checks.
+PARK_LOOKS = {"test_auto_cook_loop_maximizes_batch_by_dragging_slider_knob"}
 
 
 class StableReplayTest(unittest.TestCase):
@@ -88,7 +93,56 @@ class StableReplayTest(unittest.TestCase):
         for test, _ in result.failures + result.errors:
             case = getattr(test, "test_case", test)
             failed.add(case._testMethodName)
-        self.assertEqual(failed, MISSED_SKIP)
+        self.assertEqual(failed, MISSED_SKIP | PARK_LOOKS)
+
+
+class ParkAfterAdjustingTest(unittest.TestCase):
+    """The stable drag scenario, with the one extra picture after each adjustment that the park
+    move is aimed from: the same drags, clicks, parking moves and rounds."""
+
+    def test_the_cursor_is_parked_after_each_adjustment_from_a_fresh_picture(self):
+        from tests.test_cooking_vision import (SLOT_SWATCH_PURPLE_BGR, _draw_hq_modal, _draw_quantity_bar,
+                                               _FakeAutoCookRuntime)
+
+        screens = stable.TestCookingVision("test_templates_loaded_and_ready")
+        stable.TestCookingVision.setUpClass()
+        vision = stable.TestCookingVision.vision
+
+        class SwipeRuntime(_FakeAutoCookRuntime):
+            def __init__(self, frames):
+                super().__init__(frames)
+                self.swipes, self.moves = [], []
+
+            def swipe(self, x1, y1, x2, y2, **kwargs):
+                self.swipes.append((int(x1), int(y1), int(x2), int(y2)))
+                return True
+
+            def move(self, x, y):
+                self.moves.append((int(x), int(y)))
+                return True
+
+        purple = tuple(int(c) for c in SLOT_SWATCH_PURPLE_BGR)
+        qty1 = screens._make_main_screen([purple, purple], button_variant="hq")
+        plus = _draw_quantity_bar(qty1, plus_enabled=True, knob_offset=187, draw_floating_bubble=True)
+        qty4 = screens._make_main_screen([purple, purple], button_variant="hq")
+        _draw_quantity_bar(qty4, plus_enabled=True, knob_offset=65, draw_fill_bar=True, draw_floating_bubble=True)
+        full = screens._make_main_screen([purple, purple], button_variant="hq")
+        _draw_quantity_bar(full, plus_enabled=False, knob_offset=37, draw_fill_bar=True)
+        modal = np.zeros((720, 1280, 3), dtype=np.uint8)
+        _draw_hq_modal(modal, screens.hq_title_bgr, screens.hq_cancel_bgr)
+        cooked = [modal, screens._make_skip_screen(), screens._make_reward_screen()]
+        empty = screens._make_main_screen([], enabled=False, button_variant="insufficient")
+        rt = SwipeRuntime([qty1,
+                           qty1, full, full, full, *cooked, qty1,  # drag; the park picture, then two clear
+                           qty1, qty4, qty4, full, full, full, *cooked, empty, empty])  # drag, +, each parked
+        result = refactored_loop(rt, vision, max_rounds=5, max_quality="purple", auto_max_batch=True,
+                                 settle_sec=0.0, double_check_sec=0.0, poll_sec=0.0, hq_confirm_retry_sec=0.0,
+                                 quantity_click_delay_sec=0.0)
+        self.assertEqual((result.succeeded, result.rounds, result.hq_confirms, result.quantity_clicks), (True, 2, 2, 3))
+        self.assertEqual(len(rt.swipes), 2)
+        self.assertGreater(rt.clicks[0][0], 1050)  # round 1 starts without a + click
+        self.assertEqual(len(rt.moves), 3)  # parked after each drag and after the + click
+        self.assertTrue(all(x < plus[0] - 60 and y == plus[1] for x, y in rt.moves))
 
 
 class UpstreamFixesTest(unittest.TestCase):
@@ -196,7 +250,7 @@ class QuantityGuardTest(unittest.TestCase):
         def observe(self):
             return Observation(np.zeros((720, 1280, 3), np.uint8))
 
-        def click(self, x, y, *, post_delay=0.45):
+        def click(self, x, y, *, post_delay=0.45, basis=None):
             self.clicks.append((x, y))
             return SENT
 
@@ -217,14 +271,15 @@ class QuantityGuardTest(unittest.TestCase):
         button = SimpleNamespace(enabled=True, click_point=(1100, 650))
         quantity = stove.set_quantity(Observation(np.zeros((720, 1280, 3), np.uint8)), button, 2)
         self.assertEqual(quantity.count, 2)
-        self.assertEqual(ops.clicks.count((QUANTITY_MINUS_HUD_X, 650)), 6)  # 3 that did not land, 3 that did
+        # Read after every click: the first − did not land (still 5), the second did (2).
+        self.assertEqual(ops.clicks.count((QUANTITY_MINUS_HUD_X, 650)), 2)
 
     def test_a_plus_that_no_longer_moves_the_bar_ends_at_the_most_allowed(self):
         stove, ops = self.stove([1, 3, 3])
         button = SimpleNamespace(enabled=True, click_point=(1100, 650))
         quantity = stove.set_quantity(Observation(np.zeros((720, 1280, 3), np.uint8)), button, 5)
         self.assertEqual(quantity.count, 3)
-        self.assertEqual(ops.clicks.count((QUANTITY_PLUS_HUD_X, 650)), 4 + 2)
+        self.assertEqual(ops.clicks.count((QUANTITY_PLUS_HUD_X, 650)), 2)  # 1 → 3, then 3 stays 3
 
     def test_a_drag_not_sent_falls_back_to_plus_and_an_uncertain_one_is_looked_at(self):
         for state, plus_clicks in ((Sent.NOT_SENT, 1), (Sent.UNCERTAIN, 0), (Sent.SENT, 0)):
@@ -692,7 +747,7 @@ class FakeKitchen:
     def current(self, observation):
         return True
 
-    def start_on(self, observation, button):
+    def start(self, observation, button):
         self.starts += 1
         return SENT
 
@@ -756,7 +811,11 @@ class FakeKitchen:
     def diagnostic(self, reason, observation, details):
         self.problem = reason
 
-    def click(self, point, *, delay=0.18):
+    def click_found(self, observation, locate, *, delay=0.18):
+        point = locate(observation)
+        return (NOT_SENT, None) if point is None else (self.click(observation, point, delay=delay), point)
+
+    def click(self, observation, point, *, delay=0.18):
         self.clicks.append(point)
         self.cursor = point
         if point in (self.SLOT, self.OTHER):
@@ -1307,7 +1366,8 @@ class PickerDetectorsTest(unittest.TestCase):
 
     def picker(self, text=""):
         from maapetit.agent.next.l2.cooking_picker import IngredientPicker
-        return IngredientPicker(self.Ops(text), None, self.ICONS)
+        from maapetit.agent.next.l2 import ingredient_pictures
+        return IngredientPicker(self.Ops(text), None, ingredient_pictures(self.ICONS))  # type: ignore[arg-type]
 
     def test_slot_icon_names_the_ingredient(self):
         picker = self.picker()
@@ -1373,7 +1433,9 @@ class RoundKitchen(FakeKitchen):
     def skipper(self, *, screenshots):
         return SimpleNamespace(phase="idle")
 
-    def start(self, button):
+    def start(self, observation, button):
+        if not self.current(observation):
+            return STALE
         self.starts += 1
         if self.starts == 1:
             self.waits_since_click = 0
@@ -1381,8 +1443,6 @@ class RoundKitchen(FakeKitchen):
                 self.after_click(self)
         return Command(Sent.SENT, focus_lost=self.click_focus_lost and self.starts == 1)
 
-    def start_on(self, observation, button):
-        return self.start(button) if self.current(observation) else None
 
 
 class StartRetryTest(unittest.TestCase):
@@ -1608,3 +1668,76 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual([round_cap(left) for left in (12, 7, 2, None)], [5, 5, 2, 5])
         self.assertEqual(round_cap(5, 3, 4), 3)  # the slots hold only 3
         self.assertEqual(round_cap(None, 5, 2), 2)  # the stock allows 2
+
+
+class StaleAimTest(unittest.TestCase):
+    """An input L1 refuses as stale sent nothing: it is aimed again from a new picture, a bounded
+    number of times, never at the old point."""
+
+    class Ops:
+        stopped = False
+        can_move = False
+
+        def __init__(self, stale=0):
+            self.stale = stale  # refuse this many clicks first
+            self.clicks = []
+            self.looks = 0
+
+        def observe(self):
+            self.looks += 1
+            return Observation(np.zeros((720, 1280, 3), np.uint8), seq=1000 + self.looks)
+
+        def click(self, x, y, *, post_delay=0.45, basis=None):
+            assert basis is not None
+            if self.stale:
+                self.stale -= 1
+                return STALE
+            self.clicks.append((x, y, basis.seq))
+            return SENT
+
+        def wait(self, seconds):
+            pass
+
+        def log(self, text):
+            pass
+
+    def test_a_stale_click_is_located_again_on_the_new_picture(self):
+        from maapetit.agent.next.l2.cooking_picker import aim
+        ops = self.Ops(stale=2)
+        first = Observation(np.zeros((720, 1280, 3), np.uint8), seq=1)
+        command, point = aim(ops, first, lambda seen: (seen.seq, 5), delay=0, action="测试")  # type: ignore[arg-type]
+        self.assertTrue(command.sent)
+        self.assertEqual((point, ops.looks, ops.clicks), ((1002, 5), 2, [(1002, 5, 1002)]))
+
+    def test_past_its_looks_it_fails_without_clicking_and_the_slot_step_says_why(self):
+        from maapetit.agent.next.l2 import DetectionFailed
+        from maapetit.agent.next.l2.cooking_picker import aim
+        ops = self.Ops(stale=9)
+        with self.assertRaises(DetectionFailed) as raised:
+            aim(ops, Observation(np.zeros((720, 1280, 3), np.uint8)), lambda seen: (1, 2), delay=0, action="点选食材")  # type: ignore[arg-type]
+        self.assertIn("点选食材", str(raised.exception))
+        self.assertEqual(ops.clicks, [])
+        kitchen = ChooseIngredientTest().kitchen()
+        kitchen.click_found = Mock(side_effect=DetectionFailed("点选食材时画面一再过期"))
+        placed, problem = SlotMacros(kitchen, kitchen).prepare(SlotPlan(ChooseIngredientTest.CHOICE), 3, 1)
+        self.assertEqual((placed, problem), (0, "点选食材时画面一再过期"))
+
+    def test_a_stale_quantity_click_is_aimed_again_and_counted_once(self):
+        ops = self.Ops(stale=1)
+        vision = Mock()
+        vision.detect_high_quality_warning.return_value = None
+        vision.detect_cook_button.return_value = SimpleNamespace(enabled=True, click_point=(1100, 650))
+        stove = CookingStoveVision(ops, vision)  # type: ignore[arg-type]
+        stove.quantity = Mock(side_effect=[3, 3, 2])  # type: ignore[method-assign]
+        quantity = stove.set_quantity(Observation(np.zeros((720, 1280, 3), np.uint8)), vision.detect_cook_button(), 2)
+        self.assertEqual((quantity.count, quantity.actions), (2, 1))
+        self.assertEqual([(x, seq) for x, _, seq in ops.clicks], [(QUANTITY_MINUS_HUD_X, 1001)])  # from the new picture
+
+    def test_the_cancel_on_a_modal_is_aimed_again_from_a_new_picture(self):
+        ops = self.Ops(stale=1)
+        vision = Mock()
+        warning = SimpleNamespace(cancel_point=(530, 588))
+        vision.detect_high_quality_warning.side_effect = [warning, None]  # found again, then closed
+        stove = CookingStoveVision(ops, vision)  # type: ignore[arg-type]
+        stove.dismiss_warning(Observation(np.zeros((720, 1280, 3), np.uint8)), warning)  # type: ignore[arg-type]
+        self.assertEqual(ops.clicks, [(530, 588, 1001)])

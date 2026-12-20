@@ -18,9 +18,8 @@ inventory detectors (``cooking_inventory``, ``recipe_vision.minus_centers``).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 import unicodedata
 
 import cv2
@@ -28,18 +27,20 @@ import numpy as np
 
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.img_types import Frame
-from maapetit.agent.next.l1 import BasicOps, Command, Observation
+from maapetit.agent.next.l1 import NOT_SENT, BasicOps, Command, Observation
 from maapetit.agent.next.l1.ops import text_key
 from maapetit.agent.recipe_inventory import INVENTORY_TABS
-from maapetit.agent.recipe_vision import IngredientAtlas, minus_centers, stack_stars
+from maapetit.agent.recipe_vision import minus_centers, stack_stars
 
 from .cooking_inventory import (
     LIST_AREA,
     CookingInventoryVision,
     DetectionFailed,
+    StaleBudget,
     cell_centers,
     identify,
 )
+from .cooking_resources import IngredientPictures
 
 TITLE_ROI = (100, 26, 260, 40)  # 需放入<类>, top left
 TITLE_WORD = "需放入"
@@ -104,15 +105,32 @@ def _bubble_count(ops: BasicOps, frame: Frame, box: tuple[int, int, int, int]) -
     return None
 
 
-class IngredientPicker:
-    """L2 for one slot's picker. Holds only an L1 ``BasicOps`` and the ingredient pictures."""
+def aim(ops: BasicOps, observation: Observation, locate: Callable[[Observation], tuple[int, int] | None], *,
+        delay: float, action: str) -> tuple[Command, tuple[int, int] | None]:
+    """Click where ``locate`` finds the target on ``observation``, aimed from it. When L1 refuses
+    the click as stale, look again and locate the target anew on the new picture, never at the
+    old point (``StaleBudget``: past its looks, ``DetectionFailed``). Returns the command and the
+    point clicked; not sent, and no point, when the target is not found."""
+    looks = StaleBudget(ops, action)
+    while True:
+        point = locate(observation)
+        if point is None:
+            return NOT_SENT, None
+        command = ops.click(*point, post_delay=delay, basis=observation)
+        if not command.stale:
+            return command, point
+        observation = looks.look_again()
 
-    def __init__(self, ops: BasicOps, inventory: CookingInventoryVision, icons_path: Path):
+
+class IngredientPicker:
+    """L2 for one slot's picker. Holds only an L1 ``BasicOps`` and the ingredient pictures, which
+    are shared read-only across callbacks (``cooking_resources.ingredient_pictures``)."""
+
+    def __init__(self, ops: BasicOps, inventory: CookingInventoryVision, pictures: IngredientPictures):
         self._ops = ops
         self._inventory = inventory
-        self._atlas = IngredientAtlas(icons_path)
-        with np.load(icons_path, allow_pickle=False) as data:
-            self._icons = {str(name): icon for name, icon in zip(data["names"], data["icons"])}
+        self._atlas = pictures.atlas
+        self._icons = pictures.by_name
         self._scaled: dict[tuple[str, float, float], list[tuple[Frame, Frame]]] = {}
 
     # ── detections ──────────────────────────────────────────────────────
@@ -127,7 +145,7 @@ class IngredientPicker:
         key = (name, round(sx, 3), round(sy, 3))
         if key not in self._scaled:
             icon = self._icons[name]
-            pairs = []
+            pairs: list[tuple[Frame, Frame]] = []
             for size in SLOT_ICON_SIZES:
                 small = cv2.resize(icon, (max(8, round(size * sx)), max(8, round(size * sy))), interpolation=cv2.INTER_AREA)
                 pairs.append((np.ascontiguousarray(small[..., :3]), ((small[..., 3] > 128) * 255).astype(np.uint8)))
@@ -256,12 +274,22 @@ class IngredientPicker:
     def diagnostic(self, reason: str, observation: Observation, details: dict[str, object]) -> None:
         self._ops.diagnostic("cooking_picker", reason, observation, dict(details))
 
-    def click(self, point: tuple[int, int], *, delay: float = STEP_DELAY) -> Command:
-        return self._ops.click(*point, post_delay=delay)
+    def click(self, observation: Observation, point: tuple[int, int], *, delay: float = STEP_DELAY) -> Command:
+        """Click ``point``, decided on ``observation``. Stale: nothing was sent; look again."""
+        return self._ops.click(*point, post_delay=delay, basis=observation)
+
+    def click_found(self, observation: Observation, locate: Callable[[Observation], tuple[int, int] | None], *,
+                    delay: float = STEP_DELAY) -> tuple[Command, tuple[int, int] | None]:
+        """Click where ``locate`` finds the target, aiming again on a new picture when stale (``aim``)."""
+        return aim(self._ops, observation, locate, delay=delay, action="点选食材")
 
     def back(self, observation: Observation) -> Command:
-        return self._ops.click(hud_x(BACK_HUD[0], observation.scales[0]), round(BACK_HUD[1] * observation.scales[1]),
-                               post_delay=0.5)
+        """Leave the list through its back arrow, aimed from ``observation`` (again from a new
+        picture when stale)."""
+        def arrow(seen: Observation) -> tuple[int, int]:
+            return hud_x(BACK_HUD[0], seen.scales[0]), round(BACK_HUD[1] * seen.scales[1])
+
+        return aim(self._ops, observation, arrow, delay=0.5, action="关闭食材列表")[0]
 
     def scroll(self, observation: Observation, *, upward: bool = False) -> Observation | None:
         return self._inventory.scroll(observation, upward=upward)

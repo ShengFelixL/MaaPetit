@@ -33,6 +33,7 @@ from typing import Literal
 from maapetit.agent.cooking_vision import CookStartButton
 from maapetit.agent.next.l2 import DetectionFailed, FreeCookingVision, Observation
 from maapetit.agent.next.l2.cooking_free import APPLIANCES, Sent
+from maapetit.agent.next.l2.cooking_inventory import STALE_LOOKS
 from maapetit.agent.recipe_inventory import INVENTORY_TABS
 from maapetit.agent.task_control import TaskStopped
 
@@ -242,7 +243,13 @@ class FreeCookMacros:
             point = units[-1].remove
             if point is None:
                 return False
-            if vision.click(point, delay=0.3).state is Sent.NOT_SENT:
+            command = vision.click(observation, point, delay=0.3)
+            if command.stale:
+                # Nothing went out and the picture is out of date: aim from a new one.
+                observation = vision.observe()
+                units = vision.tray(observation)
+                continue
+            if command.state is Sent.NOT_SENT:
                 continue  # nothing went out: the same "−" again
             for _ in range(5):
                 self._check_stop()
@@ -278,7 +285,7 @@ class FreeCookMacros:
             raise MacroFailed("不在自由烹饪界面，没有选料。")
         warning = vision.warning(observation, structural=True)
         if warning is not None:
-            vision.dismiss_warning(warning)
+            vision.dismiss_warning(observation, warning)
         self._check_stop()
         if not self.clear_tray():
             raise MacroFailed("没能确认自由烹饪的托盘已清空，没有选料。")
@@ -295,7 +302,7 @@ class FreeCookMacros:
             self._check_stop()
             raise MacroFailed(f"没能切换到{APPLIANCES.get(dish.appliance, dish.appliance)}，请检查底部的厨具栏。")
         vision.log(f"自由烹饪「{dish.name}」选用：" + "、".join(unit.describe() for unit in units))
-        button: CookStartButton | None = None
+        ready: tuple[Observation, CookStartButton] | None = None
         problem = ""
         try:
             for index, (slot, unit) in enumerate(zip(dish.slots, units)):
@@ -303,12 +310,12 @@ class FreeCookMacros:
                 if problem:
                     break
             else:
-                button, problem = self._ready(dish, units, allow_hq)
+                ready, problem = self._ready(dish, units, allow_hq)
         except DetectionFailed as error:
             problem = str(error)
-        if button is None:
+        if ready is None:
             return self._back_out(problem or "没能确认制作条件", units)
-        result = self._cook(dish, units, button, allow_hq)
+        result = self._cook(dish, units, ready, allow_hq)
         if result.outcome == "skipped":
             return self._back_out(result.reason, units)
         return result
@@ -381,16 +388,22 @@ class FreeCookMacros:
         vision, t = self._vision, self.t
         clicked: list[tuple[int, int]] = []
 
-        def visit(observation: Observation) -> bool:
+        def locate(observation: Observation) -> tuple[int, int] | None:
             cells = [cell for cell in vision.cells(observation, {unit.name}, slot.candidates, counts=False)
                      if cell.name == unit.name and cell.rank == unit.rank and cell.stars == unit.stars]
             if not cells:
-                return False
+                return None
             badged = vision.badged(observation)
             cells.sort(key=lambda cell: any(_near(cell.center, stack) for stack in badged))
+            return cells[0].center
+
+        def visit(observation: Observation) -> bool:
+            if locate(observation) is None:
+                return False
             self._check_stop()
-            vision.click(cells[0].center, delay=t.settle)
-            clicked.append(cells[0].center)
+            _, point = vision.click_found(observation, locate, delay=t.settle)  # aimed again when stale
+            if point is not None:
+                clicked.append(point)
             return True
 
         tab = dish.tab(unit.name)
@@ -414,14 +427,16 @@ class FreeCookMacros:
             icon = vision.tray_item(observation, last.center, slot.candidates)
             if icon.sure and icon.name != unit.name:
                 return f"托盘第 {before + 1} 格认成了「{icon.name}」，不是{unit.name}"
-            if icon.sure or any(_near(clicked[0], stack) for stack in vision.badged(observation)):
+            if icon.sure or (clicked and any(_near(clicked[0], stack) for stack in vision.badged(observation))):
                 return ""
         return f"点了{unit.describe()}后，没能确认托盘里多了这一份"
 
-    def _ready(self, dish: FreeDish, units: Sequence[Stack], allow_hq: bool) -> tuple[CookStartButton | None, str]:
-        """Check everything on two frames before 开始烹饪. Returns the button, or None and why."""
+    def _ready(self, dish: FreeDish, units: Sequence[Stack],
+               allow_hq: bool) -> tuple[tuple[Observation, CookStartButton] | None, str]:
+        """Check everything on two frames before 开始烹饪. Returns the last frame and its button,
+        to click from, or None and why."""
         vision = self._vision
-        button: CookStartButton | None = None
+        ready: tuple[Observation, CookStartButton] | None = None
         for frame in range(2):
             if frame:
                 vision.wait(self.t.double_check)
@@ -445,15 +460,24 @@ class FreeCookMacros:
                 return None, "「开始烹饪」显示要用高品质食材，超出品质范围"
             if button.kind not in ("start", "start_hq"):
                 return None, "「开始烹饪」不可用"
-        return button, ""
+            ready = observation, button
+        return ready, ""
 
-    def _cook(self, dish: FreeDish, units: Sequence[Stack], button: CookStartButton,
+    def _cook(self, dish: FreeDish, units: Sequence[Stack], ready: tuple[Observation, CookStartButton],
               allow_hq: bool) -> FreeCookResult:
-        """Click 开始烹饪 once and follow the pages back to a cooking screen."""
+        """Click 开始烹饪 once and follow the pages back to a cooking screen. A click refused as
+        stale (the picture went out of date after the checks) sent nothing: everything is checked
+        again on new frames before clicking, at most ``STALE_LOOKS`` times."""
         vision, t = self._vision, self.t
         hq_allowed = allow_hq and any(unit.rank >= 2 for unit in units)
-        self._check_stop()
-        vision.start(button)
+        for look in range(STALE_LOOKS + 1):
+            self._check_stop()
+            if not vision.start(*ready).stale:
+                break
+            again, why = self._ready(dish, units, allow_hq) if look < STALE_LOOKS else (None, "")
+            if again is None:
+                return FreeCookResult("skipped", why or "点「开始烹饪」前画面一再过期，没有按旧画面点击")
+            ready = again
         clicked = vision.now()
         deadline = clicked + t.result_timeout
         started = verified = retried = False
@@ -485,11 +509,13 @@ class FreeCookMacros:
                     if hq_confirms == 1:
                         vision.log("出现高品质食材确认框，品质范围允许，已确认。")
                     self._check_stop()
-                    vision.start(warning)
+                    if vision.start(observation, warning).stale:
+                        hq_confirms -= 1  # nothing went out: decide again on the next picture
+                        continue
                     clicked = vision.now()
                     next_hq_confirm = clicked + max(0.0, t.hq_confirm_retry)
                     continue
-                vision.dismiss_warning(warning)
+                vision.dismiss_warning(observation, warning)
                 return FreeCookResult("skipped", "高品质食材确认框没有放行（超出品质范围，或确认后没有开始烹饪）")
             page = vision.result(observation)
             if page is not None:
@@ -511,7 +537,8 @@ class FreeCookMacros:
                     if (vision.warning(fresh) is None and again is not None
                             and (again.kind, again.text) == (page.kind, page.text)):
                         self._check_stop()
-                        vision.click(again.point, delay=0.3)
+                        if vision.click(fresh, again.point, delay=0.3).stale:
+                            continue  # nothing went out: look again
                         taps[page.kind] = taps.get(page.kind, 0) + 1
                         last_tap = vision.now()
                         continue
@@ -546,9 +573,10 @@ class FreeCookMacros:
                         return FreeCookResult(
                             "skipped", f"游戏提示「{item}」无法放入{APPLIANCES.get(dish.appliance, dish.appliance)}")
                     if not retried and now - clicked >= t.retry_after and len(tray) == len(units) and current.enabled:
-                        retried = True
                         self._check_stop()
-                        vision.start(current)
+                        if vision.start(observation, current).stale:
+                            continue  # nothing went out: look again before the one retry
+                        retried = True
                         clicked = vision.now()
                         continue
                     if now - clicked >= t.start_wait:

@@ -15,10 +15,11 @@ These changes are deliberate:
   (``_check_start``): the button, the slots' quality, the daily limit when it stops the run, the
   chosen ingredients and, when the batch is limited (a portion target or chosen ingredients),
   the batch read off the bar, which must lie within the round's cap. The round counts that
-  batch; an unreadable one is never taken for the target. A picture gone stale before the
-  click (``CookingStoveVision.start_on``) is checked again instead of clicked. The retry is
-  made only when the menu stayed up with nothing recorded since the click; when the click's
-  effect cannot be ruled out, the round ends unknown (``cook_start_unknown``) and uncounted.
+  batch; an unreadable one is never taken for the target. When the picture went stale before
+  the click, L1 refuses the click aimed from it, and the round is checked again first. The
+  retry is made only when the menu stayed up with nothing recorded since the click; when the
+  click's effect cannot be ruled out, the round ends unknown (``cook_start_unknown``) and
+  uncounted.
 """
 
 from __future__ import annotations
@@ -139,7 +140,8 @@ class _Showcase:
     reveal_deadline: float | None = None
 
 
-_Menu = tuple[Observation, CookStartButton] | HighQualityWarningHit | None
+# The settled cooking screen: the picture with its button, or with the high-quality modal.
+_Menu = tuple[Observation, CookStartButton | HighQualityWarningHit] | None
 
 
 @dataclass
@@ -283,7 +285,7 @@ class StoveMacros:
             if warning is not None:
                 run.hq_cancels += 1
                 stove.log("当前已弹出高品质食材确认提醒，正在点击「取消」并安全停机。")
-                stove.dismiss_warning(warning)
+                stove.dismiss_warning(observation, warning)
                 run.stop_reason = "hq_warning_modal"
                 return False
             if stove.button(observation) is not None:
@@ -298,7 +300,8 @@ class StoveMacros:
                         start_deadline = max(start_deadline, stove.now() + 4.0)
                         hard_deadline = max(hard_deadline, start_deadline + 12.0)
                         continue
-                    stove.skip(decision)
+                    if stove.skip(observation, decision).stale:
+                        continue  # nothing went out: decide again on a new picture
                     run.esc_presses += 1
                     done = stove.now()
                     skipper.on_acted(decision, done)
@@ -323,7 +326,7 @@ class StoveMacros:
             observation = stove.observe()
             warning = stove.warning(observation)
             if warning is not None:
-                return warning
+                return observation, warning
             button = stove.button(observation)
             return (observation, button) if button is not None else None
 
@@ -332,7 +335,7 @@ class StoveMacros:
             stove.wait(delay)
             self._check_stop()
             menu = read()
-        if menu is not None and not isinstance(menu, HighQualityWarningHit) and menu[1].dimmed:
+        if menu is not None and not isinstance(menu[1], HighQualityWarningHit) and menu[1].dimmed:
             stove.wait(delay)
             self._check_stop()
             return read()
@@ -406,7 +409,7 @@ class StoveMacros:
         if fact == "no_quality_modal" and check.warning is not None:
             run.hq_cancels += 1
             stove.log(f"{when}检测到高品质食材确认弹窗，正在点击「取消」并安全停机。")
-            stove.dismiss_warning(check.warning)
+            stove.dismiss_warning(check.observation, check.warning)
         elif fact in ("cooking_screen", "start_enabled"):
             stove.log(f"{when}检测到烹饪按钮不可用或界面关闭（已完成 {run.rounds} 轮），自动做菜安全停止。")
         elif fact == "slot_quality":
@@ -437,9 +440,16 @@ class StoveMacros:
         stove, t = self._stove, self.t
         menu = self._settled_menu()
         self._check_stop()
-        screen = menu if menu is not None and not isinstance(menu, HighQualityWarningHit) else None
+        modal: tuple[Observation, HighQualityWarningHit] | None = None
+        screen: tuple[Observation, CookStartButton] | None = None
+        if menu is not None:
+            seen, found = menu
+            if isinstance(found, HighQualityWarningHit):
+                modal = seen, found
+            else:
+                screen = seen, found
         verdict = checkpoint(PREPARE_REQUIRES, {
-            "no_quality_modal": lambda: not isinstance(menu, HighQualityWarningHit),
+            "no_quality_modal": lambda: modal is None,
             "cooking_screen": lambda: screen is not None,
             "start_enabled": lambda: screen is not None and screen[1].enabled,
             "daily_room": lambda: (not daily_full_stops or screen is None
@@ -447,10 +457,10 @@ class StoveMacros:
         })
         if not verdict.go and verdict.failed is not None:
             run.stop_reason = verdict.failed.reason
-            if isinstance(menu, HighQualityWarningHit):
+            if modal is not None:
                 run.hq_cancels += 1
                 stove.log("检测到高品质食材确认弹窗，正在点击「取消」并安全停机。")
-                stove.dismiss_warning(menu)
+                stove.dismiss_warning(modal[0], modal[1])
             elif verdict.failed.fact == "cooking_screen":
                 stove.log(f"烹饪界面已关闭或离开（已完成 {run.rounds} 轮），自动做菜安全停止。")
             elif verdict.failed.fact == "start_enabled":
@@ -514,7 +524,7 @@ class StoveMacros:
                         if quantity.warning is not None:
                             run.hq_cancels += 1
                             stove.log("调整数量时检测到高品质食材确认弹窗，正在点击「取消」并安全停机。")
-                            stove.dismiss_warning(quantity.warning)
+                            stove.dismiss_warning(quantity.observation, quantity.warning)
                             run.stop_reason = "hq_warning_modal"
                             return None
                         if current is None or not current.enabled:
@@ -540,7 +550,7 @@ class StoveMacros:
             if warning is not None:
                 run.hq_cancels += 1
                 stove.log("检测到高品质食材确认弹窗，正在点击「取消」并安全停机。")
-                stove.dismiss_warning(warning)
+                stove.dismiss_warning(observation, warning)
                 run.stop_reason = "hq_warning_modal"
                 return None
             current = stove.button(observation)
@@ -601,19 +611,21 @@ class StoveMacros:
                 if not allow_hq:
                     run.hq_cancels += 1
                     stove.log(f"触发高品质食材确认弹窗拦截（共完成 {run.rounds} 轮），正在点击「取消」并停机。")
-                    stove.dismiss_warning(warning)
+                    stove.dismiss_warning(observation, warning)
                     run.stop_reason = "hq_warning_modal"
                     return False
                 if now < next_hq_confirm:
                     stove.wait(t.poll)
                     continue
                 if hq_attempts < HQ_CONFIRM_MAX_ATTEMPTS:
+                    confirmed = stove.start(observation, warning)
+                    if confirmed.stale:
+                        continue  # nothing went out: decide again on a new picture
+                    command, watch = confirmed, None
                     hq_attempts += 1
                     run.hq_confirms += 1
                     if run.hq_confirms == 1:
                         stove.log("检测到高品质食材确认弹窗，当前品质范围允许使用，已自动点击「开始烹饪」确认。")
-                    command = stove.start(warning)
-                    watch = None
                     done = stove.now()
                     click_started = next_backpack_check = done
                     round_deadline = max(round_deadline, done + budget)
@@ -622,7 +634,7 @@ class StoveMacros:
                     continue
                 run.hq_cancels += 1
                 stove.log(f"点击高品质弹窗「开始烹饪」后未进入烹饪（共完成 {run.rounds} 轮），正在点击「取消」并停机。")
-                stove.dismiss_warning(warning)
+                stove.dismiss_warning(observation, warning)
                 run.stop_reason = "hq_confirm_no_response"
                 return False
 
@@ -663,7 +675,8 @@ class StoveMacros:
                             round_deadline = max(round_deadline, stove.now() + 10.0)
                             hard_deadline = max(hard_deadline, round_deadline + 12.0)
                             continue
-                        stove.skip(decision)
+                        if stove.skip(observation, decision).stale:
+                            continue  # nothing went out: decide again on a new picture
                         run.esc_presses += 1
                         done = stove.now()
                         skipper.on_acted(decision, done)
@@ -719,8 +732,8 @@ class StoveMacros:
                             stove.log(f"重试前数量条从 {ready.batch} 份变成了 {check.batch} 份，不再点击"
                                       f"（已完成 {run.rounds} 轮），自动做菜安全停止。")
                             return False
-                        retry = stove.start_on(observation, check.button)
-                        if retry is None:
+                        retry = stove.start(observation, check.button)
+                        if retry.stale:
                             run.stop_reason = "start_stale"
                             stove.log(f"重试前画面刚刚过期（切换了窗口或有别的输入），没有再点击（已完成 {run.rounds} 轮），"
                                       "自动做菜安全停止。")
@@ -801,8 +814,8 @@ class StoveMacros:
                 ready = self._prepare(run, tier, auto_max, stop_when_daily_full, want)
             if ready is None:
                 break
-            command = stove.start_on(ready.observation, ready.button)
-            if command is None:
+            command = stove.start(ready.observation, ready.button)
+            if command.stale:
                 # The picture went stale after the check (focus, another input): check again.
                 stale += 1
                 if stale > STALE_RECHECKS:

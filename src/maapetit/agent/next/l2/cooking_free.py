@@ -20,6 +20,7 @@ without importing L1.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -35,7 +36,7 @@ from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.recipe_vision import minus_centers
 
 from .cooking_inventory import CookingInventoryVision, DetectionFailed
-from .cooking_picker import IngredientPicker, ListCell, SlotIcon
+from .cooking_picker import IngredientPicker, ListCell, SlotIcon, aim
 from .cooking_stove import VK_ESCAPE, CookingStoveVision
 
 APPLIANCES = {"pot": "煮锅", "oven": "烤箱", "juicer": "榨汁机"}
@@ -283,17 +284,23 @@ class FreeCookingVision:
     def scroll(self, observation: Observation, *, upward: bool = False) -> Observation | None:
         return self._inventory.scroll(observation, upward=upward)
 
-    def click(self, point: tuple[int, int], *, delay: float = 0.35) -> Command:
-        return self._ops.click(*point, post_delay=delay)
+    def click(self, observation: Observation, point: tuple[int, int], *, delay: float = 0.35) -> Command:
+        """Click ``point``, decided on ``observation``. Stale: nothing was sent; look again."""
+        return self._ops.click(*point, post_delay=delay, basis=observation)
+
+    def click_found(self, observation: Observation, locate: Callable[[Observation], tuple[int, int] | None], *,
+                    delay: float = 0.35) -> tuple[Command, tuple[int, int] | None]:
+        """Click where ``locate`` finds the target, aiming again on a new picture when stale."""
+        return aim(self._ops, observation, locate, delay=delay, action="点选食材")
 
     def escape(self) -> Command:
         return self._ops.press(VK_ESCAPE, post_delay=0.2)
 
-    def start(self, button: CookStartButton | HighQualityWarningHit) -> Command:
-        return self._stove.start(button)
+    def start(self, observation: Observation, button: CookStartButton | HighQualityWarningHit) -> Command:
+        return self._stove.start(observation, button)
 
-    def dismiss_warning(self, warning: HighQualityWarningHit) -> None:
-        self._stove.dismiss_warning(warning)
+    def dismiss_warning(self, observation: Observation, warning: HighQualityWarningHit) -> None:
+        self._stove.dismiss_warning(observation, warning)
 
     def select_appliance(self, tool: str, *, poll: float = 0.18) -> bool:
         """Switch to ``tool`` and close the strip (``prepare_appliance``). True once the strip is
@@ -341,10 +348,10 @@ class FreeCookingVision:
             else:
                 state = "厨具栏高亮不唯一" if not current else "厨具栏没有收起"
                 continue
-            # Raises TaskStopped once stopped. Not sent: the next look decides again and may send the
-            # same click. Uncertain counts as sent: the next look shows what happened, and a second
-            # click on the toggle could open and close the strip.
-            if self._ops.click(*point).state is Sent.NOT_SENT:
+            # Raises TaskStopped once stopped. Not sent (stale too): the next look decides again on a
+            # new picture and may send the same click. Uncertain counts as sent: the next look shows
+            # what happened, and a second click on the toggle could open and close the strip.
+            if self._ops.click(*point, basis=observation).state is Sent.NOT_SENT:
                 opened, closed, selections, last_select = before
         self._ops.log(f"切换到{APPLIANCES[tool]}失败：{state}，实际选择 {selections} 次。")
         return False

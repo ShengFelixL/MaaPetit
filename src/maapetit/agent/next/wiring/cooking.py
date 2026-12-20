@@ -60,9 +60,9 @@ class Kitchen:
     def _slot_picker(self) -> IngredientPicker | None:
         # The slot picker needs the ingredient pictures; without them chosen ingredients are refused.
         if not self._picker:
-            exists = self._atlas_path.exists()
-            self._picker.append(IngredientPicker(self._ops, self._inventory_vision(), self._atlas_path)
-                                if exists else None)
+            pictures = ingredient_pictures(self._atlas_path) if self._atlas_path.exists() else None
+            self._picker.append(IngredientPicker(self._ops, self._inventory_vision(), pictures)
+                                if pictures is not None else None)
         return self._picker[0]
 
     def _slot_macros(self) -> SlotMacros | None:
