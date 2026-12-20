@@ -10,7 +10,7 @@ of the cooking screen is ``StoveView``, which has no start; ``StoveMacros`` deci
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from maapetit.agent.cooking_vision import CookStartButton, SlotSafetyReport
@@ -19,7 +19,7 @@ from maapetit.agent.next.l2.cooking_picker import IngredientPicker, SlotIcon
 from maapetit.agent.next.l2.cooking_stove import MAX_BATCH
 from maapetit.agent.task_control import TaskStopped
 
-from .cooking_budget import NO_RESERVE, Reserve, Stack, Stock, read_stock, slot_share
+from .cooking_budget import NO_RESERVE, Reserve, Stack, Stock, carry_over, consumed, read_stock, slot_share
 
 MAX_PICKER_PAGES = 30
 PLUS_RUNS = 3  # runs of "+" for one stack, each read once after it
@@ -111,6 +111,17 @@ class SlotSeen:
         return found
 
 
+@dataclass
+class _Ledger:
+    """What one chosen ingredient may still give within one ``cook``, by pool, kept across its
+    rounds (``SlotMacros._carry``), and how each slot chosen for it was filled last: (its plan,
+    units placed by pool, ``plan.left`` right after). The cook loop takes the round's portions
+    off ``plan.left`` of every plan, so the difference tells what each slot gave since."""
+
+    usable: dict[int | None, int] = field(default_factory=dict)
+    fills: list[tuple[SlotPlan, dict[int | None, int], int]] = field(default_factory=list)
+
+
 class SlotMacros:
     """L3 for the ingredient slots of the cooking screen. Holds only L2 visions: what it may use
     of the stove (``StoveView``) and the slot picker."""
@@ -118,6 +129,7 @@ class SlotMacros:
     def __init__(self, stove: StoveView, picker: IngredientPicker):
         self._stove = stove
         self._picker = picker
+        self._ledgers: dict[str, _Ledger] = {}  # by ingredient, for the cook under way
 
     def _check_stop(self) -> None:
         if self._stove.stopped:
@@ -206,7 +218,7 @@ class SlotMacros:
         else:
             return 0, "点开食材槽后没有出现食材列表"
         problem, units = self._swap(plan, center, others, held.name if placed > 0 else None, want, max_rank, need,
-                                    max_stars, uses=uses, budget=budget)
+                                    max_stars, uses=uses, budget=budget, holding=placed)
         if problem is not None:
             picker.diagnostic(f"指定食材：{problem}", stove.observe(),
                               {"slot": choice.index, "want": choice.name, "count": want, "held": held.name,
@@ -253,10 +265,18 @@ class SlotMacros:
 
     def _swap(self, plan: SlotPlan, center: tuple[int, int], others: Sequence[tuple[int, int]], held: str | None,
               want: int, max_rank: int, need: tuple[int, int] | None,
-              max_stars: int = 3, *, uses: int = 1, budget: dict[str, int] | None = None) -> tuple[str | None, int]:
+              max_stars: int = 3, *, uses: int = 1, budget: dict[str, int] | None = None,
+              holding: int = 0) -> tuple[str | None, int]:
         """In the slot's list: survey, refuse a short stock, take the game's choice out, fill.
         Each step works under the ingredient's own tab (shorter than 全部), and falls back to
-        全部 when the tab does not show it."""
+        全部 when the tab does not show it. ``holding`` is the units the slot holds (of ``held``).
+
+        From the second round on the slots hold the chosen ingredient again (the game refills
+        them from the same stacks), and the list may count those units or not: some stacks show
+        every unit, some only what no slot holds. Which one cannot be told from one picture, so
+        the read is never raised by the units in the slots; instead the first read of the cook,
+        less what the rounds took, is kept (``_carry``) and the larger of the two is used: both
+        are at most what is there, so nothing is used twice and nothing is taken off twice."""
         choice, picker = plan.choice, self._picker
         shown: list[int | None] = [None]
 
@@ -287,14 +307,19 @@ class SlotMacros:
         plan.stock = stock.usable
         if stock.problem == "reserve_unreadable":
             return _reserve_unread(choice.name, reserve, stock), 0
+        if budget is not None and choice.name not in budget:
+            stock = self._carry(plan, stock)  # the round's first read of this ingredient
+            plan.stock = stock.usable
         reserved = stock.reserved
         room = stock.room()
         if budget is not None:
             # The round's first read of this ingredient counts for all its slots, and a star level
-            # gives no more than the slots before left of it (see ``prepare``).
+            # gives no more than the slots before left of it (see ``prepare``). A later slot does
+            # not go by its own read: one that leaves out what the slots hold would take off its
+            # own units again.
             plan.stock = budget.setdefault(choice.name, plan.stock)
             for level, usable in list(room.items()):
-                room[level] = min(usable, budget.setdefault(_pool_key(choice.name, level), usable))
+                room[level] = budget.setdefault(_pool_key(choice.name, level), usable)
         if need is not None and plan.stock < need[0]:
             portions = f"{need[1]} 份" + (f"（需 {need[0]} 个）" if need[0] != need[1] else "")
             if reserved:
@@ -319,18 +344,56 @@ class SlotMacros:
                 return problem, 0
         if not show(tab):
             return "食材列表没能切换分类", 0
-        units, used = self._fill(center, choice, min(want, share), stock.allowed, room)
+        # The units taken out go back to their stacks, which a list showing only what no slot
+        # holds left out of the read: let a stack give that many more. Too many does no harm,
+        # since what goes in never passes ``room`` and a stack gives no more than it has.
+        back = holding if held == choice.name else 0
+        stacks = tuple((stars, rank, (count or 0) + back) for stars, rank, count in stock.allowed)
+        units, used = self._fill(center, choice, min(want, share), stacks, room)
         if budget is not None:
             for level, left in room.items():
                 budget[_pool_key(choice.name, level)] = left
         if not units:
             return f"没能把「{choice.name}」放进槽位", 0
         if len(used) == 1:
+            # The stack is relied on to refill the slot: count only what the read showed of it.
             stack, _, could = used[0]
-            plan.stack, plan.left = (stack[0], stack[1]), could
+            plan.stack, plan.left = (stack[0], stack[1]), min(could, (stack[2] or 0) - back)
         else:
             plan.stack, plan.left = None, 0
+        if budget is not None:
+            self._record(plan, used)
         return None, units
+
+    def _carry(self, plan: SlotPlan, stock: Stock) -> Stock:
+        """The round's first read of ``plan``'s ingredient, raised to what its bookkeeping knows
+        is still usable (``cooking_budget.carry_over``). The bookkeeping starts with the cook's
+        first read and takes off, for every slot chosen for the ingredient, what it gave since
+        it was filled (``cooking_budget.consumed``). A plan it has not seen means a new cook."""
+        name = plan.choice.name
+        ledger = self._ledgers.get(name)
+        if ledger is None or not any(member is plan for member, _, _ in ledger.fills):
+            ledger = self._ledgers[name] = _Ledger()
+        for index, (member, placed, mark) in enumerate(ledger.fills):
+            for pool, units in consumed(placed, mark - member.left).items():
+                if pool in ledger.usable:
+                    ledger.usable[pool] -= units
+            ledger.fills[index] = (member, placed, member.left)
+        stock = carry_over(stock, ledger.usable)
+        ledger.usable = stock.room()  # a pool the list no longer shows is not counted on
+        return stock
+
+    def _record(self, plan: SlotPlan, used: Sequence[tuple[Stack, int, int]]) -> None:
+        """Note how ``plan``'s slot was filled, for ``_carry`` in the rounds to come."""
+        ledger = self._ledgers.get(plan.choice.name)
+        if ledger is None:
+            return
+        placed: dict[int | None, int] = {}
+        for stack, gave, _ in used:
+            pool = plan.choice.reserve.pool(stack[0])
+            placed[pool] = placed.get(pool, 0) + gave
+        fills = [fill for fill in ledger.fills if fill[0] is not plan]
+        ledger.fills = [*fills, (plan, placed, plan.left)]
 
     def _survey(self, choice: SlotChoice) -> list[Stack]:
         """Every stack of the chosen ingredient as (stars, rank, count), top to bottom. Its stacks

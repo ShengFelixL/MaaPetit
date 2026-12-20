@@ -14,8 +14,8 @@ and ``cooking_free`` take their numbers from here.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from maapetit.agent.next.l2.cooking_stove import MAX_BATCH
@@ -174,6 +174,29 @@ def read_stock(stacks: Sequence[Stack], *, max_rank: int, max_stars: int = 3,
             return Stock(allowed, in_range, None, in_range, "reserve_unreadable", tuple(pools))
         pools.append(pool)
     return Stock(allowed, in_range, None, sum(pool.usable for pool in pools), None, tuple(pools))
+
+
+def consumed(placed: Mapping[int | None, int], done: int) -> dict[int | None, int]:
+    """What ``done`` portions took, by pool, from one slot that was filled with ``placed`` units
+    by pool. A slot filled from one pool gives every unit from it, over as many rounds as the
+    game refills it from the same stack. A slot filled from several pools is filled again every
+    round, and which of its units went is not known: each pool is taken to have given as many
+    as it could (at most ``done``), so the sum may be more than ``done``, never less."""
+    if done <= 0 or not placed:
+        return {}
+    if len(placed) == 1:
+        return {pool: done for pool in placed}
+    return {pool: min(units, done) for pool, units in placed.items()}
+
+
+def carry_over(stock: Stock, known: Mapping[int | None, int]) -> Stock:
+    """A fresh read raised, pool by pool, to what the bookkeeping knows is still usable
+    (``known``: the first read of the cook less what the rounds since took, see ``consumed``).
+    Both are never more than what is there: the read leaves out the units the slots hold when
+    the list shows only what no slot holds, and the bookkeeping counts what the rounds took
+    generously. So the larger one is safe, and units in the slots are not taken off twice."""
+    pools = tuple(replace(pool, usable=max(pool.usable, known.get(pool.stars, 0))) for pool in stock.pools)
+    return replace(stock, pools=pools, usable=sum(pool.usable for pool in pools))
 
 
 def slot_share(usable: int, uses: int) -> int:

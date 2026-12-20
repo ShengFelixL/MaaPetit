@@ -1555,6 +1555,67 @@ class CookWithChoicesTest(unittest.TestCase):
         self.assertIn("只有 7 个", run.notes[-1])
 
 
+class LaterRoundsTest(unittest.TestCase):
+    """Rounds after the first, when the slots already hold the chosen ingredient again (the game
+    refills them from the same stacks). The list may show every unit of a stack, or only what no
+    slot holds (``remaining``): either way the units in the slots must not be taken off twice."""
+
+    BLUE, SALMON1, SALMON3, PERCH = (ChooseIngredientTest.BLUE, ChooseIngredientTest.SALMON1,
+                                     ChooseIngredientTest.SALMON3, ChooseIngredientTest.PERCH)
+
+    def shared(self, salmon, remaining, reserve=Reserve()):
+        return CookWithChoicesTest().shared(salmon, keep=reserve, remaining=remaining)
+
+    def test_two_slots_of_one_ingredient_cook_it_all(self):
+        # 20 1★ salmon in both slots: 10 portions. Shown as what is left, the second round's list
+        # read 0 (both slots refilled) and the dish stopped after 5.
+        for remaining in (False, True):
+            with self.subTest(remaining=remaining):
+                kitchen, choices = self.shared(20, remaining)
+                macros = KitchenMacros(kitchen)
+                run = macros.cook(max_portions=0, wait_for_menu=False, choices=choices)
+                self.assertEqual((run.stop_reason, run.portions, macros.batches), ("ingredients_exhausted", 10, [5, 5]))
+                self.assertEqual(kitchen.stacks[self.SALMON1][3], 0)
+                kitchen, choices = self.shared(20, remaining)
+                run = KitchenMacros(kitchen).cook(max_portions=10, wait_for_menu=False, choices=choices)
+                self.assertEqual((run.stop_reason, run.portions), ("portions_reached", 10))
+                kitchen, choices = self.shared(20, remaining)
+                run = KitchenMacros(kitchen).cook(max_portions=11, wait_for_menu=False, choices=choices)
+                self.assertEqual((run.stop_reason, run.rounds), ("ingredient_choice_failed", 0))  # still refused
+
+    def test_one_slot_with_a_target_up_to_its_stock(self):
+        # 7 1★ and 10 3★: 17 portions. The second round's list leaves out the 2 1★ the slot holds.
+        for remaining in (False, True):
+            with self.subTest(remaining=remaining):
+                kitchen = FakeKitchen({self.BLUE: ("蓝带荷包鱼", 1, 0, 20), self.SALMON1: ("鲑鱼", 1, 0, 7),
+                                       self.SALMON3: ("鲑鱼", 3, 0, 10), self.PERCH: ("黄脚立", 1, 0, 40)},
+                                      [self.BLUE] * 5, [self.PERCH] * 5, remaining=remaining)
+                run = KitchenMacros(kitchen).cook(max_portions=17, wait_for_menu=False,
+                                                  choices=[ChooseIngredientTest.CHOICE])
+                self.assertEqual((run.stop_reason, run.portions), ("portions_reached", 17))
+                self.assertEqual((kitchen.stacks[self.SALMON1][3], kitchen.stacks[self.SALMON3][3]), (0, 0))
+
+    def test_a_reserve_per_star_level_holds_over_every_round(self):
+        # 1★ 10 keeping 4, and 2★ 10, in both slots: 16 usable, 8 portions, 4 1★ left.
+        reserve = Reserve((0, 4, 0, 0), (1, 2))
+        for remaining in (False, True):
+            with self.subTest(remaining=remaining):
+                kitchen = StarReserveTest().kitchen(one=10, two=10, remaining=remaining)
+                choices = [StarReserveTest().choice(reserve, index) for index in (0, 1)]
+                run = KitchenMacros(kitchen).cook(max_portions=0, wait_for_menu=False, choices=choices)
+                self.assertEqual((run.stop_reason, run.portions), ("ingredients_exhausted", 8))
+                self.assertEqual((kitchen.stacks[self.SALMON1][3], kitchen.stacks[StarReserveTest.SALMON2][3]), (4, 0))
+
+    def test_an_old_reserve_holds_over_every_round(self):
+        # 20 salmon keeping 6 of all stars together, in both slots: 7 portions, 6 left.
+        for remaining in (False, True):
+            with self.subTest(remaining=remaining):
+                kitchen, choices = self.shared(20, remaining, Reserve(total=6))
+                run = KitchenMacros(kitchen).cook(max_portions=0, wait_for_menu=False, choices=choices)
+                self.assertEqual((run.stop_reason, run.portions), ("ingredients_exhausted", 7))
+                self.assertEqual(kitchen.stacks[self.SALMON1][3], 6)
+
+
 class StarReserveTest(unittest.TestCase):
     """A reserve per star level, and a star range of the ingredient's own, at the stove."""
 
@@ -2428,6 +2489,16 @@ class BudgetTest(unittest.TestCase):
         # 1★ 10 keeping 4 and 2★ 3: 9 usable, 4 for each of two slots, so 4 portions.
         usable = self.stock(((1, 0, 10), (2, 0, 3)), reserve=Reserve((0, 4, 0, 0))).usable
         self.assertEqual((usable, slot_share(usable, 2), portions_from_stock([(usable, 2), (usable, 2)])), (9, 4, 4))
+
+    def test_what_the_rounds_took_and_the_larger_of_read_and_bookkeeping(self):
+        from maapetit.agent.next.l3.cooking_budget import carry_over, consumed
+        self.assertEqual(consumed({1: 5}, 15), {1: 15})  # one pool: every round refills from it
+        self.assertEqual(consumed({1: 1, 2: 4}, 5), {1: 1, 2: 4})
+        self.assertEqual(consumed({1: 3, 2: 4}, 2), {1: 2, 2: 2})  # not known which went: count both
+        self.assertEqual((consumed({1: 5}, 0), consumed({}, 5)), ({}, {}))
+        # The read left out what the slots hold (0 of 1★); the bookkeeping knows 10 are there.
+        stock = carry_over(self.stock(((1, 0, 0), (2, 0, 5)), reserve=Reserve(stars=(1, 2))), {1: 10, 2: 3})
+        self.assertEqual(([pool.usable for pool in stock.pools], stock.usable), ([10, 5], 15))
 
     def test_what_is_left_and_the_rounds_cap(self):
         from maapetit.agent.next.l3.cooking_budget import portions_left, round_cap
