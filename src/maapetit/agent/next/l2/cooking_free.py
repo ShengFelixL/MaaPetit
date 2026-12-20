@@ -35,7 +35,7 @@ from maapetit.agent.next.l1 import BasicOps, Command, Observation, Sent
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.recipe_vision import minus_centers
 
-from .cooking_inventory import CookingInventoryVision, DetectionFailed
+from .cooking_inventory import EXPLORE_LIST, FREE_LIST, CookingInventoryVision, DetectionFailed
 from .cooking_picker import IngredientPicker, ListCell, SlotIcon, aim
 from .cooking_stove import VK_ESCAPE, CookingStoveVision
 
@@ -56,6 +56,7 @@ REJECTION_ROI = (510, 164, 263, 35)  # <食材>无法放入<厨具>中哦
 REJECTION_WORD = "无法放入"
 RARITY_RANK = {"normal": 0, "blue": 1, "purple": 2, "gold": 3}
 TRAY_HALF = 48  # half the square around a tray unit, restored to reference size
+TAP_AWAY = (900, 650)  # an empty spot right of the list (panel px), for a page any click closes
 
 
 @dataclass(frozen=True)
@@ -195,8 +196,19 @@ class FreeCookingVision:
 
     # ── detections ──────────────────────────────────────────────────────
     def mode(self, observation: Observation) -> str | None:
-        """``"free"`` in free cooking, ``"catalog"`` on the recipe list, else None."""
+        """``"free"`` in free cooking, ``"catalog"`` on the recipe list, ``"explore"`` on a dish's
+        探索菜肴 page, else None."""
         return self._inventory.mode(observation)
+
+    def use_page(self, page: str) -> None:
+        """Read the stack list where ``page`` draws it: ``"explore"`` on the 探索菜肴 page (the
+        list sits lower there), free cooking otherwise. The tray, the tool strip and 开始烹饪
+        are the same on both."""
+        self._inventory.layout = EXPLORE_LIST if page == "explore" else FREE_LIST
+
+    def explore_point(self, observation: Observation) -> tuple[int, int] | None:
+        """Where 探索菜肴 is on the recipe list, for the selected dish; None when not shown."""
+        return self._stove.explore_point(observation)
 
     def appliance(self, observation: Observation) -> str | None:
         """The tool named under the strip: pot, oven or juicer; None unless exactly one reads."""
@@ -277,6 +289,13 @@ class FreeCookingVision:
     # ── commands and closed-loop actions ───────────────────────────────
     def toggle_mode(self, observation: Observation) -> Command:
         return self._inventory.toggle_mode(observation)
+
+    def leave_explore(self, observation: Observation) -> Command:
+        return self._inventory.leave_explore(observation)
+
+    def tap_away(self, observation: Observation) -> Command:
+        """Click an empty spot right of the list: closes a page that any click closes."""
+        return self._ops.click(*observation.panel_point(*TAP_AWAY), post_delay=0.4, basis=observation)
 
     def show_tab(self, tab: int) -> bool:
         return self._picker.show_tab(tab) if self._picker is not None else False

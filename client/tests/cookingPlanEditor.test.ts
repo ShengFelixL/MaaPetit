@@ -161,26 +161,21 @@ describe('the plan list as a controlled component', () => {
     expect(results()).toEqual([]);
   });
 
-  it('never marks a four-slot dish to unlock first: free cooking cannot take it', async () => {
+  it('marks a four-slot dish to explore first too: the agent uses its explore page', async () => {
     expect(fourSlots).toBeDefined();
     const locked = new Map([...statusById, [fourSlots.id, info('locked')]]);
     const onChange = vi.fn();
     await render(React.createElement(AutoCookAddRecipe, { entries: [], statusById: locked, onChange }));
     await click(find('data-autocook-browse'));
-    expect(find('data-autocook-result', fourSlots.id).textContent).not.toContain('cookingWorkbench.autoCookUnlock');
+    expect(find('data-autocook-result', fourSlots.id).textContent).toContain('cookingWorkbench.autoCookUnlock');
     await click(find('data-autocook-result', fourSlots.id));
-    expect(shape(onChange.mock.calls[0][0])).toEqual([[fourSlots.id, 5, null, 'cook']]);
+    expect(shape(onChange.mock.calls[0][0])).toEqual([[fourSlots.id, 0, null, 'unlock']]);
     const planned = sanitizePlan({ entries: [{ recipe: fourSlots.id, portions: 5 }, { recipe: '菌菇汤', portions: 0, target: 'unlock' }] }).entries;
     await render(React.createElement(AutoCookPlanList, {
       entries: planned, statusById: locked, inventory: null, limits: {}, onChange, emptyText: 'empty',
     }));
     const unlockSwitches = () => dom.document.body.elements().filter((element) => element.getAttribute('data-autocook-unlock') !== null);
-    expect(unlockSwitches().length).toBe(1); // only 菌菇汤's
-    // One marked by an older plan can still be switched off.
-    await render(React.createElement(AutoCookPlanList, {
-      entries: [{ ...planned[0], target: 'unlock' }], statusById: locked, inventory: null, limits: {}, onChange, emptyText: 'empty',
-    }));
-    expect(find('data-autocook-unlock', 'on')).toBeDefined();
+    expect(unlockSwitches().length).toBe(2);
   });
 
   it('names the slots in the interface language', async () => {

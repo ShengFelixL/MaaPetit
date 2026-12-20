@@ -673,6 +673,40 @@ class MacroTest(unittest.TestCase):
         self.assertIsNone(write_refusal(scan))
 
 
+class ExploreListLayoutTest(unittest.TestCase):
+    """The 探索菜肴 page draws the list 70 px lower, its band ending 46 px lower and its track
+    39 px lower (screenshots of 2026-12-20)."""
+
+    @staticmethod
+    def frame(rows, thumb):
+        from maapetit.agent.next.l2.cooking_inventory import COLUMN_X, LIST_BACKGROUND, THUMB_COLOR
+        from maapetit.agent.recipe_vision import SWATCHES
+
+        frame = np.full((720, 1280, 3), LIST_BACKGROUND, np.uint8)
+        for y in rows:
+            for x in COLUMN_X:
+                cv2.circle(frame, (x, y), 29, tuple(int(v) for v in SWATCHES[0]), -1)
+        frame[:, 700:] = (40, 60, 30)  # the scene right of the panel
+        frame[thumb[0]:thumb[1] + 1, 383:388] = THUMB_COLOR
+        return frame
+
+    def test_rings_thumb_and_cut_edge_where_the_explore_page_draws_them(self):
+        from maapetit.agent.next.l2.cooking_inventory import (
+            EXPLORE_LIST, FREE_LIST, cell_centers, inventory_thumb, thumb_step)
+
+        frame = self.frame([243, 313, 640], (209, 254))
+        cells = cell_centers(frame, EXPLORE_LIST)
+        self.assertEqual(sorted({center[1] for _, center, _ in cells}), [243, 313, 640])
+        cut = frame.copy()
+        cut[EXPLORE_LIST.view[1]:, :700] = (212, 234, 236)  # the band ends: the last row is cut there
+        clipped = {center[1]: edge for _, center, edge in cell_centers(cut, EXPLORE_LIST)}
+        self.assertEqual((clipped.get(243), clipped.get(313)), (None, None))
+        self.assertEqual(clipped.get(640), "bottom")
+        self.assertEqual(inventory_thumb(frame, EXPLORE_LIST), (209, 254))
+        self.assertEqual((EXPLORE_LIST.track, EXPLORE_LIST.view), ((210, 655), (206, 657)))
+        self.assertLess(thumb_step(45, EXPLORE_LIST), thumb_step(45, FREE_LIST))  # a shorter band a page
+
+
 class AlignmentTest(unittest.TestCase):
     @staticmethod
     def grid(*rows, top=171.0):

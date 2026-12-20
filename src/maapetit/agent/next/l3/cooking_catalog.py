@@ -92,7 +92,15 @@ class RecipeCatalogMacros:
             if self._catalog.is_catalog(observation):
                 return self._catalog.cooking_level(observation)
             stale = False
-            if self._stove.mode(observation) == "free":
+            mode = self._stove.mode(observation)
+            if mode == "explore":
+                # A dish's 探索菜肴 page: its back arrow leads to the recipe list.
+                if self._stove.leave_explore(observation).stale:
+                    stale = True
+                    continue
+                self._catalog.wait(1.0)
+                continue
+            if mode == "free":
                 if self._stove.toggle_mode(observation).stale:
                     stale = True
                     continue  # nothing was sent: the picture went out of date, so look again

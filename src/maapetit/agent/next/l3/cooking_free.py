@@ -43,6 +43,7 @@ from .cooking import MacroFailed
 from .cooking_budget import NO_RESERVE, Reserve
 
 FREE_SLOT_LIMIT = 3  # the tray takes at most three units
+EXPLORE_SLOT_LIMIT = 4  # a dish's 探索菜肴 page takes all its slots, four at most
 HQ_CONFIRM_MAX_ATTEMPTS = 2  # as at the stove (``cooking_stove``)
 MAX_PAGES = 40
 PLAN_TRIES = 256
@@ -137,6 +138,7 @@ class FreeTimings:
     other_frames: int = 8  # frames naming another dish before that is believed (a title can still be typing)
     hq_confirm_retry: float = 0.5  # after confirming the high-quality modal: it may still be fading out
     away_confirm: float = 0.6  # the button gone this long (no modal) before the cook counts as started
+    unknown_page: float = 4.0  # away this long on the 探索菜肴 page with no page read: a failed explore
 
 
 def plan_units(dish: FreeDish, stock: Mapping[Stack, int]) -> tuple[list[Stack] | None, str]:
@@ -206,6 +208,7 @@ class FreeCookMacros:
     def __init__(self, vision: FreeCookingVision, timings: FreeTimings = FreeTimings()):
         self._vision = vision
         self.t = timings
+        self._page = "free"  # "explore" while cooking on a dish's 探索菜肴 page
 
     # ── passthroughs for the layer above ────────────────────────────────
     @property
@@ -239,6 +242,39 @@ class FreeCookMacros:
             vision.wait(0.6)
         raise MacroFailed("没有进入自由烹饪。请在灶台打开菜谱列表或自由烹饪后再运行。")
 
+    def open_explore(self) -> bool:
+        """From the recipe list with a dish selected that shows 探索菜肴, click it and end on its
+        探索菜肴 page. False when the button is not there or the page did not open."""
+        vision = self._vision
+        for _ in range(3):
+            self._check_stop()
+            observation = vision.observe()
+            if vision.mode(observation) == "explore":
+                return True
+            point = vision.explore_point(observation)
+            if point is None:
+                return False
+            if vision.click(observation, point, delay=0.6).stale:
+                continue  # nothing went out: look again
+            for _ in range(8):
+                vision.wait(0.3)
+                if vision.mode(vision.observe()) == "explore":
+                    return True
+        return False
+
+    def explore(self, dish: FreeDish, *, max_stars: int = 3, allow_hq: bool = False) -> FreeCookResult:
+        """``unlock`` on the dish's 探索菜肴 page (``open_explore``) instead of free cooking: the
+        page takes every slot, four too, and its list sits lower. Its tray, tool strip, 开始烹饪
+        and result pages are free cooking's; a page none of those match is taken as a failed
+        explore (its words change), closed with a click, and reported."""
+        self._page = "explore"
+        self._vision.use_page("explore")
+        try:
+            return self.unlock(dish, max_stars=max_stars, allow_hq=allow_hq)
+        finally:
+            self._page = "free"
+            self._vision.use_page("free")
+
     def clear_tray(self) -> bool:
         """Take every unit out of the tray from the bottom up (``recipe_explore.clear_ingredients``),
         each removal seen on two frames. True once the tray is seen empty.
@@ -250,7 +286,7 @@ class FreeCookMacros:
         units = vision.tray(observation)
         if units:
             vision.log(f"正在取下托盘里的 {len(units)} 份食材。")
-        for _ in range(FREE_SLOT_LIMIT + 3):
+        for _ in range((EXPLORE_SLOT_LIMIT if self._page == "explore" else FREE_SLOT_LIMIT) + 3):
             if not units:
                 return True
             self._check_stop()
@@ -294,11 +330,12 @@ class FreeCookMacros:
         vision = self._vision
         if not vision.can_pick:
             return FreeCookResult("skipped", "缺少食材图标，无法自动选料")
-        if not 1 <= len(dish.slots) <= FREE_SLOT_LIMIT:
-            return FreeCookResult("skipped", f"自由烹饪最多放 {FREE_SLOT_LIMIT} 份食材，这道菜要 {len(dish.slots)} 格")
+        limit = EXPLORE_SLOT_LIMIT if self._page == "explore" else FREE_SLOT_LIMIT
+        if not 1 <= len(dish.slots) <= limit:
+            return FreeCookResult("skipped", f"自由烹饪最多放 {limit} 份食材，这道菜要 {len(dish.slots)} 格")
         observation = vision.observe()
-        if vision.mode(observation) != "free":
-            raise MacroFailed("不在自由烹饪界面，没有选料。")
+        if vision.mode(observation) != self._page:
+            raise MacroFailed("不在「探索菜肴」页面，没有选料。" if self._page == "explore" else "不在自由烹饪界面，没有选料。")
         warning = vision.warning(observation, structural=True)
         if warning is not None:
             vision.dismiss_warning(observation, warning)
@@ -317,7 +354,8 @@ class FreeCookMacros:
         if not vision.select_appliance(dish.appliance):
             self._check_stop()
             raise MacroFailed(f"没能切换到{APPLIANCES.get(dish.appliance, dish.appliance)}，请检查底部的厨具栏。")
-        vision.log(f"自由烹饪「{dish.name}」选用：" + "、".join(unit.describe() for unit in units))
+        where = "探索菜肴" if self._page == "explore" else "自由烹饪"
+        vision.log(f"{where}「{dish.name}」选用：" + "、".join(unit.describe() for unit in units))
         ready: tuple[Observation, CookStartButton] | None = None
         problem = ""
         try:
@@ -505,6 +543,7 @@ class FreeCookMacros:
         away_since: float | None = None  # the cooking screen's button not seen since
         back_since: float | None = None
         taps: dict[str, int] = {}
+        tapped_away = False  # a page none of the known ones was closed with a click
         escapes = 0
         last_tap = last_escape = float("-inf")
         other, other_frames = "", 0
@@ -578,13 +617,21 @@ class FreeCookMacros:
                     last_escape = vision.now()
                 elif now - away_since >= t.away_confirm:
                     started = True
+                if (self._page == "explore" and started and not tapped_away and not taps
+                        and now - away_since >= t.unknown_page):
+                    # No result page read and no cutscene: a failed explore, whose words change.
+                    self._check_stop()
+                    vision.diagnostic(f"探索菜肴：没认出结算页（「{dish.name}」）", observation,
+                                      {"units": [unit.describe() for unit in units]})
+                    if not vision.tap_away(observation).stale:
+                        tapped_away = True
                 vision.wait(t.poll)
                 continue
             away_since = None
             mode = vision.mode(observation)
-            tray = vision.tray(observation) if mode == "free" else []
+            tray = vision.tray(observation) if mode == self._page else []
             if not started:
-                if mode == "free" and not tray:
+                if mode == self._page and not tray:
                     started = True  # the units are gone: cooked, its pages closed by someone else
                 else:
                     item = vision.rejection(observation)
@@ -602,12 +649,15 @@ class FreeCookMacros:
                         return FreeCookResult("skipped", "点了「开始烹饪」后没有开始烹饪")
                     vision.wait(t.poll)
                     continue
-            if mode in ("free", "catalog"):
+            if mode in ("free", "catalog", "explore"):
                 back_since = now if back_since is None else back_since
                 if now - back_since < t.back_confirm:
                     pass  # a page can still open over it
                 elif verified:
                     return FreeCookResult("unlocked", used=tuple(units))
+                elif tapped_away:
+                    return FreeCookResult("unclear", "结算页没认出来，可能是探索失败（点了一下空白处关掉），"
+                                                     "请核对这道菜的菜谱资料", tuple(units))
                 elif "reward" in taps or other or now - back_since >= t.reward_grace:
                     reason = f"结算显示做出了「{other}」" if other else "回到了烹饪界面，但没有看到学会这道菜的提示"
                     return FreeCookResult("unclear", reason, tuple(units), other)

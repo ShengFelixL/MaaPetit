@@ -44,13 +44,13 @@ describe('unlock first', () => {
     expect([defaultPortions('unlock'), defaultPortions('cook')]).toEqual([0, 5]);
   });
 
-  it('is never the default for a four-slot dish: free cooking takes at most three', () => {
+  it('takes a four-slot dish too: the agent explores it on its own page', () => {
     const four = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length > FREE_COOK_SLOT_LIMIT)!;
     const three = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === FREE_COOK_SLOT_LIMIT)!;
     expect([four, three].every(Boolean)).toBe(true);
-    expect([needsUnlock(info('locked'), four), needsUnlock(info('unlocked', 0), four)]).toEqual([false, false]);
+    expect([needsUnlock(info('locked'), four), needsUnlock(info('unlocked', 0), four)]).toEqual([true, true]);
     expect([needsUnlock(info('locked'), three), needsUnlock(info('unlocked', 0), three)]).toEqual([true, true]);
-    expect([unlockable(four), unlockable(three)]).toEqual([false, true]);
+    expect([unlockable(four), unlockable(three)]).toEqual([true, true]);
   });
 
   it('keeps the target through a saved plan and hands it to the agent only when set', () => {
@@ -105,13 +105,15 @@ describe('auto-explore tab', () => {
     expect(plan.entries.map(({ recipe, portions, target }) => [recipe, portions, target])).toEqual([
       ['时鱼汤', 0, 'unlock'],
       ['天然沙拉', 0, 'unlock'],
+      [four.id, 0, 'unlock'], // four slots: explored on its own page
     ]);
     expect(plan.stopWhenFull).toBe(false);
     expect(autoCookParams(plan).plan).toMatchObject([
       { recipe: '时鱼汤', portions: 0, target: 'unlock' },
       { recipe: '天然沙拉', portions: 0, target: 'unlock' },
+      { recipe: four.id, portions: 0, target: 'unlock' },
     ]);
-    expect(JSON.parse(values.get(AUTO_EXPLORE_PLAN_KEY)!).entries).toHaveLength(2);
+    expect(JSON.parse(values.get(AUTO_EXPLORE_PLAN_KEY)!).entries).toHaveLength(3);
     expect(values.has(AUTO_COOK_PLAN_KEY)).toBe(false);
     expect(useAutoCookPlanStore.getState().plan.entries).toEqual([]);
   });

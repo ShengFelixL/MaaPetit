@@ -84,6 +84,8 @@ class FakeFreeKitchen:
         self.modal: str | None = None  # None, "scrim", "open" or "fading"
         self.modal_frames = 0
         self.cancels = 0
+        self.pages_used: list[str] = []  # use_page calls (where the list is read)
+        self.taps_away = 0
 
     # passthroughs
     def observe(self):
@@ -124,7 +126,7 @@ class FakeFreeKitchen:
         return x + 24, y - 24
 
     def tray(self, observation):
-        if self.pages or self.screen != "free":
+        if self.pages or self.screen not in ("free", "explore"):
             return []
         return [TraySlot(self._slot(i), RARITY[self.stacks[c][1]], self._minus(i)) for i, c in enumerate(self.units)]
 
@@ -159,12 +161,18 @@ class FakeFreeKitchen:
     def skip_badge(self, observation):
         return bool(self.pages) and self.pages[0] == "cutscene"
 
+    def use_page(self, page):
+        self.pages_used.append(page)
+
+    def explore_point(self, observation):
+        return EXPLORE_BUTTON if self.screen == "catalog" and not self.pages else None
+
     def rejection(self, observation):
         return self.refused
 
     def result(self, observation):
-        if not self.pages or self.pages[0] == "cutscene":
-            return None
+        if not self.pages or self.pages[0] in ("cutscene", "failed"):
+            return None  # a failed explore's page: words that change, read as nothing
         kind = self.pages[0]
         if kind == "success":
             return ResultPage("success", (970, 420), recipe_key(self.made))
@@ -180,6 +188,16 @@ class FakeFreeKitchen:
     def show_tab(self, tab):
         self.tab = tab
         return True
+
+    def leave_explore(self, observation):
+        self.screen = "catalog"
+        return SENT
+
+    def tap_away(self, observation):
+        self.taps_away += 1
+        if self.pages and self.pages[0] == "failed":
+            self.pages.pop(0)
+        return SENT
 
     def scroll(self, observation, *, upward=False):
         return observation if upward else None
@@ -202,12 +220,16 @@ class FakeFreeKitchen:
             if point == page.point:
                 self.pages.pop(0)
             return SENT
+        if point == EXPLORE_BUTTON and self.screen == "catalog":
+            self.screen = "explore"
+            return SENT
         for index in range(len(self.units)):
             if point == self._minus(index):
                 self.units.pop(index)
                 self.refused = None
                 return SENT
-        if point in self.stacks and self.stacks[point][3] - self.units.count(point) > 0 and len(self.units) < 3:
+        room = 4 if self.screen == "explore" else 3
+        if point in self.stacks and self.stacks[point][3] - self.units.count(point) > 0 and len(self.units) < room:
             self.units.append(point)
         return SENT
 
@@ -233,8 +255,9 @@ class FakeFreeKitchen:
         return SENT
 
     def _cook(self):
-        for center in self.units:
-            self.stacks[center][3] -= 1
+        if "failed" not in self.script:  # a failed explore spends nothing
+            for center in self.units:
+                self.stacks[center][3] -= 1
         self.units = []
         self.pages = list(self.script)
 
@@ -246,6 +269,8 @@ class FakeFreeKitchen:
     def used(self):
         return [self.stacks[center][0] for center in self.clicks if center in self.stacks]
 
+
+EXPLORE_BUTTON = (1143, 668)
 
 # Stacks of the free-cooking list: centre → (name, rank, stars, count, tab).
 SHIITAKE_BLUE, SHIITAKE_3, SHIITAKE_1, KING_OYSTER, SALMON, PERCH_GOLD = (
@@ -261,6 +286,42 @@ STACKS = {
 SOUP = FreeDish("菌菇鲜鱼羹", "pot",
                 (FreeSlot("蘑菇", ("香菇", "杏鲍菇"), (0, 1)), FreeSlot("鱼类", ("鲑鱼", "鲈鱼"), (0, 1))),
                 (("香菇", 6), ("杏鲍菇", 6), ("鲑鱼", 3), ("鲈鱼", 3)))
+
+
+FEAST = FreeDish("梦幻海贝海鲜烩", "oven",
+                 (FreeSlot("龙虾", ("鲈鱼",), (3,)), FreeSlot("蘑菇", ("香菇", "杏鲍菇"), (0, 1)),
+                  FreeSlot("蘑菇", ("香菇", "杏鲍菇"), (0, 1)), FreeSlot("鱼类", ("鲑鱼",), (0, 1))),
+                 (("香菇", 6), ("杏鲍菇", 6), ("鲑鱼", 3), ("鲈鱼", 3)))
+
+
+class ExplorePageTest(unittest.TestCase):
+    """A dish of four slots, cooked on its 探索菜肴 page (screenshots of 2026-12-20)."""
+
+    def test_four_units_go_in_on_the_explore_page_and_the_list_is_read_lower(self):
+        kitchen = FakeFreeKitchen(STACKS, made=FEAST.name)
+        kitchen.screen = "catalog"
+        macros = FreeCookMacros(kitchen, FAST)
+        self.assertTrue(macros.open_explore())
+        self.assertEqual(kitchen.screen, "explore")
+        result = macros.explore(FEAST, allow_hq=True)
+        self.assertEqual(result.outcome, "unlocked")
+        self.assertEqual(kitchen.used(), ["鲈鱼", "香菇", "杏鲍菇", "鲑鱼"])
+        self.assertEqual(kitchen.pages_used, ["explore", "free"])
+        self.assertEqual(macros.unlock(FEAST).reason, "自由烹饪最多放 3 份食材，这道菜要 4 格")  # not in free cooking
+
+    def test_a_page_none_of_the_known_ones_is_closed_and_reported(self):
+        kitchen = FakeFreeKitchen(STACKS, pages=("failed",))
+        kitchen.screen = "explore"
+        result = FreeCookMacros(kitchen, FAST).explore(FEAST, allow_hq=True)
+        self.assertEqual((result.outcome, kitchen.taps_away), ("unclear", 1))
+        self.assertIn("可能是探索失败", result.reason)
+        self.assertIn("没认出结算页", kitchen.problem)
+        self.assertEqual(kitchen.stacks[SALMON][3], 2)  # nothing spent
+
+    def test_no_explore_button_opens_nothing(self):
+        kitchen = FakeFreeKitchen(STACKS)
+        kitchen.screen = "free"
+        self.assertFalse(FreeCookMacros(kitchen, FAST).open_explore())
 
 
 class FreeCookUnlockTest(unittest.TestCase):
@@ -648,6 +709,14 @@ class FakeFree:
         self.dishes.append(dish)
         return self.result
 
+    def open_explore(self):
+        self.opened = getattr(self, "opened", 0) + 1
+        return True
+
+    def explore(self, dish, *, max_stars, allow_hq):
+        self.explored = [*getattr(self, "explored", []), dish]
+        return self.result
+
 
 DATA = UnlockData({name: Recipe(name, "simple", "pot", "c", 1, (), (
     Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ()), Slot("鱼类", (), "normal", ("鲑鱼",), None, ())), None)
@@ -778,6 +847,19 @@ class UnlockerTest(unittest.TestCase):
         self.assertEqual(run("什锦", "free").status, "already")
         self.assertEqual(run("盛宴", "miracle").text, NOT_EXPLORABLE)
         self.assertEqual(free.entered, 2)
+
+    def test_a_dish_of_four_slots_is_cooked_on_its_explore_page(self):
+        slot = Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ())
+        data = UnlockData({"丁": Recipe("丁", "banquet", "oven", "c", 1, (), (slot,) * 4, None)})
+        catalog = FakeCatalog({"丁"})
+        free = FakeFree(UNLOCKED)
+        marks: list[tuple[str, bool]] = []
+        unlocker = Unlocker(catalog, free, FakeStove(catalog, {"丁": ["unlearned"]}), data,
+                            lambda name, explored: marks.append((name, explored)))
+        outcome = unlocker.run("丁", "banquet", {"丁"}, tab=lambda name: 0, max_quality="blue", max_stars=3)
+        self.assertEqual((outcome.status, free.entered, free.opened, free.dishes), ("unlocked", 0, 1, []))
+        self.assertEqual((len(free.explored[0].slots), free.explored[0].rivals), (4, ()))
+        self.assertEqual(marks, [("丁", True)])
 
     def test_a_learned_dish_in_the_record_is_not_looked_up(self):
         catalog = FakeCatalog({"甲"})

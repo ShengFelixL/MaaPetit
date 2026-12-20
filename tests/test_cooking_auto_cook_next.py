@@ -2371,7 +2371,7 @@ class PickerPagingTest(unittest.TestCase):
     @staticmethod
     def patched(ops):
         return patch("maapetit.agent.next.l2.cooking_inventory.inventory_thumb",
-                     side_effect=lambda panel: ops.thumbs[int(panel[0, 0, 0])])
+                     side_effect=lambda panel, layout=None: ops.thumbs[int(panel[0, 0, 0])])
 
     def test_the_slot_list_pages_with_the_scrollbar_drag_first(self):
         # Realtest 2026-12-19: neither wheel moved the slot list, the drag did.

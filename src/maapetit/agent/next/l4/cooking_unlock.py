@@ -32,7 +32,7 @@ quality tier claims a set it also fits.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from maapetit.agent.cuisine_catalog import CuisineCatalog, Recipe, load_catalog
@@ -53,7 +53,8 @@ APPLIANCE_KEYS = ("pot", "oven", "juicer")
 QUALITY_RANK = {"white": 0, "blue": 1, "purple": 2, "gold": 3}
 SLOT_QUALITY = ("normal", "blue", "purple", "gold")
 SLOT_QUALITY_NAMES = {"blue": "蓝色", "purple": "紫色", "gold": "金色"}
-FREE_SLOT_LIMIT = 3
+FREE_SLOT_LIMIT = 3  # free cooking's tray; more slots are explored on the dish's 探索菜肴 page
+EXPLORE_SLOT_LIMIT = 4
 # What the selected card's action area says about a dish the game has learned.
 LEARNED = ("cookable", "daily_full", "no_ingredients")
 LISTED = ("simple", "signature", "banquet", "secret")  # the recipe list's tabs
@@ -125,7 +126,8 @@ class UnlockData:
         return tuple(found)
 
     def dish(self, name: str, tab: Callable[[str], int], max_rank: int, choices: Sequence[SlotChoice] = (),
-             keep: Mapping[str, Reserve] | None = None) -> tuple[FreeDish | None, str]:
+             keep: Mapping[str, Reserve] | None = None, *,
+             slot_limit: int = FREE_SLOT_LIMIT) -> tuple[FreeDish | None, str]:
         """What free cooking needs to make ``name``, or None and why it cannot. A slot with an
         ingredient chosen in the plan takes only that one; ``keep`` is the reserve by name (per
         star level, with a star range of its own), honoured by every slot here, since the task
@@ -136,8 +138,8 @@ class UnlockData:
             return None, "缺少这道菜的槽位资料"
         if recipe.appliance not in APPLIANCE_KEYS:
             return None, "缺少这道菜的厨具资料"
-        if len(groups) > FREE_SLOT_LIMIT:
-            return None, (f"自由烹饪最多放 {FREE_SLOT_LIMIT} 份食材，这道菜要 {len(groups)} 格；"
+        if len(groups) > slot_limit:
+            return None, (f"最多放 {slot_limit} 份食材，这道菜要 {len(groups)} 格；"
                           "请在菜谱列表里点「探索菜肴」手动探索")
         chosen = {choice.index: choice.name for choice in choices}
         free_slots = []
@@ -265,7 +267,7 @@ class Unlocker:
         if self._learned is not None and self._learned(name):
             return UnlockOutcome("already", "料理记录里已经学会，不用探索")
         max_rank = QUALITY_RANK.get(max_quality, 1)
-        dish, why = self._data.dish(name, tab, max_rank, choices, keep)
+        dish, why = self._data.dish(name, tab, max_rank, choices, keep, slot_limit=EXPLORE_SLOT_LIMIT)
         if dish is not None:
             why = self._short(dish, max_stars)
         if why and not then_cook:
@@ -284,9 +286,17 @@ class Unlocker:
         if dish is None or why:
             stove.log(f"「{name}」没有探索：{why}")
             return UnlockOutcome("skipped", f"没有探索：{why}")
-        stove.log(f"「{name}」还没学会，到自由烹饪做一份来探索。")
-        self._free.enter()
-        result = self._free.unlock(dish, max_stars=max_stars, allow_hq=max_rank >= 2)
+        if len(dish.slots) > FREE_SLOT_LIMIT:
+            # Four slots do not fit free cooking's tray: cook on the dish's own 探索菜肴 page,
+            # where the game knows the dish, so no rival can claim the set.
+            stove.log(f"「{name}」还没学会，要 {len(dish.slots)} 格，点「探索菜肴」在它的探索页做一份。")
+            if not self._free.open_explore():
+                return UnlockOutcome("skipped", "没能打开这道菜的「探索菜肴」页面，没有尝试探索")
+            result = self._free.explore(replace(dish, rivals=()), max_stars=max_stars, allow_hq=max_rank >= 2)
+        else:
+            stove.log(f"「{name}」还没学会，到自由烹饪做一份来探索。")
+            self._free.enter()
+            result = self._free.unlock(dish, max_stars=max_stars, allow_hq=max_rank >= 2)
         used = "、".join(unit.describe() for unit in result.used)
         if result.outcome == "unlocked":
             self._spent(result.used)
