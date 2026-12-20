@@ -271,6 +271,29 @@ describe('starsea creature references', () => {
   const creatureSection = () => dom.document.body.elements('section').find((section) =>
     section.elements('h3').some((heading) => text(heading) === i18n.t('handbook.isletCreatures')))!;
 
+  it('shows which creatures on an islet are caught, from the creature record', async () => {
+    const islet = islets.find((entry) => entry.creatures.fish.length > 1)!;
+    const [first] = islet.creatures.fish.map(String);
+    const stored = new Map([['maapetit-creature-owned-v1', JSON.stringify([first])]]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    });
+    await render(React.createElement(StarseaWorkbenchModal, { open: true, onClose, initialIsletId: islet.id }));
+    const cards = creatureSection().elements('article');
+    expect(cards.find((entry) => entry.getAttribute('data-creature-id') === first)?.getAttribute('data-creature-caught')).toBe('yes');
+    expect(cards.filter((entry) => entry.getAttribute('data-creature-caught') === 'yes').length).toBeGreaterThan(0);
+    expect(cards.some((entry) => entry.getAttribute('data-creature-caught') === 'no')).toBe(true);
+    await click(button(BACK));
+    const gridCard = dom.document.body.elements('article').find((entry) =>
+      entry.elements('span').some((span) => text(span) === islet.names['zh-CN']));
+    const uniqueCount = new Set(Object.values(islet.creatures).flat().map(String)).size;
+    expect(gridCard && text(gridCard)).toContain(`生物收集 1 / ${uniqueCount}`);
+    // The Starsea page only reads the creature record; it never writes it.
+    expect(stored.get('maapetit-creature-owned-v1')).toBe(JSON.stringify([first]));
+  });
+
   it.each(islets)('renders every source reference under its group on $id', async (islet) => {
     const onJumpToCreature = vi.fn();
     await render(React.createElement(StarseaWorkbenchModal, {
@@ -285,7 +308,8 @@ describe('starsea creature references', () => {
     for (const [group, label] of groups) {
       const ids = islet.creatures[group].map(String);
       if (!ids.length) continue;
-      const heading = section.elements('h4').find((entry) => text(entry) === `${i18n.t(`handbook.labels.${label}`)} (${ids.length})`);
+      // Nothing is caught in a fresh record, so every group reads 0 of its size.
+      const heading = section.elements('h4').find((entry) => text(entry) === `${i18n.t(`handbook.labels.${label}`)} (0/${ids.length})`);
       expect.soft(heading, group).toBeDefined();
       if (!heading) continue;
       const entries = (heading.parentNode as WorkbenchElement).elements('article');
@@ -296,7 +320,8 @@ describe('starsea creature references', () => {
     await click(button(BACK));
     const gridCard = dom.document.body.elements('article').find((entry) =>
       entry.elements('span').some((span) => text(span) === islet.names['zh-CN']));
-    expect.soft(gridCard && text(gridCard)).toContain(`生物条目 ${sourceCount}`);
+    const uniqueCount = new Set(Object.values(islet.creatures).flat().map(String)).size;
+    expect.soft(gridCard && text(gridCard)).toContain(`生物收集 0 / ${uniqueCount}`);
   });
 
   it.each([

@@ -7,7 +7,9 @@ import { HandbookBatchMarkButton } from './handbook/HandbookBatchMarkButton';
 import clsx from 'clsx';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { handbookName, isVietnameseLanguage, localizedItemName, neighborText } from '@/utils/handbook';
-import { creatureById } from '@/utils/handbookCreatures';
+import { creatureById, creatures } from '@/utils/handbookCreatures';
+import { useHandbookRecord } from '@/hooks/useHandbookRecord';
+import { AlbumControls } from './handbook/AlbumControls';
 import { getCompanions, neighborById } from '@/utils/handbookNeighbors';
 import { flowerTargets } from '@/utils/handbookFlowers';
 import type { FlowerFamilyId, FlowerColorId } from '@/utils/flowerHybrid';
@@ -16,6 +18,7 @@ import {
   galaxies,
   getIsletCreatureCount,
   getIsletCreatureGroups,
+  getIsletCreatureIds,
   getIsletTiers,
   getSimilarIslets,
   isletById,
@@ -172,6 +175,10 @@ function StarViewToggle({ value, withMap, onChange }: {
   );
 }
 
+/** 生物图鉴的收集记录：星海页只读它（万象收藏同步也写这一份），标星屿去过不会改它 */
+const CREATURE_RECORD_KEY = 'maapetit-creature-owned-v1';
+const CREATURE_IDS: ReadonlySet<string> = new Set(creatures.map((creature) => creature.id));
+
 function starseaThumbClass(plus: boolean | undefined, highlighted: boolean) {
   if (highlighted) {
     return 'bg-[var(--mp-accent-soft)] border-[var(--mp-selected-border)]';
@@ -206,6 +213,8 @@ type DetailProps = Pick<Props, 'onJumpToCreature' | 'onJumpToFlower' | 'onJumpTo
   onHighlight: (id: string) => void;
   onSelect: (islet: Islet) => void;
   onCloseDrawer?: () => void;
+  /** 生物图鉴里已收集的生物，岛上生物的图标按它亮或灰 */
+  caught: ReadonlySet<string>;
 };
 
 function IsletDetails({
@@ -221,6 +230,7 @@ function IsletDetails({
   onJumpToCreature,
   onJumpToFlower,
   onJumpToNeighbor,
+  caught,
 }: DetailProps) {
   const { t, i18n } = useTranslation();
   const locale = uiLanguage(i18n.resolvedLanguage ?? i18n.language);
@@ -321,7 +331,7 @@ function IsletDetails({
                   <div key={kind} className="space-y-1.5">
                     {creatureGroups.filter((g) => g.entries.length > 0).length > 1 && (
                       <div className="text-xs font-medium text-text-muted">
-                        {label(kind)} ({entries.length})
+                        {label(kind)} ({entries.filter(({ id }) => caught.has(id)).length}/{entries.length})
                       </div>
                     )}
                     <div className="flex flex-col gap-1.5">
@@ -329,6 +339,7 @@ function IsletDetails({
                         <div
                           key={`${id}-${index}`}
                           data-creature-id={id}
+                          data-creature-caught={caught.has(id) ? 'yes' : 'no'}
                           className="mp-dex-link-row"
                         >
                           {creature ? (
@@ -338,7 +349,11 @@ function IsletDetails({
                                 onClick={onJumpToCreature ? () => onJumpToCreature(id) : undefined}
                                 className="flex items-center gap-2 min-w-0 flex-1 text-left"
                               >
-                                <HandbookItemIcon name={creature.names['zh-CN']} size={22} />
+                                <HandbookItemIcon
+                                  name={creature.names['zh-CN']}
+                                  size={22}
+                                  className={clsx(!caught.has(id) && 'grayscale opacity-40')}
+                                />
                                 <span className="font-medium text-text-primary truncate">
                                   {handbookName(creature.names, locale)}
                                 </span>
@@ -554,14 +569,18 @@ function IsletDetails({
             entries.length > 0 && (
               <div key={kind} className="space-y-2">
                 <h4 className="text-xs font-semibold text-text-secondary">
-                  {label(kind)} ({entries.length})
+                  {label(kind)} ({entries.filter(({ id }) => caught.has(id)).length}/{entries.length})
                 </h4>
                 <div className={compact ? 'grid grid-cols-1 gap-2' : 'grid gap-2 sm:grid-cols-2 lg:grid-cols-3'}>
                   {entries.map(({ id, creature, names }, index) => (
                     <article
                       key={`${id}-${index}`}
                       data-creature-id={id}
-                      className="min-w-0 space-y-1.5 rounded-md border border-border bg-bg-canvas p-2.5"
+                      data-creature-caught={caught.has(id) ? 'yes' : 'no'}
+                      className={clsx(
+                        'min-w-0 space-y-1.5 rounded-md border border-border bg-bg-canvas p-2.5',
+                        !caught.has(id) && '[&_img]:grayscale [&_img]:opacity-40',
+                      )}
                     >
                       {creature ? (
                         <>
@@ -731,6 +750,12 @@ export function StarseaWorkbenchModal({
   const detailSectionId = useId();
   // 只记星屿去没去过；批量标记也只改这一份，不会把岛上的生物记成已收集
   const { owned, saveFailed, toggle, mark } = useHandbookProgress('maapetit-starsea-visited-v1', IDS, open);
+  const caught = useHandbookRecord(CREATURE_RECORD_KEY, CREATURE_IDS, open);
+  /** 卡片上岛上生物收集了几种（按生物图鉴的记录，同一种只算一次） */
+  const caughtLabel = (item: Islet) => {
+    const ids = getIsletCreatureIds(item);
+    return t('handbook.isletCaught', { caught: ids.filter((id) => caught.has(id)).length, count: ids.length });
+  };
 
   const lastAppliedJumpSeqRef = useRef<number>(0);
   const initializedModalRef = useRef(false);
@@ -859,6 +884,7 @@ export function StarseaWorkbenchModal({
             total={IDS.size}
           />
         }
+        actions={<AlbumControls />}
       >
         <div className="grow shrink-0 flex">
           {/* Left Stage: Search + Region visited count + Option B Map (or Grid/List for encounters) */}
@@ -933,7 +959,6 @@ export function StarseaWorkbenchModal({
                     const iconName = starItems[item.specialties[0]?.itemId]?.['zh-CN'] ?? item.names['zh-CN'];
                     const isVisited = owned.has(item.id);
                     const isHl = highlighted.has(item.id);
-                    const creatureCount = getIsletCreatureCount(item);
                     const typeLabel = isHl
                       ? t('handbook.highlightMap')
                       : t(`handbook.labels.${item.type}`, { defaultValue: item.type });
@@ -1022,7 +1047,7 @@ export function StarseaWorkbenchModal({
                           <div className="mt-auto pt-1.5 flex flex-col gap-2">
                             <div className="flex items-center justify-between gap-2 text-caption leading-4 text-text-secondary tabular-nums">
                               <span className="font-semibold text-text-primary">
-                                {t('handbook.creatureCount', { count: creatureCount })}
+                                {caughtLabel(item)}
                               </span>
                               <span
                                 className={clsx(
@@ -1068,7 +1093,6 @@ export function StarseaWorkbenchModal({
                       const iconName = starItems[item.specialties[0]?.itemId]?.['zh-CN'] ?? item.names['zh-CN'];
                       const isVisited = owned.has(item.id);
                       const isHl = highlighted.has(item.id);
-                      const creatureCount = getIsletCreatureCount(item);
                       const typeLabel = isHl
                         ? t('handbook.highlightMap')
                         : t(`handbook.labels.${item.type}`, { defaultValue: item.type });
@@ -1164,7 +1188,7 @@ export function StarseaWorkbenchModal({
                           </div>
 
                           <div className="hidden @[940px]:block text-right text-body font-semibold text-text-primary tabular-nums whitespace-nowrap">
-                            {t('handbook.creatureCount', { count: creatureCount })}
+                            {caughtLabel(item)}
                           </div>
 
                           <div className="hidden @[940px]:flex justify-end">
@@ -1190,7 +1214,7 @@ export function StarseaWorkbenchModal({
 
                           <div className="mt-auto pt-1.5 flex @[940px]:hidden items-center justify-between gap-2 text-caption leading-4 text-text-secondary tabular-nums">
                             <span className="font-semibold text-text-primary">
-                              {t('handbook.creatureCount', { count: creatureCount })}
+                              {caughtLabel(item)}
                             </span>
                             <span
                               className={clsx(
@@ -1232,6 +1256,7 @@ export function StarseaWorkbenchModal({
                 onSelect={selectIslet}
                 onHighlight={showHighlight}
                 onCloseDrawer={() => setSelected(null)}
+                caught={caught}
                 {...links}
               />
             </aside>
@@ -1279,6 +1304,7 @@ export function StarseaWorkbenchModal({
               onVisit={() => toggle(islet.id)}
               onSelect={selectIslet}
               onHighlight={showHighlight}
+              caught={caught}
               {...links}
             />
           </MobileSheet>
@@ -1301,6 +1327,7 @@ export function StarseaWorkbenchModal({
               onVisit={() => toggle(islet.id)}
               onSelect={selectIslet}
               onHighlight={showHighlight}
+              caught={caught}
               {...links}
             />
           </DialogFrame>
@@ -1409,7 +1436,7 @@ export function StarseaWorkbenchModal({
                       ? t('handbook.highlightMap')
                       : t(`handbook.labels.${item.type}`, { defaultValue: item.type })
                   }
-                  subtitle={t('handbook.creatureCount', { count: getIsletCreatureCount(item) })}
+                  subtitle={caughtLabel(item)}
                   onOpen={() => setSelected(item.id)}
                   mark={{
                     checked: owned.has(item.id),
@@ -1433,6 +1460,7 @@ export function StarseaWorkbenchModal({
               onVisit={() => toggle(islet.id)}
               onSelect={selectIslet}
               onHighlight={showHighlight}
+              caught={caught}
               {...links}
             />
           </div>
