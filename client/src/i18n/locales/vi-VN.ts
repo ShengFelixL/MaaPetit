@@ -149,6 +149,7 @@ export default {
     "giftTagShowAll": "Xem tất cả",
     "giftTagWiki": "Danh sách do người chơi BWIKI tổng hợp: {{count}} vật phẩm; dữ liệu hàng xóm ghi {{total}}. Không chính thức, có thể thiếu.",
     "giftTagLocal": "{{count}} vật phẩm từ sổ tay; dữ liệu hàng xóm ghi {{total}}.",
+    "giftTagInferred": "{{count}} loài hoa đoán theo màu (chưa đối chiếu với game)",
     "signatureRecipe": "Công thức đặc trưng",
     "recipePeekIngredients": "Nguyên liệu",
     "recipePeekBuff": "Hiệu ứng",

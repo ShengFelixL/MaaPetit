@@ -30,6 +30,13 @@ describe('neighbor gift tag lists', () => {
     expect(giftTagWikiSource.license).toBe('CC BY-SA 4.0');
   });
 
+  it('guesses same-colored flowers for color tags only', () => {
+    expect(giftTagItems('白色')?.inferred).toContain('白百合');
+    expect(giftTagItems('白色')?.items).not.toContain('白百合');
+    expect(giftTagItems('木制')?.inferred).toEqual([]);
+    expect(giftTagItems('花')?.inferred).toEqual([]);
+  });
+
   it('keeps tags without a trustworthy list unclickable', () => {
     for (const tag of ['玩偶', '浴缸', '冰箱', '肥料袋', '含水果']) {
       expect(giftTagItems(tag), tag).toBeNull();

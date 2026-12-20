@@ -146,6 +146,7 @@ export default {
     "giftTagShowAll": "Show all",
     "giftTagWiki": "BWIKI player-compiled list: {{count}} items; the Neighbor data lists {{total}}. Unofficial and may be incomplete.",
     "giftTagLocal": "{{count}} items from the handbook; the Neighbor data lists {{total}}.",
+    "giftTagInferred": "{{count}} flowers guessed from their color (not verified against the game)",
     "signatureRecipe": "Signature recipe",
     "recipePeekIngredients": "Ingredients",
     "recipePeekBuff": "Effect",

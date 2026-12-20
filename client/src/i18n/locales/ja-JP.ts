@@ -146,6 +146,7 @@ export default {
     "giftTagShowAll": "すべて表示",
     "giftTagWiki": "BWIKI のプレイヤー集計 {{count}} 点（おとなりデータでは {{total}} 点）。非公式のため不完全な場合があります。",
     "giftTagLocal": "図鑑収録 {{count}} 点（おとなりデータでは {{total}} 点）。",
+    "giftTagInferred": "花色から推測した花 {{count}} 種（ゲームでの分類は未確認）",
     "signatureRecipe": "得意料理",
     "recipePeekIngredients": "必要な食材",
     "recipePeekBuff": "効果",

@@ -6,6 +6,8 @@
  * - 家具/服饰的颜色、材质、风格、细分，以及甲虫：来自 BWIKI 玩家整理的筛选表
  *   （neighborGiftTags.json 的 source 字段记录出处），不是官方数据，可能不全。
  * BWIKI 清单再并上友邻资料里的预览物品（同一标签在所有友邻处的 preview）。
+ * 颜色标签另外按花色推测出一组花（只认白、黄、红、青、橙、蓝、绿这几种和标签同名的花色），
+ * 游戏是否这样归类未经核实，所以单独放在 inferred 里，界面上分组标注「推测」。
  * 两边都查不到的标签返回 null，卡片保持纯展示。
  */
 import wiki from '@/data/handbook/neighborGiftTags.json';
@@ -20,6 +22,8 @@ export interface GiftTagItems {
   source: GiftTagSource;
   /** 物品中文名（与图标、翻译包的键一致） */
   items: readonly string[];
+  /** 按花色推测属于这个标签的花（不在 items 里） */
+  inferred: readonly string[];
 }
 
 export const giftTagWikiSource = wiki.source;
@@ -36,6 +40,16 @@ for (const neighbor of neighbors) {
     previews.set(key, set);
   }
 }
+
+const FLOWER_COLOR_TAGS: Readonly<Record<string, string>> = {
+  白: '白色',
+  黄: '黄色',
+  红: '红色',
+  青: '青色',
+  橙: '橙色',
+  蓝: '蓝色',
+  绿: '绿色',
+};
 
 const RECIPE_TAGS = new Set(['素菜', '荤菜', '甜点', '饮品', '烧烤', '炖菜']);
 
@@ -63,11 +77,14 @@ export function giftTagItems(tag: string): GiftTagItems | null {
   if (cache.has(key)) return cache.get(key) ?? null;
   const local = localItems(key);
   const listed = wikiTags[key];
-  const result: GiftTagItems | null = local.length
-    ? { source: 'local', items: local }
-    : listed?.length
-      ? { source: 'wiki', items: [...new Set([...listed, ...(previews.get(key) ?? [])])] }
-      : null;
+  const items = local.length ? local : listed?.length ? [...new Set([...listed, ...(previews.get(key) ?? [])])] : [];
+  const known = new Set(items);
+  const inferred = Object.entries(flowerDetails)
+    .filter(([name, detail]) => FLOWER_COLOR_TAGS[detail.color] === key && !known.has(name))
+    .map(([name]) => name);
+  const result: GiftTagItems | null = items.length
+    ? { source: local.length ? 'local' : 'wiki', items, inferred }
+    : null;
   cache.set(key, result);
   return result;
 }
