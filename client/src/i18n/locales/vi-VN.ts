@@ -45,7 +45,6 @@ export default {
     "isletTierEstimate": "Tỷ lệ của đảo nhỏ này chưa được xác minh. Biểu đồ hiển thị phân bố thông thường.",
     "station": "Trạm Biển Sao",
     "flowerLayout": "Dùng bố cục bàn cờ hoặc vòng tròn để chừa ô trống quanh cây bố mẹ.",
-    "viewRecipe": "Xem công thức",
     "scheduleUnknown": "Lịch trình chưa xác định",
     "friend": "Bạn bè",
     "neighborsTitle": "Sổ tay hàng xóm · Sinh nhật, sở thích và câu chuyện",

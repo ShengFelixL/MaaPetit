@@ -42,7 +42,6 @@ export default {
     "isletTierEstimate": "이 섬의 비율은 확인 중입니다. 차트는 일반적인 비율을 표시합니다.",
     "station": "별 정거장",
     "flowerLayout": "체커보드 또는 고리 모양으로 배치해 모종 주위에 빈 칸을 남기세요.",
-    "viewRecipe": "만드는 법 보기",
     "scheduleUnknown": "일정 확인 중",
     "friend": "친구",
     "neighborsTitle": "이웃 도감 · 생일, 취향과 이야기",

@@ -42,7 +42,6 @@ export default {
     "isletTierEstimate": "该岛档次未核实，图中为常见比例。",
     "station": "星站",
     "flowerLayout": "用棋盘格或回字布局，在亲本周围留出空地。",
-    "viewRecipe": "查看做法",
     "scheduleUnknown": "作息资料待补充",
     "friend": "好友",
     "neighborsTitle": "友邻手册 · 生日、喜好与故事",

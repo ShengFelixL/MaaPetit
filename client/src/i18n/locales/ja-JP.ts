@@ -42,7 +42,6 @@ export default {
     "isletTierEstimate": "この島の比率は未確認です。図は一般的な比率です。",
     "station": "星のステーション",
     "flowerLayout": "市松模様や輪形に配置し、親株の周囲に空きマスを残します。",
-    "viewRecipe": "作り方を見る",
     "scheduleUnknown": "生活時間は未確認",
     "friend": "友だち",
     "neighborsTitle": "おとなり手帳 · 誕生日、好みと物語",

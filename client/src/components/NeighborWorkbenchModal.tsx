@@ -365,7 +365,7 @@ export function NeighborWorkbenchModal({
                         onClick={giftRecipe ? () => setPeekRecipeId(giftRecipe.id) : undefined}
                       >
                         {nt(gift.name.replace(/^#/, ''))}
-                        {giftRecipe ? ` · ${t('handbook.viewRecipe')} ›` : ''}
+                        {giftRecipe ? ' ›' : ''}
                       </HandbookLink>
                     );
                   })()
@@ -384,7 +384,7 @@ export function NeighborWorkbenchModal({
         >
           {handbookName(neighbor.recipe.names, language)}
           {isZh ? ` · ${neighbor.recipe.names.en}` : ''}
-          {recipe ? ` · ${t('handbook.viewRecipe')} ›` : ''}
+          {recipe ? ' ›' : ''}
         </HandbookLink>
       </HandbookSection>
 

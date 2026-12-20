@@ -42,7 +42,6 @@ export default {
     "isletTierEstimate": "This islet’s rates are unverified. The chart shows the usual distribution.",
     "station": "Star station",
     "flowerLayout": "Use a checkerboard or ring layout to leave open tiles around the parent plants.",
-    "viewRecipe": "View recipe",
     "scheduleUnknown": "Schedule pending",
     "friend": "Friend",
     "neighborsTitle": "Neighbor Handbook · Birthdays, tastes and stories",
