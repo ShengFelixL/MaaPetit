@@ -18,7 +18,7 @@ from maapetit.agent.next.l2.cooking_catalog import CookingCatalogVision, DishAtl
 from maapetit.agent.next.l2.cooking_free import FreeCookingVision
 from maapetit.agent.next.l2.cooking_picker import IngredientPicker
 from maapetit.agent.next.l2.cooking_resources import INGREDIENT_ATLAS, ingredient_pictures
-from maapetit.agent.next.l3 import CookingMacros, FreeCookMacros, RecipeCatalogMacros, StoveMacros
+from maapetit.agent.next.l3 import CookingMacros, FreeCookMacros, RecipeCatalogMacros, SlotMacros, StoveMacros
 
 ATLAS = INGREDIENT_ATLAS
 
@@ -53,4 +53,6 @@ def kitchen(ops: BasicOps, atlas_path: Path = ATLAS) -> Kitchen:
     # The slot picker needs the ingredient pictures; without them chosen ingredients are refused.
     picker = IngredientPicker(ops, inventory, atlas_path) if atlas_path.exists() else None
     free = FreeCookMacros(FreeCookingVision(ops, inventory, CookingStoveVision(ops), picker))
-    return Kitchen(catalog, StoveMacros(CookingStoveVision(ops), picker=picker), free)
+    stove = CookingStoveVision(ops)
+    slots = SlotMacros(stove, picker) if picker is not None else None
+    return Kitchen(catalog, StoveMacros(stove, slots=slots), free)

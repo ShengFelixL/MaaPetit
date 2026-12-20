@@ -20,7 +20,7 @@ from maapetit.agent.next.l1.runtime_adapter import RuntimeOps
 from maapetit.agent.next.l2 import CookingStoveVision
 from maapetit.agent.next.l2.cooking_stove import BACKPACK_TOAST_ROI, QUANTITY_MINUS_HUD_X, QUANTITY_PLUS_HUD_X
 from maapetit.agent.next.l1 import Command, Observation, Sent, TextHit
-from maapetit.agent.next.l3 import CookRun, SlotChoice, SlotPlan, StoveMacros, StoveTimings
+from maapetit.agent.next.l3 import CookRun, SlotChoice, SlotMacros, SlotPlan, StoveMacros, StoveTimings
 from maapetit.agent.next.l4.cooking_auto_cook import (
     PlanEntry,
     Recipes,
@@ -796,7 +796,7 @@ class KitchenMacros(StoveMacros):
     what the batch bar showed on the last picture before it."""
 
     def __init__(self, kitchen):
-        super().__init__(kitchen, picker=kitchen)
+        super().__init__(kitchen, slots=SlotMacros(kitchen, kitchen))
         self.kitchen = kitchen
         self.batches = []
 
@@ -819,8 +819,7 @@ class ChooseIngredientTest(unittest.TestCase):
         return FakeKitchen(stacks, kwargs.pop("slot", [self.BLUE] * 5), kwargs.pop("other", [self.PERCH] * 5), **kwargs)
 
     def prepare(self, kitchen, want, need=None, max_rank=1, choice=None, max_stars=3):
-        return StoveMacros(kitchen, picker=kitchen).prepare_slot(SlotPlan(choice or self.CHOICE), want, max_rank, need,
-                                                                 max_stars)
+        return SlotMacros(kitchen, kitchen).prepare(SlotPlan(choice or self.CHOICE), want, max_rank, need, max_stars)
 
     def test_takes_the_game_choice_out_although_the_cursor_hides_its_badge(self):
         kitchen = self.kitchen()
@@ -1016,8 +1015,9 @@ class CookWithChoicesTest(unittest.TestCase):
             kitchen.slot[:] = [self.BLUE] * len(kitchen.slot)  # the game put its own choice back
 
         kitchen.cook = cook_and_swap
-        macros.slot_matches = lambda plan, observation=None, calls=[0]: (calls.__setitem__(0, calls[0] + 1)
-                                                                         or calls[0] == 1)
+        assert macros.slots is not None
+        macros.slots.matches = lambda plan, observation=None, calls=[0]: (  # type: ignore[method-assign]
+            calls.__setitem__(0, calls[0] + 1) or calls[0] == 1)
         run = macros.cook(max_portions=10, wait_for_menu=False, choices=[ChooseIngredientTest.CHOICE])
         self.assertEqual((run.stop_reason, run.rounds), ("ingredient_choice_failed", 1))
 
@@ -1385,7 +1385,7 @@ class StartRetryTest(unittest.TestCase):
     def cook(self, **kwargs):
         kitchen = RoundKitchen({self.BLUE: ("蓝带荷包鱼", 1, 0, 20), self.SALMON1: ("鲑鱼", 1, 0, 20),
                                 self.PERCH: ("黄脚立", 1, 0, 40)}, [self.BLUE] * 5, [self.PERCH] * 5, **kwargs)
-        run = StoveMacros(kitchen, picker=kitchen).cook(max_portions=5, wait_for_menu=False,
+        run = StoveMacros(kitchen, slots=SlotMacros(kitchen, kitchen)).cook(max_portions=5, wait_for_menu=False,
                                                         choices=[ChooseIngredientTest.CHOICE])
         return kitchen, run
 
@@ -1538,3 +1538,17 @@ class TaskEndingTest(unittest.TestCase):
         stove = FakeStove({}, {"甲": (0, "blue_slot")})
         result = RunPlanTest().run_plan([PlanEntry("甲", 1), PlanEntry("乙", 1)], FakeCatalog(), stove)
         self.assertTrue(completed(result.endings))
+
+
+class SlotMacrosTest(unittest.TestCase):
+    def test_the_slot_macros_never_click_start(self):
+        """Choosing ingredients may look at the cooking screen but never cook: only ``StoveMacros``
+        clicks 开始烹饪."""
+        import ast
+        from maapetit.agent.next.l3.cooking_slots import StoveView
+
+        tree = ast.parse((ROOT / "src/maapetit/agent/next/l3/cooking_slots.py").read_text(encoding="utf-8"))
+        called = {node.func.attr for node in ast.walk(tree)
+                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
+        self.assertEqual(called & {"start", "start_on", "maximize", "set_quantity"}, set())
+        self.assertFalse(any(hasattr(StoveView, name) for name in ("start", "start_on")))
