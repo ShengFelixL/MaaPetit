@@ -2963,6 +2963,8 @@ export default {
     stockEdit: "Stock · {{name}}",
     stockClear: "Clear stock",
     cardHint: "A bright icon is collected and a grey one is not; click the icon to switch. The number on its corner is your stock; click it to edit.",
+    stockCombos: "From stock: {{count}}",
+    stockCombosEmpty: "Your stock can't make a pair yet. Enter counts on the flower cards or read them automatically.",
     baseSeed: 'Base Seed',
     hybridColor: 'Hybrid Color',
     owned: 'Owned',

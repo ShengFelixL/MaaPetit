@@ -21,6 +21,7 @@ import {
   FLOWER_INVENTORY_KEY,
   KNOWN_FLOWER_KEYS,
   MAX_FLOWER_STOCK,
+  buildBreedRecommendations,
   getInventoryLayoutInputs,
   getParentStockUpdate,
   readInventory,
@@ -74,6 +75,7 @@ import {
   SlidersHorizontal,
   Plus,
   Sparkles,
+  Sprout,
   Trash2,
   Wand2,
   X,
@@ -744,7 +746,8 @@ export function FlowerWorkbenchModal({
     setTab(next);
   };
   // 「下一步可直接杂交出的新花」默认收起，点进度条旁的按钮展开
-  const [showNext, setShowNext] = useState(false);
+  // 「能直接杂交出的新花」和「手头能配」两个列表，默认都收起，同时只展开一个
+  const [nextView, setNextView] = useState<'new' | 'stock' | null>(null);
   const [selectedFamily, setSelectedFamily] = useState<FlowerFamilyId>('moon_rose');
   const [selectedTargetColor, setSelectedTargetColor] = useState<FlowerColorId>('black_velvet');
 
@@ -1215,6 +1218,8 @@ export function FlowerWorkbenchModal({
         parentNeeds(r, available).every(p => p.missing === 0)) ?? recipe;
     });
   }, [owned, inventory, available]);
+  /** 手头的花现在能配的全部组合（原「种花看板」的「现在能配」）：两个父本各 1 朵，自交要 2 朵 */
+  const stockCombos = useMemo(() => buildBreedRecommendations(available), [available]);
   const selectedTargetOwned = owned.has(flowerKey(selectedFamily, selectedTargetColor));
 
   if (!open) return null;
@@ -1471,14 +1476,25 @@ export function FlowerWorkbenchModal({
                         )}
                         <button
                           type="button"
-                          onClick={() => setShowNext((value) => !value)}
-                          aria-expanded={showNext}
+                          onClick={() => setNextView((view) => (view === 'new' ? null : 'new'))}
+                          aria-expanded={nextView === 'new'}
                           className="mp-btn mp-btn-sm"
                           data-flower-next-toggle
                         >
                           <Sparkles className="h-3.5 w-3.5 text-accent" />
                           {t('flowerWorkbench.nextUnlockablesShort', { count: nextUnlockables.length })}
-                          <ChevronDown className={clsx('h-3.5 w-3.5 transition-transform', showNext && 'rotate-180')} />
+                          <ChevronDown className={clsx('h-3.5 w-3.5 transition-transform', nextView === 'new' && 'rotate-180')} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNextView((view) => (view === 'stock' ? null : 'stock'))}
+                          aria-expanded={nextView === 'stock'}
+                          className="mp-btn mp-btn-sm"
+                          data-flower-stock-toggle
+                        >
+                          <Sprout className="h-3.5 w-3.5 text-accent" />
+                          {t('flowerWorkbench.stockCombos', { count: stockCombos.length })}
+                          <ChevronDown className={clsx('h-3.5 w-3.5 transition-transform', nextView === 'stock' && 'rotate-180')} />
                         </button>
                         <button
                           type="button"
@@ -1492,7 +1508,46 @@ export function FlowerWorkbenchModal({
                     </div>
                   );
                 })()}
-                {showNext && (
+                {nextView === 'stock' && (
+                  stockCombos.length > 0 ? (
+                    <div className="grid grid-cols-1 gap-x-3 md:grid-cols-2" data-flower-stock-list>
+                      {stockCombos.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-3 border-b border-border px-1 py-2"
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                            <span className="font-semibold text-text-primary mr-1">
+                              {getFamilyName(item.family)}
+                            </span>
+                            <ColorChip family={item.family} color={item.parentA} size="sm" />
+                            {item.selfCross ? (
+                              <span className="text-text-secondary font-bold">×2</span>
+                            ) : (
+                              <>
+                                <span className="text-text-secondary font-bold">+</span>
+                                <ColorChip family={item.family} color={item.parentB} size="sm" />
+                              </>
+                            )}
+                            <ArrowRight className="h-4 w-4 text-text-secondary" />
+                            <ColorChip family={item.family} color={item.result} size="sm" />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSimulateRecipe(item.recipe)}
+                            className="mp-btn mp-btn-sm shrink-0"
+                          >
+                            <Wand2 className="h-3.5 w-3.5" />
+                            {t('flowerWorkbench.goLayout')}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-text-secondary">{t('flowerWorkbench.stockCombosEmpty')}</p>
+                  )
+                )}
+                {nextView === 'new' && (
                   nextUnlockables.length > 0 ? (
                     <div className="grid grid-cols-1 gap-x-3 md:grid-cols-2" data-flower-next-list>
                       {nextUnlockables.map((recipe) => (

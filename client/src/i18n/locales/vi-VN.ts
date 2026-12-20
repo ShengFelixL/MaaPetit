@@ -2884,6 +2884,8 @@ export default {
     stockEdit: "Số lượng có · {{name}}",
     stockClear: "Xóa số lượng",
     cardHint: "Biểu tượng sáng là đã thu thập, màu xám là chưa; bấm biểu tượng để đổi. Số ở góc dưới bên phải là số lượng có, bấm để sửa.",
+    stockCombos: "Lai từ số có {{count}}",
+    stockCombosEmpty: "Số hoa hiện có chưa ghép được cặp nào. Nhập số lượng trên thẻ hoa hoặc đọc tự động.",
     baseSeed: 'Hạt gốc',
     hybridColor: 'Màu lai',
     owned: 'Đã có',

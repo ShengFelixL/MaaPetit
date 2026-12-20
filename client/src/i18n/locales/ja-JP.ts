@@ -2937,6 +2937,8 @@ export default {
     stockEdit: "手持ちの数 · {{name}}",
     stockClear: "手持ちの数をクリア",
     cardHint: "アイコンが明るいと収集済み、灰色だと未収集です。アイコンをクリックで切り替え、右下の数字（手持ちの数）をクリックで編集できます。",
+    stockCombos: "手持ちで交配 {{count}}",
+    stockCombosEmpty: "手持ちの花ではまだ交配できる組み合わせがありません。花カードで数を入力するか自動で読み取ってください。",
     baseSeed: '基本の種',
     hybridColor: '交配花色',
     owned: '所持済み',

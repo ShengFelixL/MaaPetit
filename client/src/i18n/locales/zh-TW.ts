@@ -2895,6 +2895,8 @@ export default {
     stockEdit: "手頭數量 · {{name}}",
     stockClear: "清空手頭數量",
     cardHint: "圖示亮著是已收集、灰色是未收集，點圖示切換；右下角是手頭數量，點它填寫。",
+    stockCombos: "手頭能配 {{count}}",
+    stockCombosEmpty: "手頭的花還配不出組合，先在花卡片上填數量或自動讀取。",
     baseSeed: '基礎花種',
     hybridColor: '雜交花色',
     owned: '已擁有',

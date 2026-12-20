@@ -2925,6 +2925,8 @@ export default {
     stockEdit: "보유 수량 · {{name}}",
     stockClear: "보유 수량 비우기",
     cardHint: "아이콘이 밝으면 수집 완료, 회색이면 미수집입니다. 아이콘을 클릭해 전환하고, 오른쪽 아래 숫자(보유 수량)를 클릭해 입력하세요.",
+    stockCombos: "보유로 교배 {{count}}",
+    stockCombosEmpty: "보유한 꽃으로 만들 수 있는 조합이 아직 없습니다. 꽃 카드에서 수량을 입력하거나 자동으로 읽어 오세요.",
     baseSeed: '기본 씨앗',
     hybridColor: '교배 색상',
     owned: '보유 중',

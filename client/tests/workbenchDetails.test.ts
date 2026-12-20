@@ -178,6 +178,12 @@ describe('workbench detail navigation', () => {
     // The icon toggles the collection on its own; the stock stays.
     await click(toggle());
     expect([toggle().getAttribute('aria-pressed'), text(chip())]).toEqual(['false', '×3']);
+    // Three mauve make a self cross: it is listed under what the stock can pair now.
+    const stockToggle = buttons().find((entry) => entry.getAttribute('data-flower-stock-toggle') !== null)!;
+    expect(text(stockToggle)).toMatch(/手头能配 [1-9]/);
+    await click(stockToggle);
+    const list = dom.document.body.elements('div').find((entry) => entry.getAttribute('data-flower-stock-list') !== null);
+    expect(list?.textContent).toContain('×2');
   });
 
   it('mounts and removes the crop detail back button on repeated opens', async () => {
