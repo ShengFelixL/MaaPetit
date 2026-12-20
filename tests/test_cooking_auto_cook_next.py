@@ -738,11 +738,14 @@ class ProficiencyPriorTest(unittest.TestCase):
                               "乙": {"state": "unlocked", "proficiency": None},
                               "丙": {"state": "locked", "proficiency": None},
                               "丁": {"state": "unlocked", "proficiency": True},
-                              "戊": {"state": "unlocked", "proficiency": 3}}}
+                              "戊": {"state": "unlocked", "proficiency": 3},
+                              "庚": {"state": "unlocked", "proficiency": 0}}}
         catalog = SimpleNamespace(account_key=Mock(return_value="CN:123456789"))
         with patch("maapetit.agent.cuisine_record.read_record", return_value=record) as read:
             account = Account(catalog)  # type: ignore[arg-type]
-            self.assertEqual([account.proficiency(name) for name in "甲乙丙丁戊己"], [1, None, None, None, 3, None])
+            self.assertEqual([account.proficiency(name) for name in "甲乙丙丁戊己庚"], [1, None, None, None, 3, None, 0])
+            # 待掌握 (0) is unlocked but never cooked: it still needs exploring.
+            self.assertEqual([account.learned(name) for name in "甲乙丙戊己庚"], [True, True, False, True, False, False])
         read.assert_called_once_with("CN:123456789")
         catalog.account_key.assert_called_once_with()
         with patch("maapetit.agent.cuisine_record.read_record", side_effect=CuisineRecordError("x")):

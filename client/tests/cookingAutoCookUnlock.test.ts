@@ -96,6 +96,8 @@ describe('auto-explore tab', () => {
   it('keeps every dish as explore only, saved apart from the auto-cook plan', async () => {
     const { useAutoCookPlanStore, useExplorePlanStore } = await import('@/stores/cookingAutoCookPlanStore');
     const four = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length > FREE_COOK_SLOT_LIMIT)!;
+    // A fresh explore plan allows ingredients up to gold; the auto-cook plan keeps blue.
+    expect([useExplorePlanStore.getState().plan.maxQuality, useAutoCookPlanStore.getState().plan.maxQuality]).toEqual(['gold', 'blue']);
     const explore = useExplorePlanStore.getState();
     explore.add('时鱼汤');
     explore.addMany(['天然沙拉', '时鱼汤', four.id]);

@@ -4,6 +4,8 @@ import type { CuisineRecipe } from '@/utils/cuisineRecipes';
 import {
   AUTO_COOK_PLAN_KEY,
   AUTO_EXPLORE_PLAN_KEY,
+  DEFAULT_AUTO_COOK_PLAN,
+  DEFAULT_EXPLORE_PLAN,
   addPlanEntries,
   addPlanEntry,
   asExplorePlan,
@@ -48,20 +50,21 @@ export interface AutoCookPlanState {
   clear: () => void;
 }
 
-/** ``shape`` 在每次保存前整理方案（自动探索：每道菜都只探索）；``accept`` 是能放进来的菜 */
+/** ``shape`` 在每次保存前整理方案（自动探索：每道菜都只探索）；``accept`` 是能放进来的菜；``defaults`` 是没保存过时的设置 */
 function createPlanStore(
   key: string,
   shape: (plan: AutoCookPlan) => AutoCookPlan = (plan) => plan,
   accept: (recipe: CuisineRecipe) => boolean = plannable,
+  defaults: AutoCookPlan = DEFAULT_AUTO_COOK_PLAN,
 ) {
   return create<AutoCookPlanState>()((set, get) => {
     const update = (change: (plan: AutoCookPlan) => AutoCookPlan) => {
-      const plan = shape(sanitizePlan(change(get().plan), accept));
+      const plan = shape(sanitizePlan(change(get().plan), accept, defaults));
       saveAutoCookPlan(plan, key);
       set({ plan });
     };
     return {
-      plan: shape(loadAutoCookPlan(key, accept)),
+      plan: shape(loadAutoCookPlan(key, accept, defaults)),
       setEntries: (entries) => update((plan) => ({ ...plan, entries })),
       setReserveAll: (reserve) => update((plan) => ({ ...plan, reserve })),
       add: (recipe, portions, target = 'cook') =>
@@ -91,4 +94,4 @@ function createPlanStore(
 export const useAutoCookPlanStore = createPlanStore(AUTO_COOK_PLAN_KEY);
 
 /** 「自动探索」页签：只放还没学会的菜（也可以是自由烹饪专属的菜），每道只探索 */
-export const useExplorePlanStore = createPlanStore(AUTO_EXPLORE_PLAN_KEY, asExplorePlan, explorePlannable);
+export const useExplorePlanStore = createPlanStore(AUTO_EXPLORE_PLAN_KEY, asExplorePlan, explorePlannable, DEFAULT_EXPLORE_PLAN);

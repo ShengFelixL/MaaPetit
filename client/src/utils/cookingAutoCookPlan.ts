@@ -89,6 +89,9 @@ export const DEFAULT_AUTO_COOK_PLAN: AutoCookPlan = {
   stopWhenFull: false,
 };
 
+/** 「自动探索」页签的默认：探索每道菜只做一份，食材品质默认放宽到金色及以下 */
+export const DEFAULT_EXPLORE_PLAN: AutoCookPlan = { ...DEFAULT_AUTO_COOK_PLAN, maxQuality: 'gold' };
+
 const recipeById = new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, recipe]));
 const QUALITY_RANK: Record<AutoCookQuality, number> = { white: 0, blue: 1, purple: 2, gold: 3 };
 
@@ -284,8 +287,12 @@ function sanitizeMaterials(recipe: CuisineRecipe, value: unknown): (string | nul
 }
 
 /** 校验从本机读回或外部传入的方案：去掉不认识或找不到的菜、重复的菜和越界的轮数 */
-export function sanitizePlan(value: unknown, accept: (recipe: CuisineRecipe) => boolean = plannable): AutoCookPlan {
-  if (!value || typeof value !== 'object') return { ...DEFAULT_AUTO_COOK_PLAN, entries: [] };
+export function sanitizePlan(
+  value: unknown,
+  accept: (recipe: CuisineRecipe) => boolean = plannable,
+  defaults: AutoCookPlan = DEFAULT_AUTO_COOK_PLAN,
+): AutoCookPlan {
+  if (!value || typeof value !== 'object') return { ...defaults, entries: [] };
   const raw = value as Partial<Record<keyof AutoCookPlan, unknown>>;
   const entries: AutoCookPlanEntry[] = [];
   for (const item of Array.isArray(raw.entries) ? raw.entries : []) {
@@ -306,22 +313,23 @@ export function sanitizePlan(value: unknown, accept: (recipe: CuisineRecipe) => 
   }
   const maxQuality = AUTO_COOK_QUALITIES.includes(raw.maxQuality as AutoCookQuality)
     ? (raw.maxQuality as AutoCookQuality)
-    : DEFAULT_AUTO_COOK_PLAN.maxQuality;
+    : defaults.maxQuality;
   const maxStars = AUTO_COOK_STARS.includes(raw.maxStars as AutoCookStars)
     ? (raw.maxStars as AutoCookStars)
-    : DEFAULT_AUTO_COOK_PLAN.maxStars;
+    : defaults.maxStars;
   return { entries, maxQuality, maxStars, reserve: sanitizeReserve(raw.reserve), stopWhenFull: raw.stopWhenFull === true };
 }
 
 export function loadAutoCookPlan(
   key: string = AUTO_COOK_PLAN_KEY,
   accept: (recipe: CuisineRecipe) => boolean = plannable,
+  defaults: AutoCookPlan = DEFAULT_AUTO_COOK_PLAN,
 ): AutoCookPlan {
   try {
     const text = localStorage.getItem(key);
-    return sanitizePlan(text ? JSON.parse(text) : null, accept);
+    return sanitizePlan(text ? JSON.parse(text) : null, accept, defaults);
   } catch {
-    return sanitizePlan(null, accept);
+    return sanitizePlan(null, accept, defaults);
   }
 }
 
@@ -434,8 +442,8 @@ export function unlockable(recipe: CuisineRecipe): boolean {
 
 /**
  * 加进方案时默认先探索的菜：记录为未解锁，或记录为待掌握（还没做过，游戏里显示「探索菜肴」）。
- * 待确认的菜照常做；做不了时智能体会跳过并说明。给了 recipe 时，自由烹饪放不下的四格菜不算
- * （智能体会跳过它的探索，默认标上只会白跑一趟）。
+ * 待确认的菜照常做；做不了时智能体会跳过并说明。给了 recipe 时，智能体探索不了的菜不算
+ * （自由烹饪专属菜超过三格；菜谱列表里的四格菜在它的「探索菜肴」页做，算在内）。
  */
 export function needsUnlock(info: RecipeStatusInfo | undefined, recipe?: CuisineRecipe): boolean {
   if (recipe && !unlockable(recipe)) return false;
@@ -443,7 +451,7 @@ export function needsUnlock(info: RecipeStatusInfo | undefined, recipe?: Cuisine
 }
 
 /**
- * 「自动探索」页签的方案：每道菜都是只探索（target 'unlock'，0 份），自由烹饪放不下的四格菜去掉，
+ * 「自动探索」页签的方案：每道菜都是只探索（target 'unlock'，0 份），智能体探索不了的菜去掉，
  * 不用「今日熟练度已满」。智能体照常按清单走，和自动做菜里标了先探索、份数填 0 的菜一样。
  */
 export function asExplorePlan(plan: AutoCookPlan): AutoCookPlan {
