@@ -3213,6 +3213,20 @@ export default {
 
   // Cooking Recipe Workbench
   cookingWorkbench: {
+    autoCookReserveStars: "Phạm vi sao của {{name}}",
+    autoCookReserveStarsHint: "Ô chọn nguyên liệu này chỉ dùng các mức sao đã chọn; không chọn mức nào thì theo cài đặt sao chung",
+    autoCookReserveStarsGlobal: "Theo cài đặt chung",
+    autoCookReserveLevel: "{{level}} giữ",
+    autoCookReserveLevelNone: "Giữ",
+    autoCookReserveLevelCount: "Số {{name}} {{level}} cần giữ",
+    autoCookReserveNoStars: "Không sao",
+    autoCookReserveHave: "Kho {{count}}",
+    autoCookReserveUsable: "Còn dùng được {{count}}",
+    autoCookReserveOver: "{{level}}: giữ {{keep}} nhưng kho chỉ có {{have}}.",
+    autoCookReserveZero: "{{name}} còn dùng được 0: món chọn nguyên liệu này sẽ dừng ở đây, phần giữ lại không bị dùng.",
+    autoCookReserveQualityOut: "Phẩm chất vượt phạm vi phẩm chất nguyên liệu: ô chọn nó không dùng được.",
+    autoCookReserveLegacy: "Định dạng cũ: giữ tổng {{count}}",
+    autoCookReserveLegacyHint: "Dòng này dùng định dạng cũ (giữ tổng {{count}} cho mọi mức sao), trợ lý vẫn tuân theo tổng này. Sửa bất kỳ mục nào trong dòng sẽ chuyển sang nhập theo từng mức sao; tổng không được tự chia.",
     customSlotTitle: "Chọn nguyên liệu từng ô (tính chi phí & hiệu quả trực tiếp)",
     resetDishCustom: "Khôi phục mặc định",
     customOnlyFilter: "Chỉ xem đã tùy chỉnh ({{count}})",

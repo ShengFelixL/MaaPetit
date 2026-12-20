@@ -120,6 +120,7 @@ export function CookingAutoCookPanel({
         entries={plan.entries}
         reserve={plan.reserve}
         inventory={inventory}
+        limits={limits}
         onChange={setReserveAll}
         label={
           <span className="cursor-help" data-mp-tooltip={t('cookingWorkbench.autoCookReserveHint')}>

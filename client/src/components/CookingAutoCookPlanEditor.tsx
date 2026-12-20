@@ -1,9 +1,10 @@
 /**
  * 自动做菜的方案编辑组件：选菜加入清单、每道菜的份数、轮数提示、每格食材、先解锁、上下移和删除，
- * 以及每种食材的保留数量。都是受控组件（value + onChange），工作台「自动做菜」页签用 store 驱动，
- * 自动流里「自动做菜（重构版）」的「菜谱清单」「保留数量」选项用选项值驱动，两边外观和能设的内容一样。
+ * 以及每种食材的保留数量（每个星级留几个、这种食材的星级范围）。都是受控组件（value + onChange），
+ * 工作台「自动做菜」页签用 store 驱动，自动流里「自动做菜（重构版）」的「菜谱清单」「保留数量」选项用选项值驱动，
+ * 两边外观和能设的内容一样。
  *
- * 有库存记录时显示「库存约够 N 份」和每种食材的库存；inventory 为 null 时不显示。
+ * 有库存记录时显示「库存约够 N 份」、每种食材每个星级的库存和还能用几个；inventory 为 null 时显示「没有库存记录」，不估算。
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
@@ -19,23 +20,34 @@ import {
   AUTO_COOK_MAX_DISHES,
   AUTO_COOK_MAX_PORTIONS,
   AUTO_COOK_MAX_RESERVE,
+  AUTO_COOK_STARS,
+  NO_STAR_LEVEL,
   addPlanEntry,
+  addReserve,
   estimateServings,
   materialShortages,
   movePlanEntry,
   needsUnlock,
   plannable,
   removePlanEntry,
+  removeReserve,
+  reserveLevels,
+  reserveStock,
   roundsFor,
   setPlanMaterial,
   setPlanPortions,
   setPlanTarget,
-  setReserveCount,
+  setReserveKeep,
+  setReserveStars,
   slotCandidates,
+  isLegacyReserve,
   totalStock,
   unlockable,
   usableStock,
   type AutoCookPlanEntry,
+  type AutoCookStars,
+  type ReserveLevel,
+  type ReserveValue,
   type StockLimits,
 } from '@/utils/cookingAutoCookPlan';
 import { cookingItems } from '@/utils/handbookCooking';
@@ -412,24 +424,182 @@ export function AutoCookPlanList({
   );
 }
 
+/** 星级的名字：1★～3★，没有星级的食材是「不分星级」 */
+function useLevelLabel() {
+  const { t } = useTranslation();
+  return (level: ReserveLevel) => (level === NO_STAR_LEVEL ? t('cookingWorkbench.autoCookReserveNoStars') : `${level}★`);
+}
+
 /**
- * 每种食材的保留数量：做完后至少留下几个，所有星级合计。
+ * 保留数量的一行：食材、星级范围（1★/2★/3★ 三个开关，都不选时按全局的「食材星级范围」）、每个星级留几个、
+ * 还能用几个。某个星级留的比库存多，或者还能用 0 个时标红并说明；旧格式的一行标出来，一改就换成按星级填。
+ */
+function ReserveRow({
+  id,
+  value,
+  inventory,
+  limits,
+  onChange,
+  onRemove,
+  disabled,
+}: {
+  id: string;
+  value: ReserveValue;
+  inventory: CuisineInventory | null;
+  limits: Pick<StockLimits, 'maxQuality' | 'maxStars'>;
+  onChange: (change: { level: ReserveLevel; count: number } | { stars: AutoCookStars[] }) => void;
+  onRemove: () => void;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const itemName = useItemName();
+  const levelLabel = useLevelLabel();
+  const name = itemName(id);
+  const levels = reserveLevels(id);
+  const starred = levels[0] !== NO_STAR_LEVEL;
+  const legacy = isLegacyReserve(value) ? value : null;
+  const own = !isLegacyReserve(value) ? value.stars : undefined;
+  const stock = reserveStock(inventory, id, value, limits);
+  const levelStock = (level: ReserveLevel) => stock?.levels.find((entry) => entry.level === level);
+  const overs = stock?.levels.filter((entry) => entry.over) ?? [];
+  const zero = stock !== null && stock.usable === 0;
+  const flagged = zero || overs.length > 0;
+  return (
+    <li
+      className={clsx('rounded-md border bg-bg-elevated px-2 py-1.5', flagged ? 'border-error/60' : 'border-border')}
+      data-autocook-reserve-item={id}
+      data-autocook-reserve-flag={flagged ? (zero ? 'zero' : 'over') : undefined}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="inline-flex min-w-[96px] items-center gap-1.5 font-semibold text-text-primary">
+          <HandbookItemIcon name={cookingItems[id]?.name ?? id} size={20} />
+          {name}
+        </span>
+        {legacy !== null && (
+          <span
+            className="rounded-xs bg-warning/15 px-1.5 py-0.5 text-caption text-warning"
+            data-mp-tooltip={t('cookingWorkbench.autoCookReserveLegacyHint', { count: legacy })}
+            data-autocook-reserve-legacy={legacy}
+          >
+            {t('cookingWorkbench.autoCookReserveLegacy', { count: legacy })}
+          </span>
+        )}
+        {starred && (
+          <span
+            className="inline-flex items-center gap-1"
+            role="group"
+            aria-label={t('cookingWorkbench.autoCookReserveStars', { name })}
+            data-mp-tooltip={t('cookingWorkbench.autoCookReserveStarsHint')}
+          >
+            {AUTO_COOK_STARS.map((level) => {
+              const on = own?.includes(level) ?? false;
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={on}
+                  onClick={() => onChange({ stars: on ? (own ?? []).filter((star) => star !== level) : [...(own ?? []), level] })}
+                  className={clsx('mp-btn mp-btn-xs tabular-nums', on && 'mp-btn-selected')}
+                  data-autocook-reserve-star={level}
+                >
+                  {level}★
+                </button>
+              );
+            })}
+            {!own && <span className="text-caption text-text-muted">{t('cookingWorkbench.autoCookReserveStarsGlobal')}</span>}
+          </span>
+        )}
+        <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          {levels.map((level) => {
+            const entry = levelStock(level);
+            const keep = isLegacyReserve(value) ? 0 : (value.keep[String(level) as '0' | '1' | '2' | '3'] ?? 0);
+            const over = entry?.over ?? false;
+            return (
+              <label
+                key={level}
+                className={clsx('inline-flex items-center gap-1', entry && !entry.allowed && 'opacity-50')}
+                data-autocook-reserve-level={level}
+              >
+                <span className="whitespace-nowrap">
+                  {level === NO_STAR_LEVEL
+                    ? t('cookingWorkbench.autoCookReserveLevelNone')
+                    : t('cookingWorkbench.autoCookReserveLevel', { level: levelLabel(level) })}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={AUTO_COOK_MAX_RESERVE}
+                  value={keep}
+                  disabled={disabled}
+                  onChange={(event) => onChange({ level, count: Number(event.target.value) })}
+                  className={clsx('mp-input mp-control-xs w-14 text-right tabular-nums', over && 'border-error text-error')}
+                  aria-label={t('cookingWorkbench.autoCookReserveLevelCount', { name, level: levelLabel(level) })}
+                  aria-invalid={over || undefined}
+                />
+                {entry && (
+                  <span className={clsx('whitespace-nowrap text-caption tabular-nums', over ? 'font-semibold text-error' : 'text-text-muted')}>
+                    {t('cookingWorkbench.autoCookReserveHave', { count: entry.have })}
+                  </span>
+                )}
+              </label>
+            );
+          })}
+        </span>
+        <span
+          className={clsx('ml-auto whitespace-nowrap text-caption tabular-nums', zero ? 'font-semibold text-error' : 'text-text-secondary')}
+          data-autocook-reserve-usable={stock ? stock.usable : 'unknown'}
+        >
+          {stock
+            ? t('cookingWorkbench.autoCookReserveUsable', { count: stock.usable })
+            : t('cookingWorkbench.autoCookStockUnknown')}
+        </span>
+        <button
+          type="button"
+          onClick={onRemove}
+          disabled={disabled}
+          className="rounded-xs p-0.5 text-text-muted hover:bg-bg-hover hover:text-error disabled:opacity-30"
+          aria-label={t('cookingWorkbench.autoCookReserveRemove', { name })}
+          data-autocook-reserve-remove={id}
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+      {(flagged || stock?.qualityOut) && (
+        <p className="mt-1 text-caption text-error" role="status" data-autocook-reserve-warning>
+          {[
+            ...overs.map((entry) =>
+              t('cookingWorkbench.autoCookReserveOver', { level: levelLabel(entry.level), keep: entry.keep, have: entry.have }),
+            ),
+            ...(stock?.qualityOut ? [t('cookingWorkbench.autoCookReserveQualityOut')] : []),
+            ...(zero ? [t('cookingWorkbench.autoCookReserveZero', { name })] : []),
+          ].join(' ')}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/**
+ * 每种食材的保留数量：每个星级做完后至少留几个，以及指定了它的槽位只用哪些星级（不选时按全局的「食材星级范围」）。
  * 可加的食材是清单里各道菜槽位能放的，指定了的排前面。没有可加的也没有已加的时，
- * 显示 emptyText（不给就什么都不显示）。
+ * 显示 emptyText（不给就什么都不显示）。`limits` 是全局的品质和星级范围，用来算「还能用 N 个」。
  */
 export function AutoCookReserveList({
   entries,
   reserve,
   inventory,
+  limits = {},
   onChange,
   label,
   emptyText,
   disabled = false,
 }: {
   entries: readonly AutoCookPlanEntry[];
-  reserve: Readonly<Record<string, number>>;
+  reserve: Readonly<Record<string, ReserveValue>>;
   inventory: CuisineInventory | null;
-  onChange: (reserve: Record<string, number>) => void;
+  limits?: Pick<StockLimits, 'maxQuality' | 'maxStars'>;
+  onChange: (reserve: Record<string, ReserveValue>) => void;
   /** 行首的标题；不给时不显示（任务选项里由选项名充当） */
   label?: ReactNode;
   emptyText?: string;
@@ -448,7 +618,7 @@ export function AutoCookReserveList({
       .filter((id) => cookingItems[id] && !(id in reserve))
       .sort((a, b) => Number(chosen.has(b)) - Number(chosen.has(a)) || totalStock(inventory, b) - totalStock(inventory, a));
   }, [entries, reserve, inventory]);
-  const reserved = Object.keys(reserve);
+  const reserved = Object.keys(reserve).filter((id) => cookingItems[id]);
   if (!reserved.length && !candidates.length) {
     return emptyText ? <p className="text-xs text-text-secondary" data-autocook-reserve="empty">{emptyText}</p> : null;
   }
@@ -457,60 +627,45 @@ export function AutoCookReserveList({
     return { value: id, label: inventory ? t('cookingWorkbench.autoCookReserveOption', { name, count: totalStock(inventory, id) }) : name };
   });
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-text-secondary" data-autocook-reserve>
-      {label}
-      {reserved.map((id) => {
-        const name = itemName(id);
-        return (
-          <span
-            key={id}
-            className="inline-flex items-center gap-1 rounded-md border border-border bg-bg-elevated py-0.5 pl-2 pr-1"
-            data-autocook-reserve-item={id}
-          >
-            <span className="text-text-primary">{name}</span>
-            <input
-              type="number"
-              min={0}
-              max={AUTO_COOK_MAX_RESERVE}
-              value={reserve[id]}
+    <div className="space-y-1.5 text-xs text-text-secondary" data-autocook-reserve>
+      {(label || candidates.length > 0) && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+          {label}
+          {candidates.length > 0 && (
+            <SelectDropdown
+              value=""
+              options={options}
+              onChange={(id) => {
+                if (id) onChange(addReserve(reserve, id));
+              }}
+              placeholder={t('cookingWorkbench.autoCookReserveAdd')}
+              ariaLabel={t('cookingWorkbench.autoCookReserveAdd')}
               disabled={disabled}
-              onChange={(event) => onChange(setReserveCount(reserve, id, Number(event.target.value)))}
-              className="mp-input mp-control-xs w-14 text-right tabular-nums"
-              aria-label={t('cookingWorkbench.autoCookReserveCount', { name })}
+              triggerClassName="mp-control-sm"
+              minMenuWidth={200}
+              maxMenuHeight={300}
+              align="start"
             />
-            {inventory && (
-              <span className="text-caption tabular-nums text-text-muted">
-                {t('cookingWorkbench.autoCookReserveOf', { count: totalStock(inventory, id) })}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => onChange(setReserveCount(reserve, id, null))}
+          )}
+        </div>
+      )}
+      {reserved.length > 0 && (
+        <ul className="space-y-1">
+          {reserved.map((id) => (
+            <ReserveRow
+              key={id}
+              id={id}
+              value={reserve[id]}
+              inventory={inventory}
+              limits={limits}
               disabled={disabled}
-              className="rounded-xs p-0.5 text-text-muted hover:bg-bg-hover hover:text-error disabled:opacity-30"
-              aria-label={t('cookingWorkbench.autoCookReserveRemove', { name })}
-              data-autocook-reserve-remove={id}
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </span>
-        );
-      })}
-      {candidates.length > 0 && (
-        <SelectDropdown
-          value=""
-          options={options}
-          onChange={(id) => {
-            if (id) onChange(setReserveCount(reserve, id, 1));
-          }}
-          placeholder={t('cookingWorkbench.autoCookReserveAdd')}
-          ariaLabel={t('cookingWorkbench.autoCookReserveAdd')}
-          disabled={disabled}
-          triggerClassName="mp-control-sm"
-          minMenuWidth={200}
-          maxMenuHeight={300}
-          align="start"
-        />
+              onRemove={() => onChange(removeReserve(reserve, id))}
+              onChange={(change) =>
+                onChange('stars' in change ? setReserveStars(reserve, id, change.stars) : setReserveKeep(reserve, id, change.level, change.count))
+              }
+            />
+          ))}
+        </ul>
       )}
     </div>
   );

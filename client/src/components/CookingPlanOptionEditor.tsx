@@ -3,7 +3,7 @@
  * `cooking_plan`、`cooking_reserve`）。用工作台「自动做菜」页签的同一组组件，选项值是
  * 和页签交给智能体的参数同形状的 JSON 文本（见 utils/cookingPlanOption.ts）。
  *
- * 能读到当前账号的料理记录时显示菜谱状态和库存估算，读不到就不显示。
+ * 能读到当前账号的料理记录时显示菜谱状态、库存估算和每种食材还能用几个，读不到就不显示。
  * 这个模块带着菜谱和食材资料，由 OptionEditor 按需加载。
  */
 import { useEffect, useMemo, type ReactNode } from 'react';
@@ -77,6 +77,11 @@ export function CookingPlanOptionEditor({ kind, label, value, error, disabled, o
     [record, owned],
   );
   const inventory = record?.inventory ?? null;
+  // The task's own ranges, as the agent will get them: the reserve's "usable" and the estimates go by them.
+  const ranges: StockLimits = {
+    maxQuality: AUTO_COOK_QUALITIES.find((quality) => quality === params.max_quality) as AutoCookQuality | undefined,
+    maxStars: AUTO_COOK_STARS.find((stars) => stars === Number(params.max_stars)) as AutoCookStars | undefined,
+  };
 
   if (kind === 'reserve') {
     const reserve = reserveFromOption(value);
@@ -88,6 +93,7 @@ export function CookingPlanOptionEditor({ kind, label, value, error, disabled, o
           entries={planFromOption(text(params.plan)) ?? []}
           reserve={reserve}
           inventory={inventory}
+          limits={ranges}
           onChange={(next) => onChange(reserveOptionValue(next))}
           emptyText={t('cookingPlanOption.reserveEmpty')}
           disabled={disabled}
@@ -98,11 +104,7 @@ export function CookingPlanOptionEditor({ kind, label, value, error, disabled, o
 
   const entries = planFromOption(value);
   if (!entries) return <Invalid label={label} error={error} disabled={disabled} onClear={() => onChange('[]')} />;
-  const limits: StockLimits = {
-    maxQuality: AUTO_COOK_QUALITIES.find((quality) => quality === params.max_quality) as AutoCookQuality | undefined,
-    maxStars: AUTO_COOK_STARS.find((stars) => stars === Number(params.max_stars)) as AutoCookStars | undefined,
-    reserve: reserveFromOption(text(params.reserve)) ?? {},
-  };
+  const limits: StockLimits = { ...ranges, reserve: reserveFromOption(text(params.reserve)) ?? {} };
   const commit = (next: Parameters<typeof planOptionValue>[0]) => onChange(planOptionValue(next));
   return (
     <div className="min-w-0 space-y-2" data-cooking-option="plan">

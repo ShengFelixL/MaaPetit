@@ -6,7 +6,10 @@
  * （见 cookingAutoCookPlan.ts 的 autoCookParams），智能体用同一套解析：
  * - 菜谱清单：`[{"recipe": 菜谱 id, "portions": 0～999, "materials": [每格的材料 id 或 null], "target": "unlock"}]`，
  *   portions 为 0 表示做到食材用完，target 只在先解锁时出现；
- * - 保留数量：`{"材料 id": 0～999}`，0 表示不保留（留在列表里方便再改，智能体忽略）。
+ * - 保留数量：`{"材料 id": {"stars": [1], "keep": {"1": 4, "2": 0, "3": 6}}}`，按星级填：
+ *   stars 是指定了这种食材的槽位只用的星级（1～3，不给时按全局的「食材星级范围」），keep 是每个星级至少留几个
+ *   （0～999，缺的星级按 0）；没有星级的食材只用 `"0"` 这一级，不设 stars。都是 0 又没有 stars 的一项不起作用
+ *   （留在列表里方便再改，智能体忽略）。旧格式 `{"材料 id": 0～999}`（所有星级合计）也能读，智能体照旧遵守。
  * 空文本按空清单处理。
  *
  * 这里只看形状，不读菜谱和食材资料：校验和任务列表的摘要在主界面里用，菜谱资料只在
@@ -26,8 +29,13 @@ export interface PlanOptionItem {
   target?: 'cook' | 'unlock';
 }
 
+/** 选项里保留数量的一项：按星级（新格式），或旧格式的一个数（所有星级合计） */
+export type ReserveOptionItem = number | { stars?: number[]; keep?: Record<string, number> };
+
 /** 份数和保留个数的上限，和 AUTO_COOK_MAX_PORTIONS、AUTO_COOK_MAX_RESERVE 相同 */
 export const COOKING_OPTION_MAX_COUNT = 999;
+/** 保留数量里的星级键：1～3 星，没有星级的食材用 0 */
+const RESERVE_LEVELS = ['0', '1', '2', '3'];
 
 export function cookingOptionKind(input: Pick<InputItem, 'input_type'>): CookingOptionKind | null {
   if (input.input_type === 'cooking_plan') return 'plan';
@@ -66,14 +74,34 @@ export function readPlanOption(value: string): PlanOptionItem[] | null {
   return parsed && Array.isArray(parsed.raw) && parsed.raw.every(isPlanItem) ? parsed.raw : null;
 }
 
-/** 选项里的保留数量，原样读出；不是 JSON 对象或个数不是 0 到 999 的整数时返回 null */
-export function readReserveOption(value: string): Record<string, number> | null {
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** 保留数量的一项形状对不对：旧格式的个数，或 stars 是 1～3 星里至少一个、keep 的键是星级且个数是 0 到 999 的整数 */
+function isReserveItem(item: unknown): item is ReserveOptionItem {
+  if (isCount(item)) return true;
+  if (!isObject(item)) return false;
+  const { stars, keep } = item;
+  if (stars !== undefined && !(Array.isArray(stars) && stars.length > 0 && stars.every((level) => level === 1 || level === 2 || level === 3))) {
+    return false;
+  }
+  return keep === undefined || (isObject(keep) && Object.entries(keep).every(([level, count]) => RESERVE_LEVELS.includes(level) && isCount(count)));
+}
+
+/** 这一项有没有要遵守的：旧格式大于 0，或设了星级范围、某个星级要留 */
+export function reserveItemActive(item: ReserveOptionItem): boolean {
+  if (typeof item === 'number') return item > 0;
+  return item.stars !== undefined || Object.values(item.keep ?? {}).some((count) => count > 0);
+}
+
+/** 选项里的保留数量，原样读出；不是 JSON 对象或有一项形状不对（见 isReserveItem）时返回 null */
+export function readReserveOption(value: string): Record<string, ReserveOptionItem> | null {
   const text = value.trim();
   if (!text) return {};
   const parsed = parseJson(text);
-  if (!parsed || !parsed.raw || typeof parsed.raw !== 'object' || Array.isArray(parsed.raw)) return null;
-  const reserve = parsed.raw as Record<string, unknown>;
-  return Object.values(reserve).every(isCount) ? (reserve as Record<string, number>) : null;
+  if (!parsed || !isObject(parsed.raw)) return null;
+  const reserve = parsed.raw;
+  return Object.values(reserve).every(isReserveItem) ? (reserve as Record<string, ReserveOptionItem>) : null;
 }
 
 /** 选项值是否有误（inputOptionValidation 用）；不是这两种选项时返回 false */
@@ -96,7 +124,7 @@ export function cookingOptionSummary(input: Pick<InputItem, 'input_type'>, value
   if (kind === 'reserve') {
     const reserve = readReserveOption(value);
     if (!reserve) return t('taskRuntime.inputFormatError');
-    const count = Object.values(reserve).filter((keep) => keep > 0).length;
+    const count = Object.values(reserve).filter(reserveItemActive).length;
     return count ? t('cookingPlanOption.summaryReserve', { count }) : null;
   }
   return null;

@@ -10,12 +10,13 @@ import {
   setPlanMaterial,
   setPlanPortions,
   setPlanTarget,
-  setReserveCount,
+  removeReserve,
   type AutoCookPlan,
   type AutoCookPlanEntry,
   type AutoCookQuality,
   type AutoCookStars,
   type AutoCookTarget,
+  type ReserveValue,
 } from '@/utils/cookingAutoCookPlan';
 
 interface AutoCookPlanState {
@@ -23,7 +24,7 @@ interface AutoCookPlanState {
   /** 整份替换方案里的菜（编辑组件改完交回来的） */
   setEntries: (entries: AutoCookPlanEntry[]) => void;
   /** 整份替换保留数量 */
-  setReserveAll: (reserve: Record<string, number>) => void;
+  setReserveAll: (reserve: Record<string, ReserveValue>) => void;
   add: (recipe: string, portions?: number, target?: AutoCookTarget) => void;
   remove: (recipe: string) => void;
   move: (recipe: string, offset: -1 | 1) => void;
@@ -32,8 +33,8 @@ interface AutoCookPlanState {
   setTarget: (recipe: string, target: AutoCookTarget) => void;
   setQuality: (quality: AutoCookQuality) => void;
   setStars: (stars: AutoCookStars) => void;
-  /** 设一种食材的保留数量；null 表示从列表里去掉 */
-  setReserve: (material: string, count: number | null) => void;
+  /** 设一种食材的保留数量（按星级，见 ReserveEntry）；null 表示从列表里去掉 */
+  setReserve: (material: string, value: ReserveValue | null) => void;
   setStopWhenFull: (value: boolean) => void;
   clear: () => void;
 }
@@ -59,7 +60,11 @@ export const useAutoCookPlanStore = create<AutoCookPlanState>()((set, get) => {
     setTarget: (recipe, target) => update((plan) => ({ ...plan, entries: setPlanTarget(plan.entries, recipe, target) })),
     setQuality: (maxQuality) => update((plan) => ({ ...plan, maxQuality })),
     setStars: (maxStars) => update((plan) => ({ ...plan, maxStars })),
-    setReserve: (material, count) => update((plan) => ({ ...plan, reserve: setReserveCount(plan.reserve, material, count) })),
+    setReserve: (material, value) =>
+      update((plan) => ({
+        ...plan,
+        reserve: value === null ? removeReserve(plan.reserve, material) : { ...plan.reserve, [material]: value },
+      })),
     setStopWhenFull: (stopWhenFull) => update((plan) => ({ ...plan, stopWhenFull })),
     clear: () => update((plan) => ({ ...plan, entries: [] })),
   };

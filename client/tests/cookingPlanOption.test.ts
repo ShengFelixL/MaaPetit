@@ -49,7 +49,7 @@ const plan = sanitizePlan({
     { recipe: '菌菇汤', portions: 0, target: 'unlock' },
     { recipe: '天然沙拉', portions: 3 },
   ],
-  reserve: { [fish]: 10, 41006: 0 },
+  reserve: { [fish]: { stars: [1], keep: { 1: 10, 2: 0 } }, 41006: { keep: {} }, 41002: 4 },
 });
 
 function task(values: Record<string, OptionValue>): SelectedTask {
@@ -64,8 +64,11 @@ describe('the task options store what the workbench tab sends', () => {
     const sent = autoCookParams(plan);
     expect(JSON.parse(planOptionValue(plan.entries))).toEqual(sent.plan);
     expect(JSON.parse(planOptionValue(plan.entries))[1]).toMatchObject({ recipe: '菌菇汤', target: 'unlock' });
-    // A reserve of 0 stays in the editor (so clearing the count does not drop the row); the agent ignores it.
-    expect(JSON.parse(reserveOptionValue(plan.reserve))).toEqual({ ...(sent.reserve as object), 41006: 0 });
+    // A row of zeros stays in the editor (so clearing the counts does not drop it); the agent ignores it.
+    expect(sent.reserve).toEqual({ [fish]: { stars: [1], keep: { 1: 10 } }, 41002: 4 });
+    expect(JSON.parse(reserveOptionValue(plan.reserve))).toEqual({
+      [fish]: { stars: [1], keep: { 1: 10, 2: 0 } }, 41006: { keep: {} }, 41002: 4,
+    });
     expect(planFromOption(planOptionValue(plan.entries))).toEqual(plan.entries);
     expect(reserveFromOption(reserveOptionValue(plan.reserve))).toEqual(plan.reserve);
     expect([AUTO_COOK_MAX_PORTIONS, AUTO_COOK_MAX_RESERVE]).toEqual([COOKING_OPTION_MAX_COUNT, COOKING_OPTION_MAX_COUNT]);
@@ -99,10 +102,20 @@ describe('option validation', () => {
       expect(bad(planInput, value), value).toBe(true);
     }
     for (const value of ['', '[]', planOptionValue(plan.entries)]) expect(bad(planInput, value), value).toBe(false);
-    for (const value of ['鲑鱼*10', '[]', '{"41002": -1}', '{"41002": 1.5}', '{"41002": "3"}', '{"41002": 1000}']) {
+    for (const value of [
+      '鲑鱼*10', '[]', '{"41002": -1}', '{"41002": 1.5}', '{"41002": "3"}', '{"41002": 1000}',
+      '{"41002": {"stars": []}}', '{"41002": {"stars": [4]}}', '{"41002": {"stars": ["1"]}}', '{"41002": {"stars": 1}}',
+      '{"41002": {"keep": {"4": 1}}}', '{"41002": {"keep": {"1": -1}}}', '{"41002": {"keep": {"1": 2.5}}}',
+      '{"41002": {"keep": [1]}}', '{"41002": [1]}', '{"41002": null}',
+    ]) {
       expect(bad(reserveInput, value), value).toBe(true);
     }
-    for (const value of ['', '{}', reserveOptionValue(plan.reserve)]) expect(bad(reserveInput, value), value).toBe(false);
+    for (const value of [
+      '', '{}', reserveOptionValue(plan.reserve), '{"41002": 3}', '{"41002": {}}', '{"30161": {"keep": {"0": 5}}}',
+      '{"41002": {"stars": [1, 3], "keep": {"1": 4, "2": 0, "3": 6}}}',
+    ]) {
+      expect(bad(reserveInput, value), value).toBe(false);
+    }
   });
 
   it('blocks a start with a broken list only while the recipe list is chosen', () => {
@@ -125,6 +138,10 @@ describe('task list summary', () => {
     expect(cookingOptionSummary(reserveInput, '[1]', t)).toBe('taskRuntime.inputFormatError');
     expect(cookingOptionSummary(reserveInput, '{"41002": 3, "41006": 0}', t)).toBe('cookingPlanOption.summaryReserve(count=1)');
     expect(cookingOptionSummary(reserveInput, '{"41006": 0}', t)).toBeNull();
+    expect(cookingOptionSummary(reserveInput, JSON.stringify({
+      41002: { keep: { 1: 4 } }, 41003: { stars: [1], keep: {} }, 41006: { keep: { 2: 0 } }, 41001: 2,
+    }), t)).toBe('cookingPlanOption.summaryReserve(count=3)');
+    expect(cookingOptionSummary(reserveInput, '{"41006": {"keep": {"1": 0}}}', t)).toBeNull();
     expect(cookingOptionSummary({ input_type: 'movement_steps' }, '[]', t)).toBeNull();
   });
 
