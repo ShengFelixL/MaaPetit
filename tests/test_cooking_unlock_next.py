@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.action.recipe_hint import recipe_key
+from maapetit.agent.cuisine_catalog import Recipe, Slot
 from maapetit.agent.cuisine_record import mark_unlocked, read_record, record_path
 from maapetit.agent.next.l1 import Command, Observation, Sent, TextHit
 from maapetit.agent.game_view import panel_x
@@ -39,6 +40,7 @@ from maapetit.agent.next.l4.cooking_auto_cook import PlanEntry, Recipes, Setting
 from maapetit.agent.next.l4.cooking_unlock import NOT_LISTED, UnlockData, Unlocker, slot_ranks
 from maapetit.agent.task_control import TaskStopped
 
+ROOT = Path(__file__).resolve().parents[1]
 RARITY = ("normal", "blue", "purple", "gold")
 SENT = Command(Sent.SENT)
 TRAY_X, TRAY_TOP, TRAY_STEP = 1204, 300, 92
@@ -519,19 +521,45 @@ class UnlockDataTest(unittest.TestCase):
         self.assertEqual(slot_ranks("purple", 1), ())
         data = UnlockData.load()
         recipes = Recipes.load()
-        dish, why = data.dish("菌菇汤", recipes.slots, recipes.tab, 1)
+        dish, why = data.dish("菌菇汤", recipes.tab, 1)
         self.assertEqual((why, dish.appliance, len(dish.slots)), ("", "pot", 2))
         self.assertIn("炒鲜蔬", {rival.name for rival in dish.rivals})  # the general vegetable dish
         # Mushrooms sit under 蔬菜类; 杏鲍菇 is not in the material table yet, so only 全部 has it.
         self.assertEqual(dict(dish.tabs), {"香菇": 6, "金针菇": 6, "平菇": 6, "杏鲍菇": 0})
         purple = next(name for name, recipe in data.recipes.items()
-                      if name in recipes.slots and len(recipe["ingredients"]) <= 3
-                      and any(slot["quality"] == "purple" for slot in recipe["ingredients"]))
-        dish, why = data.dish(purple, recipes.slots, recipes.tab, 1)
+                      if name in recipes.slots and len(recipe.slots) <= 3
+                      and any(slot.quality == "purple" for slot in recipe.slots))
+        dish, why = data.dish(purple, recipes.tab, 1)
         self.assertIsNone(dish)
         self.assertIn("紫色", why)
         four = next(name for name, groups in recipes.slots.items() if len(groups) == 4 and name in data.recipes)
-        self.assertIn("探索菜肴", data.dish(four, recipes.slots, recipes.tab, 3)[1])
+        self.assertIn("探索菜肴", data.dish(four, recipes.tab, 3)[1])
+
+    def test_the_data_come_from_the_catalog(self):
+        """Tool, slot quality, labels and candidates are the catalog's; nothing reads the recipe file again."""
+        from maapetit.agent.cuisine_catalog import parse_catalog
+
+        def material(mid, name):
+            return {"id": mid, "name": name, "category": "x", "quality": 0, "sellPrices": [1], "cookingTags": []}
+
+        def recipe(name, appliance, quality="normal"):
+            return {"name": name, "category": "simple", "appliance": appliance, "quality": "c", "stamina": 1,
+                    "tags": [], "ingredients": [{"label": "鱼", "accepts": ["fish"], "quality": quality},
+                                                {"label": "菇", "accepts": ["mushroom"], "quality": "normal"}]}
+
+        catalog = parse_catalog({"items": [material(1, "鲑鱼"), material(2, "香菇")]},
+                                [recipe("鱼汤", "pot"), recipe("烤鱼", "oven"), recipe("鱼粥", "pot", "purple")],
+                                {name: [["鲑鱼"], ["香菇"]] for name in ("鱼汤", "烤鱼", "鱼粥")}, {})
+        data = UnlockData.load(catalog)
+        dish, why = data.dish("鱼汤", lambda name: 0, 1)
+        assert dish is not None
+        self.assertEqual((why, dish.appliance, [(slot.label, slot.candidates) for slot in dish.slots]),
+                         ("", "pot", [("鱼", ("鲑鱼",)), ("菇", ("香菇",))]))
+        self.assertEqual([rival.name for rival in dish.rivals], ["鱼粥"])  # same tool, a higher tier
+        self.assertIn("紫色", data.dish("鱼粥", lambda name: 0, 1)[1])
+        source = (ROOT / "src/maapetit/agent/next/l4/cooking_unlock.py").read_text(encoding="utf-8")
+        self.assertNotIn("cuisine_recipes.json", source)
+        self.assertNotIn("import json", source)
 
 
 class FakeCatalog:
@@ -585,8 +613,8 @@ class FakeFree:
         return self.result
 
 
-DATA = UnlockData({name: {"appliance": "pot", "category": "simple",
-                          "ingredients": [{"label": "蘑菇", "quality": "normal"}, {"label": "鱼类", "quality": "normal"}]}
+DATA = UnlockData({name: Recipe(name, "simple", "pot", "c", 1, (), (
+    Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ()), Slot("鱼类", (), "normal", ("鲑鱼",), None, ())), None)
                    for name in "甲乙"})
 RECIPES = Recipes({"甲": "simple", "乙": "simple"}, {name: [["香菇", "杏鲍菇"], ["鲑鱼"]] for name in "甲乙"})
 UNLOCKED = FreeCookResult("unlocked", used=(Stack(0, 1, "香菇"), Stack(0, 0, "鲑鱼")))
@@ -601,7 +629,7 @@ class UnlockerTest(unittest.TestCase):
         return Unlocker(catalog, free, stove, DATA, recorded.append), catalog, stove, free, recorded
 
     def run_one(self, unlocker, name="甲", choices=()):
-        return unlocker.run(name, "simple", {"甲", "乙"}, slots=RECIPES.slots, tab=RECIPES.tab, max_quality="blue",
+        return unlocker.run(name, "simple", {"甲", "乙"}, tab=RECIPES.tab, max_quality="blue",
                             max_stars=3, choices=choices)
 
     def test_a_dish_the_list_does_not_show_is_not_tried(self):
@@ -665,7 +693,7 @@ class UnlockerTest(unittest.TestCase):
 
     def test_the_reserve_reaches_the_free_cooking_dish(self):
         unlocker, _, _, free, _ = self.unlocker({"甲"}, {"甲": ["unlearned"]})
-        unlocker.run("甲", "simple", {"甲", "乙"}, slots=RECIPES.slots, tab=RECIPES.tab, max_quality="blue",
+        unlocker.run("甲", "simple", {"甲", "乙"}, tab=RECIPES.tab, max_quality="blue",
                      max_stars=3, choices=(SlotChoice(1, "鲑鱼", ("鲑鱼",), keep=4),), keep={"香菇": 2})
         self.assertEqual(dict(free.dishes[0].keep), {"香菇": 2, "鲑鱼": 4})
 

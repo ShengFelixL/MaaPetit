@@ -531,7 +531,7 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
         category = recipes.category[entry.recipe]
         if entry.unlock and unlocker is not None:
             show(f"{title}\n解锁：在菜谱列表里查找")
-            unlocked = unlocker.run(entry.recipe, category, recipes.names(category), slots=recipes.slots,
+            unlocked = unlocker.run(entry.recipe, category, recipes.names(category),
                                     tab=recipes.tab, max_quality=settings.max_quality,
                                     max_stars=settings.max_stars, choices=entry.choices, keep=keep or {})
             lines.append(f"{entry.recipe}：{unlocked.text}")

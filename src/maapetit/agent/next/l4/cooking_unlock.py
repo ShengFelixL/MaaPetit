@@ -10,8 +10,8 @@ A dish to unlock is first looked up in the recipe list, as the plan does for coo
 - not in the list (locked by level, or a secret recipe not obtained yet): skipped. Like the
   stable 菜谱探索, a recipe the list does not show is never tried, so nothing is spent on it.
 
-Slot data come from ``cuisine_recipes.json`` (tool and per-slot quality) and the plan's slot
-candidates (``cuisine_slot_items.json``). Rivals follow ``recipe_inventory.alternative_recipes``
+Slot data (tool, per-slot quality, label and candidates) come from the game catalog
+(``cuisine_catalog``), as the plan's do. Rivals follow ``recipe_inventory.alternative_recipes``
 at a58ae498: specific dishes outrank mixed ones, and among them a dish of the same or a higher
 quality tier claims a set it also fits.
 """
@@ -20,10 +20,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-import json
-from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
+from maapetit.agent.cuisine_catalog import CuisineCatalog, Recipe, load_catalog
 from maapetit.agent.next.l3 import (
     FreeCookMacros,
     FreeDish,
@@ -34,9 +33,7 @@ from maapetit.agent.next.l3 import (
     StoveMacros,
 )
 from maapetit.agent.task_control import TaskStopped
-from maapetit.paths import app_root
 
-RECIPES = app_root() / "resource" / "data" / "cuisine_recipes.json"
 APPLIANCE_KEYS = ("pot", "oven", "juicer")
 QUALITY_RANK = {"white": 0, "blue": 1, "purple": 2, "gold": 3}
 SLOT_QUALITY = ("normal", "blue", "purple", "gold")
@@ -59,35 +56,44 @@ def slot_ranks(requirement: str, limit: int) -> tuple[int, ...]:
     return ()
 
 
-def _mixed(recipe: Mapping[str, Any]) -> bool:
-    return any("veg_dish" in slot.get("accepts", ()) for slot in recipe.get("ingredients", ()))
+def _mixed(recipe: Recipe) -> bool:
+    return any("veg_dish" in slot.accepts for slot in recipe.slots)
 
 
-def _requirements(recipe: Mapping[str, Any]) -> list[str]:
-    return [str(slot.get("quality", "normal")) for slot in recipe.get("ingredients", ())]
+def _requirements(recipe: Recipe) -> list[str]:
+    return [str(slot.quality) for slot in recipe.slots]
+
+
+def _groups(recipe: Recipe) -> list[tuple[str, ...]]:
+    """The candidates of each slot; empty when the catalog lists none for the dish."""
+    if all(slot.names is None for slot in recipe.slots):
+        return []
+    return [slot.names or () for slot in recipe.slots]
 
 
 class UnlockData:
-    """Tool and per-slot quality of every recipe, by recipe id."""
+    """Tool, per-slot quality and slot candidates of every recipe, by recipe id (the catalog's
+    ``Recipe``)."""
 
-    def __init__(self, recipes: Mapping[str, Mapping[str, Any]]):
+    def __init__(self, recipes: Mapping[str, Recipe]):
         self.recipes = recipes
 
     @classmethod
-    def load(cls, path: Path = RECIPES) -> "UnlockData":
-        return cls({str(recipe["id"]): recipe for recipe in json.loads(path.read_text(encoding="utf-8"))})
+    def load(cls, catalog: CuisineCatalog | None = None) -> "UnlockData":
+        """From the game catalog (the bundled one by default)."""
+        return cls((catalog or load_catalog()).recipes)
 
-    def rivals(self, name: str, slots: Mapping[str, Sequence[Sequence[str]]]) -> tuple[Rival, ...]:
+    def rivals(self, name: str) -> tuple[Rival, ...]:
         dish = self.recipes[name]
-        own = slots.get(name, [])
+        own = _groups(dish)
         tier = max((SLOT_QUALITY.index(q) for q in _requirements(dish) if q in SLOT_QUALITY), default=0)
         mixed = _mixed(dish)
         found = []
-        for other, groups in slots.items():
-            recipe = self.recipes.get(other)
-            if other == name or recipe is None or len(groups) != len(own):
+        for other, recipe in self.recipes.items():
+            groups = _groups(recipe)
+            if other == name or not groups or len(groups) != len(own):
                 continue
-            if recipe.get("appliance") != dish.get("appliance"):
+            if recipe.appliance != dish.appliance:
                 continue
             other_mixed = _mixed(recipe)
             if not mixed and other_mixed:
@@ -100,37 +106,35 @@ class UnlockData:
                                                 for group, q in zip(groups, requirements))))
         return tuple(found)
 
-    def dish(self, name: str, slots: Mapping[str, Sequence[Sequence[str]]], tab: Callable[[str], int],
-             max_rank: int, choices: Sequence[SlotChoice] = (),
+    def dish(self, name: str, tab: Callable[[str], int], max_rank: int, choices: Sequence[SlotChoice] = (),
              keep: Mapping[str, int] | None = None) -> tuple[FreeDish | None, str]:
         """What free cooking needs to make ``name``, or None and why it cannot. A slot with an
         ingredient chosen in the plan takes only that one; ``keep`` is the reserve by name."""
         recipe = self.recipes.get(name)
-        groups = slots.get(name, [])
-        ingredients = list(recipe.get("ingredients", ())) if recipe else []
-        if recipe is None or not groups or len(groups) != len(ingredients):
+        groups = _groups(recipe) if recipe is not None else []
+        if recipe is None or not groups:
             return None, "缺少这道菜的槽位资料"
-        if recipe.get("appliance") not in APPLIANCE_KEYS:
+        if recipe.appliance not in APPLIANCE_KEYS:
             return None, "缺少这道菜的厨具资料"
         if len(groups) > FREE_SLOT_LIMIT:
             return None, (f"自由烹饪最多放 {FREE_SLOT_LIMIT} 份食材，这道菜要 {len(groups)} 格；"
                           "请在菜谱列表里点「探索菜肴」手动解锁")
         chosen = {choice.index: choice.name for choice in choices}
         free_slots = []
-        for index, (slot, group) in enumerate(zip(ingredients, groups)):
-            requirement = str(slot.get("quality", "normal"))
+        for index, (slot, group) in enumerate(zip(recipe.slots, groups)):
+            requirement = str(slot.quality)
             ranks = slot_ranks(requirement, max_rank)
             if not ranks:
                 color = SLOT_QUALITY_NAMES.get(requirement, requirement)
                 return None, f"第 {index + 1} 格要{color}食材，超出「食材品质范围」"
             candidates = (chosen[index],) if index in chosen else tuple(dict.fromkeys(group))
-            free_slots.append(FreeSlot(str(slot.get("label") or f"第 {index + 1} 格"), candidates, ranks))
+            free_slots.append(FreeSlot(slot.label or f"第 {index + 1} 格", candidates, ranks))
         names = sorted({candidate for slot in free_slots for candidate in slot.candidates})
         reserve = dict(keep or {})
         for choice in choices:
             reserve[choice.name] = max(reserve.get(choice.name, 0), choice.keep)
-        return FreeDish(name, str(recipe["appliance"]), tuple(free_slots), tuple((n, tab(n)) for n in names),
-                        self.rivals(name, slots),
+        return FreeDish(name, recipe.appliance, tuple(free_slots), tuple((n, tab(n)) for n in names),
+                        self.rivals(name),
                         tuple((n, reserve[n]) for n in names if reserve.get(n, 0) > 0)), ""
 
 
@@ -166,7 +170,7 @@ class Unlocker:
             return "，写入料理记录失败"
         return ""
 
-    def run(self, name: str, category: str, names: Collection[str], *, slots: Mapping[str, Sequence[Sequence[str]]],
+    def run(self, name: str, category: str, names: Collection[str], *,
             tab: Callable[[str], int], max_quality: str, max_stars: int,
             choices: Sequence[SlotChoice] = (), keep: Mapping[str, int] | None = None) -> UnlockOutcome:
         catalog, stove = self._catalog, self._stove
@@ -181,7 +185,7 @@ class Unlocker:
         if status != "unlearned":
             return UnlockOutcome("skipped", "菜谱卡片的状态没看清，没有尝试解锁")
         max_rank = QUALITY_RANK.get(max_quality, 1)
-        dish, why = self._data.dish(name, slots, tab, max_rank, choices, keep)
+        dish, why = self._data.dish(name, tab, max_rank, choices, keep)
         if dish is None:
             return UnlockOutcome("skipped", f"没有解锁：{why}")
         stove.log(f"「{name}」还没学会，到自由烹饪做一份来解锁。")
