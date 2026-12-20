@@ -12,6 +12,7 @@ import { SwitchButton } from '@/components/FormControls';
 import { DesktopOnlyWrapper } from '@/components/ui/DesktopOnlyWrapper';
 import { HelpTip } from '@/components/ui/HelpTip';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
+import { TaskSettingsSection } from '@/components/settings/game/TaskSettingsSection';
 
 export function OverlaySection() {
   const show = useSettingMatch();
@@ -615,6 +616,9 @@ export function OverlaySection() {
               )}
             </>
           )}
+
+          {/* 盖住游戏右下角 UID 的桌面浮窗（Windows），开关和样式来自 options/Runtime.json 的 uid_cover 组 */}
+          <TaskSettingsSection sectionNames={['uid_cover']} embedded />
 
           {/* 寻路实时悬浮小地图自动弹出 */}
           <div hidden={!show('minimap.autoShowLabel')} className="mp-set-row">

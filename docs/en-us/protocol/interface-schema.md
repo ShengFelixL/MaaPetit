@@ -206,7 +206,7 @@ Runtime & Hotkeys contains the `game_keys`, `pickup_assist` and `rhythm_assist` 
 | `AssistDialogueChoiceBlacklist` | `options/GameKeys.json` (`game_keys`) | `input` | `keywords` (string) | `""` | `MaaPetit_Assist_DialogueChoice` |
 | `FocusLostBehavior` | `options/Runtime.json` (`task_behavior`) | `select` | `Pause`, `Return`, `Background` | `"Pause"` | `MaaPetit_FocusLost` |
 | `TaskKeepAwake` | `options/Runtime.json` (`task_behavior`, Windows only) | `select` | `Off`, `System`, `Display` | `"System"` | — |
-| `TaskUidMask` | `options/Runtime.json` (`task_behavior`, Windows only) | `switch` | `Yes` (sub-option `TaskUidMaskStyle`), `No` | `"Yes"` | — |
+| `TaskUidMask` | `options/Runtime.json` (`uid_cover`, Windows only) | `switch` | `Yes` (sub-option `TaskUidMaskStyle`), `No` | `"Yes"` | — |
 | `TaskUidMaskStyle` | `options/Runtime.json` (sub-option of `TaskUidMask`, Windows only) | `select` | `black`, `white`, `custom` (sub-option `TaskUidMaskColor`), `mosaic` (its `description`, the risk of a mode other than a solid color, shows below the select while chosen) | `"black"` | — |
 | `TaskUidMaskColor` | `options/Runtime.json` (sub-option of `TaskUidMaskStyle`, Windows only) | `input` | `color` (`input_type: "color"`; `#RRGGBB` or `#RGB`, the `#` optional) | `"#808080"` | — |
 | `GameDisplayProfile` | `options/Runtime.json` (`game_engine`) | `select` | `Windowed16x9`, `Fullscreen16x10` | `"Windowed16x9"` | `MaaPetit_DisplayProfile` |
@@ -326,7 +326,8 @@ These 10 options belong to the `[daily]` placeholder tasks (`daily_routine`, `cr
 | --- | --- | --- |
 | `game_keys` | Game Keybinds & Dialogue Assist | `GameKey_Skip`, `GameKey_Phone`, `GameKey_Map`, `GameKey_Backpack`, `GameKey_Interact`, `AssistDialogueChoice`, `AssistDialogueChoiceSkipNpc`, `AssistDialogueChoiceBlacklist` |
 | `game_engine` | Display & Vision Engine | `GameDisplayProfile`, `DirectMLAcceleration`, `PlayerPositionCalibration` |
-| `task_behavior` | Task Execution Policy | `FocusLostBehavior`, `TaskKeepAwake`, `TaskUidMask`, `MouseMotionSpeed`, `NetworkReconnect` |
+| `uid_cover` | UID cover (shown on the Overlays page) | `TaskUidMask` |
+| `task_behavior` | Task Execution Policy | `FocusLostBehavior`, `TaskKeepAwake`, `MouseMotionSpeed`, `NetworkReconnect` |
 | `macos_host` | macOS Game Host | `MacOSHost` |
 | `pickup_assist` | Auto-Pickup Filter | `AssistPickupMode`, `AssistPickupAllowPick`, `AssistPickupAllowHarvest`, `AssistPickupAllowSnowball`, `AssistPickupAllowOpen`, `AssistPickupWhitelist`, `AssistPickupBlacklist` |
 

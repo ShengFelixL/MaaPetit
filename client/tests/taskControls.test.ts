@@ -53,7 +53,8 @@ describe('completed desktop task selection', () => {
 
 it('enables UID masking in runtime settings independently of resident assist', () => {
   expect(runtime.global_option).toContain('TaskUidMask');
-  expect(runtime.setting.find(({ name }) => name === 'task_behavior')?.option).toContain('TaskUidMask');
+  expect(runtime.setting.find(({ name }) => name === 'uid_cover')?.option).toEqual(['TaskUidMask']);
+  expect(runtime.setting.find(({ name }) => name === 'task_behavior')?.option).not.toContain('TaskUidMask');
   expect(createDefaultOptionValue(runtime.option.TaskUidMask as OptionDefinition)).toEqual({
     type: 'switch', value: true,
   });

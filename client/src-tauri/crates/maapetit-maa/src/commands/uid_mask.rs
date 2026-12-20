@@ -1,7 +1,13 @@
-//! One desktop UID cover for the host's exclusive task reservation, including preparation.
-//! It is a solid colour or a mosaic (`uid_mask_style`), as the settings ask.
+//! One desktop UID cover over the game window: the one a task holds (including preparation),
+//! or, with no task running, the game window found on the desktop, so the UID stays covered
+//! the whole time the game is open. It is a solid colour or a mosaic (`uid_mask_style`), as
+//! the settings ask.
+use super::toolkit::first_desktop_window;
 use super::types::{ControllerConfig, MaaState};
-use super::uid_mask_style::{cover_style, mosaic_grid, mosaic_tiles, CoverStyle, Rgb, BLACK};
+use super::uid_mask_style::{
+    cover_style, mosaic_grid, mosaic_tiles, CoverStyle, Rgb, BLACK, GAME_CLASS_REGEX,
+    GAME_WINDOW_REGEX,
+};
 use maapetit_config::AppConfigState;
 use std::{
     cell::RefCell,
@@ -35,6 +41,8 @@ const HANDOFF: Duration = Duration::from_millis(1500);
 const MOSAIC_SAMPLE: Duration = Duration::from_millis(400);
 // The mosaic's colours are read this far outside the cover, never inside it.
 const EDGE_GAP: i32 = 3;
+// With no task running, how often to look for the game window on the desktop.
+const GAME_SEARCH: Duration = Duration::from_secs(1);
 
 fn enabled(config: &serde_json::Value) -> bool {
     config["globalOptionValues"]["TaskUidMask"]["value"]
@@ -57,6 +65,7 @@ impl MaaState {
                 // SAFETY: DPI awareness and the message queue belong to this dedicated thread.
                 unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
                 let mut mask = Mask::default();
+                let mut game = GameFinder::default();
                 let mut last_error = None;
                 loop {
                     let Some(state) = state.upgrade() else { break };
@@ -70,7 +79,13 @@ impl MaaState {
                     let show = enabled(&snapshot.value);
                     let style = cover_style(&snapshot.value);
                     drop(snapshot);
-                    let target = state.uid_target(show);
+                    let target = match state.uid_target(show) {
+                        // No task holds the game: cover it wherever it is open on the desktop.
+                        Target::Idle if show => {
+                            game.find(Instant::now()).map_or(Target::Idle, Target::Game)
+                        }
+                        target => target,
+                    };
                     let mut delay = FRAME;
                     if !show {
                         delay = Duration::from_millis(200);
@@ -103,8 +118,15 @@ impl MaaState {
                             );
                         }
                         pump_messages();
-                    } else if target == Target::Idle {
+                    } else if target == Target::Idle && !show {
                         if rx.recv().is_err() {
+                            break;
+                        }
+                    } else if target == Target::Idle {
+                        // The game is not open: look again a second later, or at a task's start.
+                        if let Err(mpsc::RecvTimeoutError::Disconnected) =
+                            rx.recv_timeout(GAME_SEARCH)
+                        {
                             break;
                         }
                     } else if let Err(mpsc::RecvTimeoutError::Disconnected) = rx.recv_timeout(delay)
@@ -151,6 +173,35 @@ impl MaaState {
         } else {
             Target::Preparing
         }
+    }
+}
+
+/// The game window on the desktop, for when no task holds it: kept while it lives, otherwise
+/// looked for at most once per `GAME_SEARCH`.
+#[derive(Default)]
+struct GameFinder {
+    handle: Option<u64>,
+    searched: Option<Instant>,
+}
+
+impl GameFinder {
+    fn find(&mut self, now: Instant) -> Option<u64> {
+        if let Some(handle) = self.handle {
+            // SAFETY: IsWindow accepts stale handles, including a game closed since.
+            if unsafe { IsWindow(Some(HWND(handle as _))) }.as_bool() {
+                return Some(handle);
+            }
+            self.handle = None;
+        }
+        if self
+            .searched
+            .is_some_and(|at| now.duration_since(at) < GAME_SEARCH)
+        {
+            return None;
+        }
+        self.searched = Some(now);
+        self.handle = first_desktop_window(GAME_CLASS_REGEX, GAME_WINDOW_REGEX);
+        self.handle
     }
 }
 

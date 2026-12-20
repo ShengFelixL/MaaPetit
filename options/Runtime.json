@@ -21,12 +21,19 @@
       "default_expand": true
     },
     {
+      "name": "uid_cover",
+      "label": "$setting.uid_cover.label",
+      "option": [
+        "TaskUidMask"
+      ],
+      "default_expand": true
+    },
+    {
       "name": "task_behavior",
       "label": "$setting.task_behavior.label",
       "option": [
         "FocusLostBehavior",
         "TaskKeepAwake",
-        "TaskUidMask",
         "MouseMotionSpeed",
         "NetworkReconnect"
       ],

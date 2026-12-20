@@ -1,5 +1,6 @@
 {
   "setting.game_engine.label": "Màn hình & Công cụ nhận diện",
+  "setting.uid_cover.label": "Che UID",
   "setting.task_behavior.label": "Chính sách thực thi tác vụ",
   "option.SharedFishing_NoCatchNotify.label": "Thông báo sau 5 phút không câu được cá",
   "option.SharedFishing_NoCatchNotify.description": "Cần bật thông báo tự động và thiết lập kênh. Chỉ báo một lần khi đang chạy. Không tính lúc tạm dừng. Tính lại khi câu được cá. Ưu tiên dừng sau 5 phút ở ao.",
@@ -156,7 +157,7 @@
   "option.TaskKeepAwake.case.System": "Giữ hệ thống thức (mặc định)",
   "option.TaskKeepAwake.case.Display": "Giữ hệ thống và màn hình thức",
   "option.TaskUidMask.label": "Che UID",
-  "option.TaskUidMask.description": "Mặc định bật. Khi tác vụ hoặc trợ lý thường trực kết nối với cửa sổ trò chơi, một thanh không chặn nhấp chuột sẽ che UID ở góc dưới bên phải (kiểu che chọn ở mục «Kiểu che» bên dưới). Ảnh chụp trong trò chơi và bản ghi cửa sổ vẫn có thể hiện UID.",
+  "option.TaskUidMask.description": "Mặc định bật. Khi trò chơi đang mở, một thanh không chặn nhấp chuột sẽ che UID ở góc dưới bên phải (kiểu che chọn ở mục «Kiểu che» bên dưới), không cần chạy tác vụ hay trợ lý thường trực. Ảnh chụp trong trò chơi và bản ghi cửa sổ vẫn có thể hiện UID.",
   "option.TaskUidMaskStyle.label": "Kiểu che",
   "option.TaskUidMaskStyle.description": "Màu trơn che UID bằng một màu. Khảm chỉ lấy màu ngay bên ngoài thanh để ghép thành các ô rồi phủ một lớp trắng mờ; thanh không vẽ điểm ảnh nào của UID.",
   "option.TaskUidMaskStyle.case.black": "Màu trơn: đen",

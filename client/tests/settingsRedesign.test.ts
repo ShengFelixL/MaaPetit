@@ -132,7 +132,9 @@ it.each([
     renderToStaticMarkup(createElement(TaskSettingsSection, { sectionNames }));
   const policy = render('task_behavior');
   expect(policy.includes('TaskKeepAwake')).toBe(windows);
-  expect(policy.includes('TaskUidMask')).toBe(windows);
+  expect(policy).not.toContain('TaskUidMask');
+  // The UID cover is a desktop overlay: it sits on the Overlays page, on Windows only.
+  expect(render('uid_cover').includes('TaskUidMask')).toBe(windows);
   expect(policy).toContain('NetworkReconnect');
   expect(policy).not.toContain('GameDisplayProfile');
   expect(render('game_engine')).toContain('GameDisplayProfile');
@@ -165,7 +167,9 @@ it('places every imported settings group and global option exactly once on each 
   expect(grouped.sort()).toEqual([...new Set(declared)].sort());
   for (const backendOS of ['windows', 'macos', 'linux']) {
     Object.assign(platform, { backendOS, controllerName: `petit_${backendOS}` });
-    const html = [GameEngineSection, RuntimeHotkeysSection]
+    // The Overlays page shows the uid_cover group (the UID cover is a desktop overlay).
+    const overlays = () => createElement(TaskSettingsSection, { sectionNames: ['uid_cover'], embedded: true });
+    const html = [GameEngineSection, RuntimeHotkeysSection, overlays]
       .map((page) => renderToStaticMarkup(createElement(page)))
       .join('');
     const expected = project.setting

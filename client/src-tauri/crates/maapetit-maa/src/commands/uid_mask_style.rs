@@ -5,6 +5,12 @@
 
 pub(crate) type Rgb = [u8; 3];
 
+/// The game window, as the Win32 controller in `interface.json` finds it. The cover looks for
+/// it by these whenever no task holds the window, so it covers the UID all the time the game
+/// is open.
+pub(crate) const GAME_CLASS_REGEX: &str = "^(UnityWndClass|UnrealWindow)$";
+pub(crate) const GAME_WINDOW_REGEX: &str = r"^\s*(Petit\s*Planet|星布谷地)\s*$";
+
 pub(crate) const BLACK: Rgb = [0, 0, 0];
 const WHITE: Rgb = [255, 255, 255];
 /// The colour field's default (`TaskUidMaskColor`), used while it is left empty.
@@ -104,6 +110,21 @@ pub(crate) fn mosaic_tiles(top: &[Rgb], left: &[Rgb], columns: usize, rows: usiz
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_game_window_is_found_as_the_controller_finds_it() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../interface.json");
+        let interface: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let win32 = interface["controller"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|controller| controller.get("win32"))
+            .unwrap();
+        assert_eq!(win32["class_regex"], GAME_CLASS_REGEX);
+        assert_eq!(win32["window_regex"], GAME_WINDOW_REGEX);
+    }
 
     #[test]
     fn colours_parse_in_the_forms_the_settings_accept() {
