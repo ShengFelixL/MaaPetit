@@ -183,7 +183,7 @@
 | 旧代码 | 被什么取代 | 删除前要做的事 |
 | --- | --- | --- |
 | `action/recipe_explore.py` | 读菜谱列表：「扫描料理菜谱（重构版）」；解锁：自动做菜（重构版）的「先解锁」，只替代了一部分，见下一节 | 新代码还在用菜谱列表的 `catalog_cards`、`catalog_thumb`、`catalog_moved`、`catalog_overlap`、`card_selected`、`locked_rows`、`_dimmed_catalog_cards`（L2），和前台点击、滚轮的 `native_inventory_input`（L1）。连同它们用到的小函数（约 200 行）搬进 `next/l2/cooking_catalog.py` 和 `next/l1`，测试从 `tests/test_recipe_hint.py` 跟着搬，`tests/test_next_layers.py` 去掉 L1 借用旧 action 模块的例外。`maapetit.recipe_explore` 的注册挪到 `recipe_hint.py`，只留「只显示浮窗」 |
-| `recipe_vision.py` | 库存和选料列表的识别：`next/l2/cooking_inventory.py`、`next/l2/cooking_picker.py` | 新代码还在用 `IngredientAtlas`、`SWATCHES`、`minus_centers`、`quantity_has_digit`、`stack_stars`，搬过去的 `recipe_explore` 函数还要用 `_color_mask`（331 行里约 140 行），搬进 `next/l2`。`tests/test_next_layers.py` 的组装入口白名单去掉 `recipe_vision`，`tests/test_cooking_inventory_scan.py` 改导入 |
+| `recipe_vision.py` | 库存和选料列表的识别：`next/l2/cooking_inventory.py`、`next/l2/cooking_picker.py`、`next/l2/cooking_resources.py` | 新代码还在用 `IngredientAtlas`、`SWATCHES`、`minus_centers`、`quantity_has_digit`、`stack_stars`，搬过去的 `recipe_explore` 函数还要用 `_color_mask`（331 行里约 140 行），搬进 `next/l2`，`tests/test_cooking_inventory_scan.py` 改导入（组装入口已经不导入 `recipe_vision`） |
 | `recipe_inventory.py` | 重构版自己的选料和解锁规则：`next/l3/cooking_free.py`、`next/l4/cooking_unlock.py`（`slot_ranks` 和 `alternative_recipes` 的规则已经移植） | 新代码还在用 `INVENTORY_TABS`、`category_index`、`stack_count`（187 行里约 20 行），搬进 `next/l2` |
 
 ### 暂时不能删
