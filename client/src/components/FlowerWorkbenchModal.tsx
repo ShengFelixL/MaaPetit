@@ -1499,7 +1499,7 @@ export function FlowerWorkbenchModal({
               )}
 
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                {/* 左侧：目标花色（配方都在右侧的繁育路线里） */}
+                {/* 左侧：目标花色 + 浇水速查（配方都在右侧的繁育路线里） */}
                 <div className="lg:col-span-5 space-y-5">
                   <div className="mp-surface p-5 space-y-4">
                     <div className="flex items-center justify-between gap-2">
@@ -1543,44 +1543,6 @@ export function FlowerWorkbenchModal({
                       })}
                     </div>
                   </div>
-                </div>
-
-                {/* 右侧：递归多代反查路线树 + 浇水速查 */}
-                <div className="lg:col-span-7 space-y-5">
-                  <div className="mp-surface p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3.5">
-                      <div className="flex items-center gap-2.5">
-                        <h3 className="text-base font-bold text-text-primary">
-                          {t('flowerWorkbench.breedingTreeTitle')}
-                        </h3>
-                        <span className="text-text-secondary">·</span>
-                        <span className="text-base font-semibold text-text-primary">
-                          {getFlowerDisplayName(selectedFamily, selectedTargetColor)}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleOwned(selectedFamily, selectedTargetColor)}
-                        className={clsx(
-                          'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors',
-                          selectedTargetOwned
-                            ? 'border-success/50 bg-success/15 text-text-primary hover:bg-success/20'
-                            : 'border-border bg-bg-secondary text-text-secondary hover:border-accent/40 hover:text-text-primary',
-                        )}
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        {selectedTargetOwned
-                          ? t('flowerWorkbench.markedOwned')
-                          : t('flowerWorkbench.markOwned')}
-                      </button>
-                    </div>
-
-                    <BreedingTreeView
-                      node={breedingTree}
-                      owned={owned}
-                      onSimulateRecipe={handleSimulateRecipe}
-                    />
-                  </div>
 
                   {/* 官方浇水杂交加成速查 */}
                   <div className="mp-surface p-5 space-y-3.5">
@@ -1590,7 +1552,7 @@ export function FlowerWorkbenchModal({
                         {t('flowerWorkbench.waterBonusTitle')}
                       </h3>
                     </div>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
                       <div className="p-3.5 space-y-2">
                         <p className="text-sm font-semibold text-text-primary">
                           {t('flowerWorkbench.friendWater')}
@@ -1633,6 +1595,45 @@ export function FlowerWorkbenchModal({
                       </div>
                     </div>
                   </div>
+                </div>
+
+                {/* 右侧：递归多代反查路线树 */}
+                <div className="lg:col-span-7 space-y-5">
+                  <div className="mp-surface p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3.5">
+                      <div className="flex items-center gap-2.5">
+                        <h3 className="text-base font-bold text-text-primary">
+                          {t('flowerWorkbench.breedingTreeTitle')}
+                        </h3>
+                        <span className="text-text-secondary">·</span>
+                        <span className="text-base font-semibold text-text-primary">
+                          {getFlowerDisplayName(selectedFamily, selectedTargetColor)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleOwned(selectedFamily, selectedTargetColor)}
+                        className={clsx(
+                          'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors',
+                          selectedTargetOwned
+                            ? 'border-success/50 bg-success/15 text-text-primary hover:bg-success/20'
+                            : 'border-border bg-bg-secondary text-text-secondary hover:border-accent/40 hover:text-text-primary',
+                        )}
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        {selectedTargetOwned
+                          ? t('flowerWorkbench.markedOwned')
+                          : t('flowerWorkbench.markOwned')}
+                      </button>
+                    </div>
+
+                    <BreedingTreeView
+                      node={breedingTree}
+                      owned={owned}
+                      onSimulateRecipe={handleSimulateRecipe}
+                    />
+                  </div>
+
                 </div>
               </div>
             </div>
@@ -3140,7 +3141,6 @@ export function FlowerWorkbenchModal({
             />
           )}
 
-          {/* ── Tab 4: 收集进度 & 下一步推荐 ── */}
           </>}
       </div>
       {isPage && detailColor && (
