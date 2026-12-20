@@ -455,6 +455,15 @@ class FakeStove:
     def log(self, text):
         self.logs.append(text)
 
+    @contextlib.contextmanager
+    def overlay(self):
+        yield lambda *args, **kwargs: None
+
+
+def parts(catalog, stove, free=None):
+    """What ``auto_cook_task`` takes (``wiring.cooking.Kitchen``), from test doubles."""
+    return SimpleNamespace(catalog=catalog, stove=stove, free=free)
+
 
 class SettingsTest(unittest.TestCase):
     def test_star_limit_defaults_to_none_and_ignores_bad_values(self):
@@ -546,7 +555,7 @@ class StopTest(unittest.TestCase):
 
         catalog.select_dish = select
         with self.assertRaises(TaskStopped):
-            auto_cook_task(catalog, stove, {"plan": [{"recipe": name, "portions": 2} for name in names]})  # type: ignore[arg-type]
+            auto_cook_task(parts(catalog, stove), {"plan": [{"recipe": name, "portions": 2} for name in names]})
         self.assertEqual([name for name, _ in stove.cooked], names[:1])
         self.assertIn("自动做菜已停止", stove.logs[-1])
         self.assertIn(f"{names[0]}：2 份", stove.logs[-1])
@@ -1128,7 +1137,7 @@ class OptionValueTest(unittest.TestCase):
     def test_an_unreadable_list_cooks_nothing(self):
         stove = FakeStove({}, {})
         with patch("maapetit.agent.next.l4.cooking_auto_cook.run_single") as single:
-            self.assertFalse(auto_cook_task(FakeCatalog(), stove, {"plan": '[{"recipe": '}))  # type: ignore[arg-type]
+            self.assertFalse(auto_cook_task(parts(FakeCatalog(), stove), {"plan": '[{"recipe": '}))
         single.assert_not_called()
         self.assertEqual((stove.cooked, stove.logs), ([], ["菜谱清单的内容读不出来，没有做菜。请在任务选项里清空菜谱清单后重新添加。"]))
 
@@ -1148,7 +1157,7 @@ class OptionValueTest(unittest.TestCase):
                 patch("maapetit.agent.next.l4.cooking_auto_cook.run_plan",
                       side_effect=lambda *args, **kwargs: args[6]) as plan, \
                 patch("maapetit.agent.telemetry.record_task_metrics"):
-            done = auto_cook_task(Catalog(), stove, params)  # type: ignore[arg-type]
+            done = auto_cook_task(parts(Catalog(), stove), params)
         return done, single.called, plan.called, stove.logs
 
     def test_an_unreadable_reserve_cooks_nothing(self):
@@ -1208,7 +1217,7 @@ class OptionValueTest(unittest.TestCase):
         with patch("maapetit.agent.next.l4.cooking_auto_cook.run_plan", capture), \
                 patch("maapetit.agent.next.l4.cooking_auto_cook._unlocker", return_value=unlocker), \
                 patch("maapetit.agent.telemetry.record_task_metrics"):
-            self.assertTrue(auto_cook_task(Catalog(), Stove({}, {}), params, free=object()))  # type: ignore[arg-type]
+            self.assertTrue(auto_cook_task(parts(Catalog(), Stove({}, {}), object()), params))
         self.assertEqual([(entry.recipe, entry.unlock) for entry in seen["plan"]],
                          [("时鱼汤", False), ("菌菇汤", True), ("天然沙拉", False)])
         self.assertIs(seen["unlocker"], unlocker)
@@ -1498,7 +1507,7 @@ class TaskEndingTest(unittest.TestCase):
 
         stove = Stove({}, {})
         with patch("maapetit.agent.telemetry.record_task_metrics"):
-            done = auto_cook_task(Catalog(), stove, {})  # type: ignore[arg-type]
+            done = auto_cook_task(parts(Catalog(), stove), {})
         return done, None, None, stove.logs
 
     def test_a_plan_whose_next_dish_times_out_keeps_what_was_cooked_and_is_not_completed(self):
@@ -1521,7 +1530,7 @@ class TaskEndingTest(unittest.TestCase):
 
         catalog.select_dish = select
         with patch("maapetit.agent.telemetry.record_task_metrics") as metrics:
-            done = auto_cook_task(catalog, stove, {"plan": [{"recipe": name, "portions": 2} for name in names]})  # type: ignore[arg-type]
+            done = auto_cook_task(parts(catalog, stove), {"plan": [{"recipe": name, "portions": 2} for name in names]})
         self.assertFalse(done)
         self.assertEqual([name for name, _ in stove.cooked], names[:2])  # the timed-out dish is not cooked again
         self.assertIn("自动做菜未完成", stove.logs[-1])

@@ -9,6 +9,7 @@
 - Read-only pictures are loaded once per process and shared; what changes is built per callback.
 """
 
+import contextlib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -128,6 +129,46 @@ class AssemblyTest(unittest.TestCase):
         with patch.object(runtime_adapter, "runtime_ops", side_effect=lambda context: RecordingOps()):
             first, second = cooking_recipe_scan.assemble(object()), cooking_recipe_scan.assemble(object())
         self.assertIsNot(_adapters(first)[0], _adapters(second)[0])
+
+
+class KitchenOnDemandTest(unittest.TestCase):
+    """Auto cook builds what it uses: the selected dish only the cooking screen; the recipe list,
+    the slot picker and free cooking when a plan first asks, once, over one stove vision."""
+
+    def test_the_selected_dish_builds_neither_the_recipe_list_nor_the_slot_picker(self):
+        from contextlib import contextmanager
+
+        from maapetit.agent.next.l2 import CookingStoveVision
+        from maapetit.agent.next.l3 import CookRun
+        from maapetit.agent.next.l4.cooking_auto_cook import auto_cook_task
+        from maapetit.agent.next.wiring import cooking
+
+        @contextmanager
+        def overlay():
+            yield lambda *args, **kwargs: None
+
+        ops = SimpleNamespace(stopped=False, overlay=overlay, log=lambda text: None)
+        heavy = ("DishAtlas", "IngredientAtlas", "IngredientPicker", "CookingCatalogVision",
+                 "CookingInventoryVision", "FreeCookingVision")
+        with contextlib.ExitStack() as stack:
+            built = {name: stack.enter_context(patch.object(cooking, name)) for name in heavy}
+            stoves = stack.enter_context(patch.object(cooking, "CookingStoveVision", wraps=CookingStoveVision))
+            stack.enter_context(patch("maapetit.agent.next.l4.cooking_auto_cook.run_single",
+                                      return_value=CookRun(rounds=2, stop_reason="ingredients_exhausted")))
+            stack.enter_context(patch("maapetit.agent.telemetry.record_task_metrics"))
+            kitchen = cooking.kitchen(ops)  # type: ignore[arg-type]
+            self.assertTrue(auto_cook_task(kitchen, {}))
+            self.assertEqual({name: mock.call_count + mock.load.call_count for name, mock in built.items()},
+                             dict.fromkeys(heavy, 0))
+            # A plan builds them when first asked, once, and every part shares the one stove vision.
+            for _ in range(2):
+                self.assertIsNotNone(kitchen.catalog)
+                self.assertIsNotNone(kitchen.free)
+                self.assertIsNotNone(kitchen.stove.slots)
+            self.assertEqual((built["DishAtlas"].load.call_count, built["CookingInventoryVision"].call_count,
+                              built["IngredientPicker"].call_count, built["FreeCookingVision"].call_count), (1, 1, 1, 1))
+            self.assertEqual(stoves.call_count, 1)
+            self.assertIs(built["FreeCookingVision"].call_args.args[2], kitchen.stove._stove)
 
 
 class CommandTest(unittest.TestCase):

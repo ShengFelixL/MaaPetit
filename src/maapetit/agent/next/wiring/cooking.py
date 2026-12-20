@@ -9,7 +9,6 @@ callback; what changes during a run is built anew for each.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 
 from maapetit.agent.next.l1 import BasicOps
@@ -37,22 +36,53 @@ def catalog_macros(ops: BasicOps, atlas_path: Path = ATLAS) -> RecipeCatalogMacr
     return RecipeCatalogMacros(CookingCatalogVision(ops, DishAtlas.load()), inventory_vision(ops, atlas_path))
 
 
-@dataclass(frozen=True)
 class Kitchen:
-    """What auto cook works with: the recipe list, the cooking screen and free cooking (to
-    unlock a dish), one adapter under all three."""
+    """What auto cook works with, over one adapter. The cooking screen is built at once; the
+    recipe list, the slot picker (with the ingredient pictures) and free cooking are built the
+    first time they are needed, so cooking the selected dish loads none of them. One stove
+    vision serves the cooking screen, the slot macros and free cooking."""
 
-    catalog: RecipeCatalogMacros
-    stove: StoveMacros
-    free: FreeCookMacros
+    def __init__(self, ops: BasicOps, atlas_path: Path = ATLAS):
+        self._ops = ops
+        self._atlas_path = atlas_path
+        self._vision = CookingStoveVision(ops)
+        self._inventory: CookingInventoryVision | None = None
+        self._picker: list[IngredientPicker | None] = []  # empty until built; None without pictures
+        self._catalog: RecipeCatalogMacros | None = None
+        self._free: FreeCookMacros | None = None
+        self.stove = StoveMacros(self._vision, slots=self._slot_macros)
+
+    def _inventory_vision(self) -> CookingInventoryVision:
+        if self._inventory is None:
+            self._inventory = inventory_vision(self._ops, self._atlas_path)
+        return self._inventory
+
+    def _slot_picker(self) -> IngredientPicker | None:
+        # The slot picker needs the ingredient pictures; without them chosen ingredients are refused.
+        if not self._picker:
+            exists = self._atlas_path.exists()
+            self._picker.append(IngredientPicker(self._ops, self._inventory_vision(), self._atlas_path)
+                                if exists else None)
+        return self._picker[0]
+
+    def _slot_macros(self) -> SlotMacros | None:
+        picker = self._slot_picker()
+        return SlotMacros(self._vision, picker) if picker is not None else None
+
+    @property
+    def catalog(self) -> RecipeCatalogMacros:
+        if self._catalog is None:
+            self._catalog = RecipeCatalogMacros(CookingCatalogVision(self._ops, DishAtlas.load()),
+                                                self._inventory_vision())
+        return self._catalog
+
+    @property
+    def free(self) -> FreeCookMacros:
+        if self._free is None:
+            self._free = FreeCookMacros(FreeCookingVision(self._ops, self._inventory_vision(), self._vision,
+                                                          self._slot_picker()))
+        return self._free
 
 
 def kitchen(ops: BasicOps, atlas_path: Path = ATLAS) -> Kitchen:
-    inventory = inventory_vision(ops, atlas_path)
-    catalog = RecipeCatalogMacros(CookingCatalogVision(ops, DishAtlas.load()), inventory)
-    # The slot picker needs the ingredient pictures; without them chosen ingredients are refused.
-    picker = IngredientPicker(ops, inventory, atlas_path) if atlas_path.exists() else None
-    free = FreeCookMacros(FreeCookingVision(ops, inventory, CookingStoveVision(ops), picker))
-    stove = CookingStoveVision(ops)
-    slots = SlotMacros(stove, picker) if picker is not None else None
-    return Kitchen(catalog, StoveMacros(stove, slots=slots), free)
+    return Kitchen(ops, atlas_path)

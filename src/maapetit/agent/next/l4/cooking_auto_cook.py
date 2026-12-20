@@ -46,7 +46,7 @@ from functools import cached_property
 import json
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Protocol
 
 from maapetit.agent.action.recipe_hint import recipe_key
 from maapetit.agent.cuisine_catalog import CuisineCatalog, load_catalog
@@ -649,11 +649,26 @@ def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMa
     return Unlocker(catalog, free, stove, UnlockData.load(), record)
 
 
-def auto_cook_task(catalog: RecipeCatalogMacros, stove: StoveMacros, params: Mapping[str, Any],
-                   free: FreeCookMacros | None = None) -> bool:
-    """The task ``maapetit.next.auto_cook`` (registered in ``next.wiring``). ``free`` is the
-    free-cooking screen, used by entries to unlock first. True when the task completed: every
-    run ended done or skipped by the rules (``completed``)."""
+class KitchenParts(Protocol):
+    """What the task works with (``wiring.cooking.Kitchen``): the cooking screen, and the recipe
+    list and free cooking, which are built only when a plan asks for them."""
+
+    @property
+    def stove(self) -> StoveMacros: ...
+
+    @property
+    def catalog(self) -> RecipeCatalogMacros: ...
+
+    @property
+    def free(self) -> FreeCookMacros | None: ...
+
+
+def auto_cook_task(kitchen: KitchenParts, params: Mapping[str, Any]) -> bool:
+    """The task ``maapetit.next.auto_cook`` (registered in ``next.wiring``). The selected dish
+    uses only ``kitchen.stove``; a plan also takes the recipe list and, for entries to unlock
+    first, free cooking. True when the task completed: every run ended done or skipped by the
+    rules (``completed``)."""
+    stove = kitchen.stove
     errors: list[str] = []  # values that are there but wrong: nothing is done with them
     settings = settings_from(params, errors)
     recipes = Recipes.load()
@@ -700,7 +715,7 @@ def auto_cook_task(catalog: RecipeCatalogMacros, stove: StoveMacros, params: Map
             show(text, *args, **kwargs)
         return update
 
-    with catalog.overlay() as overlay:
+    with stove.overlay() as overlay:
         show = shown(overlay)
         if not plan:
             try:
@@ -725,7 +740,9 @@ def auto_cook_task(catalog: RecipeCatalogMacros, stove: StoveMacros, params: Map
             return False
         stove.log(f"自动做菜（重构版）按清单做 {len(plan)} 道菜"
                   f"（{QUALITY_DESC.get(settings.max_quality, '')}{_stars_desc(settings.max_stars)}）。")
-        unlocker = _unlocker(catalog, free, stove) if free is not None and any(e.unlock for e in plan) else None
+        catalog = kitchen.catalog
+        free = kitchen.free if any(entry.unlock for entry in plan) else None
+        unlocker = _unlocker(catalog, free, stove) if free is not None else None
         result = PlanResult(lines=[])
         try:
             run_plan(catalog, stove, show, settings, plan, recipes, result, unlocker=unlocker, keep=keep)

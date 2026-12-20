@@ -121,6 +121,10 @@ class CookingStoveVision:
     def log(self, text: str) -> None:
         self._ops.log(text)
 
+    def overlay(self):
+        """Floating progress next to the game window (``BasicOps.overlay``)."""
+        return self._ops.overlay()
+
     # ── detections ──────────────────────────────────────────────────────
     def _use(self, observation: Observation) -> None:
         self._scales = observation.scales

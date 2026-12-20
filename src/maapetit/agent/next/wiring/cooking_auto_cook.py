@@ -21,4 +21,4 @@ class AutoCookNextAction(CustomAction):
     def run(self, context, argv):
         params = parse_custom_param(argv.custom_action_param, "自动做菜参数")
         kitchen = assemble(context)
-        return auto_cook_task(kitchen.catalog, kitchen.stove, params, kitchen.free)
+        return auto_cook_task(kitchen, params)

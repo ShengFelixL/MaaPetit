@@ -190,10 +190,18 @@ class StoveMacros:
     (``SlotMacros``), which never click 开始烹饪."""
 
     def __init__(self, stove: CookingStoveVision, timings: StoveTimings = StoveTimings(), *,
-                 slots: SlotMacros | None = None):
+                 slots: SlotMacros | Callable[[], SlotMacros | None] | None = None):
         self._stove = stove
-        self.slots = slots
+        self._slots = slots
         self.t = timings
+
+    @property
+    def slots(self) -> SlotMacros | None:
+        """The slot macros for chosen ingredients. Given as a function, they are built the first
+        time a round has chosen ingredients, so cooking the selected dish never builds them."""
+        if self._slots is not None and not isinstance(self._slots, SlotMacros):
+            self._slots = self._slots()
+        return self._slots
 
     # ── passthroughs for the layer above ────────────────────────────────
     @property
@@ -206,6 +214,10 @@ class StoveMacros:
 
     def log(self, text: str) -> None:
         self._stove.log(text)
+
+    def overlay(self):
+        """Floating progress next to the game window."""
+        return self._stove.overlay()
 
     def _check_stop(self) -> None:
         """A stop ends every macro with ``TaskStopped``: it produces no result and says nothing
@@ -736,7 +748,8 @@ class StoveMacros:
 
     def _matches(self, plan: SlotPlan, observation: Observation) -> bool:
         """The plan's slot shows its chosen ingredient on ``observation`` (False without slot macros)."""
-        return self.slots is not None and self.slots.matches(plan, observation)
+        slots = self.slots
+        return slots is not None and slots.matches(plan, observation)
 
     def _unchanged(self, command: Command, watch: Observation | None) -> bool:
         """Every picture since our last input was taken without a focus change or any other
@@ -834,10 +847,11 @@ class StoveMacros:
             need = (left * uses, left) if max_portions > 0 and left is not None else None
             if plan.shared:
                 plan.stack = None
-            if self.slots is None:
+            slots = self.slots
+            if slots is None:
                 placed, problem = 0, "缺少食材图标，无法指定食材"
             else:
-                placed, problem = self.slots.prepare(plan, want, max_rank, need, max_stars, uses=uses, budget=budget)
+                placed, problem = slots.prepare(plan, want, max_rank, need, max_stars, uses=uses, budget=budget)
             if problem is not None:
                 run.stop_reason = "ingredient_choice_failed"
                 run.notes.append(problem)
