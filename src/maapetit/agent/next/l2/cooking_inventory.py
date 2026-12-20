@@ -82,13 +82,16 @@ class ListLayout:
     """Where the stack list sits. Free cooking and the cooking screen's slot lists share one
     place (the constants above); the 探索菜肴 page draws the same list with its top ``top`` px
     lower, the band it shows ending ``bottom`` px lower and the scroll track ``track_end`` px
-    lower; ``scan_bottom`` is where the thumb search stops (screenshots of 2026-12-20: the
-    columns, the row pitch and the track column stay; the whole left side moves down)."""
+    lower; ``scan_bottom`` is where the thumb search stops and ``strip_end`` how much lower the
+    category strip's down arrow sits (screenshots of 2026-12-20: the columns, the row pitch and
+    the track column stay; the whole left side moves down, and the strip shows six categories
+    and its arrow at 636 where free cooking shows seven and the arrow at 596)."""
 
     top: int = 0
     bottom: int = 0
     track_end: int = 0
     scan_bottom: int = 657
+    strip_end: int = 0
 
     @property
     def list_area(self) -> tuple[int, int, int, int]:
@@ -110,7 +113,7 @@ class ListLayout:
     @property
     def strip(self) -> tuple[int, int, int]:
         """The category strip's top, bottom and first category centre."""
-        return STRIP_TOP + self.top, STRIP_BOTTOM + self.bottom, STRIP_FIRST + self.top
+        return STRIP_TOP + self.top, STRIP_BOTTOM + self.strip_end, STRIP_FIRST + self.top
 
     @property
     def category_roi(self) -> tuple[int, int, int, int]:
@@ -134,7 +137,7 @@ class ListLayout:
 
 
 FREE_LIST = ListLayout()
-EXPLORE_LIST = ListLayout(70, 46, 39, 662)
+EXPLORE_LIST = ListLayout(70, 46, 39, 662, 40)
 # The most units one stack shows. The recorded lists have many stacks at 99 (several
 # ingredients) and none above; one unit shows no number at all, so a count drawn on a stack
 # is 2 to 99 without a leading zero.

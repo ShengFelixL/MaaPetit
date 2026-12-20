@@ -706,6 +706,17 @@ class ExploreListLayoutTest(unittest.TestCase):
         self.assertEqual((EXPLORE_LIST.track, EXPLORE_LIST.view), ((210, 655), (206, 657)))
         self.assertLess(thumb_step(45, EXPLORE_LIST), thumb_step(45, FREE_LIST))  # a shorter band a page
 
+    def test_the_strip_arrow_below_the_sixth_category_scrolls_to_vegetables(self):
+        """Run of 2026-12-20 11:44: 谷物 selected, 蔬菜类 under the strip's down arrow at 636."""
+        from maapetit.agent.next.l2.cooking_inventory import EXPLORE_LIST, STRIP_STEP, strip_position
+
+        panel = np.full((720, 1280, 3), (212, 234, 236), np.uint8)
+        cv2.rectangle(panel, (39, 549), (87, 597), (30, 50, 80), -1)  # the selected 谷物 at 573
+        cv2.rectangle(panel, (58, 630), (73, 642), (60, 200, 245), -1)  # the yellow down arrow
+        self.assertEqual(EXPLORE_LIST.strip, (203, 636, 250))
+        self.assertEqual(strip_position(panel, 5, 4, EXPLORE_LIST), (573 - STRIP_STEP, False))
+        self.assertEqual(strip_position(panel, 5, 6, EXPLORE_LIST), (636, True))
+
 
 class AlignmentTest(unittest.TestCase):
     @staticmethod
