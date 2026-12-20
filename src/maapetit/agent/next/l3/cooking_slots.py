@@ -575,7 +575,11 @@ class SlotMacros:
                     return True
                 return False
 
-            self._walk_picker(visit, self._stack_pages.get((choice.name, tab, stack[0], stack[1])))
+            if not self._walk_picker(visit, self._stack_pages.get((choice.name, tab, stack[0], stack[1]))):
+                self._stove.log(f"选料时列表里没再找到盘点时看到的「{choice.name}」{stack[0]}★ 那一格"
+                                f"（{stack[2]} 个），换下一格。")
+                picker.diagnostic(f"指定食材：没再找到「{choice.name}」{stack[0]}★", self._stove.observe(),
+                                  {"want": choice.name, "stack": list(stack), "stacks": [list(s) for s in stacks]})
             _, after = self._read_placed(center)
             if after is not None and after > placed:
                 room[level] = room.get(level, 0) - (after - placed)

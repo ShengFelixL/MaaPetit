@@ -1336,6 +1336,24 @@ class ChooseIngredientTest(unittest.TestCase):
         self.assertIn("食材列表在记下的位置附近没找到，从顶上重新找。", kitchen.logs)
         self.assertEqual(kitchen.turns[-9:], ["top"] + ["down"] * 8)
 
+    def test_a_stack_not_found_again_is_named_and_the_next_one_used(self):
+        kitchen = self.paged()
+        real = kitchen.cells
+        calls = [0]
+
+        def cells(observation, names, candidates=(), *, counts=False):
+            found = real(observation, names, candidates, counts=counts)
+            if kitchen.records or kitchen.clicks.count((self.BLUE[0] + 13, self.BLUE[1] - 24)) < 5:
+                return found
+            calls[0] += 1  # after the take-out the 1★ stack no longer reads
+            return [cell for cell in found if cell.center != self.SALMON1]
+
+        kitchen.cells = cells  # type: ignore[method-assign]
+        self.assertEqual(self.prepare(kitchen, 3), (3, None))
+        self.assertEqual(kitchen.slot, [self.SALMON3] * 3)
+        self.assertTrue(any("没再找到盘点时看到的「鲑鱼」1★ 那一格" in text for text in kitchen.logs), kitchen.logs)
+        self.assertEqual(kitchen.records[-1][0], "指定食材：没再找到「鲑鱼」1★")
+
     def test_a_later_survey_of_the_same_ingredient_starts_near_its_stacks(self):
         kitchen = self.paged()
         macros = SlotMacros(kitchen, kitchen)
@@ -2117,6 +2135,22 @@ class PickerDetectorsTest(unittest.TestCase):
         from maapetit.agent.next.l2.cooking_picker import IngredientPicker
         from maapetit.agent.next.l2 import ingredient_pictures
         return IngredientPicker(self.Ops(text), None, ingredient_pictures(self.ICONS))  # type: ignore[arg-type]
+
+    def test_a_stack_the_list_reading_misses_is_named_by_its_whole_icon(self):
+        from maapetit.agent.next.l2.cooking_picker import SlotIcon
+        picker = self.picker()
+        base = "maapetit.agent.next.l2.cooking_picker."
+        with patch(base + "cell_centers", return_value=[(0, (204, 300), None)]), \
+                patch(base + "identify", return_value=None), patch(base + "stack_stars", return_value=1), \
+                patch.object(picker, "slot_icon", return_value=SlotIcon("青鱼", 0.9, 0.3)) as whole:
+            cells = picker.cells(Observation(np.zeros((720, 1280, 3), np.uint8)), {"青鱼"}, ("青鱼", "草鱼"))
+        self.assertEqual([(cell.name, cell.stars) for cell in cells], [("青鱼", 1)])  # no badge over it
+        whole.assert_called_once()
+        with patch(base + "cell_centers", return_value=[(0, (204, 300), None)]), \
+                patch(base + "identify", return_value=None), \
+                patch.object(picker, "slot_icon", return_value=SlotIcon("青鱼", 0.5, 0.3)):
+            cells = picker.cells(Observation(np.zeros((720, 1280, 3), np.uint8)), {"青鱼"}, ("青鱼", "草鱼"))
+        self.assertEqual([cell.name for cell in cells], [None])  # an unsure match names nothing
 
     def test_slot_icon_names_the_ingredient(self):
         picker = self.picker()

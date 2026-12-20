@@ -316,17 +316,18 @@ class IngredientPicker:
               candidates: Collection[str] = (), *, counts: bool = False) -> list[ListCell]:
         """Stacks in view, named only when they are one of ``names`` (cheaper than a full read).
 
-        A stack in use carries a badge over its icon; such a stack is named by matching it
-        against ``candidates`` (the names the slot accepts) instead."""
+        A stack the list reading does not name (a badge over its icon when it is in use, or an
+        icon the list atlas misses) is named by matching the whole icon against ``candidates``
+        (the names the slot accepts) instead. Realtest 2026-12-19: a 青鱼 stack named through its
+        badge in the survey was not found again once its units were taken out."""
         panel = observation.panel()
-        badged = [stack for _, stack in self.badges(observation)] if candidates else []
         found = []
         for rank, center, clipped in cell_centers(panel):
             if clipped:
                 continue
             name = identify(panel, self._atlas, center, rank)
             point = observation.panel_point(*center)
-            if name is None and any(abs(point[0] - x) <= 14 and abs(point[1] - y) <= 14 for x, y in badged):
+            if name is None and candidates:
                 guess = self.slot_icon(observation, point, candidates)
                 name = guess.name if guess.score >= 0.6 and guess.margin >= 0.04 else None
             if name not in names:
