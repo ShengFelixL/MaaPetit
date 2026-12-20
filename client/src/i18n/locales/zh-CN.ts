@@ -181,6 +181,7 @@ export default {
     "next": "下一页",
     "visited": "已去过",
     "markVisited": "标记去过",
+    "collectIconHint": "图标亮着表示{{state}}，灰色表示还没有，点图标切换。",
     "visitedCount": "去过 {{count}}/{{total}}",
     "unlockVisits": "累计访问 {{count}} 次后解锁",
     "isletCaught": "生物收集 {{caught}} / {{count}}",

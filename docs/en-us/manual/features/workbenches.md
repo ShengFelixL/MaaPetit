@@ -1,6 +1,6 @@
 # Planning Workbenches
 
-The **Petit Planet · Quick Assist** panel on the right provides six handbook workbenches for flowers, crops, cooking, Neighbors, creatures, and Starsea exploration. The expanded sidebar has a two-row, three-column launcher; when the sidebar is collapsed, use the **Petit Planet Handbooks** menu in the top bar.
+The **Petit Planet · Quick Assist** panel on the right provides six handbook workbenches for flowers, crops, cooking, Neighbors, creatures, and Starsea exploration. The expanded sidebar has a two-row, three-column launcher; when the sidebar is collapsed, use the **Petit Planet Handbooks** menu in the top bar. On Neighbor, crop, creature and Starsea cards, a bright icon means met, planted, collected or visited and a grey one means not yet; click the icon to switch (the checkmark in the card's top right corner is gone).
 
 Handbook data and planning calculations work offline without a connected game window. Item icons reuse the existing icon cache; uncached icons may require a network connection, and unavailable images fall back to text or a symbol while the data remains readable. Switch between grid and list cards and click a card for its detail view. Press `Escape` in a detail view to return to the list, then press it again to close the workbench. Related entries can open the matching detail in another workbench, with only one workbench visible at a time.
 

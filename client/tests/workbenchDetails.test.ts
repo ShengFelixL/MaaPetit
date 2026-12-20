@@ -224,6 +224,22 @@ describe('workbench detail navigation', () => {
     expect(card.textContent).not.toContain('格连商店');
   });
 
+  it.each([
+    ['crop', () => React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }), 'markPlanted'],
+    ['neighbor', () => React.createElement(NeighborWorkbenchModal, { open: true, onClose }), 'markMet'],
+  ] as const)('marks a %s card by clicking its icon, with no corner checkmark', async (_name, element, mark) => {
+    await render(element());
+    const prefix = `${i18n.t(`handbook.${mark}`)} · `;
+    const label = buttons().find((entry) => entry.getAttribute('aria-label')?.startsWith(prefix))!.getAttribute('aria-label');
+    const icon = () => buttons().find((entry) => entry.getAttribute('aria-label') === label)!;
+    expect([icon().getAttribute('aria-pressed'), icon().getAttribute('data-collect-icon')]).toEqual(['false', 'no']);
+    await click(icon());
+    expect([icon().getAttribute('aria-pressed'), icon().getAttribute('data-collect-icon')]).toEqual(['true', 'yes']);
+    // The icon is the only toggle on the card, and a line above the cards says how it works.
+    expect(buttons().filter((entry) => entry.getAttribute('aria-label') === icon().getAttribute('aria-label'))).toHaveLength(1);
+    expect(dom.document.body.elements('p').some((entry) => entry.getAttribute('data-collect-icon-hint') !== null)).toBe(true);
+  });
+
   it('mounts and removes the crop detail back button on repeated opens', async () => {
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
     expectBackCount(0);

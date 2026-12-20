@@ -181,6 +181,7 @@ export default {
     "next": "次へ",
     "visited": "訪問済み",
     "markVisited": "訪問済みにする",
+    "collectIconHint": "アイコンが明るいと「{{state}}」、灰色だとまだです。アイコンをクリックで切り替えます。",
     "visitedCount": "訪問済み {{count}}/{{total}}",
     "unlockVisits": "累計{{count}}回の訪問で解放",
     "isletCaught": "生き物の収集 {{caught}} / {{count}}",

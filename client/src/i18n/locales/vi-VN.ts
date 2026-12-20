@@ -184,6 +184,7 @@ export default {
     "next": "Sau",
     "visited": "Đã ghé thăm",
     "markVisited": "Đánh dấu đã ghé thăm",
+    "collectIconHint": "Biểu tượng sáng: {{state}}; màu xám: chưa. Bấm biểu tượng để đổi.",
     "visitedCount": "Đã ghé {{count}}/{{total}}",
     "unlockVisits": "Mở khóa sau {{count}} lần ghé thăm",
     "isletCaught": "Sinh vật đã thu thập {{caught}} / {{count}}",

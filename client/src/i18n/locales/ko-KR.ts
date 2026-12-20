@@ -181,6 +181,7 @@ export default {
     "next": "다음",
     "visited": "방문 완료",
     "markVisited": "방문 표시",
+    "collectIconHint": "아이콘이 밝으면 '{{state}}', 회색이면 아직입니다. 아이콘을 클릭해 전환하세요.",
     "visitedCount": "방문 {{count}}/{{total}}",
     "unlockVisits": "누적 {{count}}회 방문 후 잠금 해제",
     "isletCaught": "생물 수집 {{caught}} / {{count}}",

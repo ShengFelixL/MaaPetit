@@ -181,6 +181,7 @@ export default {
     "next": "Next",
     "visited": "Visited",
     "markVisited": "Mark as visited",
+    "collectIconHint": "Bright icon: {{state}}. Grey icon: not yet. Click the icon to switch.",
     "visitedCount": "Visited {{count}}/{{total}}",
     "unlockVisits": "Unlocks after {{count}} visits",
     "isletCaught": "Creatures caught {{caught}} / {{count}}",

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
-import { CollectionCheck } from './handbook/CollectionCheck';
+import { CollectIcon, CollectIconHint } from './handbook/CollectIcon';
 import { HandbookBatchMarkButton } from './handbook/HandbookBatchMarkButton';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { daysUntilBirthday, handbookName, hasNeighborText, neighborBondUnlock, neighborText } from '@/utils/handbook';
@@ -41,12 +41,11 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
   const { t } = useTranslation();
   return (
     <div className="@container w-full" data-neighbor-list-stage="true">
-      <div className="hidden @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-caption font-semibold text-text-muted">
+      <div className="hidden @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-caption font-semibold text-text-muted">
         <span>{t('handbook.neighborColNeighbor')}</span>
         <span>{t('handbook.neighborColHobbies')}</span>
         <span>{t('handbook.signatureRecipe')}</span>
         <span className="text-right">{t('handbook.neighborColBirthday')}</span>
-        <span className="text-center">{t('handbook.met')}</span>
       </div>
       <div className="flex flex-col gap-3.5 @[940px]:gap-2 pt-2 pr-2 @[940px]:pt-0 @[940px]:pr-0">
         {items.map((item) => {
@@ -60,19 +59,17 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
             <article
               key={item.id}
               data-neighbor-list-row={item.id}
-              className="relative min-w-0 mp-surface hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
+              className="relative min-w-0 mp-surface hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
             >
-              <CollectionCheck
-                checked={isMet}
-                label={metLabel}
-                onToggle={() => onToggle(item.id)}
-                className="absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden"
-              />
-
               <div className="flex items-start gap-4 @[940px]:gap-3 min-w-0">
-                <div className="w-[72px] h-[72px] p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:p-[3px] rounded-full shrink-0 bg-bg-panel border border-border/70 inline-flex items-center justify-center overflow-hidden">
+                <CollectIcon
+                  checked={isMet}
+                  label={metLabel}
+                  onToggle={() => onToggle(item.id)}
+                  className="w-[72px] h-[72px] p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:p-[3px] rounded-full shrink-0 bg-bg-panel border border-border/70 inline-flex items-center justify-center overflow-hidden"
+                >
                   <HandbookItemIcon name={item.names['zh-CN']} size={64} rounded className="!w-full !h-full" />
-                </div>
+                </CollectIcon>
                 <div className="flex-1 min-w-0 pt-[1px] flex flex-col gap-[5px]">
                   <button
                     type="button"
@@ -118,14 +115,6 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
                 </span>
               </div>
 
-              <div className="hidden @[940px]:flex items-center justify-center relative z-10">
-                <CollectionCheck
-                  checked={isMet}
-                  label={metLabel}
-                  onToggle={() => onToggle(item.id)}
-                />
-              </div>
-
               <div className="mt-auto pt-1.5 flex @[940px]:hidden items-center justify-between gap-2 text-caption leading-4 text-text-muted">
                 <span className="inline-flex items-center gap-1.5 min-w-0 text-text-primary font-medium">
                   <HandbookItemIcon name={item.recipe.names['zh-CN']} size={16} />
@@ -159,17 +148,15 @@ function NeighborGridView({ items, owned, language, onSelect, onToggle }: Neighb
             data-neighbor-card={item.id}
             className="relative @container min-w-0 mp-surface py-3.5 px-[clamp(14px,5cqi,18px)] hover:border-border-strong transition-colors flex flex-col gap-3"
           >
-            <CollectionCheck
-              checked={isMet}
-              label={`${t('handbook.markMet')} · ${displayName}`}
-              onToggle={() => onToggle(item.id)}
-              className="absolute -top-[7px] -right-[7px] z-10"
-            />
-
             <div className="flex items-start gap-[clamp(16px,5.5cqi,20px)] min-w-0">
-              <div className="w-[72px] h-[72px] rounded-full p-1 bg-bg-panel border border-border/70 shrink-0 inline-flex items-center justify-center overflow-hidden">
+              <CollectIcon
+                checked={isMet}
+                label={`${t('handbook.markMet')} · ${displayName}`}
+                onToggle={() => onToggle(item.id)}
+                className="w-[72px] h-[72px] rounded-full p-1 bg-bg-panel border border-border/70 shrink-0 inline-flex items-center justify-center overflow-hidden"
+              >
                 <HandbookItemIcon name={item.names['zh-CN']} size={64} rounded />
-              </div>
+              </CollectIcon>
               <div className="flex-1 min-w-0 min-h-[72px] pt-[1px] flex flex-col gap-[5px]">
                 <button
                   type="button"
@@ -511,6 +498,8 @@ export function NeighborWorkbenchModal({
               <HandbookLayoutToggle value={layout} onChange={setLayout} />
             </div>
           </div>
+
+          <CollectIconHint>{t('handbook.collectIconHint', { state: t('handbook.met') })}</CollectIconHint>
 
           {visible.length ? (
             layout === 'list' ? (
