@@ -15,7 +15,7 @@ import { HandbookBack, HandbookFilterRow, HandbookLayoutToggle, HandbookProgress
 import './flowerGarden.css';
 import { columnLabel, gardenHistogram, heatColor } from '../utils/flowerGardenView';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
-import { flowerIsletName, flowerPinyin, getFlowerDetails, isShopFlower, localizeFlowerText, SHOP_FLOWER_KEYS, withShopFlowers } from '@/utils/handbookFlowers';
+import { flowerIsletName, flowerPinyin, getFlowerDetails, isShopFlower, localizeFlowerText, SHOP_FLOWER_KEYS, shopSeedName, withShopFlowers } from '@/utils/handbookFlowers';
 import { getColorName, getFamilyName, getFlowerCategoryLabel, getFlowerDisplayName } from '@/utils/flowerLabels';
 import {
   FLOWER_INVENTORY_KEY,
@@ -394,6 +394,27 @@ interface FlowerRecipeItemProps {
   onToggleOwned: () => void;
   onStock: (count: number) => void;
   onSimulate: (recipe: FlowerRecipe) => void;
+  /** 格连商店的花：「格连商店」小字右边的按钮去聚合站搜种子 */
+  onShopSearch?: (query: string) => void;
+}
+
+/** 「格连商店」小字右边的按钮：跳到聚合站的格连商店频道搜这种种子 */
+function ShopSearchButton({ family, color, onShopSearch }: {
+  family: FlowerFamilyId; color: FlowerColorId; onShopSearch?: (query: string) => void;
+}) {
+  const { t } = useTranslation();
+  const seedName = shopSeedName(family, color);
+  if (!seedName || !onShopSearch) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => onShopSearch(seedName)}
+      data-flower-shop-search={seedName}
+      className="relative z-10 mp-btn mp-btn-xs shrink-0"
+    >
+      {t('flowerWorkbench.shopSearch')}
+    </button>
+  );
 }
 
 function FlowerRecipeCard({
@@ -412,6 +433,7 @@ function FlowerRecipeCard({
   onToggleOwned,
   onStock,
   onSimulate,
+  onShopSearch,
 }: FlowerRecipeItemProps) {
   const { t } = useTranslation();
   const fallbackSource =
@@ -491,7 +513,10 @@ function FlowerRecipeCard({
           </>
         ) : (
           <>
-            <span className="text-text-muted truncate">{fallbackSource}</span>
+            <span className="flex items-center gap-1.5 min-w-0">
+              <span className="text-text-muted truncate">{fallbackSource}</span>
+              <ShopSearchButton family={family} color={color} onShopSearch={onShopSearch} />
+            </span>
             {generation === 0 && (
               <span className="inline-flex items-center h-6 px-2 rounded-xs bg-bg-panel text-text-muted shrink-0">
                 {t('flowerWorkbench.baseParent')}
@@ -520,6 +545,7 @@ function FlowerRecipeListRow({
   onToggleOwned,
   onStock,
   onSimulate,
+  onShopSearch,
 }: FlowerRecipeItemProps) {
   const { t } = useTranslation();
   const fallbackSource =
@@ -589,7 +615,10 @@ function FlowerRecipeListRow({
             </span>
           </>
         ) : (
-          <span className="text-caption text-text-muted truncate">{fallbackSource}</span>
+          <>
+            <span className="text-caption text-text-muted truncate">{fallbackSource}</span>
+            <ShopSearchButton family={family} color={color} onShopSearch={onShopSearch} />
+          </>
         )}
       </div>
 
@@ -642,7 +671,10 @@ function FlowerRecipeListRow({
           </>
         ) : (
           <>
-            <span className="text-text-muted truncate">{fallbackSource}</span>
+            <span className="flex items-center gap-1.5 min-w-0">
+              <span className="text-text-muted truncate">{fallbackSource}</span>
+              <ShopSearchButton family={family} color={color} onShopSearch={onShopSearch} />
+            </span>
             {generation === 0 && (
               <span className="inline-flex items-center h-6 px-2 rounded-xs bg-bg-panel text-text-muted shrink-0">
                 {t('flowerWorkbench.baseParent')}
@@ -1360,7 +1392,7 @@ export function FlowerWorkbenchModal({
           <FlowerHandbookDetail family={selectedFamily} color={detailColor}
             owned={owned.has(flowerKey(selectedFamily, detailColor))} onToggle={() => toggleOwned(selectedFamily, detailColor)}
             onFlower={setDetailColor} onSimulate={handleSimulateRecipe}
-            onNeighbor={onJumpToNeighbor} onStarsea={onJumpToStarsea} onShopSearch={onSearchAggregator} />
+            onNeighbor={onJumpToNeighbor} onStarsea={onJumpToStarsea} />
           <HandbookSection title={t('flowerWorkbench.breedingTreeTitle')}>
             <BreedingTreeView node={buildBreedingTree(selectedFamily, detailColor)} owned={owned} onSimulateRecipe={handleSimulateRecipe} />
           </HandbookSection>
@@ -1647,6 +1679,7 @@ export function FlowerWorkbenchModal({
                             }}
                             onToggleOwned={() => toggleOwned(selectedFamily, color)}
                             onSimulate={handleSimulateRecipe}
+                            onShopSearch={onSearchAggregator}
                           />
                         );
                       })}
@@ -1681,6 +1714,7 @@ export function FlowerWorkbenchModal({
                           }}
                           onToggleOwned={() => toggleOwned(selectedFamily, color)}
                           onSimulate={handleSimulateRecipe}
+                          onShopSearch={onSearchAggregator}
                         />
                       );
                     })}
@@ -3345,7 +3379,6 @@ export function FlowerWorkbenchModal({
             onSimulate={handleSimulateRecipe}
             onNeighbor={onJumpToNeighbor}
             onStarsea={onJumpToStarsea}
-            onShopSearch={onSearchAggregator}
           />
           <HandbookSection title={t('flowerWorkbench.breedingTreeTitle')}>
             <BreedingTreeView
