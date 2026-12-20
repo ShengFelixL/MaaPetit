@@ -1528,7 +1528,13 @@ export function FlowerWorkbenchModal({
                 )}
               </div>
 
-              {/* 自适应网格 / 容器响应列表 */}
+              {/* 自适应网格 / 容器响应列表；先说明卡片图标的用法，不然看不出能点 */}
+              {visibleColors.length > 0 && (
+                <p className="flex items-center gap-1.5 text-caption text-text-muted" data-flower-card-hint>
+                  <Info className="h-3.5 w-3.5 shrink-0" />
+                  {t('flowerWorkbench.cardHint')}
+                </p>
+              )}
               {visibleColors.length > 0 ? (
                 layout === 'list' ? (
                   <div className="@container w-full" data-flower-list-stage="true">

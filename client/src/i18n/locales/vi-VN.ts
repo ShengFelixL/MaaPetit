@@ -2883,6 +2883,7 @@ export default {
     tabSimulator: 'Cách bố trí hoa',
     stockEdit: "Số lượng có · {{name}}",
     stockClear: "Xóa số lượng",
+    cardHint: "Biểu tượng sáng là đã thu thập, màu xám là chưa; bấm biểu tượng để đổi. Số ở góc dưới bên phải là số lượng có, bấm để sửa.",
     baseSeed: 'Hạt gốc',
     hybridColor: 'Màu lai',
     owned: 'Đã có',

@@ -2924,6 +2924,7 @@ export default {
     tabSimulator: '이중 제약 배치 계산기',
     stockEdit: "보유 수량 · {{name}}",
     stockClear: "보유 수량 비우기",
+    cardHint: "아이콘이 밝으면 수집 완료, 회색이면 미수집입니다. 아이콘을 클릭해 전환하고, 오른쪽 아래 숫자(보유 수량)를 클릭해 입력하세요.",
     baseSeed: '기본 씨앗',
     hybridColor: '교배 색상',
     owned: '보유 중',

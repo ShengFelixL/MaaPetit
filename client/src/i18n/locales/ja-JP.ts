@@ -2936,6 +2936,7 @@ export default {
     tabSimulator: 'デュアル制約配置計算機',
     stockEdit: "手持ちの数 · {{name}}",
     stockClear: "手持ちの数をクリア",
+    cardHint: "アイコンが明るいと収集済み、灰色だと未収集です。アイコンをクリックで切り替え、右下の数字（手持ちの数）をクリックで編集できます。",
     baseSeed: '基本の種',
     hybridColor: '交配花色',
     owned: '所持済み',

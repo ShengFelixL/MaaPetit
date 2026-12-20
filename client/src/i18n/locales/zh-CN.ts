@@ -2905,6 +2905,7 @@ export default {
     tabSimulator: '双约束排阵计算器',
     stockEdit: "手头数量 · {{name}}",
     stockClear: "清空手头数量",
+    cardHint: "图标亮着是已收集、灰色是未收集，点图标切换；右下角是手头数量，点它填写。",
     baseSeed: '基础花种',
     hybridColor: '杂交花色',
     owned: '已拥有',

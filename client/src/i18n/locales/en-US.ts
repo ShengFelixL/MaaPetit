@@ -2962,6 +2962,7 @@ export default {
     tabSimulator: 'Dual-Constraint Solver',
     stockEdit: "Stock · {{name}}",
     stockClear: "Clear stock",
+    cardHint: "A bright icon is collected and a grey one is not; click the icon to switch. The number on its corner is your stock; click it to edit.",
     baseSeed: 'Base Seed',
     hybridColor: 'Hybrid Color',
     owned: 'Owned',

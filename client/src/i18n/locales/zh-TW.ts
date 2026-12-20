@@ -2894,6 +2894,7 @@ export default {
     tabSimulator: '雙約束排陣計算器',
     stockEdit: "手頭數量 · {{name}}",
     stockClear: "清空手頭數量",
+    cardHint: "圖示亮著是已收集、灰色是未收集，點圖示切換；右下角是手頭數量，點它填寫。",
     baseSeed: '基礎花種',
     hybridColor: '雜交花色',
     owned: '已擁有',
