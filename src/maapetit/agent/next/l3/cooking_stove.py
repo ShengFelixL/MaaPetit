@@ -459,12 +459,13 @@ class StoveMacros:
         elif fact in ("cooking_screen", "start_enabled"):
             stove.log(f"{when}检测到烹饪按钮不可用或界面关闭（已完成 {run.rounds} 轮），自动做菜安全停止。")
         elif fact == "slot_quality":
-            if check.reason in ("unknown_slot", "no_slots"):
-                stove.diagnostic(check.reason, check.observation, {
-                    "phase": when, "rounds": run.rounds, "max_quality": rules.tier, "retries": retries,
-                    "slots": list(check.slots),
-                })
-            stove.log(f"{slot_block_message(check.reason, rules.tier)}（已完成 {run.rounds} 轮）")
+            # Every slot stop keeps its picture: a slot above the range is as worth seeing as one
+            # that could not be read (realtest 2026-12-19: a blue stop with nothing to look at).
+            stove.diagnostic(check.reason, check.observation, {
+                "phase": when, "rounds": run.rounds, "max_quality": rules.tier, "retries": retries,
+                "slots": list(check.slots),
+            })
+            stove.log(f"{slot_block_message(check.reason, rules.tier)}（已完成 {run.rounds} 轮，已保存失败现场）")
         elif fact == "daily_room":
             stove.log(f"这道菜今日熟练度已满（共完成 {run.rounds} 轮），不再继续做。")
         elif fact == "chosen_slots":
@@ -572,12 +573,11 @@ class StoveMacros:
                     rules.bare = 0  # this picture's batch controls were not looked at
                     if reason not in ("unknown_slot", "no_slots") or retries >= SLOT_MAX_RETRIES:
                         run.stop_reason = reason
-                        if reason in ("unknown_slot", "no_slots"):
-                            stove.diagnostic(reason, observation, {
-                                "phase": phase, "rounds": run.rounds, "max_quality": tier, "retries": retries,
-                                "expected_rows": rules.rows, "slots": slots,
-                            })
-                        stove.log(f"{slot_block_message(reason, tier)}（已完成 {run.rounds} 轮）")
+                        stove.diagnostic(reason, observation, {
+                            "phase": phase, "rounds": run.rounds, "max_quality": tier, "retries": retries,
+                            "expected_rows": rules.rows, "slots": slots,
+                        })
+                        stove.log(f"{slot_block_message(reason, tier)}（已完成 {run.rounds} 轮，已保存失败现场）")
                         return None
                     clear_frames = 0
                     retries += 1

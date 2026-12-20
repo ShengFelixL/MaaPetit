@@ -1046,6 +1046,25 @@ class FakeKitchen:
         self.runs = []  # (point, times) of each run of "+"
         self.records = []  # (reason, details) of each failure record
         self.settles = 0  # walks of the list that waited for it to hold still first
+        self.pages = 0  # page turns and seeks, as ``IngredientPicker.pages``
+        # Paging (``page_of``): a stack shows only on its own page. A seek lands ``drift`` pages
+        # off; each page turn goes in ``turns`` ("down", "top", "seek").
+        self.page_of = {}
+        self.page = 0
+        self.drift = 0
+        self.turns = []
+
+    PAGE_STEP = 40  # thumb px per page
+    THUMB = 60
+
+    def last_page(self):
+        return max(self.page_of.values(), default=0)
+
+    def on_page(self, center):
+        return self.page_of.get(center, 0) == self.page
+
+    def now(self):
+        return 0.0
 
     def free(self, center):
         return self.stacks[center][3] - self.slot.count(center) - self.other.count(center)
@@ -1125,11 +1144,13 @@ class FakeKitchen:
         return [ListCell(name if name in names else None, rank, center, stars if name in names else 0,
                          shown(center, owned) if counts and name in names else None)
                 for center, (name, stars, rank, owned) in self.stacks.items()
-                if self.tab == 0 or self.tab_of.get(name, 0) == self.tab]
+                if (self.tab == 0 or self.tab_of.get(name, 0) == self.tab) and self.on_page(center)]
 
     def badges(self, observation):
         found = []
         for center in self.stacks:
+            if not self.on_page(center):
+                continue
             minus = (center[0] + 13, center[1] - 24)
             if (center in self.slot or center in self.other) and not (self.hide_badge and self.cursor == minus):
                 found.append((minus, center))
@@ -1140,9 +1161,38 @@ class FakeKitchen:
         return PopupBar((424, 430), self.PLUS, None) if self.popup_at else None
 
     def scroll(self, observation, *, upward=False):
-        return observation if upward else None
+        if upward:
+            if self.page == 0:
+                return observation
+            self.page = 0
+            self.turns.append("top")
+        else:
+            if self.page >= self.last_page():
+                return None
+            self.page += 1
+            self.turns.append("down")
+        self.pages += 1
+        return self.observe()
+
+    def thumb(self, observation):
+        if not self.last_page():
+            return None
+        return 140 + self.page * self.PAGE_STEP, 140 + self.page * self.PAGE_STEP + self.THUMB
+
+    def at_top(self, observation):
+        return self.page == 0
+
+    def seek(self, observation, top, *, before=0):
+        page = max(0, min(self.last_page(), round((top - 140) / self.PAGE_STEP) - before + self.drift))
+        if page != self.page:
+            self.page = page
+            self.pages += 1
+            self.turns.append("seek")
+        return self.observe()
 
     def show_tab(self, tab):
+        if tab != self.tab:
+            self.page = 0  # a new tab opens at its top
         self.tab = tab
         self.tab_trail.append(tab)
         return True
@@ -1256,6 +1306,73 @@ class ChooseIngredientTest(unittest.TestCase):
         kitchen = self.kitchen(salmon=(10, 2, 10))
         self.assertEqual(self.prepare(kitchen, 4), (4, None))
         self.assertEqual(sorted(kitchen.slot), sorted([self.SALMON1] * 2 + [self.SALMON3] * 2))
+
+    def paged(self, salmon_page=8, pages=10):
+        """A long 水生生物 tab: the game's choice at the top, the 鲑鱼 stacks ``salmon_page`` pages
+        down, the list ``pages`` pages long."""
+        kitchen = self.kitchen()
+        kitchen.page_of = {self.BLUE: 0, self.SALMON3: salmon_page, self.SALMON1: salmon_page,
+                           self.SALMON_GOLD: salmon_page, self.PERCH: pages - 1}
+        return kitchen
+
+    def test_the_list_is_walked_once_and_each_stack_found_again_where_it_was_seen(self):
+        kitchen = self.paged()
+        self.assertEqual(self.prepare(kitchen, 3), (3, None))
+        self.assertEqual(kitchen.slot, [self.SALMON1] * 3)
+        # Down to the first page past the 鲑鱼, back to the game's choice, back to the 鲑鱼. Walking
+        # each step from the top took 9 + (1 + 0) + (1 + 8) = 19 page turns.
+        self.assertEqual(kitchen.turns, ["down"] * 9 + ["seek", "seek"])
+        self.assertTrue(any(text.startswith("选料「鲑鱼」：翻页 11 次") for text in kitchen.logs), kitchen.logs)
+
+    def test_a_seek_that_lands_off_walks_on_or_starts_over(self):
+        kitchen = self.paged()
+        kitchen.drift = -1  # a page too high: the next page down has it
+        self.assertEqual(self.prepare(kitchen, 3), (3, None))
+        self.assertEqual(kitchen.turns[-3:], ["seek", "seek", "down"])
+        kitchen = self.paged()
+        kitchen.drift = 1  # a page too low: nothing below has it, so from the top
+        self.assertEqual(self.prepare(kitchen, 3), (3, None))
+        self.assertEqual(kitchen.slot, [self.SALMON1] * 3)
+        self.assertIn("食材列表在记下的位置附近没找到，从顶上重新找。", kitchen.logs)
+        self.assertEqual(kitchen.turns[-9:], ["top"] + ["down"] * 8)
+
+    def test_a_later_survey_of_the_same_ingredient_starts_near_its_stacks(self):
+        kitchen = self.paged()
+        macros = SlotMacros(kitchen, kitchen)
+        self.assertEqual(macros.prepare(SlotPlan(self.CHOICE), 3, 1), (3, None))
+        kitchen.turns.clear()
+        self.assertEqual(macros.prepare(SlotPlan(self.CHOICE), 5, 1), (5, None))
+        # Two pages above the 鲑鱼, down past them; then their badges and the stack, on that page.
+        self.assertEqual(kitchen.turns[:4], ["seek", "down", "down", "down"])
+        self.assertNotIn("top", kitchen.turns)
+        self.assertLessEqual(len(kitchen.turns), 6)
+
+    def test_a_slot_above_the_quality_range_stops_and_keeps_its_picture(self):
+        # Realtest 2026-12-19: 仅白色 with blue in a slot stopped, with nothing to look at after.
+        kitchen = self.kitchen()
+
+        def blue(observation, tier):
+            return SimpleNamespace(slots=[SimpleNamespace(center=kitchen.SLOT, rarity="blue"),
+                                          SimpleNamespace(center=kitchen.OTHER, rarity="normal")],
+                                   allowed=False, blocked_reason="blue_slot")
+
+        kitchen.slots = blue  # type: ignore[method-assign]
+        run = KitchenMacros(kitchen).cook(max_portions=2, wait_for_menu=False)
+        self.assertEqual((run.stop_reason, run.rounds), ("blue_slot", 0))
+        reason, details = kitchen.records[-1]
+        self.assertEqual(reason, "blue_slot")
+        self.assertEqual(details["slots"], [(kitchen.SLOT, "blue"), (kitchen.OTHER, "normal")])
+        self.assertIn("已保存失败现场", kitchen.logs[-1])
+
+    def test_a_later_survey_that_starts_among_the_stacks_goes_back_to_the_top(self):
+        kitchen = self.paged()
+        macros = SlotMacros(kitchen, kitchen)
+        self.assertEqual(macros.prepare(SlotPlan(self.CHOICE), 3, 1), (3, None))
+        kitchen.turns.clear()
+        kitchen.drift = 2  # the seek lands on the 鲑鱼 page (the list still shows it): some may be above
+        self.assertEqual(macros.prepare(SlotPlan(self.CHOICE), 5, 1), (5, None))
+        self.assertEqual(kitchen.turns[0], "top")
+        self.assertIn("食材列表在记下的位置附近没找到，从顶上重新找。", kitchen.logs)
 
     def test_stacks_with_the_same_stars_are_both_used(self):
         kitchen = self.kitchen(salmon=(10, 2, 10))
@@ -2086,6 +2203,7 @@ class PickerPagingTest(unittest.TestCase):
             self.thumbs = list(thumbs)  # the thumb on each picture taken, in order
             self.taken = 0
             self.sent = []
+            self.drags = []
             self.logs = []
             self.waits = []
 
@@ -2105,6 +2223,7 @@ class PickerPagingTest(unittest.TestCase):
 
         def drag(self, start, end, *, duration_ms, end_hold_ms=0, post_delay=0.22, basis=None):
             self.sent.append("拖动")
+            self.drags.append((start[1], end[1]))
             return SENT
 
         def wait(self, seconds):
@@ -2125,17 +2244,14 @@ class PickerPagingTest(unittest.TestCase):
         return patch("maapetit.agent.next.l2.cooking_inventory.inventory_thumb",
                      side_effect=lambda panel: ops.thumbs[int(panel[0, 0, 0])])
 
-    def test_the_slot_list_pages_with_the_foreground_wheel_first_and_says_so(self):
+    def test_the_slot_list_pages_with_the_scrollbar_drag_first(self):
+        # Realtest 2026-12-19: neither wheel moved the slot list, the drag did.
         picker, _, ops = self.picker([(140, 250), (190, 300)])
         with self.patched(ops):
             self.assertIsNotNone(picker.scroll(ops.observe()))
-        self.assertEqual(ops.sent, ["前台滚轮"])
-        self.assertEqual(ops.logs, ["食材列表用前台滚轮翻页（滑块 140 → 190）。"])
-        # The inventory scan keeps its own order: the scrollbar drag first.
-        _, inventory, ops = self.picker([(140, 250), (190, 300)])
-        with self.patched(ops):
-            self.assertIsNotNone(inventory.scroll(ops.observe()))
         self.assertEqual(ops.sent, ["拖动"])
+        self.assertEqual(ops.logs, ["食材列表用拖动滑块翻页（滑块 140 → 190）。"])
+        self.assertEqual(picker.pages, 1)
 
     def test_a_way_that_does_not_move_the_list_is_named_and_the_next_one_kept(self):
         picker, _, ops = self.picker([(140, 250), (140, 250), (140, 250), (140, 250), (190, 300), (190, 300),
@@ -2144,8 +2260,25 @@ class PickerPagingTest(unittest.TestCase):
             following = picker.scroll(ops.observe())
             assert following is not None
             picker.scroll(following)
-        self.assertEqual(ops.sent, ["前台滚轮", "滚轮", "滚轮"])  # the way that worked goes first after
-        self.assertEqual(ops.logs, ["食材列表前台滚轮没有滚动，换一种方式。", "食材列表用滚轮翻页（滑块 140 → 190）。"])
+        self.assertEqual(ops.sent, ["拖动", "前台滚轮", "前台滚轮"])  # the way that worked goes first after
+        self.assertEqual(ops.logs, ["食材列表拖动滑块没有滚动，换一种方式。", "食材列表用前台滚轮翻页（滑块 140 → 190）。"])
+
+    def test_a_page_seen_before_is_reached_with_one_drag_a_little_higher(self):
+        picker, _, ops = self.picker([(300, 360), (196, 256), (196, 256)])
+        with self.patched(ops), patch("maapetit.agent.next.l2.cooking_picker.cell_centers", return_value=[]):
+            picker.seek(ops.observe(), 200)
+        self.assertEqual(ops.drags, [(330, 226)])  # thumb top to 200 less SEEK_MARGIN
+        self.assertEqual(picker.pages, 1)
+        # Two pages before a page near the top: the thumb is dragged past the top.
+        picker, _, ops = self.picker([(300, 360), (140, 200), (140, 200)])
+        with self.patched(ops), patch("maapetit.agent.next.l2.cooking_picker.cell_centers", return_value=[]):
+            picker.seek(ops.observe(), 200, before=2)
+        self.assertEqual(ops.drags, [(330, 135)])
+        # A target a few px below is left alone (so short a drag may not register): the walk down meets it.
+        picker, _, ops = self.picker([(190, 250)])
+        with self.patched(ops):
+            picker.seek(ops.observe(), 200)
+        self.assertEqual((ops.drags, picker.pages), ([], 0))
 
     def test_the_list_is_paged_only_once_it_holds_still(self):
         picker, _, ops = self.picker([(150, 260), (141, 251), (140, 250), (140, 250)])

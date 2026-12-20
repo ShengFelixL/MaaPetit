@@ -34,11 +34,16 @@ from maapetit.agent.recipe_vision import minus_centers, stack_stars
 
 from .cooking_inventory import (
     LIST_AREA,
+    MIN_THUMB_DRAG,
+    TRACK_BOTTOM,
+    TRACK_TOP,
+    TRACK_X,
     CookingInventoryVision,
     DetectionFailed,
     StaleBudget,
     cell_centers,
     identify,
+    thumb_step,
 )
 from .cooking_resources import IngredientPictures
 
@@ -70,15 +75,19 @@ STEP_DELAY = 0.18
 # The bar's "+" is clicked in runs (``press``), this far apart: the stable edition's pace for the
 # batch "+" on the cooking screen (it has no slot list of its own).
 PLUS_INTERVAL = REPEAT_INTERVAL
-# The slot list pages the way the stable edition's 菜谱探索 pages the free-cooking list when it picks
-# ingredients (``recipe_explore.scroll_inventory``): the foreground wheel first, the scrollbar drag
-# third. The inventory scan drags the scrollbar first (``cooking_inventory.SCROLL_METHODS``); in the
-# slot list the first page turn, that drag, was seen to do nothing (realtest 2026-12-19).
-PICKER_SCROLL_ORDER = ("前台滚轮", "滚轮", "拖动滑块", "拖动列表")
+# The slot list pages the way the inventory scan does (``cooking_inventory.SCROLL_METHODS``): the
+# scrollbar drag first. In the slot list the foreground wheel and the wheel did not move it at all,
+# the drag did (realtest 2026-12-19, second run); the drag that once did nothing was sent while the
+# list still slid in, which ``settled`` now waits out.
+PICKER_SCROLL_ORDER = ("拖动滑块", "前台滚轮", "滚轮", "拖动列表")
 # The list slides in when a slot is clicked and redraws after a tab change; a page turn sent before
 # it holds still is lost. Pictures this far apart are compared, at most this many more.
 SETTLE_WAIT = 0.12
 SETTLE_LOOKS = 3
+# A page seen before is found again by dragging the thumb back to where it stood (``seek``), this
+# many thumb px higher: a thumb px moves the content about 8 px, so the stack lands a little lower
+# in the view, where the walk down from there still meets it should the drag fall short.
+SEEK_MARGIN = 4
 
 
 @dataclass(frozen=True)
@@ -215,6 +224,7 @@ class IngredientPicker:
         self._atlas = pictures.atlas
         self._icons = pictures.by_name
         self._scaled: dict[tuple[str, float, float], list[_Template]] = {}
+        self.pages = 0  # page turns and seeks so far, for the log
 
     # ── detections ──────────────────────────────────────────────────────
     def is_open(self, observation: Observation) -> bool:
@@ -399,10 +409,61 @@ class IngredientPicker:
 
         return aim(self._ops, observation, arrow, delay=0.5, action="关闭食材列表")[0]
 
+    def now(self) -> float:
+        return self._ops.now()
+
+    def thumb(self, observation: Observation) -> tuple[int, int] | None:
+        """The list's scroll thumb as (top, bottom) in panel px, or None (the list fits)."""
+        return self._inventory.thumb(observation)
+
+    def at_top(self, observation: Observation) -> bool:
+        thumb = self.thumb(observation)
+        return thumb is None or thumb[0] <= TRACK_TOP
+
     def scroll(self, observation: Observation, *, upward: bool = False) -> Observation | None:
         """One page of the slot list (``CookingInventoryVision.scroll``), tried in
         ``PICKER_SCROLL_ORDER``."""
-        return self._inventory.scroll(observation, upward=upward, order=PICKER_SCROLL_ORDER)
+        following = self._inventory.scroll(observation, upward=upward, order=PICKER_SCROLL_ORDER)
+        if following is not None and following is not observation:
+            self.pages += 1
+        return following
+
+    def seek(self, observation: Observation, top: int, *, before: int = 0) -> Observation:
+        """Drag the thumb back to a page seen before, whose thumb top was ``top``: ``SEEK_MARGIN``
+        higher, and ``before`` pages higher still. Returns the list once it holds still.
+
+        A thumb drag shorter than ``MIN_THUMB_DRAG`` may not register: a target that close below
+        is left as it is (a walk down meets it), one above is passed by that much. Nothing here
+        checks what the page shows: the caller looks for what it came for, and walks on or starts
+        over from the top."""
+        looks = StaleBudget(self._ops, "翻动食材列表")
+        while True:
+            thumb = self.thumb(observation)
+            if thumb is None:
+                return observation
+            lo, hi = thumb
+            target = top - SEEK_MARGIN - before * thumb_step(hi - lo + 1)
+            target = max(TRACK_TOP, min(target, TRACK_BOTTOM - (hi - lo)))
+            mid = (lo + hi) // 2
+            if target >= lo:
+                if target - lo < MIN_THUMB_DRAG:
+                    return observation
+                end = mid + target - lo
+            elif target <= TRACK_TOP:
+                if lo <= TRACK_TOP:
+                    return observation
+                end = TRACK_TOP - 5  # past the top, as ``scroll`` goes up: the thumb stops there
+            else:
+                end = mid - max(lo - target, MIN_THUMB_DRAG)
+            command = self._ops.drag(observation.panel_point(TRACK_X, mid), observation.panel_point(TRACK_X, end),
+                                     duration_ms=450, basis=observation)
+            if command.stale:
+                observation = looks.look_again()
+                continue
+            if command.not_sent:
+                return observation
+            self.pages += 1
+            return self.settled(self._ops.observe())
 
     def _layout(self, observation: Observation) -> tuple[object, ...]:
         """Where the list stands on a picture: its scroll thumb and its rings."""

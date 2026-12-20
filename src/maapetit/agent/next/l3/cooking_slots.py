@@ -22,6 +22,9 @@ from maapetit.agent.task_control import TaskStopped
 from .cooking_budget import NO_RESERVE, Reserve, Stack, Stock, carry_over, consumed, read_stock, slot_share
 
 MAX_PICKER_PAGES = 30
+# Page turns a walk from a remembered page (``_walk_picker``'s ``start``) may take before it starts
+# over from the top.
+HINT_PAGES = 3
 PLUS_RUNS = 3  # runs of "+" for one stack, each read once after it
 PLUS_STALE_LOOKS = 2  # runs refused unsent (stale) before giving up on the stack
 STOPPED = "任务已停止"
@@ -130,17 +133,40 @@ class SlotMacros:
         self._stove = stove
         self._picker = picker
         self._ledgers: dict[str, _Ledger] = {}  # by ingredient, for the cook under way
+        # Where things were seen in the list, as the thumb top of their page, by tab: each stack by
+        # (name, tab, stars, rank); an ingredient's first stack, and a stack in a slot, by (name, tab).
+        self._stack_pages: dict[tuple[str, int, int, int], int] = {}
+        self._first_pages: dict[tuple[str, int], int] = {}
+        self._badge_pages: dict[tuple[str, int], int] = {}
 
     def _check_stop(self) -> None:
         if self._stove.stopped:
             raise TaskStopped(STOPPED)
 
-    def _walk_picker(self, visit: Callable[[Observation], bool]) -> bool:
+    def _walk_picker(self, visit: Callable[[Observation], bool], start: int | None = None, *, before: int = 0,
+                     first: Callable[[Observation], bool] | None = None) -> bool:
         """From the top of the picker list, page down and call ``visit`` on each page until it
         returns True (True) or the list ends (False). The first page turn waits for the list to
-        hold still (it slides in, and redraws after a tab change)."""
+        hold still (it slides in, and redraws after a tab change).
+
+        With ``start`` (a page's thumb top, seen before) the walk begins there instead, ``before``
+        pages higher (``IngredientPicker.seek``). The list may have changed since: when its first
+        page fails ``first``, or ``HINT_PAGES`` page turns from there do not find it, the walk
+        starts over from the top."""
         picker = self._picker
         observation = picker.settled(self._stove.observe())
+        if start is not None and picker.thumb(observation) is not None:
+            observation = picker.seek(observation, start, before=before)
+            if first is None or first(observation):
+                for turn in range(HINT_PAGES + 1):
+                    self._check_stop()
+                    if visit(observation):
+                        return True
+                    following = picker.scroll(self._stove.observe()) if turn < HINT_PAGES else None
+                    if following is None:
+                        break
+                    observation = following
+            self._stove.log("食材列表在记下的位置附近没找到，从顶上重新找。")
         for _ in range(MAX_PICKER_PAGES):
             upper = picker.scroll(observation, upward=True)
             if upper is None or upper is observation:
@@ -155,6 +181,10 @@ class SlotMacros:
                 return False
             observation = following
         return False
+
+    def _top(self, observation: Observation) -> int | None:
+        thumb = self._picker.thumb(observation)
+        return thumb[0] if thumb is not None else None
 
     def prepare(self, plan: SlotPlan, want: int, max_rank: int = 3,
                 need: tuple[int, int] | None = None, max_stars: int = 3, *,
@@ -217,8 +247,10 @@ class SlotMacros:
             stove.wait(0.25)
         else:
             return 0, "点开食材槽后没有出现食材列表"
+        started, pages = picker.now(), picker.pages
         problem, units = self._swap(plan, center, others, held.name if placed > 0 else None, want, max_rank, need,
                                     max_stars, uses=uses, budget=budget, holding=placed)
+        stove.log(f"选料「{choice.name}」：翻页 {picker.pages - pages} 次，用时 {picker.now() - started:.1f} 秒。")
         if problem is not None:
             picker.diagnostic(f"指定食材：{problem}", stove.observe(),
                               {"slot": choice.index, "want": choice.name, "count": want, "held": held.name,
@@ -291,9 +323,9 @@ class SlotMacros:
         tab = choice.tab(choice.name)
         if not show(tab):
             return "食材列表没能切换分类", 0
-        stacks = self._survey(choice)
+        stacks = self._survey(choice, tab, held)
         if not stacks and shown[0] != 0 and show(0):
-            stacks = self._survey(choice)
+            stacks = self._survey(choice, 0, held)
         tab = shown[0] if shown[0] is not None else 0
         if not stacks:
             return f"食材列表里没有找到「{choice.name}」", 0
@@ -337,9 +369,9 @@ class SlotMacros:
         if held is not None:
             if not show(choice.tab(held)):
                 return "食材列表没能切换分类", 0
-            problem = self._take_out(center, others, held, choice.candidates)
+            problem = self._take_out(center, others, held, choice.candidates, shown[0] or 0)
             if problem is not None and shown[0] != 0 and show(0):
-                problem = self._take_out(center, others, held, choice.candidates)
+                problem = self._take_out(center, others, held, choice.candidates, 0)
             if problem is not None:
                 return problem, 0
         if not show(tab):
@@ -349,7 +381,7 @@ class SlotMacros:
         # since what goes in never passes ``room`` and a stack gives no more than it has.
         back = holding if held == choice.name else 0
         stacks = tuple((stars, rank, (count or 0) + back) for stars, rank, count in stock.allowed)
-        units, used = self._fill(center, choice, min(want, share), stacks, room)
+        units, used = self._fill(center, choice, min(want, share), stacks, room, tab)
         if budget is not None:
             for level, left in room.items():
                 budget[_pool_key(choice.name, level)] = left
@@ -395,27 +427,52 @@ class SlotMacros:
         fills = [fill for fill in ledger.fills if fill[0] is not plan]
         ledger.fills = [*fills, (plan, placed, plan.left)]
 
-    def _survey(self, choice: SlotChoice) -> list[Stack]:
+    def _survey(self, choice: SlotChoice, tab: int, held: str | None = None) -> list[Stack]:
         """Every stack of the chosen ingredient as (stars, rank, count), top to bottom. Its stacks
-        sit together in the list, so the walk stops at the first page past them."""
+        sit together in the list, so the walk stops at the first page past them. Notes the page of
+        each stack, and of a stack of ``held`` in a slot when one shows on the way, for the steps
+        after (``_take_out``, ``_fill``). Starts two pages above where the stacks began last time,
+        unless that page already shows one of them."""
         picker = self._picker
         stacks: list[Stack] = []
+        pages: dict[tuple[int, int], int] = {}
+        badged: list[int] = []
 
         def visit(observation: Observation) -> bool:
+            top = self._top(observation)
             found = [cell for cell in picker.cells(observation, {choice.name}, choice.candidates, counts=True)
                      if cell.name == choice.name]
             for cell in found:
                 key = (cell.stars, cell.rank, cell.count)
                 if key not in stacks:
                     stacks.append(key)
+                if top is not None:
+                    pages.setdefault((cell.stars, cell.rank), top)
+            if held is not None and top is not None and not badged:
+                for _, stack in picker.badges(observation):
+                    guess = picker.slot_icon(observation, stack, choice.candidates)
+                    if guess.name == held and guess.score >= 0.6 and guess.margin >= 0.04:
+                        badged.append(top)
+                        break
             return bool(stacks) and not found
 
-        self._walk_picker(visit)
+        def clear(observation: Observation) -> bool:
+            return picker.at_top(observation) or not any(
+                cell.name == choice.name for cell in picker.cells(observation, {choice.name}, choice.candidates))
+
+        self._walk_picker(visit, self._first_pages.get((choice.name, tab)), before=2, first=clear)
+        for (stars, rank), top in pages.items():
+            self._stack_pages[(choice.name, tab, stars, rank)] = top
+        if pages:
+            self._first_pages[(choice.name, tab)] = min(pages.values())
+        if held is not None and badged:
+            self._badge_pages[(held, tab)] = badged[0]
         return stacks
 
     def _take_out(self, center: tuple[int, int], others: Sequence[tuple[int, int]], held: str,
-                  accepts: Sequence[str]) -> str | None:
-        """Take every unit out of the active slot through the badges of ``held``'s stacks."""
+                  accepts: Sequence[str], tab: int) -> str | None:
+        """Take every unit out of the active slot through the badges of ``held``'s stacks, from
+        the page the survey saw one on when it did."""
         picker = self._picker
         problem: list[str] = []
 
@@ -459,18 +516,18 @@ class SlotMacros:
                     break  # this stack holds none of the active slot's units
             return False
 
-        self._walk_picker(visit)
+        self._walk_picker(visit, self._badge_pages.pop((held, tab), None))
         if problem:
             return problem[0]
         _, placed = self._read_placed(center)
         return None if placed == 0 else f"没能把「{held}」从槽位里拿出来"
 
     def _fill(self, center: tuple[int, int], choice: SlotChoice, count: int, stacks: Sequence[Stack],
-              room: dict[int | None, int]) -> tuple[int, list[tuple[Stack, int, int]]]:
-        """Click the stacks in order and ``+`` until the slot holds ``count``, taking no more from a
-        stack than its pool (star level) has ``room`` for; ``room`` is brought down by what goes in.
-        Returns the units in the slot and, for each stack that gave some, the units it gave and
-        the most it could give."""
+              room: dict[int | None, int], tab: int = 0) -> tuple[int, list[tuple[Stack, int, int]]]:
+        """Click the stacks in order, each looked for from the page the survey saw it on, and ``+``
+        until the slot holds ``count``, taking no more from a stack than its pool (star level) has
+        ``room`` for; ``room`` is brought down by what goes in. Returns the units in the slot and,
+        for each stack that gave some, the units it gave and the most it could give."""
         picker = self._picker
         used: list[tuple[Stack, int, int]] = []
         _, placed = self._read_placed(center)
@@ -518,7 +575,7 @@ class SlotMacros:
                     return True
                 return False
 
-            self._walk_picker(visit)
+            self._walk_picker(visit, self._stack_pages.get((choice.name, tab, stack[0], stack[1])))
             _, after = self._read_placed(center)
             if after is not None and after > placed:
                 room[level] = room.get(level, 0) - (after - placed)
