@@ -6,7 +6,7 @@ import { PageFrame, PageHeader, PageHeaderTabs } from '@/components/ui/PageFrame
 import { useModalFocusTrap } from './ui/Modal';
 import { WorkbenchModalShell } from './ui/WorkbenchModalShell';
 import { DialogFrame } from './ui/DialogFrame';
-import { FlowerFormula, FlowerHandbookDetail } from './handbook/FlowerHandbookDetail';
+import { FlowerHandbookDetail } from './handbook/FlowerHandbookDetail';
 import { FlowerBreedBoard } from './FlowerBreedBoard';
 import { FlowerPlacementPanel, useFlowerScan } from './FlowerPlacementPanel';
 import { FlowerBreedingChart } from './FlowerBreedingChart';
@@ -1499,7 +1499,7 @@ export function FlowerWorkbenchModal({
               )}
 
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                {/* 左侧：目标花色与该花系全部配方 */}
+                {/* 左侧：目标花色（配方都在右侧的繁育路线里） */}
                 <div className="lg:col-span-5 space-y-5">
                   <div className="mp-surface p-5 space-y-4">
                     <div className="flex items-center justify-between gap-2">
@@ -1541,35 +1541,6 @@ export function FlowerWorkbenchModal({
                           </button>
                         );
                       })}
-                    </div>
-                  </div>
-
-                  <div className="mp-surface p-5 space-y-3.5">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-base font-semibold text-text-primary">
-                        {t('flowerWorkbench.allFamilyRecipes')}
-                      </h3>
-                      <span className="text-xs text-text-secondary">
-                        {t('flowerWorkbench.formulaCount', { count: familyRecipes.length })}
-                      </span>
-                    </div>
-                    <div className="space-y-2.5">
-                      {!familyRecipes.length && <p className="text-sm text-text-secondary">{t('handbook.pendingFormula')}</p>}
-                      {familyRecipes.map((recipe) => (
-                        <div
-                          key={recipe.id}
-                          className="flex items-center justify-between gap-2.5 border-b border-border last:border-transparent px-3.5 py-2.5"
-                        >
-                          <FlowerFormula recipe={recipe} onFlower={(color) => { setSelectedTargetColor(color); setDetailColor(color); }} />
-                          <button
-                            type="button"
-                            onClick={() => handleSimulateRecipe(recipe)}
-                            className="mp-btn mp-btn-xs shrink-0"
-                          >
-                            {t('flowerWorkbench.layoutShort')}
-                          </button>
-                        </div>
-                      ))}
                     </div>
                   </div>
                 </div>
