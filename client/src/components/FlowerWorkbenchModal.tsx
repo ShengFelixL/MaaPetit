@@ -70,6 +70,7 @@ import {
   Grid3X3,
   Info,
   Maximize2,
+  Navigation,
   RotateCcw,
   Save,
   SlidersHorizontal,
@@ -410,9 +411,12 @@ function ShopSearchButton({ family, color, onShopSearch }: {
       type="button"
       onClick={() => onShopSearch(seedName)}
       data-flower-shop-search={seedName}
-      className="relative z-10 mp-btn mp-btn-xs shrink-0"
+      data-mp-tooltip={seedName}
+      aria-label={`${t('flowerWorkbench.shopSearch')} ${seedName}`}
+      className="relative z-10 inline-flex items-center gap-1 h-6 px-2 rounded-sm border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent text-xs font-semibold hover:brightness-95 transition-all whitespace-nowrap shrink-0"
     >
-      {t('flowerWorkbench.shopSearch')}
+      <Navigation className="w-3 h-3 shrink-0" />
+      <span>{t('aggregator.tabTitle')}</span>
     </button>
   );
 }
