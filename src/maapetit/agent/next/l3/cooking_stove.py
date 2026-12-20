@@ -19,7 +19,10 @@ These changes are deliberate:
   the click, L1 refuses the click aimed from it, and the round is checked again first. The
   retry is made only when the menu stayed up with nothing recorded since the click; when the
   click's effect cannot be ruled out, the round ends unknown (``cook_start_unknown``) and
-  uncounted.
+  uncounted. A chosen slot whose icon one picture cannot tell (``SlotSeen.verdict`` None) is
+  looked at again on the next pictures, at most ``SLOT_MAX_RETRIES`` times; one that surely shows
+  another ingredient stops the run, and either way a stop keeps a failure record: the picture
+  with each chosen slot's wanted ingredient, what it was taken for and the scores.
 * A dish below 掌握 has no batch control: 开始烹饪 alone, and each cook makes 1. When the batch
   is limited and two pictures in a row show no control at all (``CookingStoveVision.batch``),
   the round cooks 1 and counts 1, with no adjustment and no reading. A control that is there
@@ -44,7 +47,7 @@ from maapetit.agent.task_control import TaskStopped
 
 from .checkpoint import Requirement, Verdict, checkpoint
 from .cooking_budget import portions_from_stock, portions_left, round_cap
-from .cooking_slots import SlotChoice, SlotMacros, SlotPlan
+from .cooking_slots import SlotChoice, SlotMacros, SlotPlan, SlotSeen
 
 SLOT_MAX_RETRIES = 2
 SLOT_ROW_TOLERANCE = 12  # adjacent ingredient rows are ~93 px apart at 720p
@@ -178,6 +181,7 @@ class _StartCheck:
     slots: tuple[tuple[tuple[int, int], str], ...] = ()
     batch: int | None = None
     bar: BarState | None = None  # what the batch controls showed (``Batch.state``), when looked at
+    choices: tuple[SlotSeen, ...] = ()  # what the chosen slots showed, when looked at
 
     @property
     def reason(self) -> str:
@@ -381,6 +385,7 @@ class StoveMacros:
         stove = self._stove
         slots: list[tuple[tuple[int, int], str]] = []
         slot_reason: list[str] = [""]
+        choices: list[SlotSeen] = []
         batch: list[int | None] = [None]
         bar: list[BarState | None] = [None]
         bare_before, rules.bare = rules.bare, 0
@@ -411,6 +416,18 @@ class StoveMacros:
             count = batch[0]
             return rules.cap is None or (count is not None and 1 <= count <= rules.cap)
 
+        def chosen() -> bool | None:
+            if not rules.plans:
+                return True
+            macros = self.slots
+            if macros is None:
+                return False
+            choices[:] = [macros.seen(plan, observation) for plan in rules.plans]
+            verdicts = [seen.verdict for seen in choices]
+            if any(verdict is False for verdict in verdicts):
+                return False
+            return True if all(verdicts) else None  # an icon this picture cannot tell: look again
+
         verdict = checkpoint(START_REQUIRES, {
             "no_quality_modal": lambda: warning is None,
             "cooking_screen": lambda: button is not None,
@@ -418,14 +435,16 @@ class StoveMacros:
             "slot_quality": quality,
             "daily_room": lambda: (not rules.daily_full_stops or button is None
                                    or stove.dish_status(observation, button) != "daily_full"),
-            "chosen_slots": lambda: all(self._matches(plan, observation) for plan in rules.plans),
+            "chosen_slots": chosen,
             "batch_read": batch_read,
             "bar_expected": lambda: bar[0] != "none" or rules.bar_expected is not True,
             "batch_in_cap": batch_in_cap,
         })
-        return _StartCheck(observation, verdict, button, warning, slot_reason[0], tuple(slots), batch[0], bar[0])
+        return _StartCheck(observation, verdict, button, warning, slot_reason[0], tuple(slots), batch[0], bar[0],
+                           tuple(choices))
 
-    def _refuse(self, run: CookRun, check: _StartCheck, rules: _StartRules, when: str, *, retries: int = 0) -> None:
+    def _refuse(self, run: CookRun, check: _StartCheck, rules: _StartRules, when: str, *, retries: int = 0,
+                rechecks: int = 0) -> None:
         """End the round on a failed ``_check_start``: set the reason, say why, and close the
         high-quality modal when that was it."""
         stove = self._stove
@@ -449,8 +468,15 @@ class StoveMacros:
         elif fact == "daily_room":
             stove.log(f"这道菜今日熟练度已满（共完成 {run.rounds} 轮），不再继续做。")
         elif fact == "chosen_slots":
-            run.notes.append(f"{when}槽位里的食材和指定的不一致")
-            stove.log(f"{when}发现槽位里的食材和指定的不一致，这道菜不再继续做（已完成 {run.rounds} 轮）。")
+            off = [seen for seen in check.choices if seen.verdict is not True]
+            what = "；".join(seen.describe() for seen in off)
+            stove.diagnostic(f"{when}槽位里的食材和指定的不一致", check.observation, {
+                "phase": when, "rounds": run.rounds, "rechecks": rechecks,
+                "slots": [seen.record() for seen in check.choices],
+            })
+            run.notes.append(f"{when}槽位里的食材和指定的不一致" + (f"（{what}）" if what else ""))
+            stove.log(f"{when}发现槽位里的食材和指定的不一致" + (f"（{what}）" if what else "")
+                      + f"，这道菜不再继续做（已完成 {run.rounds} 轮），已保存失败现场。")
         elif fact == "batch_read":
             stove.log(f"{when}读不出数量条上的份数（已复读 {QUANTITY_REREADS} 次，已完成 {run.rounds} 轮），"
                       "为免多做已停止，没有点击「开始烹饪」。")
@@ -508,7 +534,7 @@ class StoveMacros:
 
         rules = _StartRules(tier, daily_full_stops, want, tuple(plans), bar_expected=bar_expected)
         looked: Observation | None = None  # the last picture ``set_quantity`` looked at
-        retries = rereads = clear_frames = 0
+        retries = rereads = rechecks = clear_frames = 0
         adjust = auto_max or want is not None
         phase = "初检"
         current: CookStartButton | None = button
@@ -525,6 +551,11 @@ class StoveMacros:
                     clear_frames = 0
                     retries += 1
                     stove.log(f"食材槽位{phase}未确认（{check.reason}），复核 {retries}/{SLOT_MAX_RETRIES}。")
+                elif check.verdict.unsure and fact == "chosen_slots" and rechecks < SLOT_MAX_RETRIES:
+                    # The slots were clear on this picture too: the next one is checked whole again.
+                    rechecks += 1
+                    what = "；".join(seen.describe() for seen in check.choices if seen.verdict is not True)
+                    stove.log(f"指定食材的槽位没认准（{what}），再看一帧确认（{rechecks}/{SLOT_MAX_RETRIES}）。")
                 elif check.verdict.unsure and fact == "batch_read" and rereads < QUANTITY_REREADS:
                     # The slots were clear on this picture too: the next one is checked whole again.
                     rereads += 1
@@ -533,7 +564,7 @@ class StoveMacros:
                     else:
                         stove.log(f"数量条上的份数没读出来，复读 {rereads}/{QUANTITY_REREADS}。")
                 else:
-                    self._refuse(run, check, rules, "开火前", retries=retries)
+                    self._refuse(run, check, rules, "开火前", retries=retries, rechecks=rechecks)
                     return None
             else:
                 slots, reason = self._slot_quality(observation, tier, rules.rows)
@@ -803,11 +834,6 @@ class StoveMacros:
                 stove.log(f"等待进入烹饪超时（已完成 {run.rounds} 轮），自动做菜安全停止。")
                 return False
             stove.wait(rest)
-
-    def _matches(self, plan: SlotPlan, observation: Observation) -> bool:
-        """The plan's slot shows its chosen ingredient on ``observation`` (False without slot macros)."""
-        slots = self.slots
-        return slots is not None and slots.matches(plan, observation)
 
     def _unchanged(self, command: Command, watch: Observation | None) -> bool:
         """Every picture since our last input was taken without a focus change or any other

@@ -509,9 +509,16 @@ def bar_expected(proficiency: int | None, *, unlocked_now: bool = False) -> bool
 
 
 def run_single(stove: StoveMacros, show: Callable[..., None], settings: Settings) -> CookRun:
-    """The dish already selected at the stove, as the stable task does."""
-    limit = f"做 {settings.max_portions} 份" if settings.max_portions else "不限份数"
-    batch = "每轮自动拉满数量" if settings.auto_max else "保持当前数量"
+    """The dish already selected at the stove, as the stable task does. With ``max_portions``
+    (the task option 做菜份数, 0 by default) it cooks that many in rounds of up to 5, the last set
+    to what is left, 1 a round while the dish has no batch control; 0 cooks until the
+    ingredients run out, the batch maxed or kept as the game shows it."""
+    if settings.max_portions:
+        limit = f"做 {settings.max_portions} 份"
+        batch = "每轮按剩下的份数调量，最多 5 份，没有数量条时每轮 1 份"
+    else:
+        limit = "不限份数"
+        batch = "每轮自动拉满数量" if settings.auto_max else "保持当前数量"
     stove.log(f"自动做菜（重构版）已启动（{limit}；{batch}；{QUALITY_DESC.get(settings.max_quality, '')}）。")
     show("自动做菜 · 当前选中的菜")
     return _cook(stove, settings, settings.max_portions,

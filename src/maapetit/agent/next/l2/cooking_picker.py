@@ -27,7 +27,7 @@ import numpy as np
 
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.img_types import Frame
-from maapetit.agent.next.l1 import NOT_SENT, BasicOps, Command, Observation
+from maapetit.agent.next.l1 import NOT_SENT, REPEAT_INTERVAL, BasicOps, Command, Observation
 from maapetit.agent.next.l1.ops import text_key
 from maapetit.agent.recipe_inventory import INVENTORY_TABS
 from maapetit.agent.recipe_vision import minus_centers, stack_stars
@@ -45,8 +45,21 @@ from .cooking_resources import IngredientPictures
 TITLE_ROI = (100, 26, 260, 40)  # 需放入<类>, top left
 TITLE_WORD = "需放入"
 BACK_HUD = (1222, 40)  # the arrow at the top right
-SLOT_ICON_SIZES = (44, 50, 56)
+# Icon sizes tried, px at 1280x720. Measured on a recorded slot list (2026-12-19): a list stack
+# draws its icon about 52 px across, a slot on the cooking screen about 58 (the best match of the
+# real 草鱼 and 罗非鱼 slots: 57 to 59, where 56 scored 0.04 to 0.08 lower).
+SLOT_ICON_SIZES = (44, 50, 54, 58)
 SLOT_ICON_CROP = 36  # half the square around a slot's centre that holds its icon
+SLOT_ICON_MIN = 0.55  # least shape score of a sure name
+SLOT_ICON_MARGIN = 0.08  # its lead in shape over every other candidate
+# Several ingredients share one picture in other colours (青鱼 and 草鱼, the 狗鱼, many flowers).
+# The shape score subtracts each channel's mean, so it hardly tells them apart: at the real slot
+# size 青鱼 led 草鱼 by 0.05, or 草鱼 came out first. Candidates within ``SLOT_ICON_MARGIN`` of the
+# best are told apart by the mean colour inside the icon (CIELAB, OpenCV's 8-bit scale): the right
+# one measured 6 to 9 from its atlas picture on recorded slots, its twin 29 to 36. The winner must
+# be within ``TWIN_COLOUR_MAX`` of its own and ``TWIN_COLOUR_GAP`` nearer than every such rival.
+TWIN_COLOUR_MAX = 16.0
+TWIN_COLOUR_GAP = 12.0
 SLOT_COUNT_BOX = (-8, 14, 52, 22)  # "placed/portions" under a slot icon, from its centre
 EMPTY_SLOT_RADIUS = 25  # an empty slot is a dark disc with the category's outline and no count
 EMPTY_SLOT_DARK = 0.5
@@ -54,17 +67,67 @@ BADGE_TO_CELL = (-13, 24)  # a stack's centre from its minus badge
 POPUP_AREA = (520, 90, 760, 700)  # where the "− n +" bar opens, right of the list
 POPUP_SPAN = 221  # from its "−" to its "+"
 STEP_DELAY = 0.18
+# The bar's "+" is clicked in runs (``press``), this far apart: the stable edition's pace for the
+# batch "+" on the cooking screen (it has no slot list of its own).
+PLUS_INTERVAL = REPEAT_INTERVAL
+# The slot list pages the way the stable edition's 菜谱探索 pages the free-cooking list when it picks
+# ingredients (``recipe_explore.scroll_inventory``): the foreground wheel first, the scrollbar drag
+# third. The inventory scan drags the scrollbar first (``cooking_inventory.SCROLL_METHODS``); in the
+# slot list the first page turn, that drag, was seen to do nothing (realtest 2026-12-19).
+PICKER_SCROLL_ORDER = ("前台滚轮", "滚轮", "拖动滑块", "拖动列表")
+# The list slides in when a slot is clicked and redraws after a tab change; a page turn sent before
+# it holds still is lost. Pictures this far apart are compared, at most this many more.
+SETTLE_WAIT = 0.12
+SETTLE_LOOKS = 3
 
 
 @dataclass(frozen=True)
 class SlotIcon:
+    """``slot_icon``'s answer: the name, its shape score and ``margin``, that score less the best
+    other candidate's. When other candidates came within ``SLOT_ICON_MARGIN`` in shape (pictures
+    that differ only in colour), the name is the one whose colour is nearest, even when it was not
+    first in shape (``margin`` is then below the rule, or negative): ``colour`` is its distance and
+    ``colour_gap`` how much nearer it is than every other candidate within the margin of its shape
+    score. ``sure`` then goes by colour; otherwise by the shape lead."""
+
     name: str | None
     score: float
     margin: float
+    colour: float | None = None
+    colour_gap: float | None = None
+    ranking: tuple[tuple[str, float], ...] = ()  # the best few candidates by shape, for failure records
 
     @property
     def sure(self) -> bool:
-        return self.name is not None and self.score >= 0.55 and self.margin >= 0.08
+        if self.name is None or self.score < SLOT_ICON_MIN:
+            return False
+        if self.colour_gap is None or self.colour is None:
+            return self.margin >= SLOT_ICON_MARGIN
+        return self.colour <= TWIN_COLOUR_MAX and self.colour_gap >= TWIN_COLOUR_GAP
+
+    def record(self) -> dict[str, object]:
+        """What a failure record keeps of this answer."""
+        return {"seen": self.name, "score": round(self.score, 3), "margin": round(self.margin, 3),
+                "colour": None if self.colour is None else round(self.colour, 1),
+                "colour_gap": None if self.colour_gap is None else round(self.colour_gap, 1),
+                "sure": self.sure, "ranking": [(name, round(score, 3)) for name, score in self.ranking]}
+
+
+@dataclass(frozen=True)
+class _Template:
+    image: Frame  # BGR
+    mask: Frame
+    lab: Frame  # mean CIELAB colour inside the mask
+
+
+@dataclass(frozen=True)
+class _Placed:
+    """One candidate's best shape match in a slot crop."""
+
+    name: str
+    score: float
+    template: _Template | None = None
+    at: tuple[int, int] = (0, 0)
 
 
 @dataclass(frozen=True)
@@ -105,6 +168,26 @@ def _bubble_count(ops: BasicOps, frame: Frame, box: tuple[int, int, int, int]) -
     return None
 
 
+def _mean_lab(image: Frame, mask: Frame) -> Frame:
+    inside = mask > 0
+    if not inside.any():
+        return np.zeros(3, np.float32)
+    return cv2.cvtColor(np.ascontiguousarray(image), cv2.COLOR_BGR2LAB)[inside].astype(np.float32).mean(axis=0)
+
+
+def _colour_distance(crop: Frame, placed: _Placed) -> float:
+    """How far the mean colour inside a candidate's icon, where it matched best, is from its own."""
+    template = placed.template
+    if template is None:
+        return float("inf")
+    x, y = placed.at
+    h, w = template.mask.shape
+    region = crop[y:y + h, x:x + w]
+    if region.shape[:2] != (h, w):
+        return float("inf")
+    return float(np.linalg.norm(_mean_lab(region, template.mask) - template.lab))
+
+
 def aim(ops: BasicOps, observation: Observation, locate: Callable[[Observation], tuple[int, int] | None], *,
         delay: float, action: str) -> tuple[Command, tuple[int, int] | None]:
     """Click where ``locate`` finds the target on ``observation``, aimed from it. When L1 refuses
@@ -131,7 +214,7 @@ class IngredientPicker:
         self._inventory = inventory
         self._atlas = pictures.atlas
         self._icons = pictures.by_name
-        self._scaled: dict[tuple[str, float, float], list[tuple[Frame, Frame]]] = {}
+        self._scaled: dict[tuple[str, float, float], list[_Template]] = {}
 
     # ── detections ──────────────────────────────────────────────────────
     def is_open(self, observation: Observation) -> bool:
@@ -140,44 +223,62 @@ class IngredientPicker:
         roi = (round(x * sx), round(y * sy), round(w * sx), round(h * sy))
         return any(TITLE_WORD in text_key(hit.text) for hit in self._ops.read(observation.frame, roi, min_score=0.5))
 
-    def _templates(self, name: str, scales: tuple[float, float]) -> list[tuple[Frame, Frame]]:
+    def _templates(self, name: str, scales: tuple[float, float]) -> list[_Template]:
         sx, sy = scales
         key = (name, round(sx, 3), round(sy, 3))
         if key not in self._scaled:
             icon = self._icons[name]
-            pairs: list[tuple[Frame, Frame]] = []
+            templates: list[_Template] = []
             for size in SLOT_ICON_SIZES:
                 small = cv2.resize(icon, (max(8, round(size * sx)), max(8, round(size * sy))), interpolation=cv2.INTER_AREA)
-                pairs.append((np.ascontiguousarray(small[..., :3]), ((small[..., 3] > 128) * 255).astype(np.uint8)))
-            self._scaled[key] = pairs
+                image = np.ascontiguousarray(small[..., :3])
+                mask = ((small[..., 3] > 128) * 255).astype(np.uint8)
+                templates.append(_Template(image, mask, _mean_lab(image, mask)))
+            self._scaled[key] = templates
         return self._scaled[key]
 
     def slot_icon(self, observation: Observation, center: tuple[int, int], candidates: Collection[str]) -> SlotIcon:
         """Which of ``candidates`` the slot (or the list stack) at ``center`` shows, from its icon.
 
         A masked match of the whole icon: it also names a stack whose badge covers a corner of
-        the icon, which the list reader (``identify``) leaves unnamed."""
+        the icon, which the list reader (``identify``) leaves unnamed. Candidates that come within
+        ``SLOT_ICON_MARGIN`` of the best in shape are told apart by colour (``SlotIcon``)."""
         sx, sy = observation.scales
         cx, cy = center
         rx, ry = round(SLOT_ICON_CROP * sx), round(SLOT_ICON_CROP * sy)
         crop = observation.frame[max(0, cy - ry):cy + ry, max(0, cx - rx):cx + rx]
-        scores = []
+        found: list[_Placed] = []
         for name in candidates:
             if name not in self._icons:
                 continue
-            best = -1.0
-            for template, mask in self._templates(name, observation.scales):
-                if template.shape[0] > crop.shape[0] or template.shape[1] > crop.shape[1]:
+            best = _Placed(name, -1.0)
+            for template in self._templates(name, observation.scales):
+                if template.image.shape[0] > crop.shape[0] or template.image.shape[1] > crop.shape[1]:
                     continue
-                result = cv2.matchTemplate(crop, template, cv2.TM_CCOEFF_NORMED, mask=mask)
+                result = cv2.matchTemplate(crop, template.image, cv2.TM_CCOEFF_NORMED, mask=template.mask)
                 result[~np.isfinite(result)] = -1.0
-                best = max(best, float(result.max()))
-            scores.append((best, name))
-        if not scores:
+                _, score, _, at = cv2.minMaxLoc(result)
+                if score > best.score:
+                    best = _Placed(name, float(score), template, (int(at[0]), int(at[1])))
+            found.append(best)
+        if not found:
             return SlotIcon(None, 0.0, 0.0)
-        scores.sort(reverse=True)
-        runner_up = scores[1][0] if len(scores) > 1 else 0.0
-        return SlotIcon(scores[0][1], scores[0][0], scores[0][0] - runner_up)
+        found.sort(key=lambda placed: placed.score, reverse=True)
+        top = found[0]
+        ranking = tuple((placed.name, placed.score) for placed in found[:4])
+        runner_up = found[1].score if len(found) > 1 else 0.0
+        contenders = [placed for placed in found if placed.score >= top.score - SLOT_ICON_MARGIN]
+        if len(contenders) < 2:
+            return SlotIcon(top.name, top.score, top.score - runner_up, ranking=ranking)
+        colours = {placed.name: _colour_distance(crop, placed) for placed in contenders}
+        winner = min(contenders, key=lambda placed: colours[placed.name])
+        # Every other candidate within the margin of the winner's shape must be farther in colour.
+        rivals = [placed for placed in found if placed is not winner and placed.score > winner.score - SLOT_ICON_MARGIN]
+        nearest = min((colours[placed.name] if placed.name in colours else _colour_distance(crop, placed)
+                       for placed in rivals), default=float("inf"))
+        others = max(placed.score for placed in found if placed is not winner)
+        return SlotIcon(winner.name, winner.score, winner.score - others, colours[winner.name],
+                        nearest - colours[winner.name], ranking)
 
     def slot_counts(self, observation: Observation, center: tuple[int, int]) -> tuple[int, int] | None:
         """``placed/portions`` under a slot's icon."""
@@ -278,6 +379,13 @@ class IngredientPicker:
         """Click ``point``, decided on ``observation``. Stale: nothing was sent; look again."""
         return self._ops.click(*point, post_delay=delay, basis=observation)
 
+    def press(self, observation: Observation, point: tuple[int, int], times: int, *,
+              interval: float = PLUS_INTERVAL) -> Command:
+        """Click ``point`` (the bar's "+") ``times`` times in one run, decided on ``observation``
+        (``BasicOps.click_repeat``). Stale: nothing was sent; look again. Uncertain: some may have
+        landed; read the slot before deciding again."""
+        return self._ops.click_repeat(*point, times=times, interval=interval, basis=observation)
+
     def click_found(self, observation: Observation, locate: Callable[[Observation], tuple[int, int] | None], *,
                     delay: float = STEP_DELAY) -> tuple[Command, tuple[int, int] | None]:
         """Click where ``locate`` finds the target, aiming again on a new picture when stale (``aim``)."""
@@ -292,7 +400,31 @@ class IngredientPicker:
         return aim(self._ops, observation, arrow, delay=0.5, action="关闭食材列表")[0]
 
     def scroll(self, observation: Observation, *, upward: bool = False) -> Observation | None:
-        return self._inventory.scroll(observation, upward=upward)
+        """One page of the slot list (``CookingInventoryVision.scroll``), tried in
+        ``PICKER_SCROLL_ORDER``."""
+        return self._inventory.scroll(observation, upward=upward, order=PICKER_SCROLL_ORDER)
+
+    def _layout(self, observation: Observation) -> tuple[object, ...]:
+        """Where the list stands on a picture: its scroll thumb and its rings."""
+        panel = observation.panel()
+        return self._inventory.thumb(observation), tuple(center for _, center, _ in cell_centers(panel))
+
+    def settled(self, observation: Observation) -> Observation:
+        """The list once it holds still: a picture on which the thumb and the rings stand where the
+        picture before showed them, ``SETTLE_WAIT`` apart, at most ``SETTLE_LOOKS`` more pictures.
+        Says so in the log when it had to wait (the list was still moving)."""
+        layout = self._layout(observation)
+        for look in range(SETTLE_LOOKS):
+            self._ops.wait(SETTLE_WAIT)
+            fresh = self._ops.observe()
+            now = self._layout(fresh)
+            if now == layout:
+                if look:
+                    self._ops.log(f"食材列表还在动，等了 {look} 帧，停下后再翻页。")
+                return fresh
+            observation, layout = fresh, now
+        self._ops.log(f"食材列表等了 {SETTLE_LOOKS} 帧还在动，按最后一帧继续。")
+        return observation
 
     def show_tab(self, tab: int) -> bool:
         """Switch the list to tab ``tab`` (``INVENTORY_TABS`` index, 0 is 全部). The list opens on

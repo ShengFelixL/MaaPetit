@@ -15,19 +15,21 @@ from typing import Protocol
 
 from maapetit.agent.cooking_vision import CookStartButton, SlotSafetyReport
 from maapetit.agent.next.l2 import DetectionFailed, Observation
-from maapetit.agent.next.l2.cooking_picker import IngredientPicker
+from maapetit.agent.next.l2.cooking_picker import IngredientPicker, SlotIcon
 from maapetit.agent.next.l2.cooking_stove import MAX_BATCH
 from maapetit.agent.task_control import TaskStopped
 
 from .cooking_budget import Stack, read_stock, slot_share
 
 MAX_PICKER_PAGES = 30
+PLUS_RUNS = 3  # runs of "+" for one stack, each read once after it
+PLUS_STALE_LOOKS = 2  # runs refused unsent (stale) before giving up on the stack
 STOPPED = "任务已停止"
 
 
 class StoveView(Protocol):
-    """What the slot macros may use of the cooking screen (``CookingStoveVision``): looking and
-    waiting. It has no 开始烹饪."""
+    """What the slot macros may use of the cooking screen (``CookingStoveVision``): looking,
+    waiting and the log. It has no 开始烹饪."""
 
     @property
     def stopped(self) -> bool: ...
@@ -39,6 +41,8 @@ class StoveView(Protocol):
     def slots(self, observation: Observation, tier: str) -> SlotSafetyReport: ...
 
     def button(self, observation: Observation) -> CookStartButton | None: ...
+
+    def log(self, text: str) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -69,6 +73,43 @@ class SlotPlan:
     shared: bool = False  # the ingredient is chosen for another slot too
 
 
+@dataclass(frozen=True)
+class SlotSeen:
+    """A chosen slot on one picture: where it is and what its icon reads as."""
+
+    index: int
+    want: str
+    center: tuple[int, int] | None  # None: the picture shows no slot at that place
+    icon: SlotIcon | None
+
+    @property
+    def verdict(self) -> bool | None:
+        """True: surely the chosen ingredient. False: surely another one, or no slot there. None:
+        this picture cannot tell (the icon matches nothing well enough, or two too closely)."""
+        if self.center is None or self.icon is None:
+            return False
+        if self.icon.sure:
+            return self.icon.name == self.want
+        return None
+
+    def describe(self) -> str:
+        """For the log: what the slot was taken for."""
+        slot = f"第 {self.index + 1} 格指定「{self.want}」"
+        if self.center is None or self.icon is None:
+            return f"{slot}，画面上没有找到这一格"
+        if self.icon.sure:
+            return f"{slot}，认出的是「{self.icon.name}」"
+        guesses = "、".join(f"「{name}」{score:.2f}" for name, score in self.icon.ranking[:2])
+        return f"{slot}，认不准（最像{guesses}）"
+
+    def record(self) -> dict[str, object]:
+        """For the failure record: the slot, what was wanted and what each candidate scored."""
+        found: dict[str, object] = {"slot": self.index + 1, "want": self.want, "center": self.center}
+        if self.icon is not None:
+            found.update(self.icon.record())
+        return found
+
+
 class SlotMacros:
     """L3 for the ingredient slots of the cooking screen. Holds only L2 visions: what it may use
     of the stove (``StoveView``) and the slot picker."""
@@ -83,9 +124,10 @@ class SlotMacros:
 
     def _walk_picker(self, visit: Callable[[Observation], bool]) -> bool:
         """From the top of the picker list, page down and call ``visit`` on each page until it
-        returns True (True) or the list ends (False)."""
+        returns True (True) or the list ends (False). The first page turn waits for the list to
+        hold still (it slides in, and redraws after a tab change)."""
         picker = self._picker
-        observation = self._stove.observe()
+        observation = picker.settled(self._stove.observe())
         for _ in range(MAX_PICKER_PAGES):
             upper = picker.scroll(observation, upward=True)
             if upper is None or upper is observation:
@@ -175,17 +217,19 @@ class SlotMacros:
             return 0, problem or "没能从食材列表回到烹饪界面"
         return (0, problem) if problem is not None else (units, None)
 
-    def matches(self, plan: SlotPlan, observation: Observation | None = None) -> bool:
-        """The cooking screen (``observation``, else a fresh picture) shows the chosen ingredient
-        in the plan's slot."""
-        picker = self._picker
-        if observation is None:
-            observation = self._stove.observe()
+    def seen(self, plan: SlotPlan, observation: Observation) -> SlotSeen:
+        """What the plan's slot shows on ``observation`` (``SlotSeen``)."""
         centers = self._slot_centers(observation)
-        if plan.choice.index >= len(centers):
-            return False
-        icon = picker.slot_icon(observation, centers[plan.choice.index], plan.choice.candidates)
-        return icon.sure and icon.name == plan.choice.name
+        index = plan.choice.index
+        if index >= len(centers):
+            return SlotSeen(index, plan.choice.name, None, None)
+        icon = self._picker.slot_icon(observation, centers[index], plan.choice.candidates)
+        return SlotSeen(index, plan.choice.name, centers[index], icon)
+
+    def matches(self, plan: SlotPlan, observation: Observation | None = None) -> bool:
+        """The cooking screen (``observation``, else a fresh picture) surely shows the chosen
+        ingredient in the plan's slot."""
+        return self.seen(plan, observation if observation is not None else self._stove.observe()).verdict is True
 
     def _slot_centers(self, observation: Observation) -> list[tuple[int, int]]:
         return sorted((slot.center for slot in self._stove.slots(observation, "gold").slots), key=lambda c: c[1])
@@ -373,15 +417,22 @@ class SlotMacros:
                     picker.click_found(observation, find, delay=0.35)  # aimed again on a new picture when stale
                     fresh, held = self._read_placed(center)
                     bar = picker.popup(fresh)
-                    for _ in range(MAX_BATCH):
+                    # "+" in runs: as many as the slot still needs, read once after each run; a run
+                    # that fell short is made up by the next (at most ``PLUS_RUNS``).
+                    runs = looks = 0
+                    while runs < PLUS_RUNS and looks <= PLUS_STALE_LOOKS:
                         if held is None or held >= count or bar is None:
                             break
+                        if runs:
+                            self._stove.log(f"选料连点「+」后槽位里是 {held} 个，要 {count} 个，补点第 {runs + 1} 轮。")
                         step = held
-                        stale = picker.click(fresh, bar.plus).stale  # decided on the latest picture
+                        stale = picker.press(fresh, bar.plus, count - held).stale  # decided on the latest picture
                         fresh, held = self._read_placed(center)
                         if stale:
+                            looks += 1
                             bar = picker.popup(fresh) or bar
                             continue  # nothing went out: decide again on the new picture
+                        runs += 1
                         if held == step:
                             break  # this stack has no more
                     if held is not None and held > before:

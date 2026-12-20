@@ -32,7 +32,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.game_view import hud_x
-from maapetit.agent.next.l1 import NOT_SENT, BasicOps, Command, Observation, Sent
+from maapetit.agent.next.l1 import NOT_SENT, REPEAT_INTERVAL, BasicOps, Command, Observation, Sent
 from maapetit.agent.next.l2.cooking_inventory import STALE_LOOKS
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.next.l1.ops import text_key
@@ -65,11 +65,14 @@ QUANTITY_MINUS_HUD_X = 752
 QUANTITY_PLUS_HUD_X = 986
 QUANTITY_BAR_LEFT_HUD_X, QUANTITY_BAR_RIGHT_HUD_X = 766, 978
 QUANTITY_BUBBLE_DY = (-54, -18)  # bubble rows relative to the button's centre row
-QUANTITY_STEP_DELAY = 0.15
+# ``set_quantity`` clicks − or + in runs at one point (``BasicOps.click_repeat``), this far apart:
+# the stable edition's pace for + (``action/cooking.py``, ``QUANTITY_PLUS_CLICK_DELAY_SEC``).
+QUANTITY_STEP_DELAY = REPEAT_INTERVAL
 # Clicks of − and + in one ``set_quantity``: the blind walk (down to 1, then up) needs at most
 # 5 + 4, and the bar is read only within 1 to ``MAX_BATCH``, so from a reading at most 4 are
 # needed. A reading never decides more clicks than this.
 QUANTITY_MAX_CLICKS = 12
+QUANTITY_PASSES = 3  # runs of clicks in one ``set_quantity``, each read once after it
 MAX_BATCH = 5
 # Batch controls that may be on the cooking screen. A dish below 掌握 (proficiency 0 or 1) has
 # none: 开始烹饪 alone, and each cook makes 1 (seen 2026-12-19). Yellow pixels in the band above
@@ -448,53 +451,60 @@ class CookingStoveVision:
 
     def set_quantity(self, observation: Observation, button: CookStartButton, target: int, *,
                      delay: float = QUANTITY_STEP_DELAY) -> Quantity:
-        """Bring the batch to ``target`` with − and +, one click at a time, reading the bubble on
-        the picture taken after each click (the next click is aimed from it). When the
-        ingredients allow fewer, it ends at the most they allow. While the bar cannot be read, it
-        walks down to 1 and then counts the steps up, reading after each. ``count`` is what the
-        bar finally shows, None when it could not be read: this only reports, the layer above
-        decides whether that batch may be cooked.
+        """Bring the batch to ``target`` with − and +. Each pass works out the difference from the
+        count the bubble reads, clicks − or + that many times in one run at one point
+        (``click_repeat``, ``delay`` apart, aimed from the picture the count was read on), and
+        reads the bubble once after the run; one that fell short (a click the game dropped) is
+        made up by the next pass, at most ``QUANTITY_PASSES`` in all. When the ingredients allow
+        fewer, it ends at the most they allow (+ that no longer moves the bar). While the bar
+        cannot be read, it walks down to 1 and then counts the steps up, a run each, reading
+        after each. ``count`` is what the bar finally shows, None when it could not be read: this
+        only reports, the layer above decides whether that batch may be cooked.
 
         When ``observation`` shows no batch control at all (``Batch`` ``none``), nothing is
         clicked: it returns at once with ``count`` 1 and ``state`` ``none``.
 
-        At most ``QUANTITY_MAX_CLICKS`` clicks in all; a stale click (nothing sent) is aimed again
+        At most ``QUANTITY_MAX_CLICKS`` clicks in all; a stale run (nothing sent) is aimed again
         from a new picture, at most ``STALE_LOOKS`` times."""
         sx = observation.scales[0]
         cy = button.click_point[1]
         minus, plus = (hud_x(QUANTITY_MINUS_HUD_X, sx), cy), (hud_x(QUANTITY_PLUS_HUD_X, sx), cy)
         target = max(1, min(MAX_BATCH, target))
-        done = 0
+        done = passes = 0
         looks = STALE_LOOKS
         current: CookStartButton | None = button
         first = self.batch(observation, button)
         if first.state == "none":
             return Quantity(observation, button, 0, None, 1, "none")
         count = first.count
-        blind: list[tuple[int, int]] | None = None  # the rest of the walk while the bar does not read
-        while done < QUANTITY_MAX_CLICKS:
+        walked_down = False  # the blind walk's run of − went out whole
+        while passes < QUANTITY_PASSES and done < QUANTITY_MAX_CLICKS:
             self._check_stop()
             if current is None or not current.enabled or count == target:
                 break
             if count is not None:
-                blind = None
-                point = plus if count < target else minus
+                point, times = (plus, target - count) if count < target else (minus, count - target)
+                if passes:
+                    # The last run fell short (a click the game did not take): say so, for the pace.
+                    self.log(f"数量条连点后显示 {count} 份，目标 {target} 份，补点第 {passes + 1} 轮。")
+            elif not walked_down:
+                point, times = minus, MAX_BATCH
             else:
-                if blind is None:
-                    blind = [minus] * MAX_BATCH + [plus] * (target - 1)
-                if not blind:
-                    break  # walked the whole way and still unreadable: more blind clicks would tell nothing
-                point = blind.pop(0)
-            command = self._ops.click(*point, post_delay=delay, basis=observation)
+                point, times = plus, target - 1
+                if times <= 0:
+                    break  # walked down to 1 for a target of 1 and still unreadable: nothing more to tell
+            times = min(times, QUANTITY_MAX_CLICKS - done)
+            command = self._ops.click_repeat(*point, times=times, interval=delay, basis=observation)
             if command.stale:
                 if looks <= 0:
                     break
                 looks -= 1
-                if blind is not None:
-                    blind.insert(0, point)  # nothing went out: the walk still needs this step
                 fresh = self.observe()
             else:
-                done += 1
+                passes += 1
+                done += times  # an uncertain run counts whole: the clicks are bounded either way
+                if point == minus and count is None:
+                    walked_down = command.sent
                 fresh = self._after_adjust(plus, 0.0)
             if fresh is None:
                 break
@@ -506,6 +516,10 @@ class CookingStoveVision:
             if current is None:
                 break
             before, count = count, self.quantity(observation, current)
+            if command.stale:
+                continue
+            if before is None and count is None and point == plus:
+                break  # walked the whole way and still unreadable: more blind clicks would tell nothing
             if command.sent and point == plus and before is not None and count == before and count < target:
                 break  # + no longer moves it: the ingredients allow no more
         return Quantity(observation, current, done, None, count, "read" if count is not None else "unread")

@@ -609,6 +609,9 @@
         {
           "name": "selected",
           "label": "$option.AutoCookNext_Scope.case.selected",
+          "option": [
+            "AutoCookNext_SelectedPortions"
+          ],
           "pipeline_override": {
             "MaaPetit_AutoCookNext": {
               "custom_action_param": {
@@ -632,6 +635,28 @@
           }
         }
       ]
+    },
+    "AutoCookNext_SelectedPortions": {
+      "type": "input",
+      "label": "$option.AutoCookNext_SelectedPortions.label",
+      "description": "$option.AutoCookNext_SelectedPortions.description",
+      "inputs": [
+        {
+          "name": "portions",
+          "label": "$option.AutoCookNext_SelectedPortions.label",
+          "default": "0",
+          "pipeline_type": "int",
+          "verify": "^(0|[1-9][0-9]{0,2})$",
+          "pattern_msg": "$option.AutoCookNext_SelectedPortions.input.portions.pattern_msg"
+        }
+      ],
+      "pipeline_override": {
+        "MaaPetit_AutoCookNext": {
+          "custom_action_param": {
+            "max_portions": "{portions}"
+          }
+        }
+      }
     },
     "AutoCookNext_Plan": {
       "type": "input",
