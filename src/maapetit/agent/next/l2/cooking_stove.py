@@ -6,6 +6,10 @@ and ``cooking_vision.py``), called unchanged. This module only binds them to one
 ``Observation`` at a time and turns the stable loop's inline input into closed-loop
 actions: ``maximize`` ports ``_maximize_batch_quantity`` and ``dismiss_warning`` ports
 ``_dismiss_hq_warning``, with the same timings.
+
+``batch`` tells the three states of the batch controls apart on one picture: a count that
+reads, controls that are there but do not read, and no control at all, as for a dish below
+掌握, which cooks 1 at a time.
 """
 
 from __future__ import annotations
@@ -67,20 +71,48 @@ QUANTITY_STEP_DELAY = 0.15
 # needed. A reading never decides more clicks than this.
 QUANTITY_MAX_CLICKS = 12
 MAX_BATCH = 5
+# Batch controls that may be on the cooking screen. A dish below 掌握 (proficiency 0 or 1) has
+# none: 开始烹饪 alone, and each cook makes 1 (seen 2026-12-19). Yellow pixels in the band above
+# the bar that make the count bubble there, though it may not read:
+COUNT_BUBBLE_MIN_AREA = 40
+# The pale 可烹饪N份 bubble right above 开始烹饪, shown while a slot list is open (the bar hidden
+# then): px above the button searched, and its least width, height and area at 1280x720
+# (recorded 2026-12-19: 103x52, 3515 px with its pointer).
+PORTION_BUBBLE_ABOVE = 62
+PORTION_BUBBLE_MIN = (60, 24, 1200)
 
 DishStatus = Literal["cookable", "daily_full", "unlearned", "no_ingredients", "unknown"]
+BarState = Literal["read", "unread", "none"]
+
+
+@dataclass(frozen=True)
+class Batch:
+    """The batch controls next to 开始烹饪 on one picture.
+
+    ``read``: the count bubble above the bar's knob reads ``count`` (1 to ``MAX_BATCH``).
+    ``unread``: a control is there (the count bubble, an active ``+`` or 可烹饪N份) but no count
+    reads, or the picture cannot tell (a modal, 开始烹饪 not active).
+    ``none``: 开始烹饪 is active with no modal over it, and there is no count bubble, no ``+`` and
+    no 可烹饪N份: the dish has no batch control, and a cook makes 1 that cannot be changed
+    (``count`` is 1). This is one picture's evidence; the layer above confirms it on the next."""
+
+    state: BarState
+    count: int | None = None
 
 
 @dataclass(frozen=True)
 class Quantity:
     """After ``maximize`` or ``set_quantity``: the last observation, its button, the adjustments
-    sent, a high-quality warning if one opened on the way, and the batch read off the bar."""
+    sent, a high-quality warning if one opened on the way, and the batch read off the bar.
+    ``state`` is what ``set_quantity`` found on the last picture (``Batch.state``); None from
+    ``maximize``, or when a modal ended it."""
 
     observation: Observation
     button: CookStartButton | None
     actions: int
     warning: HighQualityWarningHit | None
     count: int | None = None
+    state: BarState | None = None
 
 
 class CookingStoveVision:
@@ -161,10 +193,9 @@ class CookingStoveVision:
             return "daily_full"
         return "cookable" if button.enabled else "unknown"
 
-    def quantity(self, observation: Observation, button: CookStartButton) -> int | None:
-        """The batch size in the bubble above the bar's knob, or None when it cannot be read.
-        Only 1 to ``MAX_BATCH`` reads as a count: the bar goes no further, so anything else is a
-        misread and counts as unknown."""
+    def _count_bubble(self, observation: Observation, button: CookStartButton) -> tuple[int, int, int, int, int] | None:
+        """The largest yellow patch in the band above the bar, where the count bubble sits: its
+        box in the frame and its area. None when the band has no yellow."""
         sx = observation.scales[0]
         cy = button.click_point[1]
         x0, x1 = hud_x(QUANTITY_BAR_LEFT_HUD_X, sx), hud_x(QUANTITY_BAR_RIGHT_HUD_X, sx)
@@ -178,18 +209,65 @@ class CookingStoveVision:
         if count <= 1:
             return None
         best = max(range(1, count), key=lambda i: stats[i, cv2.CC_STAT_AREA])
-        bx, by, bw, bh = (int(v) for v in stats[best, :4])
-        if stats[best, cv2.CC_STAT_AREA] < 120 or bw > 90:
+        bx, by, bw, bh, area = (int(v) for v in stats[best, :5])
+        return x0 + bx, y0 + by, bw, bh, area
+
+    def quantity(self, observation: Observation, button: CookStartButton) -> int | None:
+        """The batch size in the bubble above the bar's knob, or None when it cannot be read.
+        Only 1 to ``MAX_BATCH`` reads as a count: the bar goes no further, so anything else is a
+        misread and counts as unknown."""
+        bubble = self._count_bubble(observation, button)
+        if bubble is None:
+            return None
+        bx, by, bw, bh, area = bubble
+        if area < 120 or bw > 90:
             return None
         # Inside the bubble's outline (and above its pointer), which OCR otherwise reads as ⑤.
-        inner = (x0 + bx + 6, y0 + by + 2, max(8, bw - 12), max(8, bh - 9))
-        outer = (x0 + max(0, bx - 4), y0 + max(0, by - 2), bw + 8, bh + 4)
+        inner = (bx + 6, by + 2, max(8, bw - 12), max(8, bh - 9))
+        outer = (max(0, bx - 4), max(0, by - 2), bw + 8, bh + 4)
         for roi in (inner, outer):
             for hit in self._ops.read(observation.frame, roi, zoom=2.0, min_score=0.3):
                 digits = "".join(ch for ch in unicodedata.normalize("NFKC", hit.text) if ch.isdecimal())
                 if digits and 1 <= int(digits) <= MAX_BATCH:
                     return int(digits)
         return None
+
+    def _portion_bubble(self, observation: Observation, button: CookStartButton) -> bool:
+        """The pale 可烹饪N份 bubble right above 开始烹饪 (by its shape: a filled pale patch the
+        size of the bubble; text alone is too thin to pass)."""
+        frame = observation.frame
+        sx, sy = observation.scales
+        x, y, w, _ = button.box
+        top = max(0, y - round(PORTION_BUBBLE_ABOVE * sy))
+        x0, x1 = max(0, x - round(20 * sx)), min(frame.shape[1], x + w + round(20 * sx))
+        region = frame[top:max(top, y - 2), x0:x1]
+        if region.size == 0:
+            return False
+        hsv = cv2.cvtColor(region, cv2.COLOR_BGR2HSV)
+        pale = ((hsv[..., 1] <= 60) & (hsv[..., 2] >= 200)).astype(np.uint8)
+        count, _, stats, _ = cv2.connectedComponentsWithStats(pale)
+        min_w, min_h, min_area = PORTION_BUBBLE_MIN
+        return any(stats[i, cv2.CC_STAT_WIDTH] >= min_w * sx and stats[i, cv2.CC_STAT_HEIGHT] >= min_h * sy
+                   and stats[i, cv2.CC_STAT_AREA] >= min_area * sx * sy for i in range(1, count))
+
+    def batch(self, observation: Observation, button: CookStartButton) -> Batch:
+        """What the batch controls show on ``observation`` (``Batch``): the count when the bubble
+        reads; ``none`` only on positive evidence that there is no control at all (an active
+        开始烹饪, no modal, and none of the count bubble, ``+`` and 可烹饪N份). Anything in
+        between is ``unread``. Nothing is clicked; the bubble is read only when it is there."""
+        count = self.quantity(observation, button)
+        if count is not None:
+            return Batch("read", count)
+        if not button.enabled or self.warning(observation) is not None:
+            return Batch("unread")
+        bubble = self._count_bubble(observation, button)
+        if bubble is not None and bubble[4] >= COUNT_BUBBLE_MIN_AREA:
+            return Batch("unread")
+        if self.vision.detect_quantity_plus_button(observation.frame, button) is not None:
+            return Batch("unread")
+        if self._portion_bubble(observation, button):
+            return Batch("unread")
+        return Batch("none", 1)
 
     def unlearned(self, observation: Observation) -> bool:
         """探索菜肴 instead of 开始烹饪: the selected dish has not been learned yet."""
@@ -377,6 +455,9 @@ class CookingStoveVision:
         bar finally shows, None when it could not be read: this only reports, the layer above
         decides whether that batch may be cooked.
 
+        When ``observation`` shows no batch control at all (``Batch`` ``none``), nothing is
+        clicked: it returns at once with ``count`` 1 and ``state`` ``none``.
+
         At most ``QUANTITY_MAX_CLICKS`` clicks in all; a stale click (nothing sent) is aimed again
         from a new picture, at most ``STALE_LOOKS`` times."""
         sx = observation.scales[0]
@@ -386,7 +467,10 @@ class CookingStoveVision:
         done = 0
         looks = STALE_LOOKS
         current: CookStartButton | None = button
-        count = self.quantity(observation, button)
+        first = self.batch(observation, button)
+        if first.state == "none":
+            return Quantity(observation, button, 0, None, 1, "none")
+        count = first.count
         blind: list[tuple[int, int]] | None = None  # the rest of the walk while the bar does not read
         while done < QUANTITY_MAX_CLICKS:
             self._check_stop()
@@ -424,4 +508,4 @@ class CookingStoveVision:
             before, count = count, self.quantity(observation, current)
             if command.sent and point == plus and before is not None and count == before and count < target:
                 break  # + no longer moves it: the ingredients allow no more
-        return Quantity(observation, current, done, None, count)
+        return Quantity(observation, current, done, None, count, "read" if count is not None else "unread")

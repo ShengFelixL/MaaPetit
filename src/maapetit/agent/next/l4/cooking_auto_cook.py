@@ -36,6 +36,10 @@ nothing is cooked again on its own after an unknown.
 A plan entry can ask to unlock (解锁) the dish first: one cook in free cooking makes a dish the
 game has not learned yet known to it (``cooking_unlock``), then the entry's portions are cooked
 as usual.
+
+A dish below 掌握 has no batch control on the cooking screen and cooks 1 at a time. The account
+record's proficiency of each dish, or its unlock just now, tells the stove what to expect
+(``bar_expected``); the screen decides (see ``l3.cooking_stove``).
 """
 
 from __future__ import annotations
@@ -80,7 +84,7 @@ DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "dail
 SKIPPED = ("hq_warning_modal", "blue_slot", "purple_slot", "gold_slot", "no_slots", "unknown_slot",
            "ingredient_choice_failed")
 FAILED = ("missing_templates", "cooking_ui_not_found", "cooking_ui_closed", "quantity_not_set", "quantity_unknown",
-          "cook_start_no_response", "hq_confirm_no_response", "round_timeout", "start_stale")
+          "batch_bar_missing", "cook_start_no_response", "hq_confirm_no_response", "round_timeout", "start_stale")
 UNKNOWN = ("cook_start_unknown",)
 # Per-dish endings after which the plan moves on to the next dish.
 DISH_DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
@@ -99,6 +103,7 @@ STOP_TEXT = {
     "missing_templates": "缺少识别模板",
     "quantity_not_set": "数量没能调到要做的份数",
     "quantity_unknown": "数量条上的份数读不出来",
+    "batch_bar_missing": "料理记录说这道菜已到「掌握」，画面上却没有数量条",
     "cook_start_unknown": "点击开始烹饪后结果不明，请到背包核对食材",
     "start_stale": "开火前画面一直在变，没有点击",
     "ingredient_choice_failed": "指定食材没有完成",
@@ -481,11 +486,26 @@ class Settings:
 
 
 def _cook(stove: StoveMacros, settings: Settings, portions: int, progress: Callable[[CookRun], None],
-          *, wait_for_menu: bool = True, choices: Sequence[SlotChoice] = ()) -> CookRun:
+          *, wait_for_menu: bool = True, choices: Sequence[SlotChoice] = (),
+          bar_expected: bool | None = None) -> CookRun:
     return stove.cook(max_portions=portions, max_quality=settings.max_quality, max_stars=settings.max_stars,
                       auto_max=settings.auto_max,
                       stop_when_daily_full=settings.stop_when_daily_full, screenshots=settings.screenshots,
-                      mask_uid=settings.mask_uid, progress=progress, wait_for_menu=wait_for_menu, choices=choices)
+                      mask_uid=settings.mask_uid, progress=progress, wait_for_menu=wait_for_menu, choices=choices,
+                      bar_expected=bar_expected)
+
+
+MASTERED = 2  # proficiency 掌握 (0 待掌握, 1 入门): from here the cooking screen has the batch bar
+
+
+def bar_expected(proficiency: int | None, *, unlocked_now: bool = False) -> bool | None:
+    """What the record says of a dish's batch controls: False for a dish unlocked just now or
+    recorded below 掌握, True for one recorded at 掌握 or above, None when nothing is known."""
+    if unlocked_now:
+        return False
+    if proficiency is None:
+        return None
+    return proficiency >= MASTERED
 
 
 def run_single(stove: StoveMacros, show: Callable[..., None], settings: Settings) -> CookRun:
@@ -513,11 +533,14 @@ class PlanResult:
 
 def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..., None], settings: Settings,
              plan: Sequence[PlanEntry], recipes: Recipes, result: PlanResult | None = None, *,
-             unlocker: Unlocker | None = None, keep: Mapping[str, int] | None = None) -> PlanResult:
+             unlocker: Unlocker | None = None, keep: Mapping[str, int] | None = None,
+             proficiency: Callable[[str], int | None] | None = None) -> PlanResult:
     """Look up, select and cook each dish of the plan in turn. ``result`` collects the lines as
     dishes finish, so a stop (``TaskStopped``, re-raised) still leaves what was done. An entry to
     unlock first gets its free-cooking step (``Unlocker``); its portions are what to cook after
-    that, 0 for none. ``keep`` is the reserve by ingredient name; unlocking leaves it too."""
+    that, 0 for none. ``keep`` is the reserve by ingredient name; unlocking leaves it too.
+    ``proficiency`` gives a dish's proficiency in the account record (None when not known): with
+    an unlock just now, it tells the stove whether to expect the batch bar (``bar_expected``)."""
     result = result if result is not None else PlanResult()
     if result.lines is None:
         result.lines = []
@@ -529,13 +552,15 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
             raise TaskStopped(STOPPED)
         title = f"自动做菜 · {entry.recipe}（{index + 1}/{len(plan)}）"
         category = recipes.category[entry.recipe]
+        unlocked_now = False
         if entry.unlock and unlocker is not None:
             show(f"{title}\n解锁：在菜谱列表里查找")
             unlocked = unlocker.run(entry.recipe, category, recipes.names(category),
                                     tab=recipes.tab, max_quality=settings.max_quality,
                                     max_stars=settings.max_stars, choices=entry.choices, keep=keep or {})
             lines.append(f"{entry.recipe}：{unlocked.text}")
-            result.unlocked += unlocked.status == "unlocked"
+            unlocked_now = unlocked.status == "unlocked"
+            result.unlocked += unlocked_now
             if unlocked.status == "stop":
                 result.stop_reason = unlocked.stop_reason
                 result.endings.append(unlocked.stop_reason)
@@ -568,9 +593,11 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
             stove.log(f"「{entry.recipe}」指定食材：" + "、".join(
                 f"第 {choice.index + 1} 格用{choice.name}" + (f"（保留 {choice.keep} 个）" if choice.keep else "")
                 for choice in entry.choices))
+        tier = None if unlocked_now or proficiency is None else proficiency(entry.recipe)
         run = _cook(stove, settings, entry.portions,
                     lambda run, title=title, target=entry.portions: show(f"{title}\n{_done(run, target)}"),
-                    wait_for_menu=False, choices=entry.choices)
+                    wait_for_menu=False, choices=entry.choices,
+                    bar_expected=bar_expected(tier, unlocked_now=unlocked_now))
         result.rounds += run.rounds
         result.endings.append(run.stop_reason)
         made = f"{run.portions} 份（{run.rounds} 轮）" if entry.portions else f"{run.rounds} 轮"
@@ -635,16 +662,50 @@ def settings_from(params: Mapping[str, Any], errors: list[str] | None = None) ->
     )
 
 
-def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMacros) -> Unlocker:
-    """The 解锁 step, writing each unlock into the account record read off the screen."""
-    from maapetit.agent.cuisine_record import default_account_key, mark_unlocked
+class Account:
+    """The account whose cooking record the task reads and writes: the UID on the screen, read
+    when first needed (``default_account_key`` when it does not read), and its record of
+    recipes, read once."""
 
-    account: list[str] = []
+    def __init__(self, catalog: RecipeCatalogMacros):
+        self._catalog = catalog
+        self._key: str | None = None
+        self._recipes: Mapping[str, Any] | None = None
+
+    def key(self) -> str:
+        if self._key is None:
+            from maapetit.agent.cuisine_record import default_account_key
+
+            self._key = self._catalog.account_key() or default_account_key()
+        return self._key
+
+    def proficiency(self, name: str) -> int | None:
+        """The dish's proficiency in the record (0 待掌握 to 4 完美); None when it is not recorded
+        as unlocked with a tier, or the record cannot be read."""
+        from maapetit.agent.cuisine_record import PROFICIENCY_LEVELS, CuisineRecordError, read_record
+
+        if self._recipes is None:
+            try:
+                recipes = read_record(self.key()).get("recipes")
+            except (CuisineRecordError, OSError, RuntimeError, ValueError):  # the screen still decides
+                recipes = None
+            self._recipes = recipes if isinstance(recipes, Mapping) else {}
+        entry = self._recipes.get(name)
+        if not isinstance(entry, Mapping) or entry.get("state") != "unlocked":
+            return None
+        tier = entry.get("proficiency")
+        return tier if isinstance(tier, int) and not isinstance(tier, bool) and tier in PROFICIENCY_LEVELS else None
+
+
+def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMacros,
+              account: Account | None = None) -> Unlocker:
+    """The 解锁 step, writing each unlock into the account record read off the screen."""
+    from maapetit.agent.cuisine_record import mark_unlocked
+
+    known = account or Account(catalog)
 
     def record(name: str) -> None:
-        if not account:
-            account.append(catalog.account_key() or default_account_key())
-        mark_unlocked(account[0], [name])
+        mark_unlocked(known.key(), [name])
 
     return Unlocker(catalog, free, stove, UnlockData.load(), record)
 
@@ -741,11 +802,13 @@ def auto_cook_task(kitchen: KitchenParts, params: Mapping[str, Any]) -> bool:
         stove.log(f"自动做菜（重构版）按清单做 {len(plan)} 道菜"
                   f"（{QUALITY_DESC.get(settings.max_quality, '')}{_stars_desc(settings.max_stars)}）。")
         catalog = kitchen.catalog
+        account = Account(catalog)
         free = kitchen.free if any(entry.unlock for entry in plan) else None
-        unlocker = _unlocker(catalog, free, stove) if free is not None else None
+        unlocker = _unlocker(catalog, free, stove, account) if free is not None else None
         result = PlanResult(lines=[])
         try:
-            run_plan(catalog, stove, show, settings, plan, recipes, result, unlocker=unlocker, keep=keep)
+            run_plan(catalog, stove, show, settings, plan, recipes, result, unlocker=unlocker, keep=keep,
+                     proficiency=account.proficiency)
         except MacroFailed as error:
             stove.log(f"自动做菜未完成：{error}")
             show(f"自动做菜未完成\n{error}")
