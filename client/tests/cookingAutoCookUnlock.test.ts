@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AUTO_COOK_PLAN_KEY,
+  AUTO_EXPLORE_PLAN_KEY,
   FREE_COOK_SLOT_LIMIT,
   autoCookParams,
   defaultPortions,
+  explorable,
   needsUnlock,
   sanitizePlan,
   unlockable,
@@ -87,5 +89,36 @@ describe('unlock first', () => {
       ['天然沙拉', 5, 'unlock'],
     ]);
     expect(JSON.parse(values.get(AUTO_COOK_PLAN_KEY)!).entries[1].target).toBe('unlock');
+  });
+});
+
+describe('auto-explore tab', () => {
+  it('keeps every dish as explore only, saved apart from the auto-cook plan', async () => {
+    const { useAutoCookPlanStore, useExplorePlanStore } = await import('@/stores/cookingAutoCookPlanStore');
+    const four = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length > FREE_COOK_SLOT_LIMIT)!;
+    const explore = useExplorePlanStore.getState();
+    explore.add('时鱼汤');
+    explore.addMany(['天然沙拉', '时鱼汤', four.id]);
+    explore.setPortions('天然沙拉', 5);
+    explore.setStopWhenFull(true);
+    const plan = useExplorePlanStore.getState().plan;
+    expect(plan.entries.map(({ recipe, portions, target }) => [recipe, portions, target])).toEqual([
+      ['时鱼汤', 0, 'unlock'],
+      ['天然沙拉', 0, 'unlock'],
+    ]);
+    expect(plan.stopWhenFull).toBe(false);
+    expect(autoCookParams(plan).plan).toMatchObject([
+      { recipe: '时鱼汤', portions: 0, target: 'unlock' },
+      { recipe: '天然沙拉', portions: 0, target: 'unlock' },
+    ]);
+    expect(JSON.parse(values.get(AUTO_EXPLORE_PLAN_KEY)!).entries).toHaveLength(2);
+    expect(values.has(AUTO_COOK_PLAN_KEY)).toBe(false);
+    expect(useAutoCookPlanStore.getState().plan.entries).toEqual([]);
+  });
+
+  it('offers only dishes not learned yet that fit in free cooking', () => {
+    const three = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === FREE_COOK_SLOT_LIMIT)!;
+    expect([explorable(info('locked'), three), explorable(info('unlocked', 0), three)]).toEqual([true, true]);
+    expect([explorable(info('unlocked', 1), three), explorable(info('unknown'), three)]).toEqual([false, false]);
   });
 });

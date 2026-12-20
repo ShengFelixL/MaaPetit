@@ -143,3 +143,13 @@ Then the task looks the dish up in the recipe list. The game sorts To master dis
 - It is not in the recipe list (its cooking level is not reached, or the secret recipe is not obtained yet): it is skipped and nothing is spent.
 
 In these cases the dish is skipped, the tray is emptied first, and the summary says why: a slot has no usable ingredient within the ranges; the ingredients it could put together might also make another dish; the dish has four slots (Free cooking takes at most three, so explore it yourself with the explore button in the recipe list); the game says an ingredient cannot go into that tool. Once Start Cooking has been clicked without a confirmed result, the dish is not cooked a second time.
+
+### The Auto-Explore tab
+
+To explore several dishes in one go, use the **Auto-Explore** tab of the Cooking Recipe Workbench (Windows desktop client only). It is not in the task list of the task flow; you start it from the tab.
+
+- Adding dishes: search or open the dropdown in the tab. It lists only dishes the game has not learned yet (Locked or To master) with at most three slots. You can also turn on **Explorable** in the filters of the Recipes tab and click the compass button on a card to add it to the list (click again to remove it), or use the button above the results to add every dish shown. The list holds at most 30 dishes, and dishes already on it are skipped.
+- Settings: Ingredient quality, Ingredient stars, chosen ingredients for slots, and the reserve work as on the Auto-Cook tab. Each dish is cooked once to explore it, so there are no portions and no skipping when today's proficiency is full.
+- Starting: open the cooking screen in the game first, then click **Start exploring**. It starts the same task as the Auto-Cook tab, and each dish is handled as Explore first in the section above, with 0 portions: the records come first and a dish that cannot be made is skipped with the reason; otherwise it is found in the recipe list from the bottom up and cooked once in Free cooking.
+
+The list is saved on this computer apart from the Auto-Cook plan.

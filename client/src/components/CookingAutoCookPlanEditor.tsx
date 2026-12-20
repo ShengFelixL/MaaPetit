@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, ChevronDown, KeyRound, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Compass, Plus, Trash2, X } from 'lucide-react';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { SearchInput } from './ui/SearchInput';
 import { SelectDropdown } from './ui/SelectDropdown';
@@ -92,11 +92,14 @@ export function AutoCookAddRecipe({
   statusById,
   onChange,
   disabled = false,
+  only,
 }: {
   entries: readonly AutoCookPlanEntry[];
   statusById: Map<string, RecipeStatusInfo>;
   onChange: (entries: AutoCookPlanEntry[]) => void;
   disabled?: boolean;
+  /** 只列这些菜（自动探索：还没学会、自由烹饪放得下的菜） */
+  only?: (recipe: CuisineRecipe) => boolean;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
@@ -109,6 +112,7 @@ export function AutoCookAddRecipe({
     const matches = CUISINE_RECIPES.filter(
       (recipe) =>
         plannable(recipe) &&
+        (!only || only(recipe)) &&
         !planned.has(recipe.id) &&
         (!needle || recipe.name.toLowerCase().includes(needle) || getRecipeName(recipe).toLowerCase().includes(needle)),
     );
@@ -116,7 +120,7 @@ export function AutoCookAddRecipe({
       category,
       recipes: matches.filter((recipe) => recipe.category === category).sort((a, b) => rank(a) - rank(b)),
     })).filter((group) => group.recipes.length > 0);
-  }, [query, statusById, planned]);
+  }, [query, statusById, planned, only]);
   const full = planned.size >= AUTO_COOK_MAX_DISHES;
   const blocked = full || disabled;
   // A click outside closes the list. Focus alone cannot tell: a result clicked away from the
@@ -225,7 +229,7 @@ function UnlockToggle({ on, onToggle, disabled }: { on: boolean; onToggle: () =>
       className={clsx('mp-btn mp-btn-xs shrink-0', on && 'mp-btn-selected')}
       data-autocook-unlock={on ? 'on' : 'off'}
     >
-      <KeyRound className="h-3 w-3" />
+      <Compass className="h-3 w-3" />
       {t('cookingWorkbench.autoCookUnlock')}
     </button>
   );
@@ -299,6 +303,7 @@ export function AutoCookPlanList({
   emptyText,
   showStockUnknown = true,
   disabled = false,
+  explore = false,
 }: {
   entries: readonly AutoCookPlanEntry[];
   statusById: Map<string, RecipeStatusInfo>;
@@ -309,6 +314,8 @@ export function AutoCookPlanList({
   /** 估算不出份数时（没有库存记录或没有槽位资料）显示「没有库存记录」；false 时什么都不显示 */
   showStockUnknown?: boolean;
   disabled?: boolean;
+  /** 自动探索的清单：每道菜都只探索，不显示先探索开关和份数 */
+  explore?: boolean;
 }) {
   const { t } = useTranslation();
   // The estimate only changes with the dishes, their chosen ingredients, the ranges and the record;
@@ -353,7 +360,7 @@ export function AutoCookPlanList({
                 {getCategoryLabel(recipe.category)} · <StatusText info={info} />
               </div>
             </div>
-            {showUnlock && (
+            {showUnlock && !explore && (
               <UnlockToggle
                 on={unlock}
                 disabled={disabled}
@@ -367,7 +374,7 @@ export function AutoCookPlanList({
                   : t('cookingWorkbench.autoCookStock', { count: servings })}
               </div>
             )}
-            <label
+            {!explore && <label
               className="inline-flex min-w-[170px] shrink-0 items-center gap-1 text-caption text-text-secondary"
               data-mp-tooltip={t(unlock ? 'cookingWorkbench.autoCookPortionsUnlockHint' : 'cookingWorkbench.autoCookPortionsHint')}
             >
@@ -391,7 +398,7 @@ export function AutoCookPlanList({
                     ? t('cookingWorkbench.autoCookPortionsUnit', { rounds })
                     : t('cookingWorkbench.autoCookPortionsAll')}
               </span>
-            </label>
+            </label>}
             <div className="flex shrink-0 items-center gap-0.5">
               <button type="button" onClick={() => onChange(movePlanEntry(entries, entry.recipe, -1))} disabled={disabled || index === 0}
                 className="rounded-xs p-1 text-text-muted hover:bg-bg-hover hover:text-text-primary disabled:opacity-30" aria-label={t('cookingWorkbench.autoCookMoveUp')}

@@ -1,21 +1,30 @@
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Flame, Square } from 'lucide-react';
+import clsx from 'clsx';
+import { Check, Compass, Flame, Square } from 'lucide-react';
 import { SelectDropdown } from './ui/SelectDropdown';
 import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from './CookingAutoCookPlanEditor';
 import type { CuisineInventory } from '@/services/cuisineRecordService';
 import { cuisineScanAvailable, startAutoCook, stopCuisineScan, useCuisineScan } from '@/services/cuisineScanService';
-import { useAutoCookPlanStore } from '@/stores/cookingAutoCookPlanStore';
+import { useAutoCookPlanStore, useExplorePlanStore } from '@/stores/cookingAutoCookPlanStore';
 import {
+  AUTO_COOK_MAX_DISHES,
   AUTO_COOK_QUALITIES,
   AUTO_COOK_STARS,
   autoCookParams,
+  explorable as canExplore,
+  type AutoCookPlan,
   type StockLimits,
 } from '@/utils/cookingAutoCookPlan';
 import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
+import type { CuisineRecipe } from '@/utils/cuisineRecipes';
 
-function RunButton() {
+type PanelMode = 'cook' | 'explore';
+
+/** 两个页签发起的是同一个任务（自动做菜（重构版）），运行中两边都显示「停止」 */
+function RunButton({ plan, mode }: { plan: AutoCookPlan; mode: PanelMode }) {
   const { t } = useTranslation();
-  const plan = useAutoCookPlanStore((state) => state.plan);
+  const explore = mode === 'explore';
   const kind = useCuisineScan((state) => state.kind);
   const message = useCuisineScan((state) => (state.messageKind === 'autoCook' ? state.message : ''));
   const available = cuisineScanAvailable();
@@ -38,29 +47,66 @@ function RunButton() {
           type="button"
           onClick={() => void startAutoCook(autoCookParams(plan))}
           disabled={!available || kind !== null || plan.entries.length === 0}
-          data-mp-tooltip={t('cookingWorkbench.autoCookStartHint')}
+          data-mp-tooltip={t(explore ? 'cookingWorkbench.exploreStartHint' : 'cookingWorkbench.autoCookStartHint')}
           className="mp-btn mp-btn-sm mp-btn-primary shrink-0"
           data-autocook-run
         >
-          <Flame className="h-3.5 w-3.5 shrink-0" />
-          {t('cookingWorkbench.autoCookStart')}
+          {explore ? <Compass className="h-3.5 w-3.5 shrink-0" /> : <Flame className="h-3.5 w-3.5 shrink-0" />}
+          {t(explore ? 'cookingWorkbench.exploreStart' : 'cookingWorkbench.autoCookStart')}
         </button>
       )}
     </span>
   );
 }
 
-/** 工作台「自动做菜」页签：排好要做的菜、份数和食材，从这里发起时只用这里的方案 */
+/** 菜谱卡片上的「加入自动探索」：已在清单里时高亮，再点一下移出 */
+export function ExploreToggleButton({ recipeId }: { recipeId: string }) {
+  const { t } = useTranslation();
+  const added = useExplorePlanStore((state) => state.plan.entries.some((entry) => entry.recipe === recipeId));
+  const full = useExplorePlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES);
+  const { add, remove } = useExplorePlanStore.getState();
+  return (
+    <button
+      type="button"
+      onClick={() => (added ? remove(recipeId) : add(recipeId, 0, 'unlock'))}
+      disabled={!added && full}
+      aria-pressed={added}
+      aria-label={t(added ? 'cookingWorkbench.exploreAdded' : 'cookingWorkbench.exploreAdd')}
+      data-mp-tooltip={t(added ? 'cookingWorkbench.exploreAdded' : full ? 'cookingWorkbench.exploreFull' : 'cookingWorkbench.exploreAdd')}
+      className={clsx(
+        'relative z-10 inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded-xs px-1 text-caption disabled:opacity-40',
+        added ? 'bg-accent/15 text-accent' : 'text-text-muted hover:bg-bg-hover hover:text-text-primary',
+      )}
+      data-explore-toggle={recipeId}
+    >
+      <Compass className="h-3 w-3" />
+      {added && <Check className="h-3 w-3" />}
+    </button>
+  );
+}
+
+/**
+ * 工作台「自动做菜」页签：排好要做的菜、份数和食材，从这里发起时只用这里的方案。
+ * ``mode="explore"`` 是「自动探索」页签：只列还没学会的菜，每道只探索，方案另存一份。
+ */
 export function CookingAutoCookPanel({
   statusById,
   inventory,
+  mode = 'cook',
 }: {
   statusById: Map<string, RecipeStatusInfo>;
   inventory: CuisineInventory | null;
+  mode?: PanelMode;
 }) {
   const { t } = useTranslation();
-  const plan = useAutoCookPlanStore((state) => state.plan);
-  const { setEntries, setReserveAll, setQuality, setStars, setStopWhenFull, clear } = useAutoCookPlanStore.getState();
+  const explore = mode === 'explore';
+  const store = explore ? useExplorePlanStore : useAutoCookPlanStore;
+  const plan = store((state) => state.plan);
+  const { setEntries, setReserveAll, setQuality, setStars, setStopWhenFull, clear } = store.getState();
+  const explorable = useCallback(
+    (recipe: CuisineRecipe) => canExplore(statusById.get(recipe.id), recipe),
+    [statusById],
+  );
   const qualityOptions = AUTO_COOK_QUALITIES.map((quality) => ({
     value: quality,
     label: t(`cookingWorkbench.autoCookQuality_${quality}`),
@@ -72,14 +118,19 @@ export function CookingAutoCookPanel({
   const limits: StockLimits = { maxQuality: plan.maxQuality, maxStars: plan.maxStars, reserve: plan.reserve };
 
   return (
-    <section className="shrink-0 space-y-3" data-cooking-autocook>
+    <section className="shrink-0 space-y-3" data-cooking-autocook={explore ? 'explore' : ''}>
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="text-sm font-bold text-text-primary">
-          {t('cookingWorkbench.autoCookTitle', { count: plan.entries.length })}
+          {t(explore ? 'cookingWorkbench.exploreTitle' : 'cookingWorkbench.autoCookTitle', { count: plan.entries.length })}
         </h3>
-        <AutoCookAddRecipe entries={plan.entries} statusById={statusById} onChange={setEntries} />
+        <AutoCookAddRecipe
+          entries={plan.entries}
+          statusById={statusById}
+          onChange={setEntries}
+          only={explore ? explorable : undefined}
+        />
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <RunButton />
+          <RunButton plan={plan} mode={mode} />
         </div>
       </div>
 
@@ -106,10 +157,12 @@ export function CookingAutoCookPanel({
             triggerClassName="mp-control-sm"
           />
         </label>
-        <label className="inline-flex cursor-pointer items-center gap-1.5" data-mp-tooltip={t('cookingWorkbench.autoCookStopWhenFullHint')}>
-          <input type="checkbox" checked={plan.stopWhenFull} onChange={(event) => setStopWhenFull(event.target.checked)} />
-          {t('cookingWorkbench.autoCookStopWhenFull')}
-        </label>
+        {!explore && (
+          <label className="inline-flex cursor-pointer items-center gap-1.5" data-mp-tooltip={t('cookingWorkbench.autoCookStopWhenFullHint')}>
+            <input type="checkbox" checked={plan.stopWhenFull} onChange={(event) => setStopWhenFull(event.target.checked)} />
+            {t('cookingWorkbench.autoCookStopWhenFull')}
+          </label>
+        )}
         {plan.entries.length > 0 && (
           <button type="button" onClick={clear} className="mp-btn mp-btn-sm mp-btn-ghost mp-btn-destructive ml-auto">
             {t('cookingWorkbench.autoCookClear')}
@@ -135,9 +188,10 @@ export function CookingAutoCookPanel({
         inventory={inventory}
         limits={limits}
         onChange={setEntries}
-        emptyText={t('cookingWorkbench.autoCookEmpty')}
+        emptyText={t(explore ? 'cookingWorkbench.exploreEmpty' : 'cookingWorkbench.autoCookEmpty')}
+        explore={explore}
       />
-      <p className="text-caption text-text-muted">{t('cookingWorkbench.autoCookNote')}</p>
+      <p className="text-caption text-text-muted">{t(explore ? 'cookingWorkbench.exploreNote' : 'cookingWorkbench.autoCookNote')}</p>
     </section>
   );
 }

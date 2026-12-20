@@ -16,6 +16,7 @@ import { AlbumControls } from './handbook/AlbumControls';
 import clsx from 'clsx';
 import {
   BookOpen,
+  Compass,
   Flame,
   ChefHat,
   RotateCcw,
@@ -56,8 +57,9 @@ import {
   SyncCookingStationButton,
 } from './CookingRecipeStatus';
 import { CookingInventoryPanel } from './CookingInventoryPanel';
-import { CookingAutoCookPanel } from './CookingAutoCookPanel';
-import { useAutoCookPlanStore } from '@/stores/cookingAutoCookPlanStore';
+import { CookingAutoCookPanel, ExploreToggleButton } from './CookingAutoCookPanel';
+import { useAutoCookPlanStore, useExplorePlanStore } from '@/stores/cookingAutoCookPlanStore';
+import { AUTO_COOK_MAX_DISHES, explorable } from '@/utils/cookingAutoCookPlan';
 import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
 import type { CuisineRecord } from '@/services/cuisineRecordService';
 import { ownedRecipeIds } from '@/utils/cuisineOwnedRecipes';
@@ -132,7 +134,7 @@ export function CookingWorkbenchModal({
 }: CookingWorkbenchModalProps) {
   const { t } = useTranslation();
   const isPage = variant === 'page';
-  const [tab, setTab] = useState<'recipes' | 'inventory' | 'autoCook'>('recipes');
+  const [tab, setTab] = useState<'recipes' | 'inventory' | 'autoCook' | 'explore'>('recipes');
 
   const dialog = useRef<HTMLDivElement>(null);
   const [detailId, setDetailId] = useState(initialRecipeId ?? null);
@@ -149,6 +151,8 @@ export function CookingWorkbenchModal({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [zeroRareOnly, setZeroRareOnly] = useState(false);
   const [neighborGift, setNeighborGift] = useState<NeighborGiftFilter>(EMPTY_NEIGHBOR_GIFT_FILTER);
+  // 只看能加进「自动探索」的菜（还没学会、自由烹饪放得下）
+  const [exploreOnly, setExploreOnly] = useState(false);
   const [statusFilters, setStatusFilters] = useState<StatusFilters>(EMPTY_STATUS_FILTERS);
   const [levelFilter, setLevelFilter] = useState<UnlockLevelKey[]>([]);
   const [showCollection, setShowCollection] = useState(false);
@@ -159,6 +163,7 @@ export function CookingWorkbenchModal({
   const setRecipesCollected = useCuisineRecordStore((state) => state.setRecipesCollected);
   const owned = useMemo(() => ownedRecipeIds(cuisineRecord), [cuisineRecord]);
   const autoCookPlan = useAutoCookPlanStore((state) => state.plan);
+  const explorePlan = useExplorePlanStore((state) => state.plan);
   useEffect(() => {
     if (open) void useCuisineRecordStore.getState().load();
   }, [open]);
@@ -250,10 +255,12 @@ export function CookingWorkbenchModal({
         ) &&
         (levelFilter.length === 0 || levelFilter.includes(unlockLevelKey(recipe))) &&
         matchesNeighborGift(neighborGift, recipe) &&
+        (!exploreOnly || explorable(statusById.get(recipe.id), recipe)) &&
         (!itemId || recipeUsesItem(recipe, itemId)),
     );
   }, [
     query,
+    exploreOnly,
     appliance,
     category,
     buffFamily,
@@ -276,6 +283,7 @@ export function CookingWorkbenchModal({
     buffFamily !== 'all',
     quality !== 'all',
     zeroRareOnly,
+    exploreOnly,
     statusFilters.cookableOnly,
     statusFilters.uncollectedOnly,
     statusFilters.uncookedOnly,
@@ -299,6 +307,7 @@ export function CookingWorkbenchModal({
     setBuffFamily('all');
     setQuality('all');
     setZeroRareOnly(false);
+    setExploreOnly(false);
     setStatusFilters(EMPTY_STATUS_FILTERS);
     setLevelFilter([]);
     setNeighborGift(EMPTY_NEIGHBOR_GIFT_FILTER);
@@ -381,12 +390,14 @@ export function CookingWorkbenchModal({
     ).length;
     const uncollected = CUISINE_RECIPES.length - CUISINE_RECIPES.filter((r) => owned.has(r.id)).length;
     const uncooked = [...uncookedById.values()].filter((reason) => reason !== null).length;
-    return { unlock, proficiency, cookable, uncollected, uncooked };
+    const explore = CUISINE_RECIPES.filter((r) => explorable(statusById.get(r.id), r)).length;
+    return { unlock, proficiency, cookable, uncollected, uncooked, explore };
   }, [statusById, cookableById, owned, uncookedById]);
 
   if (!open) return null;
 
   const autoCookCount = autoCookPlan.entries.length;
+  const exploreCount = explorePlan.entries.length;
   const inventoryMaterialCount = cuisineRecord?.inventory
     ? Object.values(cuisineRecord.inventory.items).filter((counts) => counts.some((count) => count > 0)).length
     : null;
@@ -404,6 +415,12 @@ export function CookingWorkbenchModal({
       label: t('cookingWorkbench.tabAutoCook'),
       badge: autoCookCount > 0 ? `${autoCookCount}` : undefined,
       icon: Flame,
+    },
+    {
+      id: 'explore',
+      label: t('cookingWorkbench.tabExplore'),
+      badge: exploreCount > 0 ? `${exploreCount}` : undefined,
+      icon: Compass,
     },
   ] as const;
 
@@ -687,6 +704,18 @@ export function CookingWorkbenchModal({
                         <span>{t('cookingWorkbench.statusUncooked')}</span>
                         <span className="opacity-75 tabular-nums">{statusChipOptions.uncooked}</span>
                       </button>
+
+                      <button
+                        type="button"
+                        aria-pressed={exploreOnly}
+                        onClick={() => setExploreOnly((value) => !value)}
+                        className={clsx('mp-dex-chip', exploreOnly && 'active')}
+                        data-mp-tooltip={t('cookingWorkbench.exploreOnlyTooltip')}
+                        data-cooking-toggle="explore"
+                      >
+                        <span>{t('cookingWorkbench.exploreOnly')}</span>
+                        <span className="opacity-75 tabular-nums">{statusChipOptions.explore}</span>
+                      </button>
                     </HandbookFilterRow>
 
                     <StatusFilterRow
@@ -815,6 +844,20 @@ export function CookingWorkbenchModal({
                 </div>
               )}
 
+              {exploreOnly && filteredRecipes.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-caption text-text-secondary" data-explore-add-all>
+                  <button
+                    type="button"
+                    onClick={() => useExplorePlanStore.getState().addMany(filteredRecipes.map((recipe) => recipe.id), 'unlock')}
+                    className="mp-btn mp-btn-sm"
+                  >
+                    <Compass className="h-3.5 w-3.5 shrink-0" />
+                    {t('cookingWorkbench.exploreAddAll', { count: filteredRecipes.length })}
+                  </button>
+                  <span>{t('cookingWorkbench.exploreAddAllHint', { max: AUTO_COOK_MAX_DISHES })}</span>
+                </div>
+              )}
+
               {filteredRecipes.length > 0 ? (
                 layout === 'grid' ? (
                   <div
@@ -828,13 +871,16 @@ export function CookingWorkbenchModal({
                           recipe={recipe}
                           onOpen={() => setDetailId(recipe.id)}
                           statusSlot={
-                            <RecipeStatusControl
-                              recipeId={recipe.id}
-                              info={statusById.get(recipe.id)!}
-                              cookable={cookableById.get(recipe.id) ?? null}
-                              uncooked={uncookedById.get(recipe.id) ?? null}
-                              compact
-                            />
+                            <>
+                              <RecipeStatusControl
+                                recipeId={recipe.id}
+                                info={statusById.get(recipe.id)!}
+                                cookable={cookableById.get(recipe.id) ?? null}
+                                uncooked={uncookedById.get(recipe.id) ?? null}
+                                compact
+                              />
+                              {explorable(statusById.get(recipe.id), recipe) && <ExploreToggleButton recipeId={recipe.id} />}
+                            </>
                           }
                         />
                       );
@@ -845,13 +891,18 @@ export function CookingWorkbenchModal({
                     recipes={filteredRecipes}
                     onOpen={(recipeId) => setDetailId(recipeId)}
                     renderStatus={(recipeId) => (
-                      <RecipeStatusControl
-                        recipeId={recipeId}
-                        info={statusById.get(recipeId)!}
-                        cookable={cookableById.get(recipeId) ?? null}
-                        uncooked={uncookedById.get(recipeId) ?? null}
-                        compact
-                      />
+                      <>
+                        <RecipeStatusControl
+                          recipeId={recipeId}
+                          info={statusById.get(recipeId)!}
+                          cookable={cookableById.get(recipeId) ?? null}
+                          uncooked={uncookedById.get(recipeId) ?? null}
+                          compact
+                        />
+                        {cuisineById.get(recipeId) && explorable(statusById.get(recipeId), cuisineById.get(recipeId)!) && (
+                          <ExploreToggleButton recipeId={recipeId} />
+                        )}
+                      </>
                     )}
                   />
                 )
@@ -878,7 +929,12 @@ export function CookingWorkbenchModal({
 
           {/* ── Tab 3: 自动做菜（只在这里发起时用这里的方案） ── */}
           {tab === 'autoCook' && (
-            <CookingAutoCookPanel statusById={statusById} inventory={cuisineRecord?.inventory ?? null} />
+            <CookingAutoCookPanel key="cook" statusById={statusById} inventory={cuisineRecord?.inventory ?? null} />
+          )}
+
+          {/* ── Tab 4: 自动探索（只放还没学会的菜，每道只探索；菜谱页卡片上的指南针按钮也加到这里） ── */}
+          {tab === 'explore' && (
+            <CookingAutoCookPanel key="explore" mode="explore" statusById={statusById} inventory={cuisineRecord?.inventory ?? null} />
           )}
 
           </>}

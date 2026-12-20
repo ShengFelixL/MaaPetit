@@ -67,6 +67,8 @@ export interface StockLimits {
 }
 
 export const AUTO_COOK_PLAN_KEY = 'maapetit-cooking-autocook-plan-v1';
+/** 工作台「自动探索」页签的方案（只放先探索的菜，0 份），和「自动做菜」分开保存 */
+export const AUTO_EXPLORE_PLAN_KEY = 'maapetit-cooking-explore-plan-v1';
 export const AUTO_COOK_QUALITIES: readonly AutoCookQuality[] = ['white', 'blue', 'purple', 'gold'];
 export const AUTO_COOK_STARS: readonly AutoCookStars[] = [1, 2, 3];
 export const AUTO_COOK_MAX_DISHES = 30;
@@ -304,18 +306,18 @@ export function sanitizePlan(value: unknown): AutoCookPlan {
   return { entries, maxQuality, maxStars, reserve: sanitizeReserve(raw.reserve), stopWhenFull: raw.stopWhenFull === true };
 }
 
-export function loadAutoCookPlan(): AutoCookPlan {
+export function loadAutoCookPlan(key: string = AUTO_COOK_PLAN_KEY): AutoCookPlan {
   try {
-    const text = localStorage.getItem(AUTO_COOK_PLAN_KEY);
+    const text = localStorage.getItem(key);
     return sanitizePlan(text ? JSON.parse(text) : null);
   } catch {
     return sanitizePlan(null);
   }
 }
 
-export function saveAutoCookPlan(plan: AutoCookPlan): void {
+export function saveAutoCookPlan(plan: AutoCookPlan, key: string = AUTO_COOK_PLAN_KEY): void {
   try {
-    localStorage.setItem(AUTO_COOK_PLAN_KEY, JSON.stringify(plan));
+    localStorage.setItem(key, JSON.stringify(plan));
   } catch {
     // 本机存储不可用时只在这次打开期间保留
   }
@@ -426,6 +428,34 @@ export function unlockable(recipe: CuisineRecipe): boolean {
 export function needsUnlock(info: RecipeStatusInfo | undefined, recipe?: CuisineRecipe): boolean {
   if (recipe && !unlockable(recipe)) return false;
   return info?.status === 'locked' || (info?.status === 'unlocked' && info.proficiency === 0);
+}
+
+/**
+ * 「自动探索」页签的方案：每道菜都是只探索（target 'unlock'，0 份），自由烹饪放不下的四格菜去掉，
+ * 不用「今日熟练度已满」。智能体照常按清单走，和自动做菜里标了先探索、份数填 0 的菜一样。
+ */
+export function asExplorePlan(plan: AutoCookPlan): AutoCookPlan {
+  const entries = plan.entries
+    .filter((entry) => {
+      const recipe = recipeById.get(entry.recipe);
+      return recipe !== undefined && unlockable(recipe);
+    })
+    .map((entry) => ({ ...entry, portions: 0, target: 'unlock' as const }));
+  return { ...plan, entries, stopWhenFull: false };
+}
+
+/** 一次加进多道菜（菜谱页筛出的可探索的菜），已在清单里的跳过，加满为止 */
+export function addPlanEntries(
+  entries: readonly AutoCookPlanEntry[],
+  recipes: readonly string[],
+  target: AutoCookTarget = 'cook',
+): AutoCookPlanEntry[] {
+  return recipes.reduce<AutoCookPlanEntry[]>((next, recipe) => addPlanEntry(next, recipe, undefined, target), [...entries]);
+}
+
+/** 能加进「自动探索」的菜：在菜谱列表的分页签里，还没学会，自由烹饪放得下 */
+export function explorable(info: RecipeStatusInfo | undefined, recipe: CuisineRecipe): boolean {
+  return plannable(recipe) && needsUnlock(info, recipe);
 }
 
 /** 先探索的菜默认只探索（0 份），其余默认一轮 5 份 */
