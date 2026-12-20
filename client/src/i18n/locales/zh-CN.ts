@@ -244,7 +244,7 @@ export default {
     "stagesHint": "生长阶段数与实际天数分别计算。",
     "cropRecipes": "可以做的菜",
     "viewDetails": "查看详情",
-    "creatureBrowseTab": "条件检索",
+    "creatureBrowseTab": "生物图鉴",
     "creaturePlannerTab": "刷取规划与对比",
     "starseaRegionFilter": "星海星区",
     "starseaIsletFilter": "具体小岛",
@@ -268,7 +268,7 @@ export default {
     "plannerTargetsTitle": "选择目标生物（支持鱼类 / 赶海 / 昆虫多选）",
     "plannerSearchPlaceholder": "搜索要刷的鱼类、赶海或昆虫（支持拼音首字母）…",
     "plannerClearTargets": "清空目标",
-    "plannerNoTargets": "先搜索并选择 1 个或多个目标生物，即可自动推导可行的刷取情景与同池顺带清单；也可以从「条件检索」把任意情景加入对比。",
+    "plannerNoTargets": "先搜索并选择 1 个或多个目标生物，即可自动推导可行的刷取情景与同池顺带清单；也可以从「生物图鉴」把任意情景加入对比。",
     "plannerOptionsTitle": "规划偏好与条件锁定",
     "companionScope": "顺带统计范围",
     "scopeSameHabitat": "同水文/出没地鱼池",
@@ -3230,7 +3230,7 @@ export default {
 
   // 料理食谱工作台
   cookingWorkbench: {
-    tabRecipes: "菜谱",
+    tabRecipes: "料理图鉴",
     tabInventory: "库存",
     tabAutoCook: "自动做菜",
     autoCookTitle: "做菜方案 · {{count}} 道",
