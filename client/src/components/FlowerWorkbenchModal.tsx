@@ -442,6 +442,8 @@ function FlowerRecipeCard({
   const { t } = useTranslation();
   const fallbackSource =
     source ?? (generation ? t('handbook.pendingFormula') : t('flowerWorkbench.initialSource'));
+  // 格连商店的花只放去聚合站的按钮，不再写「格连商店」
+  const shopButton = !!onShopSearch && !!shopSeedName(family, color);
 
   return (
     <article
@@ -517,10 +519,11 @@ function FlowerRecipeCard({
           </>
         ) : (
           <>
-            <span className="flex items-center gap-1.5 min-w-0">
-              <span className="text-text-muted truncate">{fallbackSource}</span>
+            {shopButton ? (
               <ShopSearchButton family={family} color={color} onShopSearch={onShopSearch} />
-            </span>
+            ) : (
+              <span className="text-text-muted truncate">{fallbackSource}</span>
+            )}
             {generation === 0 && (
               <span className="inline-flex items-center h-6 px-2 rounded-xs bg-bg-panel text-text-muted shrink-0">
                 {t('flowerWorkbench.baseParent')}
@@ -554,6 +557,8 @@ function FlowerRecipeListRow({
   const { t } = useTranslation();
   const fallbackSource =
     source ?? (generation ? t('handbook.pendingFormula') : t('flowerWorkbench.initialSource'));
+  // 格连商店的花只放去聚合站的按钮，不再写「格连商店」
+  const shopButton = !!onShopSearch && !!shopSeedName(family, color);
 
   return (
     <article
@@ -620,8 +625,11 @@ function FlowerRecipeListRow({
           </>
         ) : (
           <>
-            <span className="text-caption text-text-muted truncate">{fallbackSource}</span>
-            <ShopSearchButton family={family} color={color} onShopSearch={onShopSearch} />
+            {shopButton ? (
+              <ShopSearchButton family={family} color={color} onShopSearch={onShopSearch} />
+            ) : (
+              <span className="text-caption text-text-muted truncate">{fallbackSource}</span>
+            )}
           </>
         )}
       </div>
@@ -675,10 +683,11 @@ function FlowerRecipeListRow({
           </>
         ) : (
           <>
-            <span className="flex items-center gap-1.5 min-w-0">
-              <span className="text-text-muted truncate">{fallbackSource}</span>
+            {shopButton ? (
               <ShopSearchButton family={family} color={color} onShopSearch={onShopSearch} />
-            </span>
+            ) : (
+              <span className="text-text-muted truncate">{fallbackSource}</span>
+            )}
             {generation === 0 && (
               <span className="inline-flex items-center h-6 px-2 rounded-xs bg-bg-panel text-text-muted shrink-0">
                 {t('flowerWorkbench.baseParent')}

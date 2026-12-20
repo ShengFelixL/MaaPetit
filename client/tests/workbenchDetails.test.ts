@@ -201,6 +201,8 @@ describe('workbench detail navigation', () => {
     expect(search.getAttribute('data-flower-shop-search')).toBe('粉月季种子');
     await click(search);
     expect(onSearchAggregator).toHaveBeenCalledWith('粉月季种子');
+    // The button replaces the 「格连商店」 caption on the card.
+    expect(card.textContent).not.toContain('格连商店');
   });
 
   it('mounts and removes the crop detail back button on repeated opens', async () => {
