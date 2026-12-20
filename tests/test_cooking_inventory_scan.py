@@ -718,6 +718,22 @@ class ExploreListLayoutTest(unittest.TestCase):
         self.assertEqual(strip_position(panel, 5, 6, EXPLORE_LIST), (636, True))
 
 
+    def test_a_strip_without_arrows_is_clicked_where_its_icons_are(self):
+        """Run of 2026-12-20 16:21: the 探索菜肴 page of 番笋红宋汤 shows all seven categories with
+        no arrows, 全部 at 222 and the rest every 65 px; clicking where a scrolling strip puts
+        them (250 and down) missed 蔬菜类."""
+        from maapetit.agent.next.l2.cooking_inventory import EXPLORE_LIST, strip_icons, strip_position
+
+        panel = np.full((720, 1280, 3), (212, 234, 236), np.uint8)
+        centres = [222, 286, 349, 415, 480, 545, 610]
+        cv2.ellipse(panel, (63, 222), (17, 14), 0, 0, 360, (60, 200, 245), -1)  # the selected 全部, yellow
+        for y in centres[1:]:
+            cv2.circle(panel, (63, y), 16, (39, 65, 89), -1)  # the dark icons
+        self.assertEqual(strip_icons(panel, EXPLORE_LIST), centres)
+        self.assertEqual(strip_position(panel, None, 4, EXPLORE_LIST), (480, False))
+        self.assertEqual(strip_position(panel, 0, 5, EXPLORE_LIST), (545, False))
+
+
 class AlignmentTest(unittest.TestCase):
     @staticmethod
     def grid(*rows, top=171.0):

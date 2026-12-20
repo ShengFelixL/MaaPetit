@@ -262,6 +262,31 @@ def grid_row(y: float, reference: float) -> int | None:
     return round(rows) if abs(rows - round(rows)) <= 0.3 else None
 
 
+def strip_icons(panel: Frame, layout: ListLayout = FREE_LIST) -> list[int]:
+    """Centres of the category icons drawn on the strip, top to bottom.
+
+    Every icon (the dark ones and the coloured selected one) stands out from the cream list
+    background; a run of such rows at least 12 px tall is one icon. Used when the strip shows no
+    arrows: then it does not scroll, shows every category from 全部 down, and may sit higher than
+    a strip that scrolls (探索菜肴 of 2026-12-20 16:21: seven categories at 222, 286, ... 610 with
+    no arrows, where a scrolling strip puts the first one at 250)."""
+    strip_top, strip_bottom, _ = layout.strip
+    top = max(0, strip_top - 40)
+    band = panel[top:strip_bottom, 45:85].astype(np.int16)
+    differs = np.abs(band - np.array(LIST_BACKGROUND, np.int16)).max(axis=2) > 45
+    rows = (differs.sum(axis=1) > 4).tolist() + [False]
+    centres: list[int] = []
+    start = None
+    for y, on in enumerate(rows):
+        if on and start is None:
+            start = y
+        elif not on and start is not None:
+            if y - start >= 12:
+                centres.append(top + (start + y - 1) // 2)
+            start = None
+    return centres
+
+
 def strip_position(panel: Frame, current: int | None, target: int,
                    layout: ListLayout = FREE_LIST) -> tuple[int, bool] | None:
     """Return (y, is_arrow) on the category strip, in panel coordinates (``tab_position``, free mode)."""
@@ -272,6 +297,13 @@ def strip_position(panel: Frame, current: int | None, target: int,
         return cv2.countNonZero(_mask(hsv, (15, 32, 215), (42, 255, 255))) >= 90
 
     up, down = arrow(strip_top), arrow(strip_bottom)
+    if not up and not down:
+        # A strip without arrows shows every category, so the icons themselves say where each
+        # one is; trust them only when they are evenly spaced like the strip draws them.
+        icons = strip_icons(panel, layout)
+        steps = [b - a for a, b in zip(icons, icons[1:])]
+        if target < len(icons) and all(abs(step - STRIP_STEP) <= 8 for step in steps):
+            return icons[target], False
     first = strip_first
     if up and not down:
         first = strip_bottom - 29 - 7 * STRIP_STEP
