@@ -1090,6 +1090,12 @@ export function OptionEditor({
     : optionKey === 'CoastalFishing_CastStrategy' ? 'coastal'
     : optionKey === 'InlandLakeFishing_CastStrategy' ? 'pond' : null;
   const SelectComponent = useComboBox ? OptionSelectComboBox : OptionSelectDropdown;
+  // 选中项自带的说明（cases[].description）显示在下拉框下面，用来提醒这个选择的代价或风险
+  const selectedCaseNote = selectedCase?.description
+    ? isMxuOption
+      ? t(selectedCase.description)
+      : resolveI18nText(selectedCase.description, langKey)
+    : '';
 
   return (
     <div
@@ -1155,6 +1161,13 @@ export function OptionEditor({
           }}
         />
       </div>
+      {selectedCaseNote && (
+        <p role="note" data-option-case-note={selectedCaseName}
+          className="flex items-start gap-1.5 text-caption text-warning">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <RichLabel text={selectedCaseNote} />
+        </p>
+      )}
       {/* 渲染嵌套选项（可折叠，复用任务标题的 grid 展开动画） */}
       {nestedOptionKeys.length > 0 && (
         <div

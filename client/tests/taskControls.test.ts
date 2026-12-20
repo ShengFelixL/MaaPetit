@@ -68,6 +68,23 @@ it.each([undefined, false, true])('shows the UID switch with saved value %s', (s
   expect(html).toContain(`aria-checked="${saved ?? true}"`);
 });
 
+it('offers the UID cover styles under the switch, warning only for the mosaic', () => {
+  const style = (caseName?: string) => {
+    useAppStore.setState({
+      projectInterface: { ...runtime, interface_version: 2, name: 'Test', controller: [], resource: [], task: [] } as ProjectInterface,
+      globalOptionValues: caseName ? { TaskUidMaskStyle: { type: 'select', caseName } } : {},
+    });
+    return renderToStaticMarkup(createElement(OptionEditor, { optionKey: 'TaskUidMaskStyle', globalScope: true }));
+  };
+  expect(runtime.option.TaskUidMask.cases[0].option).toEqual(['TaskUidMaskStyle']);
+  expect(runtime.option.TaskUidMaskStyle.cases.map(({ name }) => name)).toEqual(['black', 'white', 'custom', 'mosaic']);
+  expect(style()).not.toContain('data-option-case-note');
+  expect(style('white')).not.toContain('data-option-case-note');
+  expect(style('mosaic')).toContain('data-option-case-note="mosaic"');
+  // A colour of the user's: the colour field shows under the style, with its swatch.
+  expect(style('custom')).toContain('data-color-swatch="#808080"');
+});
+
 describe('uid display masking', () => {
   it('masks middle digits with the shared format', () => {
     expect(maskUid('101234207')).toBe('101***207');
