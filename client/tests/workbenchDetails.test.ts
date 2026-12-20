@@ -252,6 +252,20 @@ describe('workbench detail navigation', () => {
     expect(holder.elements('button').filter((entry) => entry.getAttribute('data-collect-icon') !== null).length).toBeGreaterThan(1);
   });
 
+  it('folds the fruit index and level roadmap into the crop page', async () => {
+    await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
+    // No separate index tab any more: its progress, forms and level roadmap sit above the cards.
+    expect(buttons().some((entry) => text(entry) === i18n.t('cropWorkbench.tabCodex'))).toBe(true);
+    const toggle = (attr: string) => buttons().find((entry) => entry.getAttribute(attr) !== null)!;
+    const section = (attr: string) => dom.document.body.elements('div').find((entry) => entry.getAttribute(attr) !== null);
+    expect(section('data-crop-forms')).toBeUndefined();
+    await click(toggle('data-crop-forms-toggle'));
+    expect(section('data-crop-forms')?.textContent).toContain(i18n.t('cropWorkbench.selectAllCrop'));
+    await click(toggle('data-crop-levels-toggle'));
+    expect(section('data-crop-forms')).toBeUndefined();
+    expect(section('data-crop-levels')?.textContent).toContain('Lv.12');
+  });
+
   it('mounts and removes the crop detail back button on repeated opens', async () => {
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
     expectBackCount(0);
