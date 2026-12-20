@@ -7,8 +7,7 @@ import { useModalFocusTrap } from './ui/Modal';
 import { WorkbenchModalShell } from './ui/WorkbenchModalShell';
 import { DialogFrame } from './ui/DialogFrame';
 import { FlowerHandbookDetail } from './handbook/FlowerHandbookDetail';
-import { FlowerBreedBoard } from './FlowerBreedBoard';
-import { FlowerPlacementPanel, useFlowerScan } from './FlowerPlacementPanel';
+import { FlowerPlacementPanel, FlowerScanButton, useFlowerScan } from './FlowerPlacementPanel';
 import { FlowerBreedingChart } from './FlowerBreedingChart';
 import { ColorChip } from './FlowerColorChip';
 import { HandbookBack, HandbookFilterRow, HandbookLayoutToggle, HandbookProgressPill, HandbookSearch, HandbookSection,
@@ -26,6 +25,7 @@ import {
   getParentStockUpdate,
   readInventory,
   syncParentDraft,
+  updateFlowerStock,
   type FlowerInventory,
 } from '@/utils/flowerBoard';
 import {
@@ -50,7 +50,6 @@ import { uiLanguage } from '@/i18n';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
 import { useFlowerSolver } from '@/hooks/useFlowerSolver';
 import { AlbumControls } from './handbook/AlbumControls';
-import { CollectionCheck } from './handbook/CollectionCheck';
 import { HandbookBatchMarkButton } from './handbook/HandbookBatchMarkButton';
 import clsx from 'clsx';
 import { SelectDropdown } from './ui/SelectDropdown';
@@ -73,8 +72,8 @@ import {
   RotateCcw,
   Save,
   SlidersHorizontal,
+  Plus,
   Sparkles,
-  Sprout,
   Trash2,
   Wand2,
   X,
@@ -121,7 +120,7 @@ const GARDEN_SIZE_PRESETS = [
   { rows: 9, cols: 9, label: '9×9' },
 ] as const;
 
-type WorkbenchTab = 'recipes' | 'simulator' | 'board';
+type WorkbenchTab = 'recipes' | 'simulator';
 
 /** 花系点选按这三类各占一行 */
 const FLOWER_FAMILY_GROUPS = ['permanent', 'starsea', 'seasonal'] as const;
@@ -262,6 +261,107 @@ function qualityMetaTagClass(quality: string) {
   return 'bg-bg-panel text-text-secondary font-medium';
 }
 
+/**
+ * 花卡片的图标：亮着是已收集、灰的是还没收集，点图标切换；右下角是手头数量（游戏仓库格子的样子），
+ * 点它就地改，填了大于 0 的数自动算收集。没有数量时只在悬停卡片时露出「+」。
+ */
+function FlowerStockThumb({
+  name,
+  icon,
+  quality,
+  owned,
+  stock,
+  onToggleOwned,
+  onStock,
+  className,
+  iconClassName,
+}: {
+  name: string;
+  icon: string;
+  quality: string;
+  owned: boolean;
+  stock: number;
+  onToggleOwned: () => void;
+  onStock: (count: number) => void;
+  className: string;
+  iconClassName?: string;
+}) {
+  const { t } = useTranslation();
+  const [editing, setEditing] = useState(false);
+  const done = useRef(false);
+  const commit = (raw: string) => {
+    if (done.current) return;
+    done.current = true;
+    setEditing(false);
+    const value = raw.trim() === '' ? 0 : Number(raw);
+    if (Number.isFinite(value)) onStock(Math.max(0, Math.min(MAX_FLOWER_STOCK, Math.round(value))));
+  };
+  return (
+    <div className={clsx('relative z-10 shrink-0', className)}>
+      <button
+        type="button"
+        aria-pressed={owned}
+        aria-label={`${t('handbook.markOwned')} · ${name}`}
+        title={t('handbook.markOwned')}
+        onClick={onToggleOwned}
+        data-flower-collected={owned ? 'yes' : 'no'}
+        className={clsx(
+          'w-full h-full border inline-flex items-center justify-center overflow-hidden transition-colors rounded-[inherit] p-[inherit]',
+          owned ? qualityThumbClass(quality) : 'bg-bg-panel border-border/70',
+        )}
+      >
+        <HandbookItemIcon
+          name={icon}
+          size={64}
+          className={clsx(iconClassName, !owned && 'grayscale opacity-40')}
+        />
+      </button>
+      {editing ? (
+        <input
+          autoFocus
+          type="number"
+          min={0}
+          max={MAX_FLOWER_STOCK}
+          inputMode="numeric"
+          defaultValue={stock || ''}
+          placeholder="0"
+          aria-label={t('flowerWorkbench.stockEdit', { name })}
+          onFocus={(event) => event.currentTarget.select()}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commit(event.currentTarget.value);
+            if (event.key === 'Escape') {
+              done.current = true;
+              setEditing(false);
+            }
+          }}
+          onBlur={(event) => commit(event.currentTarget.value)}
+          data-flower-stock-input
+          className="absolute -right-2 -bottom-2 w-14 h-6 rounded-md border border-accent bg-bg-primary px-1.5 text-right text-caption tabular-nums text-text-primary"
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            done.current = false;
+            setEditing(true);
+          }}
+          aria-label={t('flowerWorkbench.stockEdit', { name })}
+          title={t('flowerWorkbench.stockEdit', { name })}
+          data-flower-stock={stock}
+          className={clsx(
+            'absolute -right-2 -bottom-2 min-w-6 h-5 px-1.5 rounded-full border bg-bg-secondary inline-flex items-center justify-center text-caption font-semibold tabular-nums transition-opacity',
+            stock > 0
+              ? 'border-border-strong text-text-primary'
+              : 'border-border text-text-muted opacity-0 group-hover/flower:opacity-100 focus-visible:opacity-100',
+          )}
+        >
+          {stock > 0 ? `×${stock}` : <Plus className="h-3 w-3" />}
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface FlowerRecipeItemProps {
   family: FlowerFamilyId;
   color: FlowerColorId;
@@ -273,8 +373,10 @@ interface FlowerRecipeItemProps {
   source?: string | null;
   recipe?: FlowerRecipe;
   isOwned: boolean;
+  stock: number;
   onOpen: () => void;
   onToggleOwned: () => void;
+  onStock: (count: number) => void;
   onSimulate: (recipe: FlowerRecipe) => void;
 }
 
@@ -289,8 +391,10 @@ function FlowerRecipeCard({
   source,
   recipe,
   isOwned,
+  stock,
   onOpen,
   onToggleOwned,
+  onStock,
   onSimulate,
 }: FlowerRecipeItemProps) {
   const { t } = useTranslation();
@@ -300,24 +404,19 @@ function FlowerRecipeCard({
   return (
     <article
       data-flower-card={color}
-      className="relative @container min-w-0 mp-surface py-3.5 px-[clamp(14px,5cqi,18px)] hover:border-border-strong transition-colors flex flex-col gap-3"
+      className="group/flower relative @container min-w-0 mp-surface py-3.5 px-[clamp(14px,5cqi,18px)] hover:border-border-strong transition-colors flex flex-col gap-3"
     >
-      <CollectionCheck
-        checked={isOwned}
-        label={`${t('handbook.markOwned')} · ${name}`}
-        onToggle={onToggleOwned}
-        className="absolute -top-[7px] -right-[7px] z-10"
-      />
-
       <div className="flex items-start gap-[clamp(16px,5.5cqi,20px)] min-w-0">
-        <div
-          className={clsx(
-            'w-[72px] h-[72px] rounded-panel p-1 border shrink-0 inline-flex items-center justify-center overflow-hidden',
-            qualityThumbClass(quality),
-          )}
-        >
-          <HandbookItemIcon name={getFlowerIconName(family, color)} size={64} />
-        </div>
+        <FlowerStockThumb
+          name={name}
+          icon={getFlowerIconName(family, color)}
+          quality={quality}
+          owned={isOwned}
+          stock={stock}
+          onToggleOwned={onToggleOwned}
+          onStock={onStock}
+          className="w-[72px] h-[72px] rounded-panel p-1"
+        />
         <div className="flex-1 min-w-0 min-h-[72px] pt-[1px] flex flex-col gap-[5px]">
           <button
             type="button"
@@ -399,8 +498,10 @@ function FlowerRecipeListRow({
   source,
   recipe,
   isOwned,
+  stock,
   onOpen,
   onToggleOwned,
+  onStock,
   onSimulate,
 }: FlowerRecipeItemProps) {
   const { t } = useTranslation();
@@ -410,24 +511,20 @@ function FlowerRecipeListRow({
   return (
     <article
       data-flower-list-row={color}
-      className="relative min-w-0 mp-surface hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
+      className="group/flower relative min-w-0 mp-surface hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
     >
-      <CollectionCheck
-        checked={isOwned}
-        label={`${t('handbook.markOwned')} · ${name}`}
-        onToggle={onToggleOwned}
-        className="absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden"
-      />
-
       <div className="flex items-start gap-4 @[940px]:gap-3 min-w-0">
-        <div
-          className={clsx(
-            'w-[72px] h-[72px] rounded-panel p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:rounded-md @[940px]:p-[3px] shrink-0 border inline-flex items-center justify-center overflow-hidden',
-            qualityThumbClass(quality),
-          )}
-        >
-          <HandbookItemIcon name={getFlowerIconName(family, color)} size={64} className="!w-full !h-full" />
-        </div>
+        <FlowerStockThumb
+          name={name}
+          icon={getFlowerIconName(family, color)}
+          quality={quality}
+          owned={isOwned}
+          stock={stock}
+          onToggleOwned={onToggleOwned}
+          onStock={onStock}
+          className="w-[72px] h-[72px] rounded-panel p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:rounded-md @[940px]:p-[3px]"
+          iconClassName="!w-full !h-full"
+        />
         <div className="flex-1 min-w-0 pt-[1px] flex flex-col gap-[5px]">
           <button
             type="button"
@@ -498,14 +595,6 @@ function FlowerRecipeListRow({
         ) : (
           <span className="text-caption text-text-muted">—</span>
         )}
-      </div>
-
-      <div className="hidden @[940px]:flex items-center justify-end relative z-10">
-        <CollectionCheck
-          checked={isOwned}
-          label={`${t('handbook.markOwned')} · ${name}`}
-          onToggle={onToggleOwned}
-        />
       </div>
 
       <div
@@ -650,10 +739,8 @@ export function FlowerWorkbenchModal({
   };
   const [initial] = useState(() => ({ ...loadFlowerPlan(), maxFlowerCount: loadMaxFlowerCount() }));
   const [tab, setTab] = useState<WorkbenchTab>(initial.showSimulator ? 'simulator' : 'recipes');
-  const [boardTarget, setBoardTarget] = useState<FlowerFamilyId | null>(null);
-  const openTab = (next: WorkbenchTab, editFamily: FlowerFamilyId | null = null) => {
+  const openTab = (next: WorkbenchTab) => {
     setDetailColor(null);
-    setBoardTarget(editFamily);
     setTab(next);
   };
   // 「下一步可直接杂交出的新花」默认收起，点进度条旁的按钮展开
@@ -1093,6 +1180,16 @@ export function FlowerWorkbenchModal({
     });
   };
 
+  /** 卡片上改手头数量；填了大于 0 的数，这朵花一定收集过 */
+  const setStock = (family: FlowerFamilyId, color: FlowerColorId, count: number) => {
+    const next = updateFlowerStock(inventory, family, color, count);
+    if (next !== inventory) changeInventory(next);
+    if (count > 0) {
+      const key = flowerKey(family, color);
+      setOwned((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
+    }
+  };
+
   const setFamilyOwnedAll = (family: FlowerFamilyId, selectAll: boolean) => {
     const tiers = getFamilyColorTiers(family);
     setOwned((prev) => {
@@ -1131,7 +1228,6 @@ export function FlowerWorkbenchModal({
     },
     { id: 'simulator', label: t('flowerWorkbench.tabSimulator'), icon: Grid3X3 },
     // #212 种花辅助看板：勾库存 → 现场算能配的组合
-    { id: 'board', label: t('flowerWorkbench.tabBoard'), icon: Sprout },
   ] as const;
 
   const workbenchContent = (
@@ -1361,6 +1457,18 @@ export function FlowerWorkbenchModal({
                         {allOwned ? t('flowerWorkbench.keepBaseOnly') : t('flowerWorkbench.selectAllFamily')}
                       </button>
                       <span className="ml-auto inline-flex flex-wrap items-center gap-2">
+                        <FlowerScanButton />
+                        {Object.keys(inventory).length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => changeInventory({}, false, reconcileStockNotes(ledger, inventory, {}, true))}
+                            className="mp-btn mp-btn-sm mp-btn-ghost"
+                            data-flower-stock-clear
+                          >
+                            <Eraser className="h-3.5 w-3.5" />
+                            {t('flowerWorkbench.stockClear')}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setShowNext((value) => !value)}
@@ -1424,12 +1532,11 @@ export function FlowerWorkbenchModal({
               {visibleColors.length > 0 ? (
                 layout === 'list' ? (
                   <div className="@container w-full" data-flower-list-stage="true">
-                    <div className="hidden @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-caption font-semibold text-text-muted">
+                    <div className="hidden @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-caption font-semibold text-text-muted">
                       <span>{t('flowerWorkbench.listColFlower')}</span>
                       <span>{t('flowerWorkbench.listColFormulaSource')}</span>
                       <span className="text-right">{t('flowerWorkbench.listColPrice')}</span>
                       <span className="text-right">{t('flowerWorkbench.listColAction')}</span>
-                      <span className="text-center">{t('handbook.labels.owned')}</span>
                     </div>
                     <div className="flex flex-col gap-3.5 @[940px]:gap-2 pt-2 pr-2 @[940px]:pt-0 @[940px]:pr-0">
                       {visibleColors.map(({ color, generation }) => {
@@ -1451,6 +1558,8 @@ export function FlowerWorkbenchModal({
                             source={flowerSourceLabel(info)}
                             recipe={familyRecipes.find((entry) => entry.result === color)}
                             isOwned={owned.has(flowerKey(selectedFamily, color))}
+                            stock={inventory[flowerKey(selectedFamily, color)] ?? 0}
+                            onStock={(count) => setStock(selectedFamily, color, count)}
                             onOpen={() => {
                               setSelectedTargetColor(color);
                               setDetailColor(color);
@@ -1483,6 +1592,8 @@ export function FlowerWorkbenchModal({
                           source={flowerSourceLabel(info)}
                           recipe={familyRecipes.find((entry) => entry.result === color)}
                           isOwned={owned.has(flowerKey(selectedFamily, color))}
+                          stock={inventory[flowerKey(selectedFamily, color)] ?? 0}
+                          onStock={(count) => setStock(selectedFamily, color, count)}
                           onOpen={() => {
                             setSelectedTargetColor(color);
                             setDetailColor(color);
@@ -2982,7 +3093,10 @@ export function FlowerWorkbenchModal({
                         <div className="flex flex-wrap items-center justify-end gap-2">
                           <button
                             type="button"
-                            onClick={() => openTab('board', simFamily)}
+                            onClick={() => {
+                              handleSelectFamily(simFamily);
+                              openTab('recipes');
+                            }}
                             className="me-auto inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
                           >
                             {t('flowerWorkbench.editInventory')}
@@ -3128,17 +3242,6 @@ export function FlowerWorkbenchModal({
                 )}
               </div>
             </div>
-          )}
-
-          {/* ── Tab 3: 种花辅助看板（库存 → 可配组合） ── */}
-          {tab === 'board' && (
-            <FlowerBreedBoard available={available}
-              inventory={inventory}
-              focusFamily={boardTarget}
-              onInventoryChange={(next, clearAll = false) =>
-                changeInventory(next, false, reconcileStockNotes(ledger, inventory, next, clearAll))}
-              onSimulateRecipe={handleSimulateRecipe}
-            />
           )}
 
           </>}

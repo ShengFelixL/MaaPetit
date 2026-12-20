@@ -11,7 +11,7 @@ import { islets } from '@/utils/handbookStarsea';
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
 import { giftReactions } from '@/utils/cookingNeighborGifts';
 import i18n, { setLanguage } from '@/i18n';
-import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
+import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
@@ -158,6 +158,26 @@ describe('workbench detail navigation', () => {
       expect(text(entry!), label).toBe('');
       expect(entry!.getAttribute('data-mp-tooltip')).toBe(label);
     }
+  });
+
+  it('fills a flower\'s stock on its card and counts it as collected', async () => {
+    await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose }));
+    const card = () => dom.document.body.elements('article').find((entry) => entry.getAttribute('data-flower-card') === 'mauve')!;
+    const toggle = () => card().elements('button').find((entry) => entry.getAttribute('data-flower-collected') !== null)!;
+    const chip = () => card().elements('button').find((entry) => entry.getAttribute('data-flower-stock') !== null)!;
+    expect([toggle().getAttribute('aria-pressed'), chip().getAttribute('data-flower-stock')]).toEqual(['false', '0']);
+    await click(chip());
+    const input = card().elements('input').find((entry) => entry.getAttribute('data-flower-stock-input') !== null)!;
+    expect(input).toBeDefined();
+    await React.act(async () => {
+      input.input('3');
+      input.dispatchEvent(new WorkbenchEvent('keydown', 'Enter'));
+    });
+    dom.flushFrames();
+    expect([toggle().getAttribute('aria-pressed'), text(chip())]).toEqual(['true', '×3']);
+    // The icon toggles the collection on its own; the stock stays.
+    await click(toggle());
+    expect([toggle().getAttribute('aria-pressed'), text(chip())]).toEqual(['false', '×3']);
   });
 
   it('mounts and removes the crop detail back button on repeated opens', async () => {
