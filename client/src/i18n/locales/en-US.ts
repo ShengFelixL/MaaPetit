@@ -183,7 +183,6 @@ export default {
     "markVisited": "Mark as visited",
     "visitedCount": "Visited {{count}}/{{total}}",
     "unlockVisits": "Unlocks after {{count}} visits",
-    "creatureCount": "Creature entries: {{count}}",
     "isletCaught": "Creatures caught {{caught}} / {{count}}",
     "isletCaughtNone": "No creatures to collect in the handbook",
     "unlistedCreature": "Not listed in the creature handbook · Source ID #{{id}}",

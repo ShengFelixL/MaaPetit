@@ -252,6 +252,9 @@ function IsletDetails({
   const sectionId = useId();
   const creatureGroups = getIsletCreatureGroups(islet);
   const creatureCount = getIsletCreatureCount(islet);
+  // 岛上生物的收集进度（按生物图鉴的记录），没有图鉴能登记的生物时说明一句
+  const progress = caughtProgress(getIsletCreatureIds(islet), caught);
+  const progressLabel = progress.count > 0 ? t('handbook.isletCaught', progress) : t('handbook.isletCaughtNone');
   const levels = getIsletTiers(islet);
   const companion = getCompanions(islet.type);
   const encounters = islet.neighbors.flatMap((id) => {
@@ -264,7 +267,7 @@ function IsletDetails({
   const goTo = (section: string) =>
     document.getElementById(sectionId + section)?.scrollIntoView({ block: 'nearest' });
   const summaries = [
-    { id: 'creatures', label: t('handbook.creatureCount', { count: creatureCount }) },
+    { id: 'creatures', label: progressLabel },
     { id: 'specialties', label: t('handbook.specialtyCount', { count: islet.specialties.length }) },
     {
       id: 'companions',
@@ -335,8 +338,8 @@ function IsletDetails({
               <h4 className="text-xs font-semibold text-text-secondary">
                 {t('handbook.isletCreatures')}
               </h4>
-              <span className="text-xs text-text-muted tabular-nums">
-                {t('handbook.creatureCount', { count: creatureCount })}
+              <span className="text-xs text-text-muted tabular-nums" data-islet-progress>
+                {progressLabel}
               </span>
             </div>
             {creatureGroups.map(
@@ -593,7 +596,8 @@ function IsletDetails({
                       data-creature-caught={caught.has(id) ? 'yes' : 'no'}
                       className={clsx(
                         'min-w-0 space-y-1.5 rounded-md border border-border bg-bg-canvas p-2.5',
-                        !caught.has(id) && '[&_img]:grayscale [&_img]:opacity-40',
+                        // 只有生物图鉴能登记的才分收没收集；登记不了的（如贝壳 42015、42016）照常显示
+                        creature && !caught.has(id) && '[&_img]:grayscale [&_img]:opacity-40',
                       )}
                     >
                       {creature ? (
@@ -769,6 +773,11 @@ export function StarseaWorkbenchModal({
   const caughtLabel = (item: Islet) => {
     const progress = caughtProgress(getIsletCreatureIds(item), caught);
     return progress.count > 0 ? t('handbook.isletCaught', progress) : t('handbook.isletCaughtNone');
+  };
+  /** 列表「生物」一栏窄，只写「已收集 / 总数」，没有图鉴条目写「—」；完整说明放在悬停提示里 */
+  const caughtShort = (item: Islet) => {
+    const progress = caughtProgress(getIsletCreatureIds(item), caught);
+    return progress.count > 0 ? `${progress.caught} / ${progress.count}` : '—';
   };
 
   const lastAppliedJumpSeqRef = useRef<number>(0);
@@ -1201,8 +1210,12 @@ export function StarseaWorkbenchModal({
                             )}
                           </div>
 
-                          <div className="hidden @[940px]:block text-right text-body font-semibold text-text-primary tabular-nums whitespace-nowrap">
-                            {caughtLabel(item)}
+                          <div
+                            className="hidden @[940px]:block text-right text-body font-semibold text-text-primary tabular-nums whitespace-nowrap"
+                            data-mp-tooltip={caughtLabel(item)}
+                            data-islet-caught={item.id}
+                          >
+                            {caughtShort(item)}
                           </div>
 
                           <div className="hidden @[940px]:flex justify-end">

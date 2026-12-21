@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { readKnownProgress } from '@/utils/handbook';
 import { WORKBENCH_PROGRESS_RELOAD_EVENT } from './useSaveWorkbenchProgress';
 
@@ -8,8 +8,14 @@ import { WORKBENCH_PROGRESS_RELOAD_EVENT } from './useSaveWorkbenchProgress';
  */
 export function useHandbookRecord(key: string, ids: ReadonlySet<string>, open: boolean): ReadonlySet<string> {
   const [record, setRecord] = useState(() => readKnownProgress(key, ids));
+  // 挂载时 useState 已经读过一次；只在之后重新打开（或换了记录）时再读
+  const mounted = useRef(false);
 
   useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
     if (open) setRecord(readKnownProgress(key, ids));
   }, [open, key, ids]);
 

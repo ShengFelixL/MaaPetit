@@ -291,8 +291,30 @@ describe('starsea creature references', () => {
       entry.elements('span').some((span) => text(span) === islet.names['zh-CN']));
     const uniqueCount = new Set(Object.values(islet.creatures).flat().map(String)).size;
     expect(gridCard && text(gridCard)).toContain(`生物收集 1 / ${uniqueCount}`);
+
     // The Starsea page only reads the creature record; it never writes it.
     expect(stored.get('maapetit-creature-owned-v1')).toBe(JSON.stringify([first]));
+  });
+
+  it('keeps the list\'s creatures column to the numbers, with the wording as its tooltip', async () => {
+    const islet = islets.find((entry) => entry.creatures.fish.length > 1)!;
+    const [first] = islet.creatures.fish.map(String);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (key === 'maapetit-creature-owned-v1' ? JSON.stringify([first]) : null),
+      setItem: () => {},
+      removeItem: () => {},
+    });
+    await render(React.createElement(StarseaWorkbenchModal, { open: true, onClose, variant: 'page', initialIsletId: islet.id }));
+    await click(buttons().find((entry) => entry.getAttribute('aria-label') === i18n.t('handbook.list'))!);
+    const cells = () => dom.document.body.elements('div').filter((entry) => entry.getAttribute('data-islet-caught') !== null);
+    const known = new Set(Object.values(islet.creatures).flat().map(String).filter((id) => creatureById.has(id))).size;
+    const cell = cells().find((entry) => entry.getAttribute('data-islet-caught') === islet.id)!;
+    expect([text(cell), cell.getAttribute('data-mp-tooltip')]).toEqual([`1 / ${known}`, `生物收集 1 / ${known}`]);
+    // An islet with nothing the creature handbook can register shows a dash.
+    for (const entry of cells()) {
+      const target = islets.find(({ id }) => id === entry.getAttribute('data-islet-caught'))!;
+      if (!Object.values(target.creatures).flat().some((id) => creatureById.has(String(id)))) expect(text(entry)).toBe('—');
+    }
   });
 
   it.each(islets)('renders every source reference under its group on $id', async (islet) => {
@@ -304,7 +326,9 @@ describe('starsea creature references', () => {
     const sourceCount = Object.values(islet.creatures).flat().length;
     const section = creatureSection();
     const cards = section.elements('article');
-    expect.soft(text(button(/^生物条目/))).toBe(`生物条目 ${sourceCount} ↓`);
+    // The summary button jumps to the creatures with their collection progress.
+    const registered = new Set(Object.values(islet.creatures).flat().map(String).filter((id) => creatureById.has(id))).size;
+    expect.soft(text(button(/^生物收集/))).toBe(`${registered ? `生物收集 0 / ${registered}` : i18n.t('handbook.isletCaughtNone')} ↓`);
     expect.soft(cards).toHaveLength(sourceCount);
     for (const [group, label] of groups) {
       const ids = islet.creatures[group].map(String);
@@ -340,6 +364,8 @@ describe('starsea creature references', () => {
     expect(section.elements('article')).toHaveLength(knownCount + 1);
     const card = section.elements('article').find((entry) => entry.getAttribute('data-creature-id') === id)!;
     expect(text(card)).toContain('贝壳');
+    // The creature handbook cannot register it, so it is never shown as not yet caught.
+    expect(card.className).not.toContain('grayscale');
     expect(text(card)).toContain(`未收录于生物图鉴 · 原始 ID #${id}`);
     expect(card.elements('button')).toHaveLength(0);
     expect(card.elements('a')).toHaveLength(0);

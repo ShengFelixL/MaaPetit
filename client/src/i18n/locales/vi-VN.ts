@@ -186,7 +186,6 @@ export default {
     "markVisited": "Đánh dấu đã ghé thăm",
     "visitedCount": "Đã ghé {{count}}/{{total}}",
     "unlockVisits": "Mở khóa sau {{count}} lần ghé thăm",
-    "creatureCount": "Mục sinh vật: {{count}}",
     "isletCaught": "Sinh vật đã thu thập {{caught}} / {{count}}",
     "isletCaughtNone": "Không có sinh vật nào trong sổ tay để thu thập",
     "unlistedCreature": "Không có trong sổ tay sinh vật · ID nguồn #{{id}}",

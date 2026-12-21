@@ -183,7 +183,6 @@ export default {
     "markVisited": "标记去过",
     "visitedCount": "去过 {{count}}/{{total}}",
     "unlockVisits": "累计访问 {{count}} 次后解锁",
-    "creatureCount": "生物条目 {{count}}",
     "isletCaught": "生物收集 {{caught}} / {{count}}",
     "isletCaughtNone": "生物收集：没有图鉴条目",
     "unlistedCreature": "未收录于生物图鉴 · 原始 ID #{{id}}",
