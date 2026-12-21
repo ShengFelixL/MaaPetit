@@ -54,13 +54,21 @@ class SlotChoice:
     """Put ``name`` into slot ``index`` (top to bottom); ``candidates`` are what the slot accepts.
     ``tabs`` gives the list tab (``INVENTORY_TABS`` index) each candidate sits under. ``reserve``
     says what to leave of the ingredient after cooking, per star level, and which star levels
-    the slot may use (``cooking_budget.Reserve``)."""
+    the slot may use (``cooking_budget.Reserve``). ``others`` are more ingredients the plan lets the
+    slot use: the macros here only ever put ``name`` in, and the task turns to the next one between
+    cooks (``l4.cooking_rotation``)."""
 
     index: int
     name: str
     candidates: tuple[str, ...]
     tabs: tuple[tuple[str, int], ...] = ()
     reserve: Reserve = NO_RESERVE
+    others: tuple[str, ...] = ()
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Every ingredient the plan lets the slot use, in the order chosen."""
+        return (self.name, *self.others)
 
     def tab(self, name: str) -> int:
         """The list tab holding ``name``; 0 (全部) when not known."""
@@ -74,8 +82,10 @@ class SlotPlan:
     choice: SlotChoice
     stock: int | None = None  # units it may use: within the quality and star range, less the reserve
     stack: tuple[int, int] | None = None  # (stars, rank) of the one stack that filled it last
+    first: int = 0  # units it might use when the cook began (``StoveMacros.cook`` with ``rotate``)
     left: int = 0  # units that stack may still give after the rounds cooked from it (less where a reserve holds back)
     shared: bool = False  # the ingredient is chosen for another slot too
+    out: bool = False  # the list showed no unit of the ingredient this slot may use (another ingredient could)
 
 
 @dataclass(frozen=True)
@@ -374,11 +384,13 @@ class SlotMacros:
             stacks = self._survey(choice, 0, held)
         tab = shown[0] if shown[0] is not None else 0
         if not stacks:
+            plan.stock, plan.out = 0, True
             return f"食材列表里没有找到「{choice.name}」", 0
         reserve = choice.reserve
         stock = read_stock(stacks, max_rank=max_rank, max_stars=max_stars, reserve=reserve)
         scope = "品质范围" if max_stars >= 3 and reserve.stars is None else "品质和星级范围"
         if stock.problem == "out_of_range":
+            plan.stock, plan.out = 0, True
             return f"「{choice.name}」只有超出{scope}的", 0
         if stock.problem == "unreadable":
             return f"读不清「{choice.name}」的库存数量", 0
@@ -406,9 +418,11 @@ class SlotMacros:
             return (f"「{choice.name}」在{scope}内只有 {plan.stock} 个，不够还要做的 {portions}；"
                     "指定食材时不做超出库存的份数"), 0
         if reserved and plan.stock <= 0:
+            plan.out = True
             return f"「{choice.name}」{_reserve_text(reserve, stock)}，没有可以用的了", 0
         share = slot_share(plan.stock, uses)
         if share <= 0:
+            plan.out = True
             usable = f"只能用 {plan.stock} 个" if reserved else f"在{scope}内只有 {plan.stock} 个"
             slots = f"，{uses} 格都用它" if uses > 1 else ""
             return f"「{choice.name}」{usable}{slots}，不够做 1 份", 0

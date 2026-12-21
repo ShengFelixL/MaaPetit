@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
+import type { CookingSlotIngredientsProps } from '@/components/CookingSlotIngredients';
 import type { CuisineRecord } from '@/services/cuisineRecordService';
 import {
   estimateServings,
@@ -36,6 +37,27 @@ vi.mock('@/components/ui/SelectDropdown', () => ({
       { 'data-select': props.ariaLabel, 'data-value': props.value, 'data-disabled': String(!!props.disabled) },
       props.options.map((option) =>
         React.createElement('button', { key: option.value, type: 'button', 'data-option': option.value, onClick: () => props.onChange(option.value) }, option.label),
+      ),
+    ),
+}));
+// The slot picker (tested in cookingSlotIngredients.test.ts) likewise: an option is a toggle.
+vi.mock('@/components/CookingSlotIngredients', () => ({
+  CookingSlotIngredients: ({ value, options, autoLabel, ariaLabel, onChange, disabled }: CookingSlotIngredientsProps) =>
+    React.createElement(
+      'div',
+      { 'data-select': ariaLabel, 'data-value': value.join(), 'data-disabled': String(!!disabled) },
+      React.createElement('button', { type: 'button', 'data-option': '', onClick: () => onChange([]) }, autoLabel),
+      options.map(({ id, name, stock }) =>
+        React.createElement(
+          'button',
+          {
+            key: id,
+            type: 'button',
+            'data-option': id,
+            onClick: () => onChange(value.includes(id) ? value.filter((other) => other !== id) : [...value, id]),
+          },
+          stock === undefined ? name : `${name}(${stock})`,
+        ),
       ),
     ),
 }));
@@ -125,7 +147,7 @@ describe('the plan list as a controlled component', () => {
       [['菌菇汤', 0, null, 'cook']],
       [['菌菇汤', 0, null, 'cook'], ['时鱼汤', 5, fish, 'cook']],
       [['时鱼汤', 12, fish, 'cook'], ['菌菇汤', 0, null, 'cook']],
-      [['时鱼汤', 5, otherFish, 'cook'], ['菌菇汤', 0, null, 'cook']],
+      [['时鱼汤', 5, [fish, otherFish], 'cook'], ['菌菇汤', 0, null, 'cook']],
     ]);
     // Not learned: the agent skips it; the task options have no auto-explore to send it to.
     expect(find('data-autocook-unlearned', '菌菇汤').textContent).toBe('cookingWorkbench.autoCookUnlearnedSkip');
