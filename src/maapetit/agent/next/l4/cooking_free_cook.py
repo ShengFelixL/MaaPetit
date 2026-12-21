@@ -15,7 +15,8 @@ The dish ends when its portions are done, when the stock in range is short (with
 cooks until then), when a cook is skipped for another reason (said why), or after a cook that
 made another dish or whose dish could not be seen. The last two end the plan, as an unknown
 result does at the stove: nothing is cooked again on its own. What a cook used is taken off the
-inventory record only when its dish was seen.
+inventory record only when its dish was seen. Without the dish pictures no cook could be checked, so
+nothing is cooked and the plan ends (``missing_templates``).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from maapetit.agent.task_control import TaskStopped
 
 from .cooking_unlock import QUALITY_RANK, Supply, UnlockData, short_slot
 
+NO_PICTURES = "料理图标缺失或读不出来，做完认不出是哪道菜，没有开火"
 NOT_EXPLORED = "还没探索（图鉴收集里没有），自动做菜不做；先在「自动探索」里探索"
 STOP_REASONS = {
     "free_cook_skipped": "这次没有做",
@@ -108,6 +110,8 @@ class FreeCooker:
             why = short_slot(dish, self._supply, max_stars)
         if dish is None or why:
             return FreeCookRun(note=why)
+        if not self._free.knows_dishes:  # the cook could not be checked: do not spend the ingredients
+            return FreeCookRun(stop_reason="missing_templates", note=NO_PICTURES)
         target = f"做 {portions} 份" if portions else "做到食材用完"
         self._log(f"「{name}」只能在自由烹饪里做，每次做一份，{target}。"
                   + ("料理记录没有图鉴收集，不知道探索过没有，以结算画面为准。" if known is None else ""))

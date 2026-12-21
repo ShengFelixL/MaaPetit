@@ -108,7 +108,8 @@ DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "dail
 SKIPPED = ("hq_warning_modal", "blue_slot", "purple_slot", "gold_slot", "no_slots", "unknown_slot",
            "ingredient_choice_failed", "free_cook_skipped")
 FAILED = ("missing_templates", "cooking_ui_not_found", "cooking_ui_closed", "quantity_not_set", "quantity_unknown",
-          "batch_bar_missing", "cook_start_no_response", "hq_confirm_no_response", "round_timeout", "start_stale")
+          "batch_bar_missing", "cook_start_no_response", "hq_confirm_no_response", "round_timeout", "start_stale",
+          "cook_other_dish")
 UNKNOWN = ("cook_start_unknown", "cook_unverified")
 # Per-dish endings after which the plan moves on to the next dish.
 DISH_DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
@@ -714,6 +715,9 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
                 continue
         if category == FREE_ONLY and free_cooker is not None:
             show(f"{title}\n在自由烹饪里做")
+            if entry.unknown:
+                stove.log(f"「{entry.recipe}」第 {'、'.join(str(i + 1) for i in entry.unknown)} 格选的食材暂时认不出，"
+                          "改为自动选最便宜的。")
             free = free_cooker.run(
                 entry.recipe, entry.portions, tab=recipes.tab, max_quality=settings.max_quality,
                 max_stars=settings.max_stars, choices=entry.choices, keep=keep or {},

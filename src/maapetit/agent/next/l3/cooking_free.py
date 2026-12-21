@@ -231,6 +231,11 @@ class FreeCookMacros:
     def stopped(self) -> bool:
         return self._vision.stopped
 
+    @property
+    def knows_dishes(self) -> bool:
+        """The dish pictures ``cook`` tells the dish by are there."""
+        return self._vision.knows_dishes
+
     def log(self, text: str) -> None:
         self._vision.log(text)
 
@@ -642,14 +647,15 @@ class FreeCookMacros:
                 if known and page.kind == "reward" and not (pictured or other) and reward_looks < t.reward_looks:
                     # Read the picture before the tap that closes the page: it can still be fading in.
                     reward_looks += 1
-                    every = reward_looks >= t.reward_looks  # the likely ones did not settle it
-                    guess = vision.reward_dish(observation, None if every else likely)
+                    last = reward_looks >= t.reward_looks  # the likely ones did not settle it
+                    # A dish with no rival has no runner-up among the likely ones: try every dish.
+                    guess = vision.reward_dish(observation, None if last or len(likely) < 2 else likely)
                     sure = guess.name is not None and guess.score >= REWARD_SURE and guess.margin >= REWARD_MARGIN
                     if sure and guess.name == dish.name:
                         pictured = True
                     elif sure:
                         other = guess.name or ""  # a rival made of the same set, or any dish once all are tried
-                    elif not every:
+                    elif not last:
                         vision.wait(t.poll)
                         continue
                 named = page.names(dish.name)

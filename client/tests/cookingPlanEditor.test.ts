@@ -290,6 +290,17 @@ describe('the task option editor', () => {
     expect(editor.onChange).toHaveBeenCalledWith(planOptionValue(entries.slice(1)));
   });
 
+  it('marks an assorted dish the handbook has not collected as skipped, only when it keeps a collection', async () => {
+    const assorted = CUISINE_RECIPES.find((recipe) => recipe.name === '家常什锦砂锅')!;
+    const value = planOptionValue([{ recipe: assorted.id, portions: 1, materials: [] } as unknown as AutoCookPlanEntry]);
+    const marked = () => dom.document.body.elements().filter((element) => element.getAttribute('data-autocook-unlearned') !== null).length;
+    for (const [collection, count] of [[undefined, 0], [[], 1], [[assorted.id], 0]] as const) {
+      records.state.view = { record: { ...record({}), ...(collection && { collected_recipes: { items: collection, updated_at: null } }) } };
+      await render(React.createElement(CookingPlanOptionEditor, { ...props(value), key: String(collection) }));
+      expect(marked(), String(collection)).toBe(count);
+    }
+  });
+
   it('estimates the servings from the record within the ranges and the reserve the task sends', async () => {
     // The chosen fish in the first slot limits it; the second slot takes any fish.
     records.state.view = { record: record({ [fish]: [4, 0, 6], [otherFish]: [20, 0, 0] }) };

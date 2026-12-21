@@ -41,7 +41,7 @@ from maapetit.agent.next.l3 import (
     Stack,
 )
 from maapetit.agent.next.l4.cooking_auto_cook import PlanEntry, Recipes, Settings, parse_plan, run_plan
-from maapetit.agent.next.l4.cooking_free_cook import NOT_EXPLORED, FreeCooker
+from maapetit.agent.next.l4.cooking_free_cook import NO_PICTURES, NOT_EXPLORED, FreeCooker
 from maapetit.agent.next.l4.cooking_unlock import NOT_EXPLORABLE, NOT_LISTED, UnlockData, Unlocker, slot_ranks
 from maapetit.agent.task_control import TaskStopped
 
@@ -1200,6 +1200,10 @@ class RewardDishTest(unittest.TestCase):
         self.assertEqual((bare.knows_dishes, bare.reward_dish(self.frame()).name), (False, None))
 
 
+RIVALLED = replace(SOUP, rivals=(Rival("甲", ((frozenset({"没有的食材"}), (0, 1)),) * 2),))
+LIKELY = (SOUP.name, "甲")
+
+
 class FreeCookKnownTest(unittest.TestCase):
     """``cook``: a dish the game knows, told by its picture on 获得物品."""
 
@@ -1209,19 +1213,31 @@ class FreeCookKnownTest(unittest.TestCase):
     def test_the_proficiency_page_is_tapped_through_and_the_picture_confirms_the_dish(self):
         kitchen = FakeFreeKitchen(STACKS, pages=("cutscene", "showcase", "reward"))
         kitchen.pictured = SOUP.name
-        result = self.cook(kitchen)
+        result = self.cook(kitchen, RIVALLED)
         self.assertEqual((result.outcome, result.used), ("cooked", (Stack(0, 1, "香菇"), Stack(0, 0, "鲑鱼"))))
         self.assertEqual((kitchen.escapes, kitchen.continues, kitchen.pages, kitchen.clicks[-1]), (1, 1, [], (640, 659)))
-        self.assertEqual(kitchen.dish_reads, [(SOUP.name,)])  # the likely dishes settle it: one quick read
+        self.assertEqual(kitchen.dish_reads, [LIKELY])  # the likely dishes settle it: one quick read
 
     def test_another_dish_in_the_picture_is_unclear_and_named(self):
         kitchen = FakeFreeKitchen(STACKS, pages=("cutscene", "reward"))
         kitchen.pictured = "番茄汤"
-        result = self.cook(kitchen)
+        result = self.cook(kitchen, RIVALLED)
         self.assertEqual((result.outcome, result.made, result.reason), ("unclear", "番茄汤", "结算显示做出了「番茄汤」"))
         # The likely dishes on a few frames (it can still be fading in), then every dish once.
-        self.assertEqual(kitchen.dish_reads, [(SOUP.name,)] * (FAST.reward_looks - 1) + [None])
+        self.assertEqual(kitchen.dish_reads, [LIKELY] * (FAST.reward_looks - 1) + [None])
         self.assertEqual(kitchen.pages, [])
+
+    def test_a_dish_with_no_rival_is_read_among_every_dish(self):
+        """Alone it has no runner-up, and the margin would say nothing."""
+        for pictured, outcome in ((SOUP.name, "cooked"), ("番茄汤", "unclear")):
+            with self.subTest(pictured=pictured):
+                kitchen = FakeFreeKitchen(STACKS, pages=("cutscene", "reward"))
+                kitchen.pictured = pictured
+                self.assertEqual(self.cook(kitchen).outcome, outcome)
+                self.assertEqual(kitchen.dish_reads, [None])
+        kitchen = FakeFreeKitchen(STACKS, pages=("cutscene", "reward"))  # not reading yet: still a few frames
+        self.assertEqual(self.cook(kitchen).outcome, "unclear")
+        self.assertEqual(kitchen.dish_reads, [None] * FAST.reward_looks)
 
     def test_a_picture_that_does_not_read_is_unclear(self):
         kitchen = FakeFreeKitchen(STACKS, pages=("cutscene", "reward"))
@@ -1250,6 +1266,8 @@ class FreeCookKnownTest(unittest.TestCase):
 
 
 class FakeFreeCook:
+    knows_dishes = True
+
     def __init__(self, *results):
         self.results = list(results)
         self.entered = 0
@@ -1316,6 +1334,14 @@ class FreeCookerTest(unittest.TestCase):
         self.assertEqual((run.stop_reason, free.entered), ("", 0))
         self.assertIn("库存记录里没有能用的", run.note)
 
+    def test_without_the_dish_pictures_nothing_is_cooked(self):
+        cooker, free = self.cooker(COOKED)
+        free.knows_dishes = False
+        run = self.run_one(cooker, 2)
+        self.assertEqual((run.portions, run.stop_reason, run.note), (0, "missing_templates", NO_PICTURES))
+        self.assertEqual((free.entered, len(free.results), self.consumed), (0, 1, []))
+        self.assertFalse(FreeCookMacros(Mock(knows_dishes=False)).knows_dishes)
+
     def test_without_a_collection_the_screen_decides(self):
         cooker, free = self.cooker(FreeCookResult("unlocked", used=COOKED.used), collected=None)
         run = self.run_one(cooker, 1)
@@ -1358,6 +1384,14 @@ class FreeCookerTest(unittest.TestCase):
         self.assertEqual(result.lines[0], "什锦：2 份（自由烹饪），已做够份数")
         self.assertEqual(catalog.entered, 2)  # back to the list after free cooking
         self.assertIn("自动做菜 · 什锦（1/2）\n已做 2/2 份", shown)
+        self.assertFalse(any("认不出" in line for line in stove.logs))
+        # A chosen ingredient this build cannot name is said, as for a listed dish.
+        catalog = FakeCatalog({"甲"})
+        stove = FakeStove(catalog, {})
+        cooker, _ = self.cooker(COOKED)
+        run_plan(catalog, stove, lambda *args: None, settings, [PlanEntry("什锦", 1, unknown=(0, 1))], recipes,
+                 free_cooker=cooker)
+        self.assertIn("「什锦」第 1、2 格选的食材暂时认不出，改为自动选最便宜的。", stove.logs)
         # A cook whose dish was not seen ends the plan: nothing is cooked on its own after it.
         catalog = FakeCatalog({"甲"})
         stove = FakeStove(catalog, {})
