@@ -108,7 +108,7 @@
 
 约束：
 
-- 每层只导入本层和下一层，任何层不导入组装入口；旧代码不导入新包，`main.py` 只导入组装入口。L1 适配器的构造模块只有组装入口能导入，也不从 `l1` 包重导出；L1 借用旧版 action 模块的输入函数登记在例外清单里。这些由 `tests/test_next_layers.py` 检查。
+- 每层只导入本层和下一层，任何层不导入组装入口；旧代码不导入新包，`main.py` 只导入组装入口。L1 适配器的构造模块只有组装入口能导入，也不从 `l1` 包重导出。新包和它的测试不依赖将来要删的旧料理模块，经共用模块绕道也不行。这些由 `tests/test_next_layers.py` 检查。
 - 一个回调只构造一个 L1 适配器，这个回调里的所有组件共用它。组装时不截图、不发输入、不写记录，由 `tests/test_next_wiring.py` 用假的 L1 检查。
 - 观察有效性由 L1 判定：每次观察带上（宿主的焦点代数，本回调适配器的失效版本）。可能改变画面的输入（包括结果不确定的）、失焦或恢复，以及 L1 看不到的操作（`invalidate`）都让旧观察失效；上层问 `is_current`，不比较原始数字。L2 的位置类输入（点击、滚动、拖动、移动光标）一律带上坐标所依据的那次观察（`basis`）；这次观察已经失效时 L1 不发送，返回过期结果，上层重看后按新画面重新瞄准，同一个动作最多重看两次，不拿旧坐标重发。同一位置连点（`click_repeat`）只在第一下前核对一次画面，之后按固定间隔连点，中途有一下没发出或失焦就停下并报告不确定。`tests/test_next_layers.py` 检查 L2 都带了 `basis`。
 - 输入指令有三种结果：未发送、已发送、不确定（`Command`）。上层按 `Command.state`（或 `sent`、`uncertain`、`not_sent`）判断，指令没有真值，`tests/test_next_layers.py` 会检查。只有「未发送」可以直接重试或换一种方式，其余都先重新观察：滚动看到画面没动再换一种方式，点击要确认上一下没生效才补。拖动这类持续输入还带上松开是否确认、期间是否失焦。
@@ -149,7 +149,7 @@
 | 新增一个复合步骤 | L3 加一个宏 |
 | 账号记录加字段 | 缺省即原含义的可选字段直接加；改变已有字段含义时结构版本号加 1，写一段迁移 |
 
-测试：识别用截图或合成画面；宏和任务用假的下一层，记录输入的顺序和次数；稳定版自动做菜的回放用例同时跑一遍重构版，差异只在有意修改的地方。
+测试：识别用截图或合成画面；宏和任务用假的下一层，记录输入的顺序和次数；烹饪台另有一组逐帧回放（`tests/test_cooking_stove_replay.py`），场景从稳定版自动做菜的用例复制过来，不依赖稳定版。
 
 ## 后续
 
@@ -164,7 +164,7 @@
 - 作者和维护者决定转正，转正后的重构版任务稳定运行一周以上。只有工作台旧界面留下的代码不等转正，见下表。
 - 被删功能的主要场景在实机上跑过。目前还没实机跑过的有：探索什锦类、自动做菜做什锦类（菜谱列表里的三格、四格菜已在自动探索页签实机探索成功）、保留数量、星级档位、从自动流的任务选项发起自动做菜、16:10。
 - 已发布的任务入口和选项键名不改名。去掉一个已发布的任务、选项或选项值，用户看得到：客户端要迁移用户存的任务和选项（可以参照 `appStore.ts` 去掉钓鱼任务时写的 `legacyFishingOptions`），并写进更新说明。
-- 旧代码不导入新包（`tests/test_next_layers.py`），所以旧代码还在用的函数不能先搬进 `next`：搬和删掉旧的使用方放在同一个 PR。
+- 新旧两边互不导入（`tests/test_next_layers.py`）：新代码原来借用的旧函数已经在 `next` 里另有一份，旧代码保持原样，删的时候不用再搬。两份代码并存期间，识别上的修复要两边都改。
 - 用户目录里的旧数据（`config/recipe_history/`、`config/cuisine-custom.json`）只是不再读，不删。
 
 ### 可以直接删
@@ -173,19 +173,19 @@
 
 | 旧代码 | 被什么取代 | 删除前要做的事 |
 | --- | --- | --- |
-| `action/cooking.py`：稳定版「自动做菜」（`maapetit.auto_cook`） | 自动做菜（重构版）：`next/l4/cooking_auto_cook.py` 和它下面的 L3、L2 | 重构版目前只支持 Windows，稳定版还支持 Linux（gamescope、portal）和 macOS，要先在这些控制器上实测重构版。`tests/test_cooking_vision.py` 里驱动 `run_auto_cook_loop` 的回放用例改为只跑重构版，`tests/test_cooking_auto_cook_next.py` 去掉和稳定版的对照，识别部分的用例留着。`main.py` 去掉导入 |
+| `action/cooking.py`：稳定版「自动做菜」（`maapetit.auto_cook`） | 自动做菜（重构版）：`next/l4/cooking_auto_cook.py` 和它下面的 L3、L2 | 重构版目前只支持 Windows，稳定版还支持 Linux（gamescope、portal）和 macOS，要先在这些控制器上实测重构版。`tests/test_cooking_vision.py` 去掉驱动 `run_auto_cook_loop` 和引用 `action.cooking` 的用例，识别部分的用例留着。`main.py` 去掉导入 |
 | 「自动做菜」的任务定义：`tasks/Cooking.json` 的 `auto_cook` 和 `AutoCook_*`，`resource/pipeline/common.json` 的 `MaaPetit_AutoCook`，`resource/i18n` 的文案 | 不删入口，改由重构版实现 | 转正时要定下留哪个任务名。设计目标是已发布的入口和选项键名不变，所以建议保留 `auto_cook`、`MaaPetit_AutoCook` 和 `AutoCook_*`，节点改指重构版，再把实验期的 `auto_cook_next` 和 `AutoCookNext_*` 并过来。要迁移的有：用户任务列表里的 `auto_cook_next`；按轮计的 `AutoCook_MaxRounds` 和自定义轮数 `AutoCook_CustomRounds`（#912，1 到 999 轮；重构版按份计，一轮最多 5 份）。计轮和背包已满时停止，重构版和稳定版相同（#910）；默认行为只有一处不同：认不出跳过按钮时补按一次 Esc，写进更新说明。`AutoCook_MaxQuality`、`AutoCook_MaxBatch`、`AutoCook_MiracleFeastScreenshot*` 的文案重构版的选项也在用，不能删。预设 `AutoCook`、`submitted.rs` 的内置任务表、`docsLinks.ts`、`screenshotFolder.ts`（去掉 `AutoCookNext_MiracleFeastScreenshotDir` 一项）、使用手册和协议文档跟着改 |
 | 工作台旧界面留下的客户端代码：`cuisineCustomService.ts`、`cuisineCustomStore.ts` 和 `client/tests/cuisineCustom.test.ts`；`CookingSlotPicker.tsx` 和 `CookingHandbookDetail` 的槽位选材参数；`cuisineRecipes.ts` 里食材反查和成本计算的函数（如 `findCraftableRecipes`、`getRecipeMaterialCost`、`getStaminaPerCoin`）和只测它们的用例；`cookingWorkbench` 下约 40 个不再引用的文案键；文档不再引用的手头食材反查截图 `docs/images/cooking-pantry.png`、`cooking-pantry-en.png` | 工作台改成「菜谱」「库存」「自动做菜」三个页签：食材反查并入菜谱页的「库存可做」，按槽位指定食材改在「自动做菜」页签；卡片上不再显示材料成本和性价比，`config/cuisine-custom.json` 不再读 | 不依赖转正：拆分系列合入、稳定运行一周以上就可以删。逐项用 `tsc` 和 grep 确认没有引用，`sortRecipes` 里按价格、性价比排序的分支一起去掉 |
 
-### 先搬一部分再删
+### 和自动模式一起删
 
-新代码还在用其中的函数，这部分要搬进 `next`。文件其余部分只有「菜谱探索与配方提示」的自动模式在用，和它们一起删（见下一节）。
+新代码已经不用这些文件，只有「菜谱探索与配方提示」的自动模式在用，和它们一起删（见下一节）。
 
 | 旧代码 | 被什么取代 | 删除前要做的事 |
 | --- | --- | --- |
-| `action/recipe_explore.py` | 读菜谱列表：「扫描料理菜谱（重构版）」；探索：自动做菜（重构版）的探索步骤（「自动探索」页签发起），只替代了一部分，见下一节 | 新代码还在用菜谱列表的 `catalog_cards`、`catalog_thumb`、`catalog_moved`、`catalog_overlap`、`card_selected`、`locked_rows`、`_dimmed_catalog_cards`（L2），和前台点击、滚轮的 `native_inventory_input`（L1）。连同它们用到的小函数（约 200 行）搬进 `next/l2/cooking_catalog.py` 和 `next/l1`，测试从 `tests/test_recipe_hint.py` 跟着搬，`tests/test_next_layers.py` 去掉 L1 借用旧 action 模块的例外。`maapetit.recipe_explore` 的注册挪到 `recipe_hint.py`，只留「只显示浮窗」 |
-| `recipe_vision.py` | 库存和选料列表的识别：`next/l2/cooking_inventory.py`、`next/l2/cooking_picker.py`、`next/l2/cooking_resources.py` | 新代码还在用 `IngredientAtlas`、`SWATCHES`、`minus_centers`、`quantity_has_digit`、`stack_stars`，搬过去的 `recipe_explore` 函数还要用 `_color_mask`（331 行里约 140 行），搬进 `next/l2`，`tests/test_cooking_inventory_scan.py` 改导入（组装入口已经不导入 `recipe_vision`） |
-| `recipe_inventory.py` | 重构版自己的选料和解锁规则：`next/l3/cooking_free.py`、`next/l4/cooking_unlock.py`（`slot_ranks` 和 `alternative_recipes` 的规则已经移植） | 新代码还在用 `INVENTORY_TABS`、`category_index`、`stack_count`（187 行里约 20 行），搬进 `next/l2` |
+| `action/recipe_explore.py` | 读菜谱列表：「扫描料理菜谱（重构版）」，卡片识别在 `next/l2/cooking_cards.py`，前台点击和滚轮在 `next/l1/native_input.py`；探索：自动做菜（重构版）的探索步骤（「自动探索」页签发起），只替代了一部分，见下一节 | `maapetit.recipe_explore` 的注册挪到 `recipe_hint.py`，只留「只显示浮窗」。用例在 `tests/test_recipe_hint.py`，识别函数的用例在 `tests/test_next_cooking_vision.py` 已经另有一份 |
+| `recipe_vision.py` | 食材图标、星级、数量和减号的识别：`next/l2/cooking_ingredients.py`；库存和选料列表：`next/l2/cooking_inventory.py`、`next/l2/cooking_picker.py` | 无 |
+| `recipe_inventory.py` | 食材列表的分类：`next/l2/cooking_ingredients.py`；选料和解锁规则：`next/l3/cooking_free.py`、`next/l4/cooking_unlock.py` | 无 |
 
 ### 暂时不能删
 
@@ -193,7 +193,7 @@
 
 | 旧代码 | 被什么取代 | 删除前要做的事 |
 | --- | --- | --- |
-| 「菜谱探索与配方提示」的「只显示浮窗」：`action/recipe_hint.py`（`maapetit.recipe_hint`）、`recipe_survey.py` | 没有替代：工作台能看菜谱详情，但不在游戏画面上提示 | 保留 `recipe_explore` 任务、`MaaPetit_RecipeExplore` 和 `RecipeExplore_Mode`（默认就是只显示浮窗）。以后要去掉浮窗，先定下这个已发布的任务怎么下线；新代码用的 `recipe_key`、`dish_title_roi` 要先搬走 |
+| 「菜谱探索与配方提示」的「只显示浮窗」：`action/recipe_hint.py`（`maapetit.recipe_hint`）、`recipe_survey.py` | 没有替代：工作台能看菜谱详情，但不在游戏画面上提示 | 保留 `recipe_explore` 任务、`MaaPetit_RecipeExplore` 和 `RecipeExplore_Mode`（默认就是只显示浮窗）。以后要去掉浮窗，先定下这个已发布的任务怎么下线。新代码不用这两个文件，`tests/test_zh_tw_ocr.py` 里有它们的用例 |
 | 「菜谱探索与配方提示」的三个自动模式（自动解锁本道菜谱、批量解锁菜谱、批量自由烹饪）：`action/recipe_explore.py` 的 `_ExploreSession` 等，`recipe_result.py`、`recipe_history.py`，以及 `recipe_vision.py`、`recipe_inventory.py` 的其余部分 | 自动做菜（重构版）的探索步骤，由「自动探索」页签发起 | 原来缺的三样（四格的菜、不在菜谱列表里的自由烹饪专属菜、批量探索）都由「自动探索」页签补上：四格菜在它的「探索菜肴」页做，什锦类直接到自由烹饪试做，菜谱页筛「可探索」后可以一次全加进清单。自动探索合入、实机验证（什锦类还没跑过）后，或者作者和维护者决定不要了，才能删。删的时候 `RecipeExplore_Mode` 去掉这三个选项值，用户存的值迁到默认的「只显示浮窗」并写进更新说明；只给自动模式用的另外五个 `RecipeExplore_*` 选项和文案一起去掉。`config/recipe_history/` 不迁移：重构版的菜谱扫描直接从游戏读解锁状态和熟练度 |
 | `cooking_vision.py` | 不会被取代，是共用的烹饪识别 | 重构版的烹饪台识别建在它上面，几乎整份在用（`CookingVision`、`CookStartButton`、`HighQualityWarningHit`、`CookingSkipController`、`SlotSafetyReport` 等，1537 行里约 1400 行）；商店批量购买、`crafting_vision.py` 和常驻辅助「辅助做菜」也在用。以后可以搬进 L2 或改名，不删 |
 | `recipe_hint_window.py` | 不会被取代，是共用的 Windows 浮窗 | 重构版的 `next/l1/overlay.py`、`progress_overlay.py`（菜谱探索和果园砍树用）和「只显示浮窗」都用它。以后可以改个不带菜谱的名字，不删 |
@@ -205,7 +205,7 @@
 1. 工作台旧界面留下的客户端代码。不依赖转正，可以最先删。
 2. 「自动做菜」转正：`auto_cook` 改由重构版实现，迁移用户的任务和选项。这一步改任务定义，不删代码。
 3. 转正后稳定运行一周以上，删 `action/cooking.py` 和它的回放用例。
-4. 「菜谱探索与配方提示」的三个自动模式补上缺口或决定不要以后，删掉它们，同一个 PR 里把新代码用到的函数搬进 `next`。
+4. 「菜谱探索与配方提示」的三个自动模式补上缺口或决定不要以后，删掉它们。新代码已经不依赖这些文件。
 5. 本机旧勾选的迁移，保留够久以后单独删。
 
 「只显示浮窗」、`cooking_vision.py`、`recipe_hint_window.py` 和数据文件不在清理范围。

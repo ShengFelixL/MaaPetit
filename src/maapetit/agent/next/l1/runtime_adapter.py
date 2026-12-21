@@ -6,8 +6,7 @@ through one component makes every other component's observations stale too. It i
 re-exported from ``maapetit.agent.next.l1``; ``tests/test_next_layers.py`` checks that no
 other production module imports it.
 
-Inputs borrowed from stable-edition action modules (the exception list):
-``recipe_explore.native_inventory_input`` for ``native_click`` and ``native_wheel``.
+``native_click`` and ``native_wheel`` go through ``native_input``, the foreground Win32 path.
 """
 
 from __future__ import annotations
@@ -23,6 +22,7 @@ from maapetit.agent.game_view import GameViewport, ocr_roi
 from maapetit.agent.img_types import Frame
 from maapetit.agent.task_control import TaskStopped, active_session
 
+from .native_input import native_input
 from .ops import NOT_SENT, REPEAT_INTERVAL, STALE, Command, Observation, Sent, TextHit
 
 STOPPED = "任务已停止"
@@ -141,19 +141,15 @@ class RuntimeOps:
         return self._send(lambda: self._rt.press_key(key, post_delay=post_delay))
 
     def native_click(self, x: int, y: int, *, basis: Observation | None = None) -> Command:
-        # Foreground Win32 click with a borrowed cursor; the stable edition's retry path.
-        from maapetit.agent.action.recipe_explore import native_inventory_input
-
-        return self._send(lambda: native_inventory_input(self._rt, x, y), basis=basis)
+        # Foreground Win32 click with a borrowed cursor.
+        return self._send(lambda: native_input(self._rt, x, y), basis=basis)
 
     def wheel(self, x: int, y: int, *, dy: int, ticks: int, basis: Observation | None = None) -> Command:
         return self._send(lambda: self._rt.scroll(x, y, dy=dy, steps=ticks, step_interval=0.04, post_delay=0.23),
                           basis=basis)
 
     def native_wheel(self, x: int, y: int, *, delta: int, basis: Observation | None = None) -> Command:
-        from maapetit.agent.action.recipe_explore import native_inventory_input
-
-        return self._send(lambda: native_inventory_input(self._rt, x, y, wheel=delta), basis=basis)
+        return self._send(lambda: native_input(self._rt, x, y, wheel=delta), basis=basis)
 
     def drag(self, start: tuple[int, int], end: tuple[int, int], *, duration_ms: int,
              end_hold_ms: int = 0, post_delay: float = 0.22, basis: Observation | None = None) -> Command:
