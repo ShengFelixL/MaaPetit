@@ -143,7 +143,7 @@ export default {
     "giftTags": "#標籤表示符合相應類別的物品。",
     "giftTagsOpen": "#標籤表示符合相應類別的物品，能查到清單的標籤可點開查看。",
     "giftTagShowAll": "查看全部",
-    "giftTagWiki": "BWIKI 玩家整理 {{count}} 件，友鄰資料記 {{total}} 件；非官方資料，可能不全。",
+    "giftTagWiki": "BWIKI 玩家整理和友鄰資料預覽共 {{count}} 件，友鄰資料記 {{total}} 件；非官方資料，可能不全。",
     "giftTagLocal": "圖鑑收錄 {{count}} 件，友鄰資料記 {{total}} 件。",
     "giftTagInferred": "依花色推測 {{count}} 種花（遊戲是否這樣歸類未經核實）",
     "signatureRecipe": "專屬菜譜",

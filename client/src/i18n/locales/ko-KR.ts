@@ -143,7 +143,7 @@ export default {
     "giftTags": "#태그는 해당 분류에 속하는 물품을 뜻합니다.",
     "giftTagsOpen": "#태그는 해당 분류에 속하는 물품을 뜻합니다. 목록이 있는 태그는 열어서 볼 수 있습니다.",
     "giftTagShowAll": "모두 보기",
-    "giftTagWiki": "BWIKI 플레이어 정리 {{count}}개 (이웃 자료 기준 {{total}}개). 비공식 자료라 빠진 물품이 있을 수 있습니다.",
+    "giftTagWiki": "BWIKI 플레이어 정리와 이웃 자료 미리보기 합계 {{count}}개 (이웃 자료 기준 {{total}}개). 비공식 자료라 빠진 물품이 있을 수 있습니다.",
     "giftTagLocal": "도감 수록 {{count}}개 (이웃 자료 기준 {{total}}개).",
     "giftTagInferred": "꽃 색으로 추정한 꽃 {{count}}종 (게임 분류와 대조하지 않음)",
     "signatureRecipe": "전용 레시피",

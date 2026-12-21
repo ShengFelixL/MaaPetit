@@ -143,7 +143,7 @@ export default {
     "giftTags": "#タグは該当カテゴリの品物を示します。",
     "giftTagsOpen": "#タグは該当カテゴリの品物を示します。一覧があるタグは開いて確認できます。",
     "giftTagShowAll": "すべて表示",
-    "giftTagWiki": "BWIKI のプレイヤー集計 {{count}} 点（おとなりデータでは {{total}} 点）。非公式のため不完全な場合があります。",
+    "giftTagWiki": "BWIKI のプレイヤー集計とおとなりデータのプレビューで {{count}} 点（おとなりデータでは {{total}} 点）。非公式のため不完全な場合があります。",
     "giftTagLocal": "図鑑収録 {{count}} 点（おとなりデータでは {{total}} 点）。",
     "giftTagInferred": "花色から推測した花 {{count}} 種（ゲームでの分類は未確認）",
     "signatureRecipe": "得意料理",

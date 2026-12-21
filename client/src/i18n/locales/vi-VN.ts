@@ -146,7 +146,7 @@ export default {
     "giftTags": "Thẻ # áp dụng cho các vật phẩm thuộc danh mục đó.",
     "giftTagsOpen": "Thẻ # áp dụng cho các vật phẩm thuộc danh mục đó. Thẻ có danh sách có thể mở để xem.",
     "giftTagShowAll": "Xem tất cả",
-    "giftTagWiki": "Danh sách do người chơi BWIKI tổng hợp: {{count}} vật phẩm; dữ liệu hàng xóm ghi {{total}}. Không chính thức, có thể thiếu.",
+    "giftTagWiki": "Danh sách người chơi BWIKI cùng các bản xem trước trong dữ liệu hàng xóm: {{count}} vật phẩm; dữ liệu hàng xóm ghi {{total}}. Không chính thức, có thể thiếu.",
     "giftTagLocal": "{{count}} vật phẩm từ sổ tay; dữ liệu hàng xóm ghi {{total}}.",
     "giftTagInferred": "{{count}} loài hoa đoán theo màu (chưa đối chiếu với game)",
     "signatureRecipe": "Công thức đặc trưng",
