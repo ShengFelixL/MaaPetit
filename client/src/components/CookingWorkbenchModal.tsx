@@ -58,12 +58,11 @@ import {
   SyncCookingStationButton,
 } from './CookingRecipeStatus';
 import { CookingInventoryPanel } from './CookingInventoryPanel';
-import { AutoCookToggleButton, CookingAutoCookPanel, ExploreToggleButton } from './CookingAutoCookPanel';
+import { CookingAutoCookPanel, PlanButton } from './CookingAutoCookPanel';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/stores/cookingAutoCookPlanStore';
-import { AUTO_COOK_MAX_DISHES, explorable, plannable } from '@/utils/cookingAutoCookPlan';
+import { AUTO_COOK_MAX_DISHES, explorable } from '@/utils/cookingAutoCookPlan';
 import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
-import type { CuisineRecord } from '@/services/cuisineRecordService';
-import { ownedRecipeIds } from '@/utils/cuisineOwnedRecipes';
+import { hasCuisineAlbumData, ownedRecipeIds } from '@/utils/cuisineOwnedRecipes';
 import {
   EMPTY_STATUS_FILTERS,
   PROFICIENCY_LEVELS,
@@ -79,14 +78,6 @@ import {
   unlockLevelKey,
   type UnlockLevelKey,
 } from '@/utils/cuisineRecipeStatus';
-
-/**
- * 当前账号有没有图鉴数据（同步过万象收藏或勾选过）。没有时「未烹饪」只按待掌握判断。
- * 记录里有 collected_recipes 字段（哪怕是空的）就算有。
- */
-function hasCuisineAlbumData(record: CuisineRecord | null, owned: ReadonlySet<string>): boolean {
-  return owned.size > 0 || record?.collected_recipes != null;
-}
 
 function BuffBadge({ recipe }: { recipe: CuisineRecipe }) {
   const { t } = useTranslation();
@@ -175,13 +166,8 @@ export function CookingWorkbenchModal({
       ),
     [cuisineRecord, owned],
   );
-  // 卡片右下角：自动做菜做得了的菜放「+自动做菜」（没学会时弹窗问），自由烹饪专属菜没收集时放「+自动探索」
-  const planButton = (recipe: CuisineRecipe) =>
-    plannable(recipe) ? (
-      <AutoCookToggleButton recipe={recipe} info={statusById.get(recipe.id)} />
-    ) : explorable(statusById.get(recipe.id), recipe, collectedOrUnknown(recipe.id)) ? (
-      <ExploreToggleButton recipeId={recipe.id} />
-    ) : null;
+  // 卡片右下角和详情里的「+自动做菜」（自由烹饪专属菜没收集时是「+自动探索」）
+  const planButton = (recipe: CuisineRecipe) => <PlanButton recipe={recipe} info={statusById.get(recipe.id)} />;
   // 只随库存重算：改状态、勾图鉴时不用把每道菜的槽位组合再试一遍
   const inventory = cuisineRecord?.inventory ?? null;
   const cookableById = useMemo(
@@ -550,6 +536,7 @@ export function CookingWorkbenchModal({
           <CookingHandbookDetail recipe={detailRecipe} owned={owned} buff={<BuffBadge recipe={detailRecipe} />}
             onToggleOwned={() => toggleOwned(detailRecipe.id)} onRecipe={setDetailId} onNeighbor={onJumpToNeighbor}
             statusSlot={<RecipeStatusControl recipeId={detailRecipe.id} info={statusById.get(detailRecipe.id)!} cookable={cookableById.get(detailRecipe.id) ?? null} uncooked={uncookedById.get(detailRecipe.id) ?? null} />}
+            actionSlot={planButton(detailRecipe)}
             onIngredient={(id) => {
               resetCatalogFilters();
               setItemId(id);
@@ -969,6 +956,7 @@ export function CookingWorkbenchModal({
                 uncooked={uncookedById.get(detailRecipe.id) ?? null}
               />
             }
+            actionSlot={planButton(detailRecipe)}
             onRecipe={setDetailId}
             onNeighbor={onJumpToNeighbor}
             onIngredient={(id) => {
