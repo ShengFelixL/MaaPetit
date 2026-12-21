@@ -115,6 +115,18 @@ On the tab, or in the task's **Recipe list**, each dish lists its ingredient slo
 
 With several ingredients checked for a slot, each round uses only one of them and never mixes them. Ingredients in the inventory record go first, lower quality before higher and then the larger stock; those the record does not have come last. When one falls short of a round, what is left of it is cooked first and the next round uses the next one, until all of them are used up. When slots share an ingredient, the inventory record is used to leave enough of it to the slot that has no other, and the other slots turn to something else. The portions are counted against their stock together: when the record is sure that it is not enough, the dish stops and the summary says why; when the record cannot tell (never scanned, a partial scan, or cells it could not read), as many portions are cooked as there are ingredients for. An ingredient that is not in the list is passed over, and after 5 in a row the ones the record does not have are not tried any more; scan the inventory first in that case. Ingredients above the quality range are not used, and each ingredient keeps its own reserve and star range. Dishes made only in Free cooking and Auto-Explore take the lowest quality and fewest stars among the checked ones.
 
+### Ingredient Groups
+
+When you keep checking the same ingredients, make them a group. Choose **Ingredient groups** at the top of the Auto-Cook or Auto-Explore tab:
+
+- **My groups**: give a new group a name (up to 24 characters), search for ingredients and click them to add them, or add everything found at once. Groups can be edited, copied and deleted, up to 50 of them.
+- **Built in**: Any Fish, Freshwater Fish, Sea Fish, Any Seafood, Crabs, Shrimps, Shellfish, Any Vegetable, Any Fruit, Any Grain and Flowers. Their ingredients follow from the ingredient tags. They cannot be changed, but **Copy and edit** makes a group of your own from one.
+- **Star limit**: each ingredient of a group can be set to 1★ only, 2★ and below, or 3★ and below. A limit replaces Default star levels for that ingredient; without one Default star levels counts. When it is also set under Keep per ingredient, both apply. Ingredients without star levels have no limit to set.
+
+In each slot's ingredient dropdown the groups come first, with how many of their ingredients fit the slot and how many units can be used in all; a group with nothing that fits is not listed. Groups and single ingredients can be checked together, and an ingredient that comes up more than once goes by its loosest star limit. One group can serve any number of dishes and slots, and changing it changes all of them. Before a group in use is deleted, the workbench says how many dishes use it; their slots then go on with the other ingredients checked, or get the game's choice when there are none.
+
+Groups are saved in `config/cuisine/ingredient_groups.json` in the application data folder, shared by the desktop client and the LAN web page and by every account. The **Recipe list** option of the task can use them too. When the task cannot read this file and the plan uses a group of your own, it cooks nothing and says so in the log.
+
 The Default star levels setting (1★ only, 2★ & below, Any stars) affects only two things: the servings estimated from the stock, and the stock read and the stacks used for a chosen ingredient. An ingredient set under **Keep per ingredient** follows its own settings for both. Slots filled by the game are not limited by it. The estimate also leaves out ingredients above the Ingredient quality setting.
 
 ### Keep per Ingredient

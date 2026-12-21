@@ -158,6 +158,25 @@ pub async fn update_cuisine_record(
 }
 
 #[tauri::command]
+pub async fn get_ingredient_groups() -> Result<Value, String> {
+    maapetit_account::get_ingredient_groups().await
+}
+
+#[tauri::command]
+pub async fn update_ingredient_groups(
+    events: State<'_, Arc<EventBus>>,
+    groups: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
+    maapetit_account::update_ingredient_groups(
+        || {
+            events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
+        },
+        groups,
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn get_fishing_stats(account_key: Option<String>) -> Result<Value, String> {
     maapetit_account::get_fishing_stats(account_key).await
 }

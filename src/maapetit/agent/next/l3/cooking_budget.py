@@ -62,6 +62,11 @@ class Reserve:
             return self.stars is None and not any(self.keep[1:])
         return stars in self.stars if self.stars is not None else stars <= max_stars
 
+    def capped(self, stars: int) -> "Reserve":
+        """Also held to ``stars`` stars and fewer, within a star range of its own. Only for a
+        material with star levels, and not for the old format, which knows no levels."""
+        return replace(self, stars=tuple(level for level in (self.stars or STAR_LEVELS) if level <= stars))
+
     def kept(self, stars: int) -> int:
         """Units to leave of star level ``stars``."""
         return self.keep[stars] if 0 <= stars < len(self.keep) else 0

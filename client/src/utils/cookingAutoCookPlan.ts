@@ -11,6 +11,7 @@ import { CUISINE_RECIPES, type CuisineRecipe, type DishCategoryId } from '@/util
 import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
 import { starSlots } from '@/utils/cuisineInventory';
 import { readPlanOption, readReserveOption } from '@/utils/cookingPlanOption';
+import { isGroupRef, type GroupMembers } from '@/utils/ingredientGroups';
 
 export type AutoCookQuality = 'white' | 'blue' | 'purple' | 'gold';
 /** 指定食材最高用到几星；3 表示不限 */
@@ -40,6 +41,7 @@ export type ReserveValue = ReserveEntry | number;
 /**
  * 一格用什么食材：null 用默认的（游戏自动放，或自动选最便宜的）；一种写材料 id；几种写 id 数组，
  * 智能体每轮只用其中一种，用完换下一种（先品质低的，再库存多的）。
+ * 材料 id 的位置也可以写食材组（`group:…`，见 ingredientGroups.ts）。
  */
 export type SlotMaterials = string | string[] | null;
 
@@ -65,11 +67,18 @@ export interface AutoCookPlan {
   stopWhenFull: boolean;
 }
 
-/** 算可用库存时的范围：品质上限、星级上限和每种食材的保留数量 */
+/** 算可用库存时的范围：品质上限、星级上限、每种食材的保留数量，以及清单里引用的食材组 */
 export interface StockLimits {
   maxQuality?: AutoCookQuality;
   maxStars?: AutoCookStars;
   reserve?: Readonly<Record<string, ReserveValue>>;
+  groups?: GroupMembers;
+}
+
+/** 一格可以用的一种食材；maxStars 是食材组给它单独设的星级上限 */
+export interface SlotPick {
+  id: string;
+  maxStars?: AutoCookStars;
 }
 
 export const AUTO_COOK_PLAN_KEY = 'maapetit-cooking-autocook-plan-v1';
@@ -204,6 +213,42 @@ export function usableStock(inventory: CuisineInventory | null, id: string, limi
   return reserveStock(inventory, id, limits.reserve?.[id], limits)?.usable ?? 0;
 }
 
+/**
+ * 一格里能用几个：食材组给这种食材设了星级上限时，和保留数量里设的星级范围两边都要满足，
+ * 不再看「默认可用星级」；旧格式的保留数量不分星级，没法再限，算 0（智能体也不用它）。
+ */
+export function pickStock(inventory: CuisineInventory | null, pick: SlotPick, limits: StockLimits = {}): number {
+  const own = limits.reserve?.[pick.id];
+  if (pick.maxStars === undefined || reserveLevels(pick.id)[0] === NO_STAR_LEVEL) return usableStock(inventory, pick.id, limits);
+  if (own !== undefined && isLegacyReserve(own) && own > 0) return 0;
+  const entry = entryOf(own);
+  const stars = AUTO_COOK_STARS.filter((level) => level <= pick.maxStars! && (!entry.stars?.length || entry.stars.includes(level)));
+  if (!stars.length) return 0;
+  return usableStock(inventory, pick.id, { ...limits, reserve: { [pick.id]: { stars, keep: entry.keep } } });
+}
+
+/**
+ * 一格选的食材展开成具体的几种：食材组换成能放进这一格的成员，同一种出现几次时按放得最宽的星级上限。
+ * 没选，或选的都用不了（组删掉了、成员都放不进去）时返回 null，由游戏自动放。
+ */
+export function resolveSlot(
+  value: SlotMaterials | undefined,
+  candidates: readonly string[],
+  groups?: GroupMembers,
+): SlotPick[] | null {
+  const picks = new Map<string, AutoCookStars | undefined>();
+  const add = (id: string, maxStars?: AutoCookStars) => {
+    if (!candidates.includes(id)) return;
+    const known = picks.get(id);
+    picks.set(id, picks.has(id) ? (known && maxStars ? (Math.max(known, maxStars) as AutoCookStars) : undefined) : maxStars);
+  };
+  for (const item of chosenMaterials(value)) {
+    if (isGroupRef(item)) for (const member of groups?.get(item) ?? []) add(member.id, member.max_stars);
+    else add(item);
+  }
+  return picks.size ? [...picks].map(([id, maxStars]) => (maxStars ? { id, maxStars } : { id })) : null;
+}
+
 export function plannable(recipe: CuisineRecipe): boolean {
   return AUTO_COOK_CATEGORIES.includes(recipe.category);
 }
@@ -231,7 +276,7 @@ export function recipeRounds(recipe: CuisineRecipe, portions: number): number | 
   return portions > 0 ? portions : null;
 }
 
-/** 一格选了哪些食材（没选是空的） */
+/** 一格选了哪些食材和食材组（没选是空的） */
 export function chosenMaterials(value: SlotMaterials | undefined): string[] {
   return value === null || value === undefined ? [] : [value].flat();
 }
@@ -253,29 +298,39 @@ export function slotCandidates(recipe: CuisineRecipe): string[][] {
  * 份数填 0 时做到指定食材用完，不算不够。
  * 选了几种的格子按这几种的合计算；几格选的有重叠时，要合起来也够（和 estimateServings 同一个道理），
  * 只报格数最少的那一组。已经单独报了不够的一种食材，和不用它的格子合起来当然也不够，不再报一次。
+ * `picks` 是每格展开后的食材（见 resolveSlot），清单里没有食材组时可以不给。
  */
 export function materialShortages(
   entry: AutoCookPlanEntry,
-  stockOf: (id: string) => number,
+  stockOf: (pick: SlotPick) => number,
+  picks: readonly (readonly SlotPick[])[] = entry.materials.map((value) => chosenMaterials(value).map((id) => ({ id }))),
 ): { ids: string[]; have: number; need: number }[] {
   if (entry.portions <= 0) return [];
-  const slots = entry.materials.map(chosenMaterials).filter((ids) => ids.length > 0);
-  const uses = new Map<string, number>();
-  for (const ids of slots) if (ids.length === 1) uses.set(ids[0], (uses.get(ids[0]) ?? 0) + 1);
+  const slots = picks.filter((slot) => slot.length > 0);
+  const uses = new Map<string, SlotPick[]>();
+  for (const slot of slots) if (slot.length === 1) uses.set(slot[0].id, [...(uses.get(slot[0].id) ?? []), slot[0]]);
   const short = [...uses]
-    .map(([id, count]) => ({ ids: [id], have: stockOf(id), need: entry.portions * count }))
+    .map(([id, same]) => ({ ids: [id], have: Math.max(...same.map(stockOf)), need: entry.portions * same.length }))
     .filter(({ have, need }) => have < need);
-  const groups = Array.from({ length: (1 << slots.length) - 1 }, (_, index) => slots.filter((_ids, slot) => (index + 1) & (1 << slot)))
-    .filter((group) => group.some((ids) => ids.length > 1))
-    .filter((group) => !short.some(({ ids: [id] }) => group.every((ids) => !ids.includes(id) || ids.length === 1) && group.flat().includes(id)))
+  const subsets = Array.from({ length: (1 << slots.length) - 1 }, (_, index) => slots.filter((_slot, at) => (index + 1) & (1 << at)))
+    .filter((subset) => subset.some((slot) => slot.length > 1))
+    .filter((subset) => !short.some(({ ids: [id] }) => subset.flat().some((pick) => pick.id === id)
+      && subset.every((slot) => slot.length === 1 || !slot.some((pick) => pick.id === id))))
     .sort((a, b) => a.length - b.length);
-  for (const group of groups) {
-    const ids = [...new Set(group.flat())];
-    const have = ids.reduce((sum, id) => sum + stockOf(id), 0);
-    const need = entry.portions * group.length;
-    if (have < need) return [...short, { ids, have, need }];
+  for (const subset of subsets) {
+    const stock = pooledStock(subset, stockOf);
+    const have = [...stock.values()].reduce((sum, count) => sum + count, 0);
+    const need = entry.portions * subset.length;
+    if (have < need) return [...short, { ids: [...stock.keys()], have, need }];
   }
   return short;
+}
+
+/** 几格合起来每种食材能用几个：同一种在两格的星级上限不同时按放得宽的算 */
+function pooledStock(slots: readonly (readonly SlotPick[])[], stockOf: (pick: SlotPick) => number): Map<string, number> {
+  const stock = new Map<string, number>();
+  for (const pick of slots.flat()) stock.set(pick.id, Math.max(stock.get(pick.id) ?? 0, stockOf(pick)));
+  return stock;
 }
 
 function clampReserve(raw: unknown): number | null {
@@ -321,7 +376,9 @@ function sanitizeMaterials(recipe: CuisineRecipe, value: unknown): SlotMaterials
   const slots = slotCandidates(recipe);
   const raw = Array.isArray(value) ? value : [];
   return slots.map((candidates, index) =>
-    slotMaterials([raw[index]].flat().filter((id): id is string => typeof id === 'string' && candidates.includes(id))));
+    // 食材组照原样留着：读方案时组可能还没加载，而且组改了、删了清单都不用跟着改（见 resolveSlot）
+    slotMaterials([raw[index]].flat().filter((id): id is string =>
+      typeof id === 'string' && (isGroupRef(id) || candidates.includes(id)))));
 }
 
 /** 校验从本机读回或外部传入的方案：去掉不认识或找不到的菜、重复的菜和越界的轮数 */
@@ -444,31 +501,25 @@ export function estimateServings(
   const detail = cookingDetails[recipe.name]?.slotItems;
   if (!detail?.length) return null;
   const stock = new Map<string, number>();
-  const usable = (id: string) => {
-    let count = stock.get(id);
+  const usable = (pick: SlotPick) => {
+    const key = `${pick.id}:${pick.maxStars ?? ''}`;
+    let count = stock.get(key);
     if (count === undefined) {
-      count = usableStock(inventory, id, limits);
-      stock.set(id, count);
+      count = pickStock(inventory, pick, limits);
+      stock.set(key, count);
     }
     return count;
   };
-  const slots = detail.map((candidates, index) => {
-    const chosen = chosenMaterials(materials[index]);
-    return [...new Set(chosen.length ? chosen : candidates)].filter((id) => usable(id) > 0);
-  });
+  const slots = detail.map((candidates, index) =>
+    (resolveSlot(materials[index], candidates, limits.groups) ?? [...new Set(candidates)].map((id): SlotPick => ({ id })))
+      .filter((pick) => usable(pick) > 0));
   if (slots.some((slot) => slot.length === 0)) return 0;
   let servings = cap;
   for (let group = 1; group < 1 << slots.length; group += 1) {
-    const ids = new Set<string>();
-    let size = 0;
-    slots.forEach((slot, index) => {
-      if (!(group & (1 << index))) return;
-      size += 1;
-      for (const id of slot) ids.add(id);
-    });
+    const subset = slots.filter((_slot, index) => group & (1 << index));
     let total = 0;
-    for (const id of ids) total += usable(id);
-    servings = Math.min(servings, Math.floor(total / size));
+    for (const count of pooledStock(subset, usable).values()) total += count;
+    servings = Math.min(servings, Math.floor(total / subset.length));
   }
   return servings;
 }
@@ -612,6 +663,19 @@ export function setPlanMaterial(
     materials[slot] = material;
     return { ...entry, materials };
   });
+}
+
+/** 删掉一个食材组后，把清单里引用它的格子去掉这一项 */
+export function dropPlanGroup(entries: readonly AutoCookPlanEntry[], ref: string): AutoCookPlanEntry[] {
+  return entries.map((entry) => ({
+    ...entry,
+    materials: entry.materials.map((value) => slotMaterials(chosenMaterials(value).filter((item) => item !== ref))),
+  }));
+}
+
+/** 清单里有几道菜用到这个食材组 */
+export function dishesUsingGroup(entries: readonly AutoCookPlanEntry[], ref: string): number {
+  return entries.filter((entry) => entry.materials.some((value) => chosenMaterials(value).includes(ref))).length;
 }
 
 /** 这一项按星级的形式：旧格式的一个数换成空的按星级（不猜怎么拆分合计数） */

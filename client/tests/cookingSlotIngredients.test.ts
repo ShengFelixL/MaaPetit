@@ -73,6 +73,28 @@ describe('the ingredients of one slot', () => {
     expect(option('a')).toBeUndefined();
   });
 
+  it('lists the groups above the single ingredients, and both can be checked', async () => {
+    const onChange = vi.fn();
+    const groups = [{ ref: 'group:u-a', name: '下饭鱼', count: 2, stock: 17 }];
+    function WithGroups() {
+      const [value, setValue] = React.useState<string[]>(['group:gone']);
+      return React.createElement(CookingSlotIngredients, {
+        value, options, groups, total: value.includes('group:u-a') ? { count: 2, stock: 17 } : undefined,
+        autoLabel: '游戏自动放', ariaLabel: '鱼类用的食材', onChange: (ids: string[]) => { onChange(ids); setValue(ids); },
+      });
+    }
+    await React.act(async () => root.render(React.createElement(WithGroups)));
+    await click(trigger());
+    const order = elements().map((element) => element.getAttribute('data-slot-ingredient')).filter((id) => id !== null);
+    expect(order).toEqual(['', 'group:u-a', 'a', 'b', 'c']);
+    // A deleted group stays listed until it is taken out.
+    await click(elements().find((element) => element.getAttribute('data-slot-ingredient-lost') !== null)!);
+    await click(option('group:u-a')!);
+    expect(trigger().textContent).toContain('下饭鱼 · 2 种 · 17');
+    await click(option('c')!);
+    expect(onChange.mock.calls.map(([ids]) => ids)).toEqual([[], ['group:u-a'], ['group:u-a', 'c']]);
+  });
+
   it('gives no totals without an inventory record, and a search box only for long lists', async () => {
     const list = Array.from({ length: 9 }, (_, index) => ({ id: String(index), name: `食材${index}` }));
     const search = () => elements().filter((element) => element.tagName.toLowerCase() === 'input');

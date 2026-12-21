@@ -56,7 +56,8 @@ class SlotChoice:
     says what to leave of the ingredient after cooking, per star level, and which star levels
     the slot may use (``cooking_budget.Reserve``). ``others`` are more ingredients the plan lets the
     slot use: the macros here only ever put ``name`` in, and the task turns to the next one between
-    cooks (``l4.cooking_rotation``)."""
+    cooks (``l4.cooking_rotation``). ``caps`` is for the task too: ``reserve`` already holds ``name``
+    to its own."""
 
     index: int
     name: str
@@ -64,6 +65,7 @@ class SlotChoice:
     tabs: tuple[tuple[str, int], ...] = ()
     reserve: Reserve = NO_RESERVE
     others: tuple[str, ...] = ()
+    caps: tuple[tuple[str, int], ...] = ()  # the most stars the slot may use of an ingredient, when the plan set one
 
     @property
     def names(self) -> tuple[str, ...]:

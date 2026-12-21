@@ -401,7 +401,7 @@ describe('the reserve per star level', () => {
     expect(estimateServings(soup, items, { reserve: { 41002: 4 } })).toBe(3);
     expect(estimateServings(soup, items, { reserve: { 41002: 4 } }, ['41002', '41002'])).toBe(1);
     const limits = { reserve: { 41002: 4 } };
-    expect(materialShortages({ recipe: '时鱼汤', portions: 3, materials: ['41002', null] }, (id) => usableStock(items, id, limits)))
+    expect(materialShortages({ recipe: '时鱼汤', portions: 3, materials: ['41002', null] }, ({ id }) => usableStock(items, id, limits)))
       .toEqual([{ ids: ['41002'], have: 2, need: 3 }]);
   });
 });
@@ -410,8 +410,8 @@ describe('chosen ingredients and stock', () => {
   it('flags a chosen ingredient with less stock than the portions need', () => {
     const entry = { recipe: 'r', portions: 5, materials: ['a', 'b', 'a'] };
     const stock: Record<string, number> = { a: 9, b: 5 };
-    expect(materialShortages(entry, (id) => stock[id] ?? 0)).toEqual([{ ids: ['a'], have: 9, need: 10 }]);
-    expect(materialShortages({ ...entry, portions: 0 }, (id) => stock[id] ?? 0)).toEqual([]);
+    expect(materialShortages(entry, ({ id }) => stock[id] ?? 0)).toEqual([{ ids: ['a'], have: 9, need: 10 }]);
+    expect(materialShortages({ ...entry, portions: 0 }, ({ id }) => stock[id] ?? 0)).toEqual([]);
     expect(materialShortages({ ...entry, materials: [null, null, null] }, () => 0)).toEqual([]);
   });
 
@@ -479,7 +479,7 @@ describe('chosen ingredients and stock', () => {
   it('counts several ingredients chosen for a slot together, and slots that share them too', () => {
     const stock: Record<string, number> = { a: 3, b: 4 };
     const short = (portions: number, materials: AutoCookPlanEntry['materials']) =>
-      materialShortages({ recipe: 'r', portions, materials }, (id) => stock[id] ?? 0);
+      materialShortages({ recipe: 'r', portions, materials }, ({ id }) => stock[id] ?? 0);
     expect(short(7, [['a', 'b'], null])).toEqual([]);
     expect(short(8, [['a', 'b'], null])).toEqual([{ ids: ['a', 'b'], have: 7, need: 8 }]);
     // Each slot has enough on its own, both together do not.

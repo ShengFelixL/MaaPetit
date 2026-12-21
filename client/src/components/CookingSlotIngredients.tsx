@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Layers } from 'lucide-react';
 import { matchesHandbookQuery } from '@/utils/handbook';
 import { SearchInput } from './ui/SearchInput';
 import { useDropdownPosition } from './ui/SelectDropdown';
@@ -15,9 +15,22 @@ export interface SlotIngredientOption {
   stock?: number;
 }
 
+/** 能放进这一格的食材组：count 是其中能放的种数 */
+export interface SlotGroupOption {
+  ref: string;
+  name: string;
+  count: number;
+  stock?: number;
+}
+
 export interface CookingSlotIngredientsProps {
+  /** 勾选的食材（材料 id）和食材组（`group:…`） */
   value: readonly string[];
   options: readonly SlotIngredientOption[];
+  /** 排在单种食材上面 */
+  groups?: readonly SlotGroupOption[];
+  /** 勾选的展开后一共几种、能用几个（食材组和单种食材有重叠时只算一次） */
+  total?: { count: number; stock?: number };
   /** 一种都不选时的说法 */
   autoLabel: string;
   ariaLabel: string;
@@ -29,12 +42,15 @@ export interface CookingSlotIngredientsProps {
 const SEARCH_FROM = 9;
 
 /**
- * 清单里一格用什么食材：不选就是默认（游戏自动放，或自动选最便宜的），可以勾一种或几种。
+ * 清单里一格用什么食材：不选就是默认（游戏自动放，或自动选最便宜的），可以勾一种或几种，
+ * 也可以勾食材组（排在最上面），两样可以一起勾。
  * 勾选时菜单不关，方便接着勾；勾了几种时智能体一种用完换下一种，所以不分先后。
  */
 export function CookingSlotIngredients({
   value,
   options,
+  groups = [],
+  total,
   autoLabel,
   ariaLabel,
   onChange,
@@ -76,19 +92,28 @@ export function CookingSlotIngredients({
     option.stock === undefined
       ? option.name
       : t('cookingWorkbench.autoCookMaterialStock', { name: option.name, count: option.stock });
+  const pickedGroups = groups.filter((group) => chosen.has(group.ref));
+  // 勾了、但现在用不了的：组删掉了，或成员都放不进这一格
+  const lost = value.filter((id) => !groups.some((group) => group.ref === id) && !options.some((option) => option.id === id));
   const known = picked.every((option) => option.stock !== undefined);
+  const count = total?.count ?? picked.length;
+  const stock = total ? total.stock : known ? picked.reduce((sum, option) => sum + (option.stock ?? 0), 0) : undefined;
+  const many =
+    stock === undefined
+      ? t('cookingWorkbench.autoCookMaterialMany', { count })
+      : t('cookingWorkbench.autoCookMaterialManyStock', { count, stock });
   const text =
-    picked.length === 0
+    picked.length + pickedGroups.length === 0
       ? autoLabel
-      : picked.length === 1
+      : pickedGroups.length === 0 && picked.length === 1
         ? optionText(picked[0])
-        : known
-          ? t('cookingWorkbench.autoCookMaterialManyStock', {
-              count: picked.length,
-              stock: picked.reduce((sum, option) => sum + (option.stock ?? 0), 0),
-            })
-          : t('cookingWorkbench.autoCookMaterialMany', { count: picked.length });
+        : pickedGroups.length === 1 && picked.length === 0
+          ? [pickedGroups[0].name, t('cookingWorkbench.groupKinds', { count }), stock].filter((part) => part !== undefined).join(' · ')
+          : many;
   const shown = options.filter((option) => matchesHandbookQuery(query, option.name));
+  const shownGroups = groups.filter((group) => matchesHandbookQuery(query, group.name));
+  const toggle = (id: string) => onChange(chosen.has(id) ? value.filter((other) => other !== id) : [...value, id]);
+  const heading = 'px-2.5 pb-0.5 pt-1.5 text-caption font-semibold text-text-muted';
   const row = 'flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-bg-hover';
 
   const menu = open && position && (
@@ -104,7 +129,7 @@ export function CookingSlotIngredients({
         portalZClass,
       )}
     >
-      {options.length >= SEARCH_FROM && (
+      {options.length + groups.length >= SEARCH_FROM && (
         <div className="shrink-0 border-b border-border/70 p-1.5">
           <SearchInput
             ref={searchRef}
@@ -120,8 +145,8 @@ export function CookingSlotIngredients({
         {!query.trim() && (
           <button
             type="button"
-            className={clsx(row, picked.length === 0 && 'mp-btn-selected')}
-            aria-pressed={picked.length === 0}
+            className={clsx(row, value.length === 0 && 'mp-btn-selected')}
+            aria-pressed={value.length === 0}
             data-slot-ingredient=""
             onClick={() => {
               onChange([]);
@@ -132,6 +157,34 @@ export function CookingSlotIngredients({
             {autoLabel}
           </button>
         )}
+        {!query.trim() && lost.length > 0 && (
+          <button type="button" role="checkbox" aria-checked data-slot-ingredient-lost className={row}
+            onClick={() => onChange(value.filter((id) => !lost.includes(id)))}>
+            <CheckboxMark state="on" />
+            <span className="min-w-0 flex-1 text-warning">{t('cookingWorkbench.groupLost', { count: lost.length })}</span>
+          </button>
+        )}
+        {shownGroups.length > 0 && <p className={heading}>{t('cookingWorkbench.groups')}</p>}
+        {shownGroups.map((group) => (
+          <button
+            key={group.ref}
+            type="button"
+            role="checkbox"
+            aria-checked={chosen.has(group.ref)}
+            data-slot-ingredient={group.ref}
+            className={row}
+            onClick={() => toggle(group.ref)}
+          >
+            <CheckboxMark state={chosen.has(group.ref) ? 'on' : 'off'} />
+            <Layers className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+            <span className="min-w-0 flex-1 truncate font-semibold text-text-primary">{group.name}</span>
+            <span className="shrink-0 tabular-nums text-text-muted">
+              {t('cookingWorkbench.groupKinds', { count: group.count })}
+              {group.stock !== undefined && ` · ${group.stock}`}
+            </span>
+          </button>
+        ))}
+        {shownGroups.length > 0 && shown.length > 0 && <p className={heading}>{t('cookingWorkbench.groupSingles')}</p>}
         {shown.map((option) => {
           const active = chosen.has(option.id);
           return (
@@ -142,7 +195,7 @@ export function CookingSlotIngredients({
               aria-checked={active}
               data-slot-ingredient={option.id}
               className={row}
-              onClick={() => onChange(active ? value.filter((id) => id !== option.id) : [...value, option.id])}
+              onClick={() => toggle(option.id)}
             >
               <CheckboxMark state={active ? 'on' : 'off'} />
               <span className="min-w-0 flex-1 truncate text-text-primary">{option.name}</span>
@@ -150,7 +203,7 @@ export function CookingSlotIngredients({
             </button>
           );
         })}
-        {shown.length === 0 && (
+        {shown.length + shownGroups.length === 0 && (
           <p className="px-2.5 py-3 text-center text-xs text-text-muted">{t('cookingWorkbench.slotPickerEmpty')}</p>
         )}
       </div>

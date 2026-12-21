@@ -40,6 +40,7 @@ from typing import Literal
 
 from maapetit.agent.cuisine_catalog import CuisineCatalog, Recipe, load_catalog
 from maapetit.agent.next.l3 import (
+    NO_RESERVE,
     FreeCookMacros,
     FreeDish,
     FreeSlot,
@@ -174,6 +175,10 @@ class UnlockData:
         reserve = {name: kept for name, kept in (keep or {}).items() if not kept.empty}  # an empty one would hide a choice's
         for choice in choices:
             reserve.setdefault(choice.name, choice.reserve)
+        # A star limit set for one slot holds the ingredient in every slot here: which slot a unit
+        # goes to is not decided per ingredient.
+        for ingredient, stars in (cap for choice in choices for cap in choice.caps):
+            reserve[ingredient] = reserve.get(ingredient, NO_RESERVE).capped(stars)
         return FreeDish(name, recipe.appliance, tuple(free_slots), tuple((n, tab(n)) for n in names),
                         self.rivals(name),
                         tuple((n, reserve[n]) for n in names if n in reserve and not reserve[n].empty)), ""
