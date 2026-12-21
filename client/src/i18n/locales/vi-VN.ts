@@ -188,6 +188,7 @@ export default {
     "unlockVisits": "Mở khóa sau {{count}} lần ghé thăm",
     "creatureCount": "Mục sinh vật: {{count}}",
     "isletCaught": "Sinh vật đã thu thập {{caught}} / {{count}}",
+    "isletCaughtNone": "Không có sinh vật nào trong sổ tay để thu thập",
     "unlistedCreature": "Không có trong sổ tay sinh vật · ID nguồn #{{id}}",
     "specialtyCount": "{{count}} đặc sản",
     "isletCreatures": "Sinh vật trên đảo nhỏ này",

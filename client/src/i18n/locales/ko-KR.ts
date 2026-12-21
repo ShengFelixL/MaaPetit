@@ -185,6 +185,7 @@ export default {
     "unlockVisits": "누적 {{count}}회 방문 후 잠금 해제",
     "creatureCount": "생물 항목 {{count}}개",
     "isletCaught": "생물 수집 {{caught}} / {{count}}",
+    "isletCaughtNone": "생물 수집: 도감 항목 없음",
     "unlistedCreature": "생물 도감에 미등록 · 원본 ID #{{id}}",
     "specialtyCount": "특산품 {{count}}종",
     "isletCreatures": "이 섬의 생물",

@@ -185,6 +185,7 @@ export default {
     "unlockVisits": "Unlocks after {{count}} visits",
     "creatureCount": "Creature entries: {{count}}",
     "isletCaught": "Creatures caught {{caught}} / {{count}}",
+    "isletCaughtNone": "No creatures to collect in the handbook",
     "unlistedCreature": "Not listed in the creature handbook · Source ID #{{id}}",
     "specialtyCount": "{{count}} specialties",
     "isletCreatures": "Creatures on this islet",

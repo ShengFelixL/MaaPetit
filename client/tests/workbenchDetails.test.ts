@@ -10,6 +10,7 @@ import { StarseaWorkbenchModal } from '@/components/StarseaWorkbenchModal';
 import { islets } from '@/utils/handbookStarsea';
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
 import { giftReactions } from '@/utils/cookingNeighborGifts';
+import { creatureById } from '@/utils/handbookCreatures';
 import i18n, { setLanguage } from '@/i18n';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
@@ -308,8 +309,11 @@ describe('starsea creature references', () => {
     for (const [group, label] of groups) {
       const ids = islet.creatures[group].map(String);
       if (!ids.length) continue;
-      // Nothing is caught in a fresh record, so every group reads 0 of its size.
-      const heading = section.elements('h4').find((entry) => text(entry) === `${i18n.t(`handbook.labels.${label}`)} (0/${ids.length})`);
+      // Nothing is caught in a fresh record, so every group reads 0 of what the creature
+      // handbook can register (once each); a group with none of those shows no count.
+      const known = new Set(ids.filter((id) => creatureById.has(id))).size;
+      const title = i18n.t(`handbook.labels.${label}`) + (known ? ` (0/${known})` : '');
+      const heading = section.elements('h4').find((entry) => text(entry) === title);
       expect.soft(heading, group).toBeDefined();
       if (!heading) continue;
       const entries = (heading.parentNode as WorkbenchElement).elements('article');
@@ -320,8 +324,8 @@ describe('starsea creature references', () => {
     await click(button(BACK));
     const gridCard = dom.document.body.elements('article').find((entry) =>
       entry.elements('span').some((span) => text(span) === islet.names['zh-CN']));
-    const uniqueCount = new Set(Object.values(islet.creatures).flat().map(String)).size;
-    expect.soft(gridCard && text(gridCard)).toContain(`生物收集 0 / ${uniqueCount}`);
+    const knownCount = new Set(Object.values(islet.creatures).flat().map(String).filter((id) => creatureById.has(id))).size;
+    expect.soft(gridCard && text(gridCard)).toContain(knownCount ? `生物收集 0 / ${knownCount}` : i18n.t('handbook.isletCaughtNone'));
   });
 
   it.each([
@@ -437,5 +441,20 @@ describe('creature album layout', () => {
     await click(buttons().find((b) => b.getAttribute('aria-label') === i18n.t('handbook.grid'))!);
     expect(dom.document.body.elements('details')).toHaveLength(0);
     expect(dom.document.body.elements('article')).toHaveLength(36);
+  });
+});
+
+describe('starsea creature progress', () => {
+  it('counts only what the creature handbook can register, so every islet can be completed', async () => {
+    const { caughtProgress } = await import('@/components/StarseaWorkbenchModal');
+    const { getIsletCreatureIds } = await import('@/utils/handbookStarsea');
+    const all = new Set([...creatureById.keys(), '42015', '42016']);
+    for (const islet of islets) {
+      const progress = caughtProgress(getIsletCreatureIds(islet), all);
+      expect(progress.caught, islet.id).toBe(progress.count);
+    }
+    const byId = (id: string) => caughtProgress(getIsletCreatureIds(islets.find((islet) => islet.id === id)!), all);
+    expect(byId('bluehole-cliffs')).toEqual({ caught: 10, count: 10 });
+    expect(byId('duskshore')).toEqual({ caught: 0, count: 0 });
   });
 });

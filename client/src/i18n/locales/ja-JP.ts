@@ -185,6 +185,7 @@ export default {
     "unlockVisits": "累計{{count}}回の訪問で解放",
     "creatureCount": "生き物の項目 {{count}} 件",
     "isletCaught": "生き物の収集 {{caught}} / {{count}}",
+    "isletCaughtNone": "生き物の収集：図鑑の項目なし",
     "unlistedCreature": "生き物図鑑に未掲載 · 元データ ID #{{id}}",
     "specialtyCount": "特産品 {{count}} 種",
     "isletCreatures": "この島の生き物",

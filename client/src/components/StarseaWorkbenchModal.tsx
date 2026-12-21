@@ -179,6 +179,20 @@ function StarViewToggle({ value, withMap, onChange }: {
 const CREATURE_RECORD_KEY = 'maapetit-creature-owned-v1';
 const CREATURE_IDS: ReadonlySet<string> = new Set(creatures.map((creature) => creature.id));
 
+/**
+ * 岛上的生物收集了几种：只算生物图鉴里有的（同一种只算一次）。星海表里还有图鉴登记不了的条目
+ * （如蓝洞屿、邂逅·黄昏海滨之屿的贝壳 42016、42015），算进去就永远收不全。
+ */
+export function caughtProgress(ids: readonly string[], caught: ReadonlySet<string>): { caught: number; count: number } {
+  const known = [...new Set(ids)].filter((id) => CREATURE_IDS.has(id));
+  return { caught: known.filter((id) => caught.has(id)).length, count: known.length };
+}
+
+function caughtSuffix(ids: readonly string[], caught: ReadonlySet<string>): string {
+  const progress = caughtProgress(ids, caught);
+  return progress.count > 0 ? ` (${progress.caught}/${progress.count})` : '';
+}
+
 function starseaThumbClass(plus: boolean | undefined, highlighted: boolean) {
   if (highlighted) {
     return 'bg-[var(--mp-accent-soft)] border-[var(--mp-selected-border)]';
@@ -331,7 +345,7 @@ function IsletDetails({
                   <div key={kind} className="space-y-1.5">
                     {creatureGroups.filter((g) => g.entries.length > 0).length > 1 && (
                       <div className="text-xs font-medium text-text-muted">
-                        {label(kind)} ({entries.filter(({ id }) => caught.has(id)).length}/{entries.length})
+                        {label(kind)}{caughtSuffix(entries.map(({ id }) => id), caught)}
                       </div>
                     )}
                     <div className="flex flex-col gap-1.5">
@@ -569,7 +583,7 @@ function IsletDetails({
             entries.length > 0 && (
               <div key={kind} className="space-y-2">
                 <h4 className="text-xs font-semibold text-text-secondary">
-                  {label(kind)} ({entries.filter(({ id }) => caught.has(id)).length}/{entries.length})
+                  {label(kind)}{caughtSuffix(entries.map(({ id }) => id), caught)}
                 </h4>
                 <div className={compact ? 'grid grid-cols-1 gap-2' : 'grid gap-2 sm:grid-cols-2 lg:grid-cols-3'}>
                   {entries.map(({ id, creature, names }, index) => (
@@ -753,8 +767,8 @@ export function StarseaWorkbenchModal({
   const caught = useHandbookRecord(CREATURE_RECORD_KEY, CREATURE_IDS, open);
   /** 卡片上岛上生物收集了几种（按生物图鉴的记录，同一种只算一次） */
   const caughtLabel = (item: Islet) => {
-    const ids = getIsletCreatureIds(item);
-    return t('handbook.isletCaught', { caught: ids.filter((id) => caught.has(id)).length, count: ids.length });
+    const progress = caughtProgress(getIsletCreatureIds(item), caught);
+    return progress.count > 0 ? t('handbook.isletCaught', progress) : t('handbook.isletCaughtNone');
   };
 
   const lastAppliedJumpSeqRef = useRef<number>(0);
