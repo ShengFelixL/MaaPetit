@@ -157,11 +157,11 @@
 
 ## 采用重构版后可以删除的旧代码
 
-料理的重构是增量式的：重构版任务和稳定版并存，目前没有删除任何旧代码。本节只是清单，列出采用重构版以后哪些旧代码可以删、删之前要做什么。真正删除要等作者和维护者决定转正，重构版任务稳定运行一周以上，再另开 PR。
+料理的重构是增量式的：重构版任务和稳定版并存。目前只删了工作台旧界面留下的客户端代码（食材反查、材料成本、按槽位自选食材的存档），智能体的旧代码都还在。本节只是清单，列出采用重构版以后哪些旧代码可以删、删之前要做什么。真正删除要等作者和维护者决定转正，重构版任务稳定运行一周以上，再另开 PR。
 
 下面三张表的「删除前要做的事」只写各项自己的；每一项删除前都要先满足：
 
-- 作者和维护者决定转正，转正后的重构版任务稳定运行一周以上。只有工作台旧界面留下的代码不等转正，见下表。
+- 作者和维护者决定转正，转正后的重构版任务稳定运行一周以上。
 - 被删功能的主要场景在实机上跑过。目前还没实机跑过的有：探索什锦类、自动做菜做什锦类（菜谱列表里的三格、四格菜已在自动探索页签实机探索成功）、保留数量、星级档位、从自动流的任务选项发起自动做菜、16:10。
 - 已发布的任务入口和选项键名不改名。去掉一个已发布的任务、选项或选项值，用户看得到：客户端要迁移用户存的任务和选项（可以参照 `appStore.ts` 去掉钓鱼任务时写的 `legacyFishingOptions`），并写进更新说明。
 - 旧代码不导入新包（`tests/test_next_layers.py`），所以旧代码还在用的函数不能先搬进 `next`：搬和删掉旧的使用方放在同一个 PR。
@@ -175,7 +175,6 @@
 | --- | --- | --- |
 | `action/cooking.py`：稳定版「自动做菜」（`maapetit.auto_cook`） | 自动做菜（重构版）：`next/l4/cooking_auto_cook.py` 和它下面的 L3、L2 | 重构版目前只支持 Windows，稳定版还支持 Linux（gamescope、portal）和 macOS，要先在这些控制器上实测重构版。`tests/test_cooking_vision.py` 里驱动 `run_auto_cook_loop` 的回放用例改为只跑重构版，`tests/test_cooking_auto_cook_next.py` 去掉和稳定版的对照，识别部分的用例留着。`main.py` 去掉导入 |
 | 「自动做菜」的任务定义：`tasks/Cooking.json` 的 `auto_cook` 和 `AutoCook_*`，`resource/pipeline/common.json` 的 `MaaPetit_AutoCook`，`resource/i18n` 的文案 | 不删入口，改由重构版实现 | 转正时要定下留哪个任务名。设计目标是已发布的入口和选项键名不变，所以建议保留 `auto_cook`、`MaaPetit_AutoCook` 和 `AutoCook_*`，节点改指重构版，再把实验期的 `auto_cook_next` 和 `AutoCookNext_*` 并过来。要迁移的有：用户任务列表里的 `auto_cook_next`；按轮计的 `AutoCook_MaxRounds` 和自定义轮数 `AutoCook_CustomRounds`（#912，1 到 999 轮；重构版按份计，一轮最多 5 份）。计轮和背包已满时停止，重构版和稳定版相同（#910）；默认行为只有一处不同：认不出跳过按钮时补按一次 Esc，写进更新说明。`AutoCook_MaxQuality`、`AutoCook_MaxBatch`、`AutoCook_MiracleFeastScreenshot*` 的文案重构版的选项也在用，不能删。预设 `AutoCook`、`submitted.rs` 的内置任务表、`docsLinks.ts`、`screenshotFolder.ts`（去掉 `AutoCookNext_MiracleFeastScreenshotDir` 一项）、使用手册和协议文档跟着改 |
-| 工作台旧界面留下的客户端代码：`cuisineCustomService.ts`、`cuisineCustomStore.ts` 和 `client/tests/cuisineCustom.test.ts`；`CookingSlotPicker.tsx` 和 `CookingHandbookDetail` 的槽位选材参数；`cuisineRecipes.ts` 里食材反查和成本计算的函数（如 `findCraftableRecipes`、`getRecipeMaterialCost`、`getStaminaPerCoin`）和只测它们的用例；`cookingWorkbench` 下约 40 个不再引用的文案键；文档不再引用的手头食材反查截图 `docs/images/cooking-pantry.png`、`cooking-pantry-en.png` | 工作台改成「菜谱」「库存」「自动做菜」三个页签：食材反查并入菜谱页的「库存可做」，按槽位指定食材改在「自动做菜」页签；卡片上不再显示材料成本和性价比，`config/cuisine-custom.json` 不再读 | 不依赖转正：拆分系列合入、稳定运行一周以上就可以删。逐项用 `tsc` 和 grep 确认没有引用，`sortRecipes` 里按价格、性价比排序的分支一起去掉 |
 
 ### 先搬一部分再删
 
@@ -197,16 +196,15 @@
 | 「菜谱探索与配方提示」的三个自动模式（自动解锁本道菜谱、批量解锁菜谱、批量自由烹饪）：`action/recipe_explore.py` 的 `_ExploreSession` 等，`recipe_result.py`、`recipe_history.py`，以及 `recipe_vision.py`、`recipe_inventory.py` 的其余部分 | 自动做菜（重构版）的探索步骤，由「自动探索」页签发起 | 原来缺的三样（四格的菜、不在菜谱列表里的自由烹饪专属菜、批量探索）都由「自动探索」页签补上：四格菜在它的「探索菜肴」页做，什锦类直接到自由烹饪试做，菜谱页筛「可探索」后可以一次全加进清单。自动探索合入、实机验证（什锦类还没跑过）后，或者作者和维护者决定不要了，才能删。删的时候 `RecipeExplore_Mode` 去掉这三个选项值，用户存的值迁到默认的「只显示浮窗」并写进更新说明；只给自动模式用的另外五个 `RecipeExplore_*` 选项和文案一起去掉。`config/recipe_history/` 不迁移：重构版的菜谱扫描直接从游戏读解锁状态和熟练度 |
 | `cooking_vision.py` | 不会被取代，是共用的烹饪识别 | 重构版的烹饪台识别建在它上面，几乎整份在用（`CookingVision`、`CookStartButton`、`HighQualityWarningHit`、`CookingSkipController`、`SlotSafetyReport` 等，1537 行里约 1400 行）；商店批量购买、`crafting_vision.py` 和常驻辅助「辅助做菜」也在用。以后可以搬进 L2 或改名，不删 |
 | `recipe_hint_window.py` | 不会被取代，是共用的 Windows 浮窗 | 重构版的 `next/l1/overlay.py`、`progress_overlay.py`（菜谱探索和果园砍树用）和「只显示浮窗」都用它。以后可以改个不带菜谱的名字，不删 |
-| 数据文件和图片：`cuisine_recipes.json`、`cuisine_slot_items.json`、`cuisine_unlocks.json`、`material_prices.json`、`cooking_ingredients.json`、`cuisine_ingredient_icons.npz`、`resource/image/cooking/` | 不会被取代 | 游戏目录、重构版任务、客户端和别的功能都在读（见下一节的 #817），不删 |
+| 数据文件和图片：`cuisine_recipes.json`、`cuisine_slot_items.json`、`cuisine_unlocks.json`、`material_prices.json`、`cooking_ingredients.json`、`cuisine_ingredient_icons.npz`、`resource/image/cooking/` | 不会被取代 | 游戏目录、重构版任务、客户端和别的功能都在读（见下一节的 #817），不删。`cooking_ingredients.json` 只有 `tests/test_cuisine_data.py` 核对标签和价格时在读，留作数据的对照 |
 | 本机旧勾选 `maapetit-cuisine-owned-v1` 的迁移：`cuisineOwnedRecipes.ts` 的 `readLegacyOwnedRecipes`、`cuisineRecordStore.ts` 的 `migrateLegacyOwned` 和标记 `maapetit-cuisine-owned-migrated-v1` | 图鉴收集已经按账号存在记录里，旧键只在迁移时读 | 保留几个版本，让多数用户用新版打开过一次工作台，保留多久由维护者定。删了以后，还没迁移的本机勾选不再读，可以用「同步万象收藏」从游戏重新读。`albumProgress.ts` 仍用这个键名标识菜品这一组（读写走账号记录），不算迁移代码，留着。使用手册「本地进度与保存提示」的表跟着改 |
 
 真正删除时建议按这个顺序，每步一个 PR，删完跑全量检查：
 
-1. 工作台旧界面留下的客户端代码。不依赖转正，可以最先删。
-2. 「自动做菜」转正：`auto_cook` 改由重构版实现，迁移用户的任务和选项。这一步改任务定义，不删代码。
-3. 转正后稳定运行一周以上，删 `action/cooking.py` 和它的回放用例。
-4. 「菜谱探索与配方提示」的三个自动模式补上缺口或决定不要以后，删掉它们，同一个 PR 里把新代码用到的函数搬进 `next`。
-5. 本机旧勾选的迁移，保留够久以后单独删。
+1. 「自动做菜」转正：`auto_cook` 改由重构版实现，迁移用户的任务和选项。这一步改任务定义，不删代码。
+2. 转正后稳定运行一周以上，删 `action/cooking.py` 和它的回放用例。
+3. 「菜谱探索与配方提示」的三个自动模式补上缺口或决定不要以后，删掉它们，同一个 PR 里把新代码用到的函数搬进 `next`。
+4. 本机旧勾选的迁移，保留够久以后单独删。
 
 「只显示浮窗」、`cooking_vision.py`、`recipe_hint_window.py` 和数据文件不在清理范围。
 
