@@ -859,6 +859,8 @@ def settings_from(params: Mapping[str, Any], errors: list[str] | None = None) ->
 
             directory = Path(configured).expanduser() if configured else DEFAULT_SCREENSHOT_DIR
             screenshots = directory if directory.is_absolute() else data_directory(app_root()) / directory
+        except TaskStopped:
+            raise
         except (ValueError, RuntimeError):
             screenshots = None
     max_portions = _portions(params.get("max_portions"), 0)
@@ -913,6 +915,8 @@ class Account:
         if self._recipes is None:
             try:
                 recipes = read_record(self.key()).get("recipes")
+            except TaskStopped:
+                raise
             except (CuisineRecordError, OSError, RuntimeError, ValueError):  # the screen still decides
                 recipes = None
             self._recipes = recipes if isinstance(recipes, Mapping) else {}
@@ -926,6 +930,8 @@ class Account:
 
         try:
             collected = read_record(self.key()).get("collected_recipes")
+        except TaskStopped:
+            raise
         except (CuisineRecordError, OSError, RuntimeError, ValueError):
             return None
         items = collected.get("items") if isinstance(collected, Mapping) else None
@@ -969,6 +975,8 @@ class Account:
             return None
         try:
             inventory = read_record(self.key()).get("inventory")
+        except TaskStopped:
+            raise
         except (CuisineRecordError, OSError, RuntimeError, ValueError):
             return None
         if not isinstance(inventory, Mapping):
@@ -989,6 +997,8 @@ class Account:
 
         try:
             inventory = read_record(self.key()).get("inventory")
+        except TaskStopped:
+            raise
         except (CuisineRecordError, OSError, RuntimeError, ValueError):
             return None
         if not isinstance(inventory, Mapping) or inventory.get("coverage") == "partial":
@@ -1032,11 +1042,14 @@ class Account:
         with units to keep. A unit placed is never counted again (``counts=False``), so a record
         ahead of the bag would eat into what a reserve keeps: those dishes read the list first.
         Stacks the scan left unread are not counted: the plan takes what the record knows is
-        there, the cheapest of that."""
+        there, the cheapest of that. A stack left unread can only make the record count less than
+        the bag holds (a known stack keeps its own count), so it is no reason to read the list."""
         from maapetit.agent.cuisine_record import MAX_STARS, CuisineRecordError, MaterialIndex, read_record
 
         try:
             inventory = read_record(self.key()).get("inventory")
+        except TaskStopped:
+            raise
         except (CuisineRecordError, OSError, RuntimeError, ValueError):
             return None
         if not isinstance(inventory, Mapping) or inventory.get("coverage") == "partial":
@@ -1090,6 +1103,8 @@ class Account:
             return []
         try:
             missing = consume_inventory(self.key(), by_material)
+        except TaskStopped:
+            raise
         except (CuisineRecordError, OSError, RuntimeError, ValueError) as error:
             if not self._failed:
                 self._failed = True

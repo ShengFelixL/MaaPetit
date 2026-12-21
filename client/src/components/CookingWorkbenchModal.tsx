@@ -400,9 +400,11 @@ export function CookingWorkbenchModal({
     ).length;
     const uncollected = CUISINE_RECIPES.length - CUISINE_RECIPES.filter((r) => owned.has(r.id)).length;
     const uncooked = [...uncookedById.values()].filter((reason) => reason !== null).length;
-    const explore = CUISINE_RECIPES.filter((r) => explorable(statusById.get(r.id), r, collectedOrUnknown(r.id))).length;
+    const explore = CUISINE_RECIPES.filter((r) =>
+      explorable(statusById.get(r.id), r, albumKnown ? owned.has(r.id) : null),
+    ).length;
     return { unlock, proficiency, cookable, uncollected, uncooked, explore };
-  }, [statusById, cookableById, owned, uncookedById]);
+  }, [statusById, cookableById, owned, uncookedById, albumKnown]);
 
   if (!open) return null;
 

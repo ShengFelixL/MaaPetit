@@ -740,6 +740,21 @@ class ExploreListLayoutTest(unittest.TestCase):
         # Back to 全部 from 水果类 at the top: scroll the strip (drag) instead of guessing.
         self.assertEqual(strip_position(panel, 0, 0, EXPLORE_LIST), (203, True))
 
+    def test_a_category_selected_at_the_edge_of_a_strip_without_arrows(self):
+        """The 探索菜肴 page's strip has no arrows. 水果类 selected at 222: its box reaches above
+        the strip's top (203) and is still read; the one at 222 can be clicked, and 全部, hidden
+        above, is reached by dragging the strip. The same at the bottom for 其他."""
+        from maapetit.agent.next.l2.cooking_inventory import EXPLORE_LIST, STRIP_STEP, strip_position
+
+        panel = np.full((720, 1280, 3), (212, 234, 236), np.uint8)
+        cv2.rectangle(panel, (39, 198), (87, 246), (30, 50, 80), -1)  # the selected 水果类 at 222
+        self.assertEqual(strip_position(panel, 1, 2, EXPLORE_LIST), (222 + STRIP_STEP, False))
+        self.assertEqual(strip_position(panel, 1, 0, EXPLORE_LIST), (203, True))
+        panel = np.full((720, 1280, 3), (212, 234, 236), np.uint8)
+        cv2.rectangle(panel, (39, 586), (87, 634), (30, 50, 80), -1)  # the selected 蔬菜类 at 610
+        self.assertEqual(strip_position(panel, 6, 5, EXPLORE_LIST), (610 - STRIP_STEP, False))
+        self.assertEqual(strip_position(panel, 6, 7, EXPLORE_LIST), (636, True))  # 其他 below: drag
+
 
 class AlignmentTest(unittest.TestCase):
     @staticmethod

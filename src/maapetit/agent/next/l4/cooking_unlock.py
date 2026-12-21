@@ -264,6 +264,8 @@ class Unlocker:
         """The inventory record's units for ``dish``, when it can plan alone (else the screen)."""
         try:
             return self._stock(dish, max_stars) if self._stock is not None else None
+        except TaskStopped:
+            raise
         except (OSError, RuntimeError, ValueError):  # the screen can still be read
             return None
 

@@ -2984,9 +2984,34 @@ class StockRecordTest(unittest.TestCase):
             self.assertIsNone(account.record_stock(old, 3))
             ranged = FreeDish(dish.name, dish.appliance, dish.slots, (), (), (("奇异小麦", Reserve(stars=(2,))),))
             self.assertIsNotNone(account.record_stock(ranged, 3))
+            # Stacks the scan could not read (usually not even named) only mean the bag may hold
+            # more than the record: the record still plans.
+            replace_inventory(self.KEY, {"30216": [0, 2, 0], "30161": [3]}, root=self.root,
+                              unresolved=[{"material": None, "rank": None, "stars": 0, "count": None}])
+            self.assertEqual(account.record_stock(dish, 3), {Stack(rank["奇异小麦"]["30216"], 2, "奇异小麦"): 2,
+                                                             Stack(rank["苹果"]["30161"], 0, "苹果"): 3})
             # A scan of part of the list cannot plan alone: the screen is read instead.
             replace_inventory(self.KEY, {"30216": [0, 2, 0]}, root=self.root, complete=False)
             self.assertIsNone(account.record_stock(dish, 3))
+
+    def test_a_stop_while_reading_or_writing_the_record_is_never_swallowed(self):
+        from maapetit.agent.next.l3 import FreeDish, FreeSlot, Used
+        from maapetit.agent.next.l4.cooking_auto_cook import Account
+
+        account = Account(SimpleNamespace(account_key=lambda: self.KEY))  # type: ignore[arg-type]
+        dish = FreeDish("派对", "pot", (FreeSlot("水果类", ("苹果",), (0,)),), ())
+        stopped = TaskStopped("任务已停止")
+        with patch("maapetit.agent.cuisine_record._root", lambda root=None: self.root), \
+                patch("maapetit.agent.cuisine_record.read_record", side_effect=stopped):
+            for call in (lambda: account.learned("派对"), lambda: account.collected("派对"),
+                         lambda: account.stock("苹果"), lambda: account.supply(dish.slots[0], {}, 3),
+                         lambda: account.record_stock(dish, 3)):
+                with self.assertRaises(TaskStopped):
+                    call()
+        with patch("maapetit.agent.cuisine_record._root", lambda root=None: self.root), \
+                patch("maapetit.agent.cuisine_record.consume_inventory", side_effect=stopped):
+            with self.assertRaises(TaskStopped):
+                account.consume([Used("苹果", 0, 0, 1)], lambda text: None)
 
     RECIPES = Recipes({"派对": "simple"}, {"派对": [["苹果", "梨"], ["小麦"]]})
 

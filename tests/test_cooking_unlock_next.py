@@ -892,6 +892,17 @@ class UnlockerTest(unittest.TestCase):
         self.assertEqual(run("盛宴", "miracle").text, NOT_EXPLORABLE)
         self.assertEqual(free.entered, 2)
 
+    def test_a_stop_while_reading_the_record_reaches_the_task(self):
+        catalog = FakeCatalog({"甲"})
+
+        def stock(dish, max_stars):
+            raise TaskStopped("任务已停止")
+
+        unlocker = Unlocker(catalog, FakeFree(UNLOCKED), FakeStove(catalog, {"甲": ["unlearned"]}), DATA,
+                            lambda name, explored: None, stock=stock)
+        with self.assertRaises(TaskStopped):
+            self.run_one(unlocker)
+
     def test_a_listed_dish_is_cooked_on_its_explore_page_without_rivals(self):
         slot = Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ())
         data = UnlockData({"丁": Recipe("丁", "banquet", "oven", "c", 1, (), (slot,) * 4, None)})

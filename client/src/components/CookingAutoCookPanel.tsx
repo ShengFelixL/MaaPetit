@@ -136,7 +136,8 @@ export function AutoCookToggleButton({ recipe, info }: { recipe: CuisineRecipe; 
       <button
         type="button"
         onClick={toggle}
-        disabled={!added && full}
+        // A dish not learned yet still opens the dialog when the list is full: it can go to Auto-Explore alone.
+        disabled={!added && full && !needsUnlock(info)}
         aria-pressed={added}
         data-mp-tooltip={t(added ? 'cookingWorkbench.autoCookAddedTip' : full ? 'cookingWorkbench.autoCookFull' : 'cookingWorkbench.autoCookAddTip', { count: AUTO_COOK_MAX_DISHES })}
         className={planToggle(added)}

@@ -45,6 +45,8 @@ TRACK_X = 385
 TRACK_TOP, TRACK_BOTTOM = 140, 616
 CLIP_BOTTOM = TRACK_BOTTOM - 16  # a ring reaching below this line is cut by the list's lower edge
 STRIP_TOP, STRIP_BOTTOM, STRIP_FIRST, STRIP_STEP = 133, 596, 180, 65
+STRIP_REACH = 10  # how far past the strip's edges a selected box may reach
+STRIP_ARROW_MARGIN, STRIP_EDGE_MARGIN = 20, 12  # a category this near an arrow, or the strip's plain edge, is out of view
 CATEGORY_ROI = (99, 111, 145, 29)
 MODE_ROI = (65, 654, 153, 44)  # bottom-left button text, HUD anchored
 CATALOG_ROI = (1038, 12, 115, 35)  # 烹饪能力, top right, HUD anchored
@@ -300,12 +302,15 @@ def strip_position(panel: Frame, current: int | None, target: int,
         first = strip_bottom - 29 - 7 * STRIP_STEP
     selected = False
     if current is not None:
-        mask = _mask(panel[strip_top:strip_bottom, 33:95], (0, 30, 55), (75, 94, 123))
+        # The selected box of a category at the strip's edge reaches a little past it (the
+        # 探索菜肴 page draws 水果类 at 222, its box from 198, with the strip from 203).
+        top = max(0, strip_top - STRIP_REACH)
+        mask = _mask(panel[top:strip_bottom + STRIP_REACH, 33:95], (0, 30, 55), (75, 94, 123))
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for contour in contours:
             x, y, w, h = cv2.boundingRect(contour)
             if 44 <= w <= 55 and 44 <= h <= 55 and abs(x + w // 2 - 31) <= 4:
-                first = strip_top + y + h // 2 - current * STRIP_STEP
+                first = top + y + h // 2 - current * STRIP_STEP
                 selected = True
                 break
     if not selected and not up and not down and current in (0, len(INVENTORY_TABS) - 1):
@@ -321,10 +326,13 @@ def strip_position(panel: Frame, current: int | None, target: int,
             # The hidden one: scroll the strip toward it (the caller drags it like an arrow).
             return (strip_top, True) if shown < 0 else (strip_bottom, True)
     y = first + target * STRIP_STEP
-    if y < strip_top + 20:
-        return (strip_top, True) if up else None
-    if y > strip_bottom - 20:
-        return (strip_bottom, True) if down else None
+    # Out of view: scroll toward it, by its arrow or, on a strip without arrows (the 探索菜肴
+    # page), by dragging the strip (the caller drags for both). A category under an arrow cannot
+    # be clicked; without one the strip ends at its own edge.
+    if y < strip_top + (STRIP_ARROW_MARGIN if up else STRIP_EDGE_MARGIN):
+        return strip_top, True
+    if y > strip_bottom - (STRIP_ARROW_MARGIN if down else STRIP_EDGE_MARGIN):
+        return strip_bottom, True
     return y, False
 
 

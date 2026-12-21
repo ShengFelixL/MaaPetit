@@ -21,6 +21,7 @@ vi.stubGlobal('localStorage', {
 
 const { AutoCookToggleButton } = await import('@/components/CookingAutoCookPanel');
 const { useAutoCookPlanStore, useExplorePlanStore } = await import('@/stores/cookingAutoCookPlanStore');
+const { AUTO_COOK_MAX_DISHES } = await import('@/utils/cookingAutoCookPlan');
 
 const info = (status: RecipeStatusInfo['status'], proficiency: RecipeStatusInfo['proficiency'] = null): RecipeStatusInfo =>
   ({ status, proficiency, basis: 'record', unlockLevel: null });
@@ -98,5 +99,20 @@ describe('the + Auto-Cook button on a recipe card', () => {
     await click(toggle());
     await click(dialogButton('cookingWorkbench.exploreFirstCook'));
     expect([cooking(), exploring()]).toEqual([[soup.id], [soup.id]]);
+  });
+});
+
+describe('a full Auto-Cook list', () => {
+  it('still lets a dish not learned go to Auto-Explore alone', async () => {
+    const others = CUISINE_RECIPES.filter((recipe) => recipe.id !== soup.id && recipe.category === 'simple');
+    for (const recipe of others.slice(0, AUTO_COOK_MAX_DISHES)) useAutoCookPlanStore.getState().add(recipe.id);
+    expect(cooking()).toHaveLength(AUTO_COOK_MAX_DISHES);
+    await render(info('unlocked', 2));
+    expect(toggle().getAttribute('disabled')).not.toBeNull(); // a learned dish has nowhere to go
+    await render(info('locked'));
+    expect(toggle().getAttribute('disabled')).toBeNull();
+    await click(toggle());
+    await click(dialogButton('cookingWorkbench.exploreFirstExplore'));
+    expect(exploring()).toEqual([soup.id]);
   });
 });
