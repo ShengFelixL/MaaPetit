@@ -145,7 +145,7 @@ class DishAtlas:
 
     def __init__(self, icons: Mapping[str, Frame]):
         self._icons = icons
-        self._scaled: dict[tuple[str, float, float], list[tuple[Frame, Frame]]] = {}
+        self._scaled: dict[tuple[str, float, float, tuple[int, ...]], list[tuple[Frame, Frame]]] = {}
 
     @classmethod
     def load(cls, path: Path = DISH_ATLAS) -> "DishAtlas | None":
@@ -158,14 +158,19 @@ class DishAtlas:
     def __contains__(self, name: str) -> bool:
         return name in self._icons
 
-    def _templates(self, name: str, scales: tuple[float, float]) -> list[tuple[Frame, Frame]]:
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(self._icons)
+
+    def _templates(self, name: str, scales: tuple[float, float],
+                   sizes: tuple[int, ...] = DISH_SIZES) -> list[tuple[Frame, Frame]]:
         sx, sy = scales
-        key = (name, round(sx, 3), round(sy, 3))
+        key = (name, round(sx, 3), round(sy, 3), sizes)
         cached = self._scaled.get(key)
         if cached is None:
             icon = self._icons[name]
             cached = []
-            for size in DISH_SIZES:
+            for size in sizes:
                 w, h = max(8, round(size * sx)), max(8, round(size * sy))
                 small = cv2.resize(icon, (w, h), interpolation=cv2.INTER_AREA)
                 cached.append((np.ascontiguousarray(small[..., :3]), ((small[..., 3] > 128) * 255).astype(np.uint8)))
@@ -173,17 +178,20 @@ class DishAtlas:
         return cached
 
     def guess(self, frame: Frame, center: tuple[int, int], names: Collection[str],
-              scales: tuple[float, float] = (1.0, 1.0)) -> DishGuess:
+              scales: tuple[float, float] = (1.0, 1.0), *, sizes: tuple[int, ...] = DISH_SIZES,
+              reach: int = DISH_CROP) -> DishGuess:
+        """``sizes`` and ``reach``: the picture's sizes to try and half the square searched, at
+        1280x720 (a recipe card's by default)."""
         sx, sy = scales
         cx, cy = center
-        rx, ry = round(DISH_CROP * sx), round(DISH_CROP * sy)
+        rx, ry = round(reach * sx), round(reach * sy)
         crop = frame[max(0, cy - ry):cy + ry, max(0, cx - rx):cx + rx]
         scores: list[tuple[float, str]] = []
         for name in names:
             if name not in self._icons:
                 continue
             best = -1.0
-            for template, mask in self._templates(name, scales):
+            for template, mask in self._templates(name, scales, sizes):
                 if template.shape[0] > crop.shape[0] or template.shape[1] > crop.shape[1]:
                     continue
                 result = cv2.matchTemplate(crop, template, cv2.TM_CCOEFF_NORMED, mask=mask)

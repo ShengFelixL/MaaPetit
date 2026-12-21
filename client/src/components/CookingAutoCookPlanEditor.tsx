@@ -29,11 +29,11 @@ import {
   materialShortages,
   movePlanEntry,
   needsUnlock,
+  recipeRounds,
   removePlanEntry,
   removeReserve,
   reserveLevels,
   reserveStock,
-  roundsFor,
   setPlanMaterial,
   setPlanPortions,
   setReserveKeep,
@@ -93,6 +93,7 @@ export function AutoCookAddRecipe({
   only,
   categories = AUTO_COOK_CATEGORIES,
   onUnlearned,
+  collected,
 }: {
   entries: readonly AutoCookPlanEntry[];
   statusById: Map<string, RecipeStatusInfo>;
@@ -107,6 +108,8 @@ export function AutoCookAddRecipe({
    * 不给时（任务选项）照常加入，标出会被跳过。
    */
   onUnlearned?: (recipeId: string) => void;
+  /** 图鉴已收集的菜（自由烹饪专属的菜没收集就是没学会）；不给或 null 时不知道 */
+  collected?: ReadonlySet<string> | null;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
@@ -195,7 +198,7 @@ export function AutoCookAddRecipe({
               {group.recipes.map((recipe) => {
                 const info = statusById.get(recipe.id);
                 // The agent skips a dish the game has not learned: ask first where there is 自动探索.
-                const unlearned = !only && needsUnlock(info);
+                const unlearned = !only && needsUnlock(info, recipe, collected ? collected.has(recipe.id) : null);
                 const ask = unlearned && onUnlearned !== undefined;
                 return (
                   <button
@@ -305,6 +308,7 @@ export function AutoCookPlanList({
   disabled = false,
   explore = false,
   onExplore,
+  collected,
 }: {
   entries: readonly AutoCookPlanEntry[];
   statusById: Map<string, RecipeStatusInfo>;
@@ -319,6 +323,8 @@ export function AutoCookPlanList({
   explore?: boolean;
   /** 自动做菜里记录为未学会的菜：给了这个时旁边放「+自动探索」（工作台页签） */
   onExplore?: (recipeId: string) => void;
+  /** 图鉴已收集的菜（自由烹饪专属的菜没收集就是没学会）；不给或 null 时不知道 */
+  collected?: ReadonlySet<string> | null;
 }) {
   const { t } = useTranslation();
   // The estimate only changes with the dishes, their chosen ingredients, the ranges and the record;
@@ -344,10 +350,11 @@ export function AutoCookPlanList({
         if (!recipe) return null;
         const info = statusById.get(recipe.id);
         const servings = servingsByRecipe.get(entry.recipe) ?? null;
-        const rounds = roundsFor(entry.portions);
+        const rounds = recipeRounds(recipe, entry.portions);
+        const isCollected = collected ? collected.has(recipe.id) : null;
         const short = servings !== null && (servings === 0 || (entry.portions > 0 && servings < entry.portions));
         // The agent skips a dish the game has not learned; exploring it is the 自动探索 tab's job.
-        const unlearned = !explore && needsUnlock(info);
+        const unlearned = !explore && needsUnlock(info, recipe, isCollected);
         return (
           <li
             key={entry.recipe}
@@ -365,7 +372,7 @@ export function AutoCookPlanList({
             {unlearned && (
               <span className="inline-flex shrink-0 items-center gap-1.5 text-caption text-warning" data-autocook-unlearned={entry.recipe}>
                 {t('cookingWorkbench.autoCookUnlearnedSkip')}
-                {onExplore && explorable(info, recipe) && (
+                {onExplore && explorable(info, recipe, isCollected) && (
                   <button
                     type="button"
                     onClick={() => onExplore(entry.recipe)}

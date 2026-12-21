@@ -1,5 +1,6 @@
 """L3 macros for free cooking (自由烹饪): put one portion of a dish's ingredients into the tray
-and cook it once, so that the game learns the dish (探索; 解锁 is what the cooking level does).
+and cook it once, so that the game learns the dish (探索; 解锁 is what the cooking level does),
+or, for a dish it knows already, to make one more (``cook``, a 什锦 dish in 自动做菜).
 
 What the stable 菜谱探索 does in free cooking (``recipe_explore._ExploreSession.explore_one``
 with ``free_target``, a58ae498), on the L2 free-cooking vision, with these choices:
@@ -19,6 +20,10 @@ with ``free_target``, a58ae498), on the L2 free-cooking vision, with these choic
   the button is the plain one (the high-quality one only when allowed).
 * Done needs positive evidence: 探索成功 with the dish's title, or the 第一次做出了<dish> line.
   Back on a cooking screen without either, the cook is reported as unclear, never as unlocked.
+  A dish the game knows shows neither: ``cook`` takes the dish's picture on 获得物品 instead
+  (the likely dishes first, every dish when that does not settle it), taps through the
+  proficiency page before it as the stove does, and reports a picture of another dish, or one
+  it cannot tell, as unclear.
 * The high-quality modal is handled as at the stove: confirmed when allowed, at most twice and
   0.5 s apart, while what is left of a confirmed one fades out it is waited for, and it is
   cancelled otherwise. A cook counts as started on a result page, the cutscene's skip badge, an
@@ -47,6 +52,10 @@ from .cooking_budget import NO_RESERVE, Reserve
 SLOT_LIMIT = 4  # the tray takes four units, in free cooking as on a dish's 探索菜肴 page
 NOT_IN_LIST = "食材列表里没找到"
 HQ_CONFIRM_MAX_ATTEMPTS = 2  # as at the stove (``cooking_stove``)
+REWARD_SURE = 0.85  # a dish's own picture on 获得物品 scores about 0.98, another dish's at most about 0.6
+REWARD_MARGIN = 0.13
+SHOWCASE_TAPS = 8  # taps through the pages between the cutscene and 获得物品, at most, per cook
+CLAIMED = "能凑出的食材组合也可能做成别的菜"
 MAX_PAGES = 40
 PLAN_TRIES = 256
 QUALITY_NAMES = ("白色", "蓝色", "紫色", "金色")
@@ -116,13 +125,16 @@ class FreeDish:
 
 @dataclass(frozen=True)
 class FreeCookResult:
-    """``unlocked``: a result page named the dish. ``skipped``: nothing was cooked and the tray is
-    empty again. ``unclear``: one cook went through, but no page named the dish."""
+    """``unlocked``: a result page named the dish. ``cooked`` (``cook`` only): 获得物品 showed the
+    dish's picture. ``skipped``: nothing was cooked and the tray is empty again; ``short`` when the
+    ingredients in range cannot fill it. ``unclear``: one cook went through, but nothing showed
+    which dish it made."""
 
-    outcome: Literal["unlocked", "skipped", "unclear"]
+    outcome: Literal["unlocked", "cooked", "skipped", "unclear"]
     reason: str = ""
     used: tuple[Stack, ...] = ()
     made: str = ""  # the dish a result page named instead
+    short: bool = False
 
 
 @dataclass(frozen=True)
@@ -141,6 +153,8 @@ class FreeTimings:
     hq_confirm_retry: float = 0.5  # after confirming the high-quality modal: it may still be fading out
     away_confirm: float = 0.6  # the button gone this long (no modal) before the cook counts as started
     unknown_page: float = 4.0  # away this long on the 探索菜肴 page with no page read: a failed explore
+    reward_looks: int = 6  # frames of 获得物品 to read the dish's picture on before every dish is tried
+    showcase_after: float = 1.2  # away this long, past the cutscene, before tapping through a page
 
 
 def plan_units(dish: FreeDish, stock: Mapping[Stack, int]) -> tuple[list[Stack] | None, str]:
@@ -200,7 +214,7 @@ def plan_units(dish: FreeDish, stock: Mapping[Stack, int]) -> tuple[list[Stack] 
     if cheapest is None:
         return None, "库存不够每格各放一份"
     names = [rival.name for rival in dish.rivals if rival.claims(cheapest)][:3]
-    return None, (f"能凑出的食材组合也可能做成别的菜（{'、'.join(names)}），没有选料；"
+    return None, (f"{CLAIMED}（{'、'.join(names)}），没有选料；"
                   "可以在菜谱列表里选中它，点「探索菜肴」手动探索")
 
 
@@ -323,8 +337,20 @@ class FreeCookMacros:
                 units = remaining
         return not units
 
+    def cook(self, dish: FreeDish, *, max_stars: int = 3, allow_hq: bool = False,
+             stock: Mapping[Stack, int] | None = None) -> FreeCookResult:
+        """``unlock`` for a dish the game knows: the same choice of units and checks, and done when
+        获得物品 shows the dish's picture (``cooked``), or a page names it (``unlocked``: the game
+        did not know it after all)."""
+        return self._once(dish, max_stars=max_stars, allow_hq=allow_hq, stock=stock, known=True)
+
     def unlock(self, dish: FreeDish, *, max_stars: int = 3, allow_hq: bool = False,
                stock: Mapping[Stack, int] | None = None) -> FreeCookResult:
+        """Cook ``dish`` once to explore it: done only when a result page names it (``_once``)."""
+        return self._once(dish, max_stars=max_stars, allow_hq=allow_hq, stock=stock, known=False)
+
+    def _once(self, dish: FreeDish, *, max_stars: int, allow_hq: bool,
+              stock: Mapping[Stack, int] | None, known: bool) -> FreeCookResult:
         """Cook ``dish`` once in free cooking with the cheapest ingredients in range.
 
         ``stock``: the inventory record's units within range, when it is complete. The units are
@@ -352,9 +378,9 @@ class FreeCookMacros:
         units = plan_units(dish, stock)[0] if stock is not None else None
         from_record = units is not None
         if units is None:
-            units, why = self._plan_from_screen(dish, max_stars)
+            units, why, short = self._plan_from_screen(dish, max_stars)
             if units is None:
-                return FreeCookResult("skipped", why)
+                return FreeCookResult("skipped", why, short=short)
         if not vision.select_appliance(dish.appliance):
             self._check_stop()
             raise MacroFailed(f"没能切换到{APPLIANCES.get(dish.appliance, dish.appliance)}，请检查底部的厨具栏。")
@@ -367,29 +393,32 @@ class FreeCookMacros:
             vision.log(f"{problem}，库存记录可能过时了，改为读屏幕上的食材重新选料。")
             if not self.clear_tray():
                 raise MacroFailed(f"{problem}；托盘没能清空，已停下。")
-            units, why = self._plan_from_screen(dish, max_stars)
+            units, why, short = self._plan_from_screen(dish, max_stars)
             if units is None:
-                return FreeCookResult("skipped", why)
+                return FreeCookResult("skipped", why, short=short)
             vision.log(f"{where}「{dish.name}」改为选用：" + "、".join(unit.describe() for unit in units))
             ready, problem = self._fill(dish, units, allow_hq)
         if ready is None:
             return self._back_out(problem or "没能确认制作条件", units)
-        result = self._cook(dish, units, ready, allow_hq)
+        result = self._cook(dish, units, ready, allow_hq, known)
         if result.outcome == "skipped":
             return self._back_out(result.reason, units)
         return result
 
     # ── steps ───────────────────────────────────────────────────────────
-    def _plan_from_screen(self, dish: FreeDish, max_stars: int) -> tuple[list[Stack] | None, str]:
-        """Read the stock off the list (``_survey``) and plan the units from it."""
+    def _plan_from_screen(self, dish: FreeDish, max_stars: int) -> tuple[list[Stack] | None, str, bool]:
+        """Read the stock off the list (``_survey``) and plan the units from it. The flag: no units
+        because the stock in range is short (not a list that did not read, or a set another
+        dish would claim)."""
         try:
             stock, unread = self._survey(dish, max_stars)
         except DetectionFailed as error:
-            return None, str(error)
+            return None, str(error), False
         units, why = plan_units(dish, stock)
+        short = units is None and not why.startswith(CLAIMED)
         if units is None and unread:
             why += f"（有 {len(unread)} 格数量没读清，没算进去：{'、'.join(dict.fromkeys(unread))}）"
-        return units, why
+        return units, why, short
 
     def _fill(self, dish: FreeDish, units: Sequence[Stack],
               allow_hq: bool) -> tuple[tuple[Observation, CookStartButton] | None, str]:
@@ -549,10 +578,11 @@ class FreeCookMacros:
         return ready, ""
 
     def _cook(self, dish: FreeDish, units: Sequence[Stack], ready: tuple[Observation, CookStartButton],
-              allow_hq: bool) -> FreeCookResult:
+              allow_hq: bool, known: bool = False) -> FreeCookResult:
         """Click 开始烹饪 once and follow the pages back to a cooking screen. A click refused as
         stale (the picture went out of date after the checks) sent nothing: everything is checked
-        again on new frames before clicking, at most ``STALE_LOOKS`` times."""
+        again on new frames before clicking, at most ``STALE_LOOKS`` times. ``known``: a dish the
+        game knows (``cook``), told by its picture on 获得物品."""
         vision, t = self._vision, self.t
         hq_allowed = allow_hq and any(unit.rank >= 2 for unit in units)
         for look in range(STALE_LOOKS + 1):
@@ -575,6 +605,9 @@ class FreeCookMacros:
         escapes = 0
         last_tap = last_escape = float("-inf")
         other, other_frames = "", 0
+        likely = (dish.name, *(rival.name for rival in dish.rivals))
+        reward_looks = showcase_taps = 0
+        pictured = named_page = False  # 获得物品 showed the dish's picture; a page named it
         while True:
             self._check_stop()
             now = vision.now()
@@ -606,7 +639,21 @@ class FreeCookMacros:
             page = vision.result(observation)
             if page is not None:
                 started, back_since = True, None
+                if known and page.kind == "reward" and not (pictured or other) and reward_looks < t.reward_looks:
+                    # Read the picture before the tap that closes the page: it can still be fading in.
+                    reward_looks += 1
+                    every = reward_looks >= t.reward_looks  # the likely ones did not settle it
+                    guess = vision.reward_dish(observation, None if every else likely)
+                    sure = guess.name is not None and guess.score >= REWARD_SURE and guess.margin >= REWARD_MARGIN
+                    if sure and guess.name == dish.name:
+                        pictured = True
+                    elif sure:
+                        other = guess.name or ""  # a rival made of the same set, or any dish once all are tried
+                    elif not every:
+                        vision.wait(t.poll)
+                        continue
                 named = page.names(dish.name)
+                named_page = named_page or named
                 if page.kind != "reward" and not named:
                     other_frames += 1
                     if other_frames < t.other_frames:
@@ -615,7 +662,7 @@ class FreeCookMacros:
                     other = page.dish
                 else:
                     other_frames = 0
-                verified = verified or named
+                verified = verified or named or pictured
                 if taps.get(page.kind, 0) < 3 and now - last_tap >= t.page_gap:
                     # Recheck first: another helper may have moved the pages on.
                     fresh = vision.observe()
@@ -645,6 +692,14 @@ class FreeCookMacros:
                     last_escape = vision.now()
                 elif now - away_since >= t.away_confirm:
                     started = True
+                    if (known and now - away_since >= t.showcase_after and showcase_taps < SHOWCASE_TAPS
+                            and now - last_tap >= t.page_gap and not vision.skip_badge(observation)
+                            and vision.mode(observation) is None):
+                        # The proficiency page (or a level up) before 获得物品: any tap moves it on.
+                        self._check_stop()
+                        if not vision.tap_continue(observation).stale:
+                            showcase_taps += 1
+                            last_tap = vision.now()
                 if (self._page == "explore" and started and not tapped_away and not taps
                         and now - away_since >= t.unknown_page):
                     # No result page read and no cutscene: a failed explore, whose words change.
@@ -682,12 +737,15 @@ class FreeCookMacros:
                 if now - back_since < t.back_confirm:
                     pass  # a page can still open over it
                 elif verified:
-                    return FreeCookResult("unlocked", used=tuple(units))
+                    cooked = known and pictured and not named_page
+                    return FreeCookResult("cooked" if cooked else "unlocked", used=tuple(units))
                 elif tapped_away:
                     return FreeCookResult("unclear", "结算页没认出来，可能是探索失败（点了一下空白处关掉），"
                                                      "请核对这道菜的菜谱资料", tuple(units))
                 elif "reward" in taps or other or now - back_since >= t.reward_grace:
-                    reason = f"结算显示做出了「{other}」" if other else "回到了烹饪界面，但没有看到学会这道菜的提示"
+                    reason = (f"结算显示做出了「{other}」" if other
+                              else "回到了烹饪界面，但没认出获得物品里是哪道菜" if known
+                              else "回到了烹饪界面，但没有看到学会这道菜的提示")
                     return FreeCookResult("unclear", reason, tuple(units), other)
             vision.wait(t.poll)
 

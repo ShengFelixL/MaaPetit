@@ -76,8 +76,11 @@ export const AUTO_COOK_MAX_PORTIONS = 999;
 export const AUTO_COOK_MAX_RESERVE = 999;
 /** 没有星级的材料（库存记录里只有一个数）在保留数量里用的星级键 */
 export const NO_STAR_LEVEL = 0;
-/** 菜谱列表里有分页签的分类；自由烹饪、奇迹盛宴等菜不在列表里，智能体找不到 */
-export const AUTO_COOK_CATEGORIES: readonly DishCategoryId[] = ['simple', 'signature', 'banquet', 'secret'];
+/**
+ * 自动做菜能做的分类：菜谱列表四个页签的菜在灶台做；自由烹饪专属的菜（什锦类）智能体在自由烹饪里一次做一份。
+ * 奇迹盛宴、神秘料理不在列表里，也不能在自由烹饪里做。
+ */
+export const AUTO_COOK_CATEGORIES: readonly DishCategoryId[] = ['simple', 'signature', 'banquet', 'secret', 'free'];
 /** 一轮最多做的份数（烹饪界面份数条的上限） */
 export const PORTIONS_PER_ROUND = 5;
 
@@ -199,8 +202,8 @@ export function plannable(recipe: CuisineRecipe): boolean {
   return AUTO_COOK_CATEGORIES.includes(recipe.category);
 }
 
-/** 「自动探索」还能加自由烹饪专属的菜（什锦类）：不在菜谱列表里，智能体直接到自由烹饪试做 */
-export const EXPLORE_CATEGORIES: readonly DishCategoryId[] = [...AUTO_COOK_CATEGORIES, 'free'];
+/** 「自动探索」的分类和自动做菜一样：自由烹饪专属的菜不在菜谱列表里，智能体直接到自由烹饪试做 */
+export const EXPLORE_CATEGORIES: readonly DishCategoryId[] = AUTO_COOK_CATEGORIES;
 
 export function explorePlannable(recipe: CuisineRecipe): boolean {
   return EXPLORE_CATEGORIES.includes(recipe.category);
@@ -214,6 +217,12 @@ export function clampPortions(value: unknown): number {
 /** 份数分成几轮（每轮最多 5 份）；0 份（做到用完）返回 null */
 export function roundsFor(portions: number): number | null {
   return portions > 0 ? Math.ceil(portions / PORTIONS_PER_ROUND) : null;
+}
+
+/** 这道菜的份数分成几轮：自由烹饪专属的菜没有数量条，一次做一份 */
+export function recipeRounds(recipe: CuisineRecipe, portions: number): number | null {
+  if (recipe.category !== 'free') return roundsFor(portions);
+  return portions > 0 ? portions : null;
 }
 
 /** 某道菜每个槽位可选的食材（材料 id），来自图鉴的槽位资料 */
@@ -447,9 +456,12 @@ export function unlockable(recipe: CuisineRecipe): boolean {
  * 还没学会的菜：记录为未解锁，或记录为待掌握（还没做过，游戏里显示「探索菜肴」）。自动做菜不收这些菜，
  * 要先在「自动探索」探索；待确认的菜照常做，做不了时智能体会跳过并说明。给了 recipe 时，智能体探索不了的菜不算
  * （自由烹饪专属菜超过三格；菜谱列表里的四格菜在它的「探索菜肴」页做，算在内）。
+ * 自由烹饪专属菜没有解锁状态，只看图鉴收集（collected）：明确没收集才算没学会；没同步过万象收藏（null）时
+ * 照常做，结算画面为准。
  */
-export function needsUnlock(info: RecipeStatusInfo | undefined, recipe?: CuisineRecipe): boolean {
+export function needsUnlock(info: RecipeStatusInfo | undefined, recipe?: CuisineRecipe, collected?: boolean | null): boolean {
   if (recipe && !unlockable(recipe)) return false;
+  if (recipe?.category === 'free') return collected === false;
   return info?.status === 'locked' || (info?.status === 'unlocked' && info.proficiency === 0);
 }
 

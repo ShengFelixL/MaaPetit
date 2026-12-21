@@ -924,7 +924,7 @@ export function CookingWorkbenchModal({
 
           {/* ── Tab 3: 自动做菜（只在这里发起时用这里的方案） ── */}
           {tab === 'autoCook' && (
-            <CookingAutoCookPanel key="cook" statusById={statusById} inventory={cuisineRecord?.inventory ?? null} />
+            <CookingAutoCookPanel key="cook" statusById={statusById} inventory={cuisineRecord?.inventory ?? null} collected={albumKnown ? owned : null} />
           )}
 
           {/* ── Tab 4: 自动探索（只放还没学会的菜，每道只探索；菜谱页卡片右下角的「+自动探索」也加到这里） ── */}

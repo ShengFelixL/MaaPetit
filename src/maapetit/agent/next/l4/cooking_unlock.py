@@ -92,6 +92,24 @@ def _groups(recipe: Recipe) -> list[tuple[str, ...]]:
     return [slot.names or () for slot in recipe.slots]
 
 
+Supply = Callable[[FreeSlot, Mapping[str, Reserve], int], bool | None]
+
+
+def short_slot(dish: FreeDish, supply: Supply | None, max_stars: int) -> str:
+    """The first slot the inventory record has nothing usable for; "" when it cannot tell."""
+    if supply is None:
+        return ""
+    keep = dict(dish.reserves)
+    for index, slot in enumerate(dish.slots):
+        if supply(slot, keep, max_stars) is False:
+            shown = "、".join(slot.candidates[:4]) + ("等" if len(slot.candidates) > 4 else "")
+            color = (SLOT_QUALITY_NAMES.get(SLOT_QUALITY[slot.ranks[0]], "")
+                     if len(slot.ranks) == 1 and slot.ranks[0] > 0 else "")
+            return (f"第 {index + 1} 格（{slot.label}）要{color}{shown}，库存记录里没有能用的"
+                    "（品质、星级范围和保留数量都算上）；拿到后重新扫描库存再试")
+    return ""
+
+
 class UnlockData:
     """Tool, per-slot quality and slot candidates of every recipe, by recipe id (the catalog's
     ``Recipe``)."""
@@ -186,7 +204,7 @@ class Unlocker:
     def __init__(self, catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMacros,
                  data: UnlockData, record: Callable[[str, bool], None], *,
                  learned: Callable[[str], bool] | None = None,
-                 supply: Callable[[FreeSlot, Mapping[str, Reserve], int], bool | None] | None = None,
+                 supply: Supply | None = None,
                  collected: Callable[[str], bool | None] | None = None,
                  stock: Callable[[FreeDish, int], Mapping[Stack, int] | None] | None = None):
         self._catalog = catalog
@@ -200,18 +218,7 @@ class Unlocker:
         self._stock = stock
 
     def _short(self, dish: FreeDish, max_stars: int) -> str:
-        """The first slot the inventory record has nothing usable for; "" when it cannot tell."""
-        if self._supply is None:
-            return ""
-        keep = dict(dish.reserves)
-        for index, slot in enumerate(dish.slots):
-            if self._supply(slot, keep, max_stars) is False:
-                shown = "、".join(slot.candidates[:4]) + ("等" if len(slot.candidates) > 4 else "")
-                color = (SLOT_QUALITY_NAMES.get(SLOT_QUALITY[slot.ranks[0]], "")
-                         if len(slot.ranks) == 1 and slot.ranks[0] > 0 else "")
-                return (f"第 {index + 1} 格（{slot.label}）要{color}{shown}，库存记录里没有能用的"
-                        "（品质、星级范围和保留数量都算上）；拿到后重新扫描库存再试")
-        return ""
+        return short_slot(dish, self._supply, max_stars)
 
     def _mark(self, name: str, explored: bool = False) -> str:
         """Write the dish into the account record; the note to add when that failed."""

@@ -1997,7 +1997,7 @@ class OptionValueTest(unittest.TestCase):
         seen: dict = {}
 
         def capture(catalog, stove, show, settings, plan, recipes, result, *, unlocker=None, keep=None,
-                    proficiency=None, account=None):
+                    proficiency=None, account=None, free_cooker=None):
             seen.update(plan=plan, unlocker=unlocker, keep=keep, proficiency=proficiency)
             return result
 
@@ -2611,11 +2611,11 @@ class TaskEndingTest(unittest.TestCase):
         "done": ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
                  "backpack_full"),
         "skipped": ("hq_warning_modal", "blue_slot", "purple_slot", "gold_slot", "no_slots", "unknown_slot",
-                    "ingredient_choice_failed"),
+                    "ingredient_choice_failed", "free_cook_skipped"),
         "failed": ("missing_templates", "cooking_ui_not_found", "cooking_ui_closed", "quantity_not_set",
                    "quantity_unknown", "batch_bar_missing", "cook_start_no_response", "hq_confirm_no_response",
-                   "round_timeout", "start_stale"),
-        "unknown": ("cook_start_unknown",),
+                   "round_timeout", "start_stale", "cook_other_dish"),
+        "unknown": ("cook_start_unknown", "cook_unverified"),
     }
 
     def test_every_stop_reason_has_one_meaning(self):

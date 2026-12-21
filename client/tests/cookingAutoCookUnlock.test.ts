@@ -9,6 +9,7 @@ import {
   explorable,
   needsUnlock,
   planFromOption,
+  recipeRounds,
   sanitizePlan,
   stillToExplore,
   unlockable,
@@ -134,7 +135,10 @@ describe('auto-explore tab', () => {
     expect(useExplorePlanStore.getState().plan.entries.map(({ recipe, target }) => [recipe, target])).toEqual([
       [assorted.id, 'unlock'],
     ]);
-    expect(sanitizePlan({ entries: [{ recipe: assorted.id, portions: 0 }] }).entries).toEqual([]); // not on the auto-cook tab
+    // The auto-cook tab takes it too: the agent cooks it in free cooking, one portion a cook.
+    expect(sanitizePlan({ entries: [{ recipe: assorted.id, portions: 0 }] }).entries.map(({ recipe }) => recipe)).toEqual([assorted.id]);
+    expect([recipeRounds(assorted, 7), recipeRounds(assorted, 0), recipeRounds(CUISINE_RECIPES.find((r) => r.category === 'simple')!, 7)])
+      .toEqual([7, null, 2]);
   });
 
   it('offers only dishes not learned yet that fit in free cooking', () => {

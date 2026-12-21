@@ -126,7 +126,7 @@ export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench }: Props) {
             </div>
           )}
 
-          {(onOpenWorkbench || plannable(recipe) || recipe.category === 'free') && (
+          {(onOpenWorkbench || plannable(recipe)) && (
             <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3" data-recipe-peek-actions>
               <PlanButton recipe={recipe} />
               {onOpenWorkbench && (

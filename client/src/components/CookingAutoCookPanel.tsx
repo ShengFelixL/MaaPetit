@@ -76,11 +76,14 @@ function RunButton({ plan, mode }: { plan: AutoCookPlan; mode: PanelMode }) {
 export function ExploreFirstDialog({
   recipe,
   info,
+  collected = null,
   onClose,
 }: {
   /** 要问的菜；null 时不显示 */
   recipe: CuisineRecipe | null;
   info: RecipeStatusInfo | undefined;
+  /** 图鉴收集了没有（自由烹饪专属的菜只看这个）；null 是不知道 */
+  collected?: boolean | null;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -89,7 +92,7 @@ export function ExploreFirstDialog({
   const exploring = useExplorePlanStore((state) => state.plan.entries.some((entry) => entry.recipe === id));
   const exploreFull = useExplorePlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES);
   if (!recipe) return null;
-  const canAddExplore = !exploring && !exploreFull && canExplore(info, recipe);
+  const canAddExplore = !exploring && !exploreFull && canExplore(info, recipe, collected);
   const explore = () => useExplorePlanStore.getState().add(recipe.id, 0, 'unlock');
   const message = [
     t('cookingWorkbench.exploreFirstBody'),
@@ -124,16 +127,24 @@ const planToggle = (added: boolean) =>
 
 /**
  * 菜谱卡片右下角的「+自动做菜」：已在清单里时显示「✓ 自动做菜」，再点一下移出。份数等在「自动做菜」页签里调。
- * 料理记录说还没学会的菜先弹窗问（见 ExploreFirstDialog）。
+ * 料理记录说还没学会的菜（自由烹饪专属的菜是图鉴里没收集）先弹窗问（见 ExploreFirstDialog）。
  */
-export function AutoCookToggleButton({ recipe, info }: { recipe: CuisineRecipe; info: RecipeStatusInfo | undefined }) {
+export function AutoCookToggleButton({
+  recipe,
+  info,
+  collected = null,
+}: {
+  recipe: CuisineRecipe;
+  info: RecipeStatusInfo | undefined;
+  collected?: boolean | null;
+}) {
   const { t } = useTranslation();
   const added = useAutoCookPlanStore((state) => state.plan.entries.some((entry) => entry.recipe === recipe.id));
   const full = useAutoCookPlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES);
   const [asking, setAsking] = useState(false);
   const toggle = () => {
     if (added) useAutoCookPlanStore.getState().remove(recipe.id);
-    else if (needsUnlock(info)) setAsking(true);
+    else if (needsUnlock(info, recipe, collected)) setAsking(true);
     else useAutoCookPlanStore.getState().add(recipe.id);
   };
   return (
@@ -151,38 +162,14 @@ export function AutoCookToggleButton({ recipe, info }: { recipe: CuisineRecipe; 
         {added ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
         {t('cookingWorkbench.tabAutoCook')}
       </button>
-      <ExploreFirstDialog recipe={asking ? recipe : null} info={info} onClose={() => setAsking(false)} />
+      <ExploreFirstDialog recipe={asking ? recipe : null} info={info} collected={collected} onClose={() => setAsking(false)} />
     </>
   );
 }
 
-/** 自由烹饪专属的菜（自动做菜做不了）卡片右下角的「+自动探索」：已在清单里时显示「✓ 自动探索」，再点一下移出 */
-export function ExploreToggleButton({ recipeId }: { recipeId: string }) {
-  const { t } = useTranslation();
-  const added = useExplorePlanStore((state) => state.plan.entries.some((entry) => entry.recipe === recipeId));
-  const full = useExplorePlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES);
-  const { add, remove } = useExplorePlanStore.getState();
-  return (
-    <button
-      type="button"
-      onClick={() => (added ? remove(recipeId) : add(recipeId, 0, 'unlock'))}
-      disabled={!added && full}
-      aria-pressed={added}
-      aria-label={t(added ? 'cookingWorkbench.exploreAdded' : 'cookingWorkbench.exploreAdd')}
-      data-mp-tooltip={t(added ? 'cookingWorkbench.exploreAdded' : full ? 'cookingWorkbench.exploreFull' : 'cookingWorkbench.exploreAdd')}
-      className={planToggle(added)}
-      data-explore-toggle={recipeId}
-    >
-      {added ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
-      {t('cookingWorkbench.tabExplore')}
-    </button>
-  );
-}
-
 /**
- * 料理卡片、料理详情和友邻轻量食谱卡共用的加入按钮：自动做菜做得了的菜放「+自动做菜」，
- * 自由烹饪专属菜图鉴里没收集时放「+自动探索」，其余不放。没给 info 时按当前料理记录算
- * （友邻那边没有工作台的状态表），记录还没读过就先读一次。
+ * 料理卡片、料理详情和友邻轻量食谱卡共用的「+自动做菜」：自动做菜做得了的菜才放（自由烹饪专属的菜也算）。
+ * 没给 info 时按当前料理记录算（友邻那边没有工作台的状态表），记录还没读过就先读一次。
  */
 export function PlanButton({ recipe, info }: { recipe: CuisineRecipe; info?: RecipeStatusInfo }) {
   const record = useCuisineRecordStore((state) => state.view?.record ?? null);
@@ -191,12 +178,10 @@ export function PlanButton({ recipe, info }: { recipe: CuisineRecipe; info?: Rec
     if (!info && !loaded) void useCuisineRecordStore.getState().load();
   }, [info, loaded]);
   const owned = useMemo(() => ownedRecipeIds(record), [record]);
-  // 自由烹饪专属菜只认图鉴收集：没同步过万象收藏时不知道（null），不算可探索
+  // 自由烹饪专属菜只认图鉴收集：没同步过万象收藏时不知道（null）
   const collected = hasCuisineAlbumData(record, owned) ? owned.has(recipe.id) : null;
   const status = info ?? getRecipeStatus(recipe, record, owned.has(recipe.id));
-  if (plannable(recipe)) return <AutoCookToggleButton recipe={recipe} info={status} />;
-  if (canExplore(status, recipe, collected)) return <ExploreToggleButton recipeId={recipe.id} />;
-  return null;
+  return plannable(recipe) ? <AutoCookToggleButton recipe={recipe} info={status} collected={collected} /> : null;
 }
 
 /**
@@ -212,7 +197,10 @@ export function CookingAutoCookPanel({
   statusById: Map<string, RecipeStatusInfo>;
   inventory: CuisineInventory | null;
   mode?: PanelMode;
-  /** 图鉴已收集的菜：自由烹饪专属的菜只在没收集时能探索；null 是没同步过万象收藏，这些菜都不探索 */
+  /**
+   * 图鉴已收集的菜：自由烹饪专属的菜只在没收集时能探索、自动做菜只做收集了的；null 是没同步过万象收藏，
+   * 这些菜都不探索，自动做菜照常做
+   */
   collected?: ReadonlySet<string> | null;
 }) {
   const { t } = useTranslation();
@@ -257,10 +245,12 @@ export function CookingAutoCookPanel({
           only={explore ? explorable : undefined}
           categories={explore ? EXPLORE_CATEGORIES : undefined}
           onUnlearned={explore ? undefined : setAsking}
+          collected={collected}
         />
         <ExploreFirstDialog
           recipe={asking ? recipeById.get(asking) ?? null : null}
           info={asking ? statusById.get(asking) : undefined}
+          collected={asking && collected ? collected.has(asking) : null}
           onClose={() => setAsking(null)}
         />
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -325,6 +315,7 @@ export function CookingAutoCookPanel({
         emptyText={t(explore ? 'cookingWorkbench.exploreEmpty' : 'cookingWorkbench.autoCookEmpty')}
         explore={explore}
         onExplore={toExplore}
+        collected={collected}
       />
       <p className="text-caption text-text-muted">{t(explore ? 'cookingWorkbench.exploreNote' : 'cookingWorkbench.autoCookNote')}</p>
     </section>
