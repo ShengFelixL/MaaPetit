@@ -3304,6 +3304,8 @@ export default {
     dispatchSplitVal: '自星 {{own}} + 訪問 {{friend}}',
     remainingStockLabel: '上限超過による未売却残数',
     nonCurrentLossWarn: '今期対象外の作物は即座に半額（50% OFF）となり、このまま売ると {{loss}} コイン損します！料理や堆肥の材料に回すのがおすすめです。',
+    codexClear: "果実図鑑をすべてクリア",
+    codexClearConfirm: "すべての作物の全形態、{{count}} 件の収集記録を消します（絞り込み中のものだけではありません）。クリアしますか？",
     codexProgress: 'フルーツ図鑑 {{owned}} / {{total}}（{{pct}}%）',
     formsToggle: '各形態',
     levelsToggle: '栽培レベル Lv.{{lv}}',

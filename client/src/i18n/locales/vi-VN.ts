@@ -3254,6 +3254,8 @@ export default {
     dispatchSplitVal: 'Nhà {{own}} + Ghé thăm {{friend}}',
     remainingStockLabel: 'Còn dư (Vượt giới hạn)',
     nonCurrentLossWarn: 'Cây trồng ngoài khung giờ bán giảm 50% — bán lúc này mất {{loss}} xu! Hãy cân nhắc nấu ăn hoặc ủ phân.',
+    codexClear: "Xóa toàn bộ sổ tay quả",
+    codexClearConfirm: "Thao tác này xóa {{count}} dạng đã thu thập của mọi cây trồng, không chỉ những dạng đang được lọc. Xóa chứ?",
     codexProgress: 'Sổ tay quả {{owned}} / {{total}} ({{pct}}%)',
     formsToggle: 'Các dạng',
     levelsToggle: 'Cấp trồng Lv.{{lv}}',

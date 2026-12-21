@@ -12,6 +12,7 @@ import { cropDetails } from '@/utils/handbookCrops';
 import { uiLanguage } from '@/i18n';
 import { localizedItemName, matchesHandbookQuery, matchesProgress, readKnownProgress } from '@/utils/handbook';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ConfirmDialog } from './ConfirmDialog';
 import { useTranslation } from 'react-i18next';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
 import { AlbumControls } from './handbook/AlbumControls';
@@ -217,6 +218,7 @@ export function CropWorkbenchModal({
 
   // 持久化状态：种植等级、梦幻果王保底计数、153 种果实图鉴
   const [ownedFruits, setOwnedFruits] = useState<Set<number>>(() => readKnownProgress(CROP_OWNED_KEY, KNOWN_FRUIT_IDS));
+  const [confirmClear, setConfirmClear] = useState(false);
   const [meta, setMeta] = useState<StoredCropMeta>(() => loadCropMeta());
   const applyStoredMeta = useCallback((next: StoredCropMeta) => setMeta(next), []);
   const plantingLevel = meta.plantingLevel;
@@ -606,12 +608,29 @@ export function CropWorkbenchModal({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setOwnedFruits(new Set())}
+                      onClick={() => setConfirmClear(true)}
+                      disabled={ownedFruits.size === 0}
                       className="mp-btn mp-btn-sm mp-btn-ghost"
+                      data-crop-codex-clear
                     >
                       <Eraser className="h-3.5 w-3.5" />
-                      {t('cropWorkbench.clearAll')}
+                      {t('cropWorkbench.codexClear')}
                     </button>
+                    {/* 清空的是全部作物的全部形态，不只当前筛选：先确认，写明影响几种 */}
+                    <ConfirmDialog
+                      open={confirmClear}
+                      title={t('cropWorkbench.codexClear')}
+                      message={t('cropWorkbench.codexClearConfirm', { count: ownedFruits.size })}
+                      confirmText={t('cropWorkbench.codexClear')}
+                      cancelText={t('common.cancel')}
+                      destructive
+                      confirmOnEnter={false}
+                      onConfirm={() => {
+                        setOwnedFruits(new Set());
+                        setConfirmClear(false);
+                      }}
+                      onCancel={() => setConfirmClear(false)}
+                    />
                   </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg-tertiary">

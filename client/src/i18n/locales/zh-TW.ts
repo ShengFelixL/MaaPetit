@@ -3262,6 +3262,8 @@ export default {
     dispatchSplitVal: '本星 {{own}} + 拜訪 {{friend}}',
     remainingStockLabel: '受限額未售餘量',
     nonCurrentLossWarn: '非當期作物直接打 5 折，本次若強行賣出將白白損失 {{loss}} 碎錢！建議留作烹飪或堆肥原料。',
+    codexClear: "清空全部果實圖鑑",
+    codexClearConfirm: "會清掉全部作物所有形態的 {{count}} 筆收集記錄，不只目前篩選到的。確定清空嗎？",
     codexProgress: '果實圖鑑 {{owned}} / {{total}}（{{pct}}%）',
     formsToggle: '各形態',
     levelsToggle: '種植等級 Lv.{{lv}}',

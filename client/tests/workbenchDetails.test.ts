@@ -11,6 +11,7 @@ import { islets } from '@/utils/handbookStarsea';
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
 import { giftReactions } from '@/utils/cookingNeighborGifts';
 import { creatureById } from '@/utils/handbookCreatures';
+import { CROP_CATALOG } from '@/utils/cropPlantingData';
 import i18n, { setLanguage } from '@/i18n';
 import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
@@ -617,5 +618,28 @@ describe('neighbor gift tags', () => {
     const names = peek.elements('li').map(text);
     expect(names.length).toBeGreaterThan(0);
     expect(names.filter((name) => /\p{Script=Han}/u.test(name))).toEqual([]);
+  });
+});
+
+describe('crop codex clear', () => {
+  it('asks before clearing every form of every crop, and cancel keeps the progress', async () => {
+    const values = new Map<string, string>([['maapetit-crop-owned-v1', JSON.stringify([CROP_CATALOG[0].fruits[0].id, CROP_CATALOG[1].fruits[0].id])]]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+    await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
+    const clear = () => buttons().find((entry) => entry.getAttribute('data-crop-codex-clear') !== null)!;
+    const dialog = () => dom.document.body.elements('div').find((entry) =>
+      entry.getAttribute('role') === 'dialog' && text(entry).startsWith(i18n.t('cropWorkbench.codexClear')));
+    await click(clear());
+    expect(text(dialog()!)).toContain(i18n.t('cropWorkbench.codexClearConfirm', { count: 2 }));
+    await click(dialog()!.elements('button').find((entry) => text(entry) === i18n.t('common.cancel'))!);
+    expect(dialog()).toBeUndefined();
+    expect(clear().getAttribute('disabled')).toBeNull(); // nothing cleared
+    await click(clear());
+    await click(dialog()!.elements('button').find((entry) => text(entry) === i18n.t('cropWorkbench.codexClear'))!);
+    expect(clear().getAttribute('disabled')).not.toBeNull();
   });
 });

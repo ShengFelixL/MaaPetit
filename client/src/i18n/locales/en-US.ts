@@ -3336,6 +3336,8 @@ export default {
     dispatchSplitVal: 'Home {{own}} + Visit {{friend}}',
     remainingStockLabel: 'Leftover (Over Cap)',
     nonCurrentLossWarn: 'Off-period crops sell at 50% off—selling now loses {{loss}} Dough! Consider cooking or composting instead.',
+    codexClear: "Clear the whole fruit codex",
+    codexClearConfirm: "This clears {{count}} collected forms across every crop, not only the ones the filter shows. Clear them?",
     codexProgress: 'Fruit index {{owned}} / {{total}} ({{pct}}%)',
     formsToggle: 'All forms',
     levelsToggle: 'Planting Lv.{{lv}}',

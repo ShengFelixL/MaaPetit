@@ -3292,6 +3292,8 @@ export default {
     dispatchSplitVal: '내 행성 {{own}} + 방문 {{friend}}',
     remainingStockLabel: '한도 초과 미판매 잔량',
     nonCurrentLossWarn: '비시즌 작물은 50% 감액되므로 지금 판매하면 {{loss}} 코인을 손해 봅니다! 요리나 퇴비 재료로 보관하는 것을 권장합니다.',
+    codexClear: "열매 도감 전체 비우기",
+    codexClearConfirm: "모든 작물의 모든 형태 {{count}}개 수집 기록을 지웁니다(현재 필터에 보이는 것만이 아님). 비울까요?",
     codexProgress: '과일 도감 {{owned}} / {{total}} ({{pct}}%)',
     formsToggle: '모든 형태',
     levelsToggle: '재배 레벨 Lv.{{lv}}',
