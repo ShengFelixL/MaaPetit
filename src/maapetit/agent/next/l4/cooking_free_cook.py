@@ -24,6 +24,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from maapetit.agent.next.l3 import FreeCookMacros, FreeDish, Reserve, SlotChoice, Stack, Used
+from maapetit.agent.task_control import TaskStopped
 
 from .cooking_unlock import QUALITY_RANK, Supply, UnlockData, short_slot
 
@@ -71,6 +72,8 @@ class FreeCooker:
     def _record_stock(self, dish: FreeDish, max_stars: int) -> Mapping[Stack, int] | None:
         try:
             return self._stock(dish, max_stars) if self._stock is not None else None
+        except TaskStopped:
+            raise
         except (OSError, RuntimeError, ValueError):  # the screen can still be read
             return None
 
@@ -87,6 +90,8 @@ class FreeCooker:
             return
         try:
             self._record(name, True)
+        except TaskStopped:
+            raise
         except (OSError, RuntimeError, ValueError) as error:  # a lost record must not end the plan
             self._log(f"「{name}」第一次做出来了，但写入料理记录失败（{type(error).__name__}）。")
 

@@ -1332,6 +1332,19 @@ class FreeCookerTest(unittest.TestCase):
         cooker, _ = self.cooker(COOKED, FreeCookResult("skipped", "游戏提示「鲑鱼」无法放入煮锅"))
         self.assertEqual(self.run_one(cooker, 3).stop_reason, "free_cook_skipped")
 
+    def test_a_stop_while_reading_or_writing_the_record_reaches_the_task(self):
+        def stopped(*args):
+            raise TaskStopped("任务已停止")
+
+        cooker, _ = self.cooker(COOKED)
+        cooker._stock = stopped
+        with self.assertRaises(TaskStopped):
+            self.run_one(cooker, 1)
+        cooker, _ = self.cooker(FreeCookResult("unlocked", used=COOKED.used))
+        cooker._record = stopped
+        with self.assertRaises(TaskStopped):
+            self.run_one(cooker, 1)
+
     def test_the_plan_cooks_it_in_free_cooking_between_listed_dishes(self):
         catalog = FakeCatalog({"甲"})
         stove = FakeStove(catalog, {})
