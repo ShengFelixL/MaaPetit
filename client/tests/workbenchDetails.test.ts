@@ -8,6 +8,8 @@ import { CreatureWorkbenchModal } from '@/components/CreatureWorkbenchModal';
 import { NeighborWorkbenchModal } from '@/components/NeighborWorkbenchModal';
 import { StarseaWorkbenchModal } from '@/components/StarseaWorkbenchModal';
 import { islets } from '@/utils/handbookStarsea';
+import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
+import { giftReactions } from '@/utils/cookingNeighborGifts';
 import i18n, { setLanguage } from '@/i18n';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
@@ -229,6 +231,24 @@ describe('cooking ingredient card reverse lookup', () => {
     for (const name of included) expect(cards().some((card) => card.includes(name)), name).toBe(true);
     for (const name of excluded) expect(cards().some((card) => card.includes(name)), name).toBe(false);
     await click(button(`${ingredient} ×`));
+    expect(cards()).toHaveLength(165);
+  });
+});
+
+describe('cooking handbook filter by neighbor', () => {
+  it('shows the dishes a neighbor reacts to, split by reaction, and clears back to all recipes', { timeout: 20_000 }, async () => {
+    await render(React.createElement(CookingWorkbenchModal, { open: true, onClose }));
+    const cards = () => dom.document.body.elements('article');
+    const toggle = dom.document.body.elements('button').find((entry) => entry.getAttribute('data-cooking-filters-toggle') !== null)!;
+    await click(toggle);
+    const option = dom.document.body.elements('button').find((entry) => entry.getAttribute('data-neighbor-option') === 'harpeno')!;
+    const any = CUISINE_RECIPES.filter((recipe) => giftReactions(recipe, 'harpeno').length > 0).length;
+    expect(text(option)).toContain(String(any));
+    await click(option);
+    expect(cards()).toHaveLength(any);
+    await click(button(new RegExp(`^${i18n.t('handbook.love')}\\s*1$`)));
+    expect(cards().map(text)).toEqual([expect.stringContaining('卡拉红汁炖肉')]);
+    await click(option);
     expect(cards()).toHaveLength(165);
   });
 });

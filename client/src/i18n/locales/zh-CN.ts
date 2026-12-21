@@ -3328,6 +3328,8 @@ export default {
     proficiencyNone: "未填",
     proficiencyTooltip: "已解锁 · 熟练度 {{tier}}",
     levelFilter: "解锁等级",
+    neighborFilter: "友邻",
+    neighborReaction: "送礼反应",
     levelOther: "其他途径",
     syncStation: "同步烹饪台",
     syncStationTooltip: "由智能体在游戏烹饪台打开菜谱列表，逐个分类读取每道菜的解锁状态和熟练度并写入料理记录。只查看和选中菜谱，不会做菜。扫描期间保持游戏在前台。",
