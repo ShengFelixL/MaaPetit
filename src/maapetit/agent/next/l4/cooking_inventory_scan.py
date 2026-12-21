@@ -225,9 +225,11 @@ class FailurePictures:
 
 
 def explain_gaps(gaps: Iterable[tuple[int, int]], spans: Mapping[int, tuple[int, int]]) -> list[str]:
-    """One log line per list row with slots no page found a stack in, saying which pages showed
-    that row whole (``spans``: page → first and last row of its stacks). Shown by a page: its
-    ring was not found there. Shown by none: the rows between two pages were likely miscounted."""
+    """One log line per list row with slots no page found a stack in, saying which pages' range
+    of recognised rows takes that row in (``spans``: page → first and last row of its stacks; a
+    whole first or last row a page missed is outside its range). In a page's range: its ring was
+    not found there. In none: the rows between two pages were likely miscounted, or a page missed
+    its first or last row whole."""
     lines = []
     by_row: dict[int, list[int]] = {}
     for row, column in gaps:
@@ -236,9 +238,9 @@ def explain_gaps(gaps: Iterable[tuple[int, int]], spans: Mapping[int, tuple[int,
         where = f"第 {row + 1} 行第 {'、'.join(map(str, sorted(columns)))} 格没有找到格子"
         pages = sorted(page for page, (low, high) in spans.items() if low <= row <= high)
         if pages:
-            lines.append(f"{where}：第 {'、'.join(map(str, pages))} 屏都显示了这一行，可能是格子的外圈没认出来。")
+            lines.append(f"{where}：第 {'、'.join(map(str, pages))} 屏认出的行范围包括这一行，可能是格子的外圈没认出来。")
         else:
-            lines.append(f"{where}：没有哪一屏显示这一行，可能是翻页时行数算错了。")
+            lines.append(f"{where}：没有哪一屏认出的行范围包括这一行，可能是翻页时行数算错了，也可能是某一屏首尾整行都没认出来。")
     return lines
 
 

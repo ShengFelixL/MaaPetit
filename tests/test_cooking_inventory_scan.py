@@ -187,8 +187,8 @@ class TallyTest(unittest.TestCase):
         from maapetit.agent.next.l4.cooking_inventory_scan import explain_gaps
 
         lines = explain_gaps([(2, 1), (2, 3), (9, 0)], {1: (0, 6), 2: (2, 8), 3: (10, 16)})
-        self.assertEqual(lines, ["第 3 行第 2、4 格没有找到格子：第 1、2 屏都显示了这一行，可能是格子的外圈没认出来。",
-                                 "第 10 行第 1 格没有找到格子：没有哪一屏显示这一行，可能是翻页时行数算错了。"])
+        self.assertEqual(lines, ["第 3 行第 2、4 格没有找到格子：第 1、2 屏认出的行范围包括这一行，可能是格子的外圈没认出来。",
+                                 "第 10 行第 1 格没有找到格子：没有哪一屏认出的行范围包括这一行，可能是翻页时行数算错了，也可能是某一屏首尾整行都没认出来。"])
 
     def test_recount_fills_uncounted_stacks_from_their_pictures(self):
         tally = InventoryTally()
