@@ -347,6 +347,9 @@ function FlowerStockThumb({
           onKeyDown={(event) => {
             if (event.key === 'Enter') commit(event.currentTarget.value);
             if (event.key === 'Escape') {
+              // 只撤销这次编辑：不让弹窗的 Esc 连工作台一起关掉
+              event.preventDefault();
+              event.stopPropagation();
               done.current = true;
               setEditing(false);
             }
@@ -976,8 +979,9 @@ export function FlowerWorkbenchModal({
   const changeInventory = (next: FlowerInventory, keepLayout = false, nextLedger = reconcileStockNotes(ledger, inventory, next, false)) => {
     if (nextLedger !== ledger) setLedger(nextLedger);
     setInventory(next);
-    const previousAvailable = availableStock(inventory, ledger);
-    const nextAvailable = availableStock(next, nextLedger);
+    // 和试算用的一样把商店花当无限：扫描改了商店花的手头数量，也不该冲掉试算里手填的值
+    const previousAvailable = withShopFlowers(availableStock(inventory, ledger));
+    const nextAvailable = withShopFlowers(availableStock(next, nextLedger));
     const { affectsPlan, remaining } = syncParentDraft(simFamily, parentColors, colorCounts, previousAvailable, nextAvailable);
     if (affectsPlan) (keepLayout ? updatePlan : reSolve)({ quantityMode: 'fixed_pair', colorCounts: remaining });
     else if (remaining !== colorCounts) updatePlan({ colorCounts: remaining });
