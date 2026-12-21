@@ -1068,12 +1068,14 @@ class Account:
     def record_stock(self, dish: FreeDish, max_stars: int) -> dict[Stack, int] | None:
         """The inventory record's units ``dish`` may take: each candidate at its slots' ranks, at
         a star level in range (an ingredient's reserve may set its own). None when the record cannot
-        plan on its own: no whole-list scan, a candidate it has no material for, or a candidate
-        with units to keep. A unit placed is never counted again (``counts=False``), so a record
-        ahead of the bag would eat into what a reserve keeps: those dishes read the list first.
-        Stacks the scan left unread are not counted: the plan takes what the record knows is
-        there, the cheapest of that. A stack left unread can only make the record count less than
-        the bag holds (a known stack keeps its own count), so it is no reason to read the list."""
+        plan on its own: no whole-list scan. Left out, so that the plan never takes them from the
+        record: a candidate it has no material for (the scan could not have named it either), and
+        a candidate with units to keep (a unit placed is never counted again, ``counts=False``, so a
+        record ahead of the bag would eat into what the reserve keeps). When what is left cannot
+        fill the dish, the macro reads the list instead. Stacks the scan left unread are not
+        counted: the plan takes what the record knows is there, the cheapest of that (a stack left
+        unread can only make the record count less than the bag holds). A free cooking dish takes
+        hundreds of candidates, so one of them unknown must not send every cook through the list."""
         from maapetit.agent.cuisine_record import MAX_STARS, CuisineRecordError, MaterialIndex, read_record
 
         try:
@@ -1093,11 +1095,9 @@ class Account:
         for name in dict.fromkeys(name for slot in dish.slots for name in slot.candidates):
             ranks = {rank for slot in dish.slots if name in slot.candidates for rank in slot.ranks}
             materials = self._index.materials(name)
-            if not materials:
-                return None
             reserve = dish.reserve(name)
-            if reserve.total > 0 or any(reserve.keep):
-                return None  # units to keep: read what is really there (the screen) instead
+            if not materials or reserve.total > 0 or any(reserve.keep):
+                continue  # unknown, or units to keep: only the screen can say what may be taken
             for material, rank in materials:
                 counts = items.get(str(material))
                 if rank not in ranks or counts is None:

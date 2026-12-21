@@ -1262,8 +1262,9 @@ class FakeFreeCook:
         return self.results.pop(0)
 
 
-FREE_DATA = UnlockData({"什锦": Recipe("什锦", "free", "pot", "c", 1, (), (
-    Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ()), Slot("鱼类", (), "normal", ("鲑鱼",), None, ())), None)})
+FREE_DATA = UnlockData({name: Recipe(name, "free", tool, "c", 1, (), (
+    Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ()), Slot("鱼类", (), "normal", ("鲑鱼",), None, ())), None)
+    for name, tool in (("什锦", "pot"), ("珍稀什锦", "pot"), ("什锦饮", "juicer"))})
 COOKED = FreeCookResult("cooked", used=(Stack(0, 1, "香菇"), Stack(0, 0, "鲑鱼")))
 SHORT = FreeCookResult("skipped", "第 1 格（蘑菇）在品质和星级范围内没有可用的食材", short=True)
 

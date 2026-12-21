@@ -2977,11 +2977,16 @@ class StockRecordTest(unittest.TestCase):
                                                              Stack(rank["苹果"]["30161"], 0, "苹果"): 3})
             self.assertEqual(account.record_stock(dish, 1), {Stack(rank["苹果"]["30161"], 0, "苹果"): 3})  # 2★ out of range
             # Units to keep: the record may be ahead of the bag, and placed units are not counted
-            # again, so the screen is read instead; a star range alone keeps nothing.
+            # again, so that ingredient is left out (the screen is read when the rest cannot fill
+            # the dish); a star range alone keeps nothing.
+            wheat_only = {Stack(rank["奇异小麦"]["30216"], 2, "奇异小麦"): 2}
             kept = FreeDish(dish.name, dish.appliance, dish.slots, (), (), (("苹果", Reserve(keep=(2, 0, 0, 0))),))
-            self.assertIsNone(account.record_stock(kept, 3))
+            self.assertEqual(account.record_stock(kept, 3), wheat_only)
             old = FreeDish(dish.name, dish.appliance, dish.slots, (), (), (("苹果", Reserve(total=2)),))
-            self.assertIsNone(account.record_stock(old, 3))
+            self.assertEqual(account.record_stock(old, 3), wheat_only)
+            # A candidate the scan has no material for is left out, not a reason to read the list.
+            unknown = FreeDish(dish.name, dish.appliance, (dish.slots[0], FreeSlot("水果类", ("苹果", "杏鲍菇"), (0, 1))), ())
+            self.assertEqual(account.record_stock(unknown, 3), account.record_stock(dish, 3))
             ranged = FreeDish(dish.name, dish.appliance, dish.slots, (), (), (("奇异小麦", Reserve(stars=(2,))),))
             self.assertIsNotNone(account.record_stock(ranged, 3))
             # Stacks the scan could not read (usually not even named) only mean the bag may hold
