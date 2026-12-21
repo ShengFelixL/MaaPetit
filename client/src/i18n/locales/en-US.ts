@@ -3600,7 +3600,7 @@ export default {
     autoCookMoveUp: "Move up",
     autoCookMoveDown: "Move down",
     autoCookRemove: "Remove from plan",
-    autoCookNote: "This plan is used only when you choose Start cooking here. Auto-Cooking (Refactored) in the task flow uses its own options. Stock is estimated from the inventory record, counting only ingredients within the quality and star range, less each star level's reserve. Chosen ingredients must also fit the quality range. Keep per ingredient applies to slots with a chosen ingredient; a slot the game fills with it is taken over, and when a slot that takes it holds another ingredient the portions are held to the inventory record. Each round takes what it used off the inventory record.",
+    autoCookNote: "This plan is used only when you choose Start cooking here. Auto-Cooking in the task flow uses its own options. Stock is estimated from the inventory record, counting only ingredients within the quality and star range, less each star level's reserve. Chosen ingredients must also fit the quality range. Keep per ingredient applies to slots with a chosen ingredient; a slot the game fills with it is taken over, and when a slot that takes it holds another ingredient the portions are held to the inventory record. Each round takes what it used off the inventory record.",
     unlockFilter: "Unlock",
     proficiencyFilter: "Proficiency",
     statusLocked: "Locked",

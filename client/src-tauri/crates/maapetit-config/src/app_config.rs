@@ -498,6 +498,7 @@ impl AppConfigState {
                         match parse_json(&content) {
                             Ok(mut config) if is_valid_mxu_config(&config) => {
                                 let original = config.clone();
+                                crate::renamed_tasks::migrate(&mut config);
                                 if let Err(error) = self.seal_loaded(&mut config) {
                                     log::error!("Configuration unavailable: {error}");
                                     self.blocked = true;
@@ -508,7 +509,7 @@ impl AppConfigState {
                                         .map_err(|e| e.to_string())
                                         .and_then(|text| atomic_write_config(&config_path, &text))
                                     {
-                                        log::error!("Cannot persist credential migration: {error}");
+                                        log::error!("Cannot persist configuration migration: {error}");
                                         self.blocked = true;
                                     }
                                 }
@@ -533,9 +534,10 @@ impl AppConfigState {
 
             // 文件存在但不可用：尝试从备份自愈。
             // 文件不存在时不做恢复，那是全新安装或用户主动移走了配置。
-            if let Some(recovered) =
+            if let Some(mut recovered) =
                 self.try_recover_config(data_dir, &config_filename, &config_path)
             {
+                crate::renamed_tasks::migrate(&mut recovered);
                 *self.config.lock().unwrap_or_else(PoisonError::into_inner) =
                     Snapshot::from(recovered);
                 return;
@@ -840,10 +842,11 @@ impl AppConfigState {
         if found.path.canonicalize()? != expected || !found.path.is_file() {
             return Err(PermissionDenied.into());
         }
-        let config: Value = parse_json_bytes(&read(expected)?)?;
+        let mut config: Value = parse_json_bytes(&read(expected)?)?;
         if !is_valid_mxu_config(&config) {
             return Err(InvalidData.into());
         }
+        crate::renamed_tasks::migrate(&mut config);
         Ok(config)
     }
 
