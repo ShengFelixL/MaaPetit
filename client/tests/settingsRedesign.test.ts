@@ -9,6 +9,8 @@ import { BotControlCard } from '@/components/settings/remote/BotControlCard';
 
 import { TaskSettingsSection } from '@/components/settings/game/TaskSettingsSection';
 import { RuntimeHotkeysSection } from '@/components/settings/game/RuntimeHotkeysSection';
+import { OverlaySection } from '@/components/settings/basic/OverlaySection';
+import { SettingFilter } from '@/components/settings/settingFilter';
 import dialogue from '../../options/GameKeys.json';
 import pickup from '../../tasks/Exploration.json';
 
@@ -44,6 +46,8 @@ vi.mock('@/stores/appStore', () => ({
     backendOS: platform.backendOS,
     interfaceTranslations: {},
     projectInterface: project,
+    fishingOverlay: { enabled: false },
+    minimapSettings: { autoShow: false },
   }),
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -179,4 +183,23 @@ it('places every imported settings group and global option exactly once on each 
     const rendered = Array.from(html.matchAll(/data-option="([^"]+)"/g), (match) => match[1]);
     expect(rendered.sort(), backendOS).toEqual(expected.sort());
   }
+});
+
+it('lets the LAN WebUI change the UID cover, and finds it only by its own words', () => {
+  Object.assign(platform, { desktop: false, backendOS: 'windows', controllerName: 'petit_windows' });
+  const render = (...matched: string[]) => renderToStaticMarkup(createElement(SettingFilter.Provider,
+    { value: matched.length ? (...keys: string[]) => keys.some((key) => matched.includes(key)) : () => true },
+    createElement(OverlaySection)));
+  // The overlays the desktop draws itself sit behind the desktop-only veil; the UID cover is a
+  // backend setting, so its rows stay outside it.
+  const html = render();
+  const veil = html.indexOf('inert');
+  expect(veil).toBeGreaterThan(-1);
+  const cover = html.indexOf('data-option="TaskUidMask"');
+  expect(cover).toBeGreaterThan(-1);
+  const veiled = html.slice(veil, cover);
+  expect(veiled.split('<div').length - 1, 'the cover is not inside the veil').toBe(veiled.split('</div>').length - 1);
+  // A search for the engine card no longer turns up the cover.
+  expect(render('settings.cards.engineAndCompat')).not.toContain('TaskUidMask');
+  expect(render('TaskUidMask')).toContain('TaskUidMask');
 });

@@ -75,7 +75,7 @@ mod cover_tests {
 
     #[test]
     fn the_desktop_cover_holds_the_uid_text_inside_the_redaction_box() {
-        assert_eq!(uid_cover_bounds(1280, 720).unwrap(), [1145, 705, 1252, 720]);
+        assert_eq!(uid_cover_bounds(1280, 720).unwrap(), [1140, 705, 1280, 720]);
         // A 1920x1080 frame of 2026-12-20: the UID text spans x 1721..1865, y 1061..1074, and
         // the mouse hints above it end at y 1054.
         let [left, top, right, bottom] = uid_cover_bounds(1920, 1080).unwrap();
