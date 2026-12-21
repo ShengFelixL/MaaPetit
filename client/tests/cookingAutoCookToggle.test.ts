@@ -1,0 +1,102 @@
+import * as React from 'react';
+import type { Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
+import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
+import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `${key}(${Object.entries(params).map(([k, v]) => `${k}=${String(v)}`).join(',')})` : key,
+    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
+  }),
+}));
+const values = vi.hoisted(() => new Map<string, string>());
+vi.stubGlobal('localStorage', {
+  getItem: (key: string) => values.get(key) ?? null,
+  setItem: (key: string, value: string) => values.set(key, value),
+  removeItem: (key: string) => values.delete(key),
+});
+
+const { AutoCookToggleButton } = await import('@/components/CookingAutoCookPanel');
+const { useAutoCookPlanStore, useExplorePlanStore } = await import('@/stores/cookingAutoCookPlanStore');
+
+const info = (status: RecipeStatusInfo['status'], proficiency: RecipeStatusInfo['proficiency'] = null): RecipeStatusInfo =>
+  ({ status, proficiency, basis: 'record', unlockLevel: null });
+const soup = CUISINE_RECIPES.find((recipe) => recipe.name === '时鱼汤')!;
+
+let dom: ReturnType<typeof makeWorkbenchDom>;
+let root: Root;
+
+beforeEach(async () => {
+  dom = makeWorkbenchDom();
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('document', dom.document);
+  vi.stubGlobal('window', dom.document.defaultView);
+  useAutoCookPlanStore.getState().clear();
+  useExplorePlanStore.getState().clear();
+  const { createRoot } = await import('react-dom/client');
+  root = createRoot(dom.document.body.appendChild(dom.document.createElement('div')) as unknown as HTMLElement);
+});
+
+afterEach(async () => {
+  await React.act(async () => root.unmount());
+  vi.unstubAllGlobals();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
+});
+
+const render = (status: RecipeStatusInfo) =>
+  React.act(async () => root.render(React.createElement(AutoCookToggleButton, { recipe: soup, info: status })));
+const click = (element: WorkbenchElement) => React.act(async () => element.click());
+const toggle = () => dom.document.body.elements().find((element) => element.getAttribute('data-autocook-toggle') === soup.id)!;
+const dialog = () => dom.document.body.elements().find((element) => element.getAttribute('role') === 'dialog');
+const dialogButton = (key: string) => dialog()!.elements('button').find((button) => button.textContent === key)!;
+const cooking = () => useAutoCookPlanStore.getState().plan.entries.map((entry) => entry.recipe);
+const exploring = () => useExplorePlanStore.getState().plan.entries.map((entry) => entry.recipe);
+
+describe('the + Auto-Cook button on a recipe card', () => {
+  it('adds and removes a learned dish without asking', async () => {
+    await render(info('unlocked', 2));
+    await click(toggle());
+    expect(cooking()).toEqual([soup.id]);
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(dialog()).toBeUndefined();
+    await click(toggle());
+    expect(cooking()).toEqual([]);
+  });
+
+  it('asks about a dish not learned: explore it only, or add it to both lists', async () => {
+    await render(info('locked'));
+    await click(toggle());
+    expect(dialog()?.textContent).toContain('cookingWorkbench.exploreFirstBody');
+    await click(dialogButton('cookingWorkbench.exploreFirstExplore'));
+    expect([cooking(), exploring()]).toEqual([[], [soup.id]]);
+    expect(dialog()).toBeUndefined();
+
+    useExplorePlanStore.getState().clear();
+    await click(toggle());
+    await click(dialogButton('cookingWorkbench.exploreFirstBoth'));
+    expect([cooking(), exploring()]).toEqual([[soup.id], [soup.id]]);
+  });
+
+  it('offers only Auto-Cook when the dish is already on the explore list, and cancel adds nothing', async () => {
+    useExplorePlanStore.getState().add(soup.id, 0, 'unlock');
+    await render(info('unlocked', 0)); // 待掌握: the game shows its explore button
+    await click(toggle());
+    expect(dialog()?.textContent).toContain('cookingWorkbench.exploreFirstInList');
+    expect(dialog()!.elements('button').map((button) => button.textContent)).toEqual([
+      'common.cancel',
+      'cookingWorkbench.exploreFirstCook',
+    ]);
+    await click(dialogButton('common.cancel'));
+    expect(cooking()).toEqual([]);
+    await click(toggle());
+    await click(dialogButton('cookingWorkbench.exploreFirstCook'));
+    expect([cooking(), exploring()]).toEqual([[soup.id], [soup.id]]);
+  });
+});

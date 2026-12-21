@@ -1,8 +1,9 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Check, Compass, Flame, Plus, Square } from 'lucide-react';
 import { SelectDropdown } from './ui/SelectDropdown';
+import { ConfirmDialog } from './ConfirmDialog';
 import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from './CookingAutoCookPlanEditor';
 import type { CuisineInventory } from '@/services/cuisineRecordService';
 import { cuisineScanAvailable, startAutoCook, stopCuisineScan, useCuisineScan } from '@/services/cuisineScanService';
@@ -14,11 +15,15 @@ import {
   AUTO_COOK_STARS,
   autoCookParams,
   explorable as canExplore,
+  needsUnlock,
+  stillToExplore,
   type AutoCookPlan,
   type StockLimits,
 } from '@/utils/cookingAutoCookPlan';
 import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
-import type { CuisineRecipe } from '@/utils/cuisineRecipes';
+import { CUISINE_RECIPES, getRecipeName, type CuisineRecipe } from '@/utils/cuisineRecipes';
+
+const recipeById = new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, recipe]));
 
 type PanelMode = 'cook' | 'explore';
 
@@ -60,7 +65,92 @@ function RunButton({ plan, mode }: { plan: AutoCookPlan; mode: PanelMode }) {
   );
 }
 
-/** 菜谱卡片右下角的「+自动探索」：已在清单里时显示「✓ 自动探索」，再点一下移出 */
+/**
+ * 料理记录说还没学会的菜要加进自动做菜时的弹窗：自动做菜会跳过它，可以只加入自动探索，
+ * 或者两边都加（探索完学会了，下次自动做菜就会做）。
+ */
+export function ExploreFirstDialog({
+  recipe,
+  info,
+  onClose,
+}: {
+  /** 要问的菜；null 时不显示 */
+  recipe: CuisineRecipe | null;
+  info: RecipeStatusInfo | undefined;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const id = recipe?.id ?? '';
+  const cookFull = useAutoCookPlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES);
+  const exploring = useExplorePlanStore((state) => state.plan.entries.some((entry) => entry.recipe === id));
+  const exploreFull = useExplorePlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES);
+  if (!recipe) return null;
+  const canAddExplore = !exploring && !exploreFull && canExplore(info, recipe);
+  const explore = () => useExplorePlanStore.getState().add(recipe.id, 0, 'unlock');
+  const message = [
+    t('cookingWorkbench.exploreFirstBody'),
+    exploring ? t('cookingWorkbench.exploreFirstInList') : exploreFull ? t('cookingWorkbench.exploreFirstFull') : '',
+  ].filter(Boolean).join(' ');
+  return (
+    <ConfirmDialog
+      open
+      title={t('cookingWorkbench.exploreFirstTitle', { name: getRecipeName(recipe) })}
+      message={message}
+      cancelText={t('common.cancel')}
+      secondaryConfirmText={canAddExplore ? t('cookingWorkbench.exploreFirstExplore') : undefined}
+      onSecondaryConfirm={canAddExplore ? () => { explore(); onClose(); } : undefined}
+      confirmText={t(canAddExplore ? 'cookingWorkbench.exploreFirstBoth' : 'cookingWorkbench.exploreFirstCook')}
+      confirmDisabled={cookFull}
+      onConfirm={() => {
+        if (canAddExplore) explore();
+        useAutoCookPlanStore.getState().add(recipe.id);
+        onClose();
+      }}
+      onCancel={onClose}
+    />
+  );
+}
+
+const planToggle = (added: boolean) =>
+  clsx(
+    'relative z-10 inline-flex h-[20px] shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xs px-1.5 text-caption font-medium text-accent disabled:opacity-40',
+    added ? 'bg-accent/15' : 'hover:bg-accent/10',
+  );
+
+/**
+ * 菜谱卡片右下角的「+自动做菜」：已在清单里时显示「✓ 自动做菜」，再点一下移出。份数等在「自动做菜」页签里调。
+ * 料理记录说还没学会的菜先弹窗问（见 ExploreFirstDialog）。
+ */
+export function AutoCookToggleButton({ recipe, info }: { recipe: CuisineRecipe; info: RecipeStatusInfo | undefined }) {
+  const { t } = useTranslation();
+  const added = useAutoCookPlanStore((state) => state.plan.entries.some((entry) => entry.recipe === recipe.id));
+  const full = useAutoCookPlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES);
+  const [asking, setAsking] = useState(false);
+  const toggle = () => {
+    if (added) useAutoCookPlanStore.getState().remove(recipe.id);
+    else if (needsUnlock(info)) setAsking(true);
+    else useAutoCookPlanStore.getState().add(recipe.id);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        onClick={toggle}
+        disabled={!added && full}
+        aria-pressed={added}
+        data-mp-tooltip={t(added ? 'cookingWorkbench.autoCookAddedTip' : full ? 'cookingWorkbench.autoCookFull' : 'cookingWorkbench.autoCookAddTip', { count: AUTO_COOK_MAX_DISHES })}
+        className={planToggle(added)}
+        data-autocook-toggle={recipe.id}
+      >
+        {added ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+        {t('cookingWorkbench.tabAutoCook')}
+      </button>
+      <ExploreFirstDialog recipe={asking ? recipe : null} info={info} onClose={() => setAsking(false)} />
+    </>
+  );
+}
+
+/** 自由烹饪专属的菜（自动做菜做不了）卡片右下角的「+自动探索」：已在清单里时显示「✓ 自动探索」，再点一下移出 */
 export function ExploreToggleButton({ recipeId }: { recipeId: string }) {
   const { t } = useTranslation();
   const added = useExplorePlanStore((state) => state.plan.entries.some((entry) => entry.recipe === recipeId));
@@ -74,10 +164,7 @@ export function ExploreToggleButton({ recipeId }: { recipeId: string }) {
       aria-pressed={added}
       aria-label={t(added ? 'cookingWorkbench.exploreAdded' : 'cookingWorkbench.exploreAdd')}
       data-mp-tooltip={t(added ? 'cookingWorkbench.exploreAdded' : full ? 'cookingWorkbench.exploreFull' : 'cookingWorkbench.exploreAdd')}
-      className={clsx(
-        'relative z-10 inline-flex h-[20px] shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xs px-1.5 text-caption font-medium text-accent disabled:opacity-40',
-        added ? 'bg-accent/15' : 'hover:bg-accent/10',
-      )}
+      className={planToggle(added)}
       data-explore-toggle={recipeId}
     >
       {added ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
@@ -105,14 +192,22 @@ export function CookingAutoCookPanel({
   const { t } = useTranslation();
   const explore = mode === 'explore';
   const store = explore ? useExplorePlanStore : useAutoCookPlanStore;
-  // 自动做菜只做学会了的菜：没学会的菜从这里转去自动探索的清单
+  // 自动做菜里没学会的菜：清单那一行直接转去自动探索；搜索加菜时先弹窗问
   const toExplore = explore ? undefined : (recipeId: string) => useExplorePlanStore.getState().add(recipeId, 0, 'unlock');
+  const [asking, setAsking] = useState<string | null>(null);
   const plan = store((state) => state.plan);
+  const running = useCuisineScan((state) => state.kind !== null);
   const { setEntries, setReserveAll, setQuality, setStars, setStopWhenFull, clear } = store.getState();
   const explorable = useCallback(
     (recipe: CuisineRecipe) => canExplore(statusById.get(recipe.id), recipe, collected?.has(recipe.id) ?? false),
     [statusById, collected],
   );
+  // 探索清单里已经学会的菜自动移出（见 stillToExplore）；任务运行期间不改清单。
+  useEffect(() => {
+    if (!explore || running) return;
+    const kept = stillToExplore(plan.entries, statusById, collected);
+    if (kept.length < plan.entries.length) setEntries(kept);
+  }, [explore, running, plan.entries, statusById, collected, setEntries]);
   const qualityOptions = AUTO_COOK_QUALITIES.map((quality) => ({
     value: quality,
     label: t(`cookingWorkbench.autoCookQuality_${quality}`),
@@ -135,7 +230,12 @@ export function CookingAutoCookPanel({
           onChange={setEntries}
           only={explore ? explorable : undefined}
           categories={explore ? EXPLORE_CATEGORIES : undefined}
-          onExplore={toExplore}
+          onUnlearned={explore ? undefined : setAsking}
+        />
+        <ExploreFirstDialog
+          recipe={asking ? recipeById.get(asking) ?? null : null}
+          info={asking ? statusById.get(asking) : undefined}
+          onClose={() => setAsking(null)}
         />
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <RunButton plan={plan} mode={mode} />

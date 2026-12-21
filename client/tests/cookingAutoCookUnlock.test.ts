@@ -8,6 +8,7 @@ import {
   explorable,
   needsUnlock,
   sanitizePlan,
+  stillToExplore,
   unlockable,
 } from '@/utils/cookingAutoCookPlan';
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
@@ -109,6 +110,16 @@ describe('auto-explore tab', () => {
     expect(JSON.parse(values.get(AUTO_EXPLORE_PLAN_KEY)!).entries).toHaveLength(3);
     expect(values.has(AUTO_COOK_PLAN_KEY)).toBe(false);
     expect(useAutoCookPlanStore.getState().plan.entries).toEqual([]);
+  });
+
+  it('drops the dishes the record now has as learned, and keeps those still unknown', () => {
+    const assorted = CUISINE_RECIPES.find((recipe) => recipe.category === 'free')!;
+    const entries = sanitizePlan({ entries: [] }).entries.concat(
+      ['时鱼汤', '天然沙拉', '菌菇汤', assorted.id].map((recipe) => ({ recipe, portions: 0, materials: [], target: 'unlock' as const })),
+    );
+    const statusById = new Map([['时鱼汤', info('unlocked', 1)], ['天然沙拉', info('unlocked', 0)], ['菌菇汤', info('unknown')]]);
+    expect(stillToExplore(entries, statusById).map((entry) => entry.recipe)).toEqual(['天然沙拉', '菌菇汤', assorted.id]);
+    expect(stillToExplore(entries, statusById, new Set([assorted.id])).map((entry) => entry.recipe)).toEqual(['天然沙拉', '菌菇汤']);
   });
 
   it('takes a free cooking dish until the handbook has it', async () => {

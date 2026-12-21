@@ -133,24 +133,26 @@ describe('the plan list as a controlled component', () => {
     expect(html()).toContain('cookingWorkbench.autoCookStockUnknown');
   });
 
-  it('adds learned dishes from the dropdown and sends the ones not learned to auto-explore', async () => {
+  it('adds dishes from the dropdown; one not learned is added marked as skipped, or handed back to ask', async () => {
     const onChange = vi.fn();
     await render(React.createElement(AutoCookAddRecipe, { entries: entries.slice(0, 1), statusById, onChange }));
     await click(find('data-autocook-browse'));
     expect(dom.document.body.elements().some((element) => element.getAttribute('data-autocook-result') === '时鱼汤')).toBe(false);
-    // The task options cannot explore: a dish not learned is shown but cannot be added.
-    expect(find('data-autocook-result', '菌菇汤').getAttribute('data-autocook-unlearned')).toBe('blocked');
-    expect(find('data-autocook-result', '菌菇汤').getAttribute('disabled')).not.toBeNull();
-    await click(find('data-autocook-result', '乡蔬小麦面'));
-    expect(onChange.mock.calls.map(([next]) => shape(next).at(-1))).toEqual([['乡蔬小麦面', 5, null, 'cook']]);
-
-    const onExplore = vi.fn();
-    onChange.mockClear();
-    await render(React.createElement(AutoCookAddRecipe, { entries: entries.slice(0, 1), statusById, onChange, onExplore }));
-    // Same component, so the list is still open.
-    expect(find('data-autocook-result', '菌菇汤').textContent).toContain('cookingWorkbench.planAddExplore');
+    // The task options have no auto-explore: a dish not learned is added, and the agent skips it.
+    expect(find('data-autocook-result', '菌菇汤').getAttribute('data-autocook-unlearned')).toBe('skip');
+    expect(find('data-autocook-result', '菌菇汤').textContent).toContain('cookingWorkbench.autoCookUnlearnedSkip');
     await click(find('data-autocook-result', '菌菇汤'));
-    expect(onExplore).toHaveBeenCalledWith('菌菇汤');
+    await click(find('data-autocook-result', '乡蔬小麦面'));
+    expect(onChange.mock.calls.map(([next]) => shape(next).at(-1))).toEqual([['菌菇汤', 5, null, 'cook'], ['乡蔬小麦面', 5, null, 'cook']]);
+
+    // The workbench tab asks first (explore it, or add it to both lists).
+    const onUnlearned = vi.fn();
+    onChange.mockClear();
+    await render(React.createElement(AutoCookAddRecipe, { entries: entries.slice(0, 1), statusById, onChange, onUnlearned }));
+    // Same component, so the list is still open.
+    expect(find('data-autocook-result', '菌菇汤').getAttribute('data-autocook-unlearned')).toBe('ask');
+    await click(find('data-autocook-result', '菌菇汤'));
+    expect(onUnlearned).toHaveBeenCalledWith('菌菇汤');
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -172,15 +174,16 @@ describe('the plan list as a controlled component', () => {
     expect(results()).toEqual([]);
   });
 
-  it('sends a four-slot dish not learned to auto-explore too: the agent uses its explore page', async () => {
+  it('asks about a four-slot dish not learned too: the agent explores it on its explore page', async () => {
     expect(fourSlots).toBeDefined();
     const locked = new Map([...statusById, [fourSlots.id, info('locked')]]);
     const onChange = vi.fn();
+    const onUnlearned = vi.fn();
     const onExplore = vi.fn();
-    await render(React.createElement(AutoCookAddRecipe, { entries: [], statusById: locked, onChange, onExplore }));
+    await render(React.createElement(AutoCookAddRecipe, { entries: [], statusById: locked, onChange, onUnlearned }));
     await click(find('data-autocook-browse'));
     await click(find('data-autocook-result', fourSlots.id));
-    expect(onExplore).toHaveBeenCalledWith(fourSlots.id);
+    expect(onUnlearned).toHaveBeenCalledWith(fourSlots.id);
     const planned = sanitizePlan({ entries: [{ recipe: fourSlots.id, portions: 5 }, { recipe: '菌菇汤', portions: 0 }] }).entries;
     await render(React.createElement(AutoCookPlanList, {
       entries: planned, statusById: locked, inventory: null, limits: {}, onChange, emptyText: 'empty', onExplore,

@@ -480,6 +480,24 @@ export function explorable(info: RecipeStatusInfo | undefined, recipe: CuisineRe
   return plannable(recipe) && needsUnlock(info, recipe);
 }
 
+/**
+ * 探索清单里还要留着的菜：记录明确是已学会的（自由烹饪专属菜是图鉴已收集）去掉，
+ * 状态待确认的留着，所以记录还没读出来时不会误删。
+ */
+export function stillToExplore(
+  entries: readonly AutoCookPlanEntry[],
+  statusById: ReadonlyMap<string, RecipeStatusInfo>,
+  collected: ReadonlySet<string> = new Set(),
+): AutoCookPlanEntry[] {
+  return entries.filter((entry) => {
+    const recipe = recipeById.get(entry.recipe);
+    if (!recipe) return false;
+    if (recipe.category === 'free') return !collected.has(recipe.id);
+    const info = statusById.get(recipe.id);
+    return !(info?.status === 'unlocked' && !needsUnlock(info));
+  });
+}
+
 /** 先探索的菜默认只探索（0 份），其余默认一轮 5 份 */
 export function defaultPortions(target: AutoCookTarget): number {
   return target === 'unlock' ? 0 : PORTIONS_PER_ROUND;

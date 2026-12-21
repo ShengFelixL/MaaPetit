@@ -58,9 +58,9 @@ import {
   SyncCookingStationButton,
 } from './CookingRecipeStatus';
 import { CookingInventoryPanel } from './CookingInventoryPanel';
-import { CookingAutoCookPanel, ExploreToggleButton } from './CookingAutoCookPanel';
+import { AutoCookToggleButton, CookingAutoCookPanel, ExploreToggleButton } from './CookingAutoCookPanel';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/stores/cookingAutoCookPlanStore';
-import { AUTO_COOK_MAX_DISHES, explorable } from '@/utils/cookingAutoCookPlan';
+import { AUTO_COOK_MAX_DISHES, explorable, plannable } from '@/utils/cookingAutoCookPlan';
 import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
 import type { CuisineRecord } from '@/services/cuisineRecordService';
 import { ownedRecipeIds } from '@/utils/cuisineOwnedRecipes';
@@ -175,6 +175,13 @@ export function CookingWorkbenchModal({
       ),
     [cuisineRecord, owned],
   );
+  // 卡片右下角：自动做菜做得了的菜放「+自动做菜」（没学会时弹窗问），自由烹饪专属菜没收集时放「+自动探索」
+  const planButton = (recipe: CuisineRecipe) =>
+    plannable(recipe) ? (
+      <AutoCookToggleButton recipe={recipe} info={statusById.get(recipe.id)} />
+    ) : explorable(statusById.get(recipe.id), recipe, owned.has(recipe.id)) ? (
+      <ExploreToggleButton recipeId={recipe.id} />
+    ) : null;
   // 只随库存重算：改状态、勾图鉴时不用把每道菜的槽位组合再试一遍
   const inventory = cuisineRecord?.inventory ?? null;
   const cookableById = useMemo(
@@ -880,11 +887,7 @@ export function CookingWorkbenchModal({
                               compact
                             />
                           }
-                          actionSlot={
-                            explorable(statusById.get(recipe.id), recipe, owned.has(recipe.id))
-                              ? <ExploreToggleButton recipeId={recipe.id} />
-                              : null
-                          }
+                          actionSlot={planButton(recipe)}
                         />
                       );
                     })}
@@ -902,9 +905,7 @@ export function CookingWorkbenchModal({
                           uncooked={uncookedById.get(recipeId) ?? null}
                           compact
                         />
-                        {cuisineById.get(recipeId) && explorable(statusById.get(recipeId), cuisineById.get(recipeId)!, owned.has(recipeId)) && (
-                          <ExploreToggleButton recipeId={recipeId} />
-                        )}
+                        {cuisineById.get(recipeId) && planButton(cuisineById.get(recipeId)!)}
                       </>
                     )}
                   />

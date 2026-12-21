@@ -92,7 +92,7 @@ export function AutoCookAddRecipe({
   disabled = false,
   only,
   categories = AUTO_COOK_CATEGORIES,
-  onExplore,
+  onUnlearned,
 }: {
   entries: readonly AutoCookPlanEntry[];
   statusById: Map<string, RecipeStatusInfo>;
@@ -103,10 +103,10 @@ export function AutoCookAddRecipe({
   /** 下拉列表里的分类（自动探索多一个自由烹饪） */
   categories?: readonly DishCategoryId[];
   /**
-   * 自动做菜只做学会了的菜：记录为未学会的菜不加进来。给了这个时，能探索的未学会的菜点一下加进自动探索
-   * （工作台页签）；不给时（任务选项）只提示需要先探索。
+   * 自动做菜会跳过没学会的菜。给了这个时（工作台页签），点记录为未学会的菜交给它（弹窗问要不要先探索）；
+   * 不给时（任务选项）照常加入，标出会被跳过。
    */
-  onExplore?: (recipeId: string) => void;
+  onUnlearned?: (recipeId: string) => void;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
@@ -194,35 +194,36 @@ export function AutoCookAddRecipe({
               </div>
               {group.recipes.map((recipe) => {
                 const info = statusById.get(recipe.id);
-                // Only the explore list takes dishes not learned yet; here they go to 自动探索 instead.
+                // The agent skips a dish the game has not learned: ask first where there is 自动探索.
                 const unlearned = !only && needsUnlock(info);
-                const toExplore = unlearned && onExplore !== undefined && explorable(info, recipe);
+                const ask = unlearned && onUnlearned !== undefined;
                 return (
                   <button
                     key={recipe.id}
                     type="button"
-                    disabled={unlearned && !toExplore}
                     onMouseDown={keepFocus}
                     onClick={() => {
-                      if (toExplore) onExplore(recipe.id);
-                      else onChange(addPlanEntry(entries, recipe.id));
+                      if (ask) {
+                        setOpen(false);
+                        onUnlearned(recipe.id);
+                      } else onChange(addPlanEntry(entries, recipe.id));
                       setQuery('');
                     }}
-                    className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-bg-hover disabled:cursor-default disabled:hover:bg-transparent"
+                    className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-bg-hover"
                     data-autocook-result={recipe.id}
-                    data-autocook-unlearned={unlearned ? (toExplore ? 'explore' : 'blocked') : undefined}
+                    data-autocook-unlearned={unlearned ? (ask ? 'ask' : 'skip') : undefined}
                   >
                     <HandbookItemIcon name={recipe.name} size={22} />
                     <span className="min-w-0 flex-1 truncate font-semibold text-text-primary">{getRecipeName(recipe)}</span>
                     <span className="shrink-0 text-caption text-text-secondary">
                       <StatusText info={info} />
                       {unlearned && (
-                        <span className="ml-1 text-accent">
-                          · {t(toExplore ? 'cookingWorkbench.planAddExplore' : 'cookingWorkbench.autoCookUnlearned')}
+                        <span className="ml-1 text-warning">
+                          · {t(ask ? 'cookingWorkbench.autoCookUnlearned' : 'cookingWorkbench.autoCookUnlearnedSkip')}
                         </span>
                       )}
                     </span>
-                    {!unlearned && <Plus className="h-3.5 w-3.5 shrink-0 text-accent" />}
+                    <Plus className="h-3.5 w-3.5 shrink-0 text-accent" />
                   </button>
                 );
               })}
