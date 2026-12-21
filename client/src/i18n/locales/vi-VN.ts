@@ -3296,14 +3296,16 @@ export default {
 
   // Cooking Recipe Workbench
   cookingWorkbench: {
-    autoCookReserveStars: "Phạm vi sao của {{name}}",
-    autoCookReserveStarsHint: "Ô chọn nguyên liệu này chỉ dùng các mức sao đã chọn; không chọn mức nào thì theo cài đặt sao chung",
-    autoCookReserveStarsGlobal: "Theo cài đặt chung",
     autoCookReserveLevel: "{{level}} giữ",
     autoCookReserveLevelNone: "Giữ",
     autoCookReserveLevelCount: "Số {{name}} {{level}} cần giữ",
     autoCookReserveNoStars: "Không sao",
     autoCookReserveHave: "Kho {{count}}",
+    autoCookReserveNote: "Nhập số lượng giữ lại cho từng cấp sao; nhập inf hoặc -1 sẽ hiện ∞: giữ lại tất cả, không dùng cấp sao đó.",
+    autoCookReserveLevelHint: "0 đến 999; nhập inf hoặc -1 sẽ hiện ∞, giữ lại tất cả và không dùng",
+    autoCookReserveAllKept: "Không dùng {{name}} {{level}}: giữ lại tất cả. Nhập số lượng để dùng lại",
+    autoCookReserveByDefault: "Theo cài đặt sao chung, không dùng {{level}}, giữ lại tất cả. Nhập số lượng để cho phép {{name}} {{level}}",
+    autoCookReserveNoneLeft: "Không thể đặt tất cả là ∞: sẽ không còn {{name}} nào để dùng",
     autoCookReserveUsable: "Còn dùng được {{count}}",
     autoCookReserveOver: "{{level}}: giữ {{keep}} nhưng kho chỉ có {{have}}.",
     autoCookReserveZero: "{{name}} còn dùng được 0: món chọn nguyên liệu này sẽ dừng ở đây, phần giữ lại không bị dùng.",

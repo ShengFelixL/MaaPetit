@@ -1877,7 +1877,7 @@ class PlanChoicesTest(unittest.TestCase):
         fish = next(mid for mid, name in recipes.materials.items() if name == "鲑鱼")
         keep, notes = parse_reserve({fish: 6, "香菇": "3", "平菇": 0, "999999": 2, "x": "y"}, recipes)
         self.assertEqual(keep, {"鲑鱼": Reserve(total=6), "香菇": Reserve(total=3)})
-        self.assertEqual(notes, ["保留数量里有 2 种食材认不出，已忽略"])
+        self.assertEqual(notes, ["单独保留里有 2 种食材认不出，已忽略"])
         entries, _ = parse_plan([{"recipe": "时鱼汤", "portions": 7, "materials": [fish, None]}], recipes, 0, keep=keep)
         self.assertEqual([(choice.name, choice.reserve) for choice in entries[0].choices], [("鲑鱼", Reserve(total=6))])
 
@@ -1916,7 +1916,7 @@ class OptionValueTest(unittest.TestCase):
             self.assertEqual(parse_plan(raw, self.recipes, 0, notes=notes), ([], []))
             self.assertEqual(notes, ["菜谱清单的内容读不出来，已忽略"])
         for raw in ("{", "[]"):
-            self.assertEqual(parse_reserve(raw, self.recipes), ({}, ["保留数量的内容读不出来，已忽略"]))
+            self.assertEqual(parse_reserve(raw, self.recipes), ({}, ["「单独保留」的内容读不出来，已忽略"]))
 
     def test_an_unreadable_list_cooks_nothing(self):
         stove = FakeStove({}, {})
@@ -2140,7 +2140,7 @@ class PlanTextTest(unittest.TestCase):
     def test_reserve_text_that_cannot_be_read_is_named(self):
         keep, notes = parse_reserve("鲑鱼x1000，平菇，不存在8，香菇*0", self.recipes)
         self.assertEqual(keep, {"鲑鱼": Reserve(total=999)})
-        self.assertEqual(notes, ["保留数量里的「平菇」没写保留几个，已忽略", "保留数量里的「不存在8」认不出是哪种食材，已忽略"])
+        self.assertEqual(notes, ["单独保留里的「平菇」没写保留几个，已忽略", "单独保留里的「不存在8」认不出是哪种食材，已忽略"])
         self.assertEqual(parse_reserve(None, self.recipes), ({}, []))
 
     def test_the_log_says_where_a_reserve_does_not_reach(self):
