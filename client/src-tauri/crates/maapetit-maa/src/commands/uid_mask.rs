@@ -358,13 +358,11 @@ fn sample_edges(bounds: (i32, i32, i32, i32), rows: usize) -> Option<Vec<Rgb>> {
             {
                 let pixel = |px: i32, py: i32| {
                     let value = GetPixel(memory, px, py).0;
-                    (value != CLR_INVALID).then(|| {
-                        [
-                            (value & 0xff) as u8,
-                            (value >> 8 & 0xff) as u8,
-                            (value >> 16 & 0xff) as u8,
-                        ]
-                    })
+                    (value != CLR_INVALID).then_some([
+                        (value & 0xff) as u8,
+                        (value >> 8 & 0xff) as u8,
+                        (value >> 16 & 0xff) as u8,
+                    ])
                 };
                 edge = (0..rows as i32)
                     .map(|row| pixel(1, (2 * row + 1) * height / (2 * rows as i32)))
@@ -740,16 +738,18 @@ mod tests {
             assert_eq!(visible_above(game)?, Some(bar));
             let styles = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
             assert_eq!(GetWindowLongW(bar, GWL_EXSTYLE) as u32 & styles.0, styles.0);
-            for (width, height, w, h) in [
-                (1280, 720, 140, 20),
-                (1920, 1080, 210, 30),
-                (3840, 2160, 420, 60),
-                (1920, 1200, 210, 30),
-                (2560, 1080, 210, 30),
-                (3440, 1440, 280, 40),
-                (5120, 1440, 280, 40),
-                (1600, 1200, 175, 25),
-                (2160, 1440, 236, 34),
+            // The bar sits on the cover the policy gives for the client area (its own numbers are
+            // pinned by the telemetry tests); here only the placement on the window is checked.
+            for (width, height) in [
+                (1280, 720),
+                (1920, 1080),
+                (3840, 2160),
+                (1920, 1200),
+                (2560, 1080),
+                (3440, 1440),
+                (5120, 1440),
+                (1600, 1200),
+                (2160, 1440),
             ] {
                 let (x, y) = (-14000 + height, -10000);
                 SetWindowPos(
@@ -765,9 +765,16 @@ mod tests {
                 pump_messages();
                 let mut rect = RECT::default();
                 GetWindowRect(bar, &mut rect)?;
+                let [left, top, right, bottom] =
+                    maapetit_telemetry::uid_cover_bounds(width as u32, height as u32).unwrap();
                 assert_eq!(
                     (rect.left, rect.top, rect.right, rect.bottom),
-                    (x + width - w, y + height - h, x + width, y + height)
+                    (
+                        x + left as i32,
+                        y + top as i32,
+                        x + right as i32,
+                        y + bottom as i32
+                    )
                 );
                 assert!(IsWindowVisible(bar).as_bool());
             }
