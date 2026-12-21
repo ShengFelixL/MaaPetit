@@ -135,6 +135,9 @@ describe('task list summary', () => {
   it('names the dishes and the reserve, and leaves an empty reserve out', () => {
     expect(cookingOptionSummary(planInput, planOptionValue(plan.entries), t)).toBe('cookingPlanOption.summaryDishes(count=3)');
     expect(cookingOptionSummary(planInput, '[]', t)).toBe('cookingPlanOption.summaryEmpty');
+    // An old explore-only entry (0 portions) runs no more, as the editor shows: it is not counted.
+    const old = JSON.stringify([{ recipe: '时鱼汤', portions: 0, target: 'unlock' }, { recipe: '菌菇汤', portions: 2, target: 'unlock' }]);
+    expect(cookingOptionSummary(planInput, old, t)).toBe('cookingPlanOption.summaryDishes(count=1)');
     expect(cookingOptionSummary(planInput, 'oops', t)).toBe('taskRuntime.inputFormatError');
     expect(cookingOptionSummary(reserveInput, '[1]', t)).toBe('taskRuntime.inputFormatError');
     expect(cookingOptionSummary(reserveInput, '{"41002": 3, "41006": 0}', t)).toBe('cookingPlanOption.summaryReserve(count=1)');

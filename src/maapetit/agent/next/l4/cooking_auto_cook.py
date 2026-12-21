@@ -44,7 +44,9 @@ nothing is cooked again on its own after an unknown.
 
 A plan entry can ask to explore (探索, unlock in the code) the dish first: one cook in free cooking makes a dish the
 game has not learned yet known to it (``cooking_unlock``), then the entry's portions are cooked
-as usual.
+as usual. Only the workbench's 自动探索 tab explores, and it says so (``explore: true``); in any
+other run an entry marked to explore is an old 「只解锁」 one, which this version no longer runs:
+with 0 portions it is left out (and said), with portions it is cooked as any other entry.
 
 A dish below 掌握 has no batch control on the cooking screen and cooks 1 at a time. The account
 record's proficiency of each dish, or its unlock just now, tells the stove what to expect
@@ -54,7 +56,7 @@ record's proficiency of each dish, or its unlock just now, tells the stove what 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 import json
 from pathlib import Path
@@ -444,6 +446,16 @@ def parse_plan(raw: Any, recipes: Recipes, default_portions: int, *, keep: Mappi
             entries.append(PlanEntry(name, portions, *recipes.choices(name, materials, keep),
                                      unlock=unlock.get(text, False)))
     return entries, unknown
+
+
+def only_explore_when_asked(plan: Sequence[PlanEntry], explore: bool) -> tuple[list[PlanEntry], list[str]]:
+    """The entries to run, and the dishes left out. Entries marked to explore run as such only in
+    a run started to explore (the workbench's 自动探索 tab); elsewhere they are old 「只解锁」 ones:
+    left out with 0 portions, cooked without exploring with portions."""
+    if explore:
+        return list(plan), []
+    kept = [replace(entry, unlock=False) for entry in plan if not (entry.unlock and entry.portions <= 0)]
+    return kept, [entry.recipe for entry in plan if entry.unlock and entry.portions <= 0]
 
 
 def _keep_count(value: Any) -> int | None:
@@ -1163,13 +1175,17 @@ def auto_cook_task(kitchen: KitchenParts, params: Mapping[str, Any]) -> bool:
             stove.log(error)
         stove.log("任务选项里有不合法的数量或星级，没有做菜。请在任务选项里改正后重新运行。")
         return False
+    plan, legacy = only_explore_when_asked(plan, params.get("explore") is True)
+    if legacy:
+        stove.log("菜谱清单里有旧版「只解锁」的条目，新版只在工作台「自动探索」页签里探索，已去掉："
+                  + "、".join(legacy[:10]))
     if unknown:
         stove.log("菜谱清单里这些名字不是菜谱，已忽略：" + "、".join(unknown[:10]))
     for note in notes[:20]:
         stove.log(note)
     if not plan and not _empty_plan(raw_plan):
         # A list was given and none of it can be cooked: never cook the selected dish instead.
-        stove.log("菜谱清单里没有能做的菜，没有做菜。请检查清单里的菜名。")
+        stove.log("菜谱清单里没有能做的菜，没有做菜。" + ("请在任务选项里重新选菜。" if legacy else "请检查清单里的菜名。"))
         return False
     log_reserve(stove.log, keep, plan)
     from maapetit.agent.telemetry import record_task_metrics

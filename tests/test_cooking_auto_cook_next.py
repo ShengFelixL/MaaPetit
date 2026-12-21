@@ -1967,12 +1967,12 @@ class OptionValueTest(unittest.TestCase):
             with self.subTest(plan=raw):
                 self.assertEqual(self.run_task({"plan": raw})[:3], (True, True, False))
 
-    def test_the_task_options_reach_the_agent_with_unlock_first(self):
+    def task_params(self, plan):
         """What the pipeline hands over from the task flow: the node's defaults with each option's
         override filled in, the list and the reserve as JSON text."""
         tasks = json.loads((ROOT / "tasks" / "Cooking.json").read_text(encoding="utf-8"))
         pipeline = json.loads((ROOT / "resource" / "pipeline" / "common.json").read_text(encoding="utf-8"))
-        values = {"plan": json.dumps(self.plan(), ensure_ascii=False),
+        values = {"plan": json.dumps(plan, ensure_ascii=False),
                   "reserve": json.dumps({self.ids["鲑鱼"]: {"stars": [1], "keep": {"1": 4, "2": 0}}})}
         params = dict(pipeline["MaaPetit_AutoCookNext"]["custom_action_param"])
         scope = next(case for case in tasks["option"]["AutoCookNext_Scope"]["cases"] if case["name"] == "plan")
@@ -1983,7 +1983,9 @@ class OptionValueTest(unittest.TestCase):
                 case for case in option["cases"] if case["name"] == option["default_case"])["pipeline_override"])
             for key, value in override["MaaPetit_AutoCookNext"]["custom_action_param"].items():
                 params[key] = values[key] if value == "{" + key + "}" else value
+        return params
 
+    def run_flow(self, params):
         class Catalog(FakeCatalog):
             @contextlib.contextmanager
             def overlay(self):
@@ -1992,23 +1994,50 @@ class OptionValueTest(unittest.TestCase):
         class Stove(FakeStove):
             ready = True
 
-        seen = {}
+        seen: dict = {}
 
         def capture(catalog, stove, show, settings, plan, recipes, result, *, unlocker=None, keep=None,
                     proficiency=None, account=None):
             seen.update(plan=plan, unlocker=unlocker, keep=keep, proficiency=proficiency)
             return result
 
-        unlocker = object()
+        stove = Stove({}, {})
         with patch("maapetit.agent.next.l4.cooking_auto_cook.run_plan", capture), \
-                patch("maapetit.agent.next.l4.cooking_auto_cook._unlocker", return_value=unlocker), \
+                patch("maapetit.agent.next.l4.cooking_auto_cook.run_single") as single, \
+                patch("maapetit.agent.next.l4.cooking_auto_cook._unlocker", return_value=self.unlocker), \
                 patch("maapetit.agent.telemetry.record_task_metrics"):
-            self.assertTrue(auto_cook_task(parts(Catalog(), Stove({}, {}), object()), params))
-        self.assertEqual([(entry.recipe, entry.unlock) for entry in seen["plan"]],
-                         [("时鱼汤", False), ("菌菇汤", True), ("天然沙拉", False)])
-        self.assertIs(seen["unlocker"], unlocker)
+            done = auto_cook_task(parts(Catalog(), stove, object()), params)
+        return done, seen, single, stove
+
+    unlocker = object()
+
+    def test_the_task_options_reach_the_agent_without_old_explore_only_entries(self):
+        done, seen, _, stove = self.run_flow(self.task_params(self.plan()))
+        self.assertTrue(done)
+        # 菌菇汤 is an old 「只解锁」 entry (0 portions): this version explores only from the 自动探索 tab.
+        self.assertEqual([(entry.recipe, entry.unlock) for entry in seen["plan"]], [("时鱼汤", False), ("天然沙拉", False)])
+        self.assertIsNone(seen["unlocker"])
+        self.assertTrue(any("旧版「只解锁」" in line and "菌菇汤" in line for line in stove.logs))
         self.assertEqual(seen["keep"], {"鲑鱼": Reserve((0, 4, 0, 0), (1,))})
         self.assertTrue(callable(seen["proficiency"]))
+
+    def test_an_explore_run_explores(self):
+        params = {**self.task_params(self.plan()), "explore": True}
+        done, seen, _, _ = self.run_flow(params)
+        self.assertTrue(done)
+        self.assertEqual([(entry.recipe, entry.unlock) for entry in seen["plan"]],
+                         [("时鱼汤", False), ("菌菇汤", True), ("天然沙拉", False)])
+        self.assertIs(seen["unlocker"], self.unlocker)
+
+    def test_old_entries_alone_cook_nothing_not_even_the_selected_dish(self):
+        old = [{"recipe": "菌菇汤", "portions": 0, "materials": [None, None], "target": "unlock"}]
+        done, seen, single, stove = self.run_flow(self.task_params(old))
+        self.assertEqual((done, seen, single.call_count), (False, {}, 0))
+        self.assertIn("菜谱清单里没有能做的菜，没有做菜。请在任务选项里重新选菜。", stove.logs)
+        # One with portions is cooked without exploring, as the editors show it.
+        cooked = [{"recipe": "菌菇汤", "portions": 2, "materials": [None, None], "target": "unlock"}]
+        done, seen, _, _ = self.run_flow(self.task_params(cooked))
+        self.assertEqual([(entry.recipe, entry.portions, entry.unlock) for entry in seen["plan"]], [("菌菇汤", 2, False)])
 
 
 class ReserveFormatTest(unittest.TestCase):
@@ -2532,7 +2561,7 @@ class BadValueTest(unittest.TestCase):
         self.assertEqual([(entry.recipe, entry.portions, entry.unlock) for entry in entries],
                          [("时鱼汤", 0, False), ("菌菇汤", 0, True), ("天然沙拉", 7, False), ("乡蔬小麦面", 4, False)])
         for params in ({"plan": [{"recipe": "时鱼汤", "portions": 0}]},
-                       {"plan": [{"recipe": "菌菇汤", "portions": 0, "target": "unlock"}]},
+                       {"plan": [{"recipe": "菌菇汤", "portions": 0, "target": "unlock"}], "explore": True},
                        {"plan": [{"recipe": "时鱼汤"}], "reserve": {self.salmon: 0}}):
             with self.subTest(params=params):
                 self.assertEqual(self.run_task(params)[:3], (True, False, True))

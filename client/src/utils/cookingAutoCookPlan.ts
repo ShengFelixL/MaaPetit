@@ -366,8 +366,13 @@ export function reserveParam(reserve: Readonly<Record<string, ReserveValue>>): R
 }
 
 /** 交给智能体的参数（custom_action_param 整体替换，所以每项都要给） */
-export function autoCookParams(plan: AutoCookPlan): Record<string, unknown> {
+/**
+ * 交给智能体的参数。explore：从「自动探索」页签发起，清单里 target 为 'unlock' 的菜才按探索做；
+ * 别处发起时（自动做菜页签、自动流任务选项），智能体把这样的条目当旧版「只解锁」：0 份的去掉，有份数的照常做。
+ */
+export function autoCookParams(plan: AutoCookPlan, explore = false): Record<string, unknown> {
   return {
+    ...(explore ? { explore: true } : {}),
     plan: planParam(plan.entries),
     max_portions: 0,
     max_quality: plan.maxQuality,
