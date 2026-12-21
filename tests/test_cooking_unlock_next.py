@@ -1169,8 +1169,9 @@ class RewardDishTest(unittest.TestCase):
         atlas = DishAtlas.load()
         assert atlas is not None
         cls.vision = FreeCookingVision(Mock(), Mock(), Mock(), None, atlas)
-        # Only the item, cut from a 1920x1080 capture of 获得物品 brought to 1280x720.
-        cls.icon = cv2.imread(str(ROOT / "tests/fixtures/cooking/reward_rare_assorted_pot.png"))
+        # Only the item, cut from a 1920x1080 capture of 获得物品 brought to 1280x720: 家常什锦砂锅, the
+        # picture BWIKI files under 珍稀什锦砂锅 (the two are swapped in aggregatorWikiIcons.json).
+        cls.icon = cv2.imread(str(ROOT / "tests/fixtures/cooking/reward_home_assorted_pot.png"))
 
     def frame(self, scales=(1.0, 1.0)):
         sx, sy = scales
@@ -1185,10 +1186,10 @@ class RewardDishTest(unittest.TestCase):
 
     def test_the_picture_names_the_dish_among_every_dish_and_among_the_likely_ones(self):
         for scales in ((1.0, 1.0), (1.0, 0.9)):
-            for names in (None, ("珍稀什锦砂锅", "家常什锦砂锅", "梦幻什锦砂锅")):
+            for names in (None, ("家常什锦砂锅", "珍稀什锦砂锅", "梦幻什锦砂锅")):
                 with self.subTest(scales=scales, names=names):
                     guess = self.vision.reward_dish(self.frame(scales), names)
-                    self.assertEqual(guess.name, "珍稀什锦砂锅")
+                    self.assertEqual(guess.name, "家常什锦砂锅")
                     self.assertGreater(guess.score, 0.85)
                     self.assertGreater(guess.margin, 0.13)
 
