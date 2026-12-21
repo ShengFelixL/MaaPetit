@@ -238,7 +238,10 @@ export function AutoCookAddRecipe({
   );
 }
 
-/** 每个槽位用什么食材：默认交给游戏自动放，也可以指定一种（按可用数量从多到少排） */
+/**
+ * 每个槽位用什么食材：默认交给游戏自动放（自由烹饪专属的菜由智能体选范围内最便宜的），
+ * 也可以指定一种（按可用数量从多到少排）
+ */
 function SlotMaterials({ recipe, entry, inventory, limits, onSet, disabled }: {
   recipe: CuisineRecipe;
   entry: AutoCookPlanEntry;
@@ -259,7 +262,7 @@ function SlotMaterials({ recipe, entry, inventory, limits, onSet, disabled }: {
         const ingredient = recipe.ingredients[slot];
         const label = ingredient ? getSlotLabel(ingredient) : `${slot + 1}`;
         const options = [
-          { value: '', label: t('cookingWorkbench.autoCookMaterialAuto') },
+          { value: '', label: t(recipe.category === 'free' ? 'cookingWorkbench.autoCookMaterialCheapest' : 'cookingWorkbench.autoCookMaterialAuto') },
           ...[...candidates]
             .sort((a, b) => stock(b) - stock(a))
             .map((id) => {

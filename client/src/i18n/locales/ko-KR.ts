@@ -3409,6 +3409,7 @@ export default {
     autoCookPortionsHint: "만들 인분 수입니다. 한 번에 최대 5인분, 마지막 회는 남은 수로 맞춥니다. 0이면 재료(지정한 재료)가 떨어질 때까지 만듭니다. 재료를 지정하면 그 재고를 넘는 수량은 만들 수 없습니다.",
     autoCookMaterial: "{{slot}}에 쓸 재료",
     autoCookMaterialAuto: "게임 자동",
+    autoCookMaterialCheapest: "범위 내 최저가",
     autoCookMaterialStock: "{{name}}(사용 가능 {{count}})",
     autoCookMaterialShort: "{{name}} 사용 가능 수량이 약 {{have}}개로 필요한 {{need}}개보다 적습니다. 재료를 지정하면 사용 가능 수량을 넘는 수량은 만들지 않으므로 이 요리는 시작 후 거부됩니다.",
     autoCookDesktopOnly: "Windows 데스크톱 클라이언트에서 요리하세요",

@@ -3421,6 +3421,7 @@ export default {
     autoCookPortionsHint: "作る人前の数。1 回は最大 5 人前で、最後の回は残りの数に合わせます。0 で食材（指定した食材）がなくなるまで作ります。食材を指定したときは、その在庫を超える数は作れません。",
     autoCookMaterial: "{{slot}}に使う食材",
     autoCookMaterialAuto: "ゲームにおまかせ",
+    autoCookMaterialCheapest: "範囲内で最安",
     autoCookMaterialStock: "{{name}}（使用可 {{count}}）",
     autoCookMaterialShort: "{{name}} の使用可能数は約 {{have}} 個で、必要な {{need}} 個に足りません。食材を指定したときは使用可能数を超える数は作らないため、この料理は開始後に拒否されます。",
     autoCookDesktopOnly: "Windows デスクトップクライアントで料理してください",

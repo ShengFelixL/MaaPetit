@@ -3453,6 +3453,7 @@ export default {
     autoCookPortionsHint: "How many portions to cook. Each round makes up to 5 and the last is set to what is left. Enter 0 to cook until the ingredients (or the chosen ones) run out. With a chosen ingredient, the portions cannot exceed its stock.",
     autoCookMaterial: "Ingredient for {{slot}}",
     autoCookMaterialAuto: "Game's choice",
+    autoCookMaterialCheapest: "Cheapest in range",
     autoCookMaterialStock: "{{name}} ({{count}} usable)",
     autoCookMaterialShort: "{{name}}: about {{have}} usable, short of the {{need}} needed. With a chosen ingredient no more portions are cooked than can be used, so this dish will be refused.",
     autoCookDesktopOnly: "Cook from the Windows desktop client",

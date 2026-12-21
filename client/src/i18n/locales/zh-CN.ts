@@ -3392,6 +3392,7 @@ export default {
     autoCookPortionsHint: "一共做几份。每轮最多 5 份，最后一轮自动调成剩下的份数；填 0 表示做到食材用完（指定了食材时，做到指定的食材用完）。指定了食材时，份数不能超过它的库存。",
     autoCookMaterial: "{{slot}}用的食材",
     autoCookMaterialAuto: "游戏自动放",
+    autoCookMaterialCheapest: "自动选最便宜的",
     autoCookMaterialStock: "{{name}}（可用 {{count}}）",
     autoCookMaterialShort: "{{name}} 可用约 {{have}} 个，不够 {{need}} 个：指定食材时不做超出可用数量的份数，开始后这道菜会被拒绝。",
     autoCookDesktopOnly: "请在 Windows 桌面客户端做菜",
