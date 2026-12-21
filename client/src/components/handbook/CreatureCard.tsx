@@ -50,7 +50,7 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
           <CollectIcon checked={checked} label={markLabel} onToggle={() => onToggle(item.id)} className="inline-flex rounded-panel">
             <HandbookItemIcon name={item.names['zh-CN']} size={64} className="!bg-transparent" />
           </CollectIcon>
-          <button type="button" onClick={() => onOpen(item.id)} className="flex flex-col items-center gap-1 text-sm font-semibold text-text-primary [overflow-wrap:anywhere]">
+          <button type="button" onClick={() => onOpen(item.id)} className="flex flex-col items-center gap-1 text-sm font-semibold text-text-primary [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-panel">
             {number}{name}
             <span className="text-xs font-normal text-text-secondary">{label(item.habitat)}</span>
           </button>

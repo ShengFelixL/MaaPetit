@@ -31,8 +31,9 @@ export function CollectIcon({
       }}
       className={clsx(
         className,
-        'relative z-10 cursor-pointer transition-opacity',
-        !checked && '[&>*]:grayscale [&>*]:opacity-40',
+        'relative z-10 cursor-pointer [&>*]:transition-[opacity,filter]',
+        // 灰的图标悬停时稍微亮一点，提示能点；亮的图标悬停时稍微暗一点
+        checked ? 'hover:[&>*]:opacity-80' : '[&>*]:grayscale [&>*]:opacity-40 hover:[&>*]:opacity-70',
       )}
     >
       {children}

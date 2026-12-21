@@ -372,7 +372,7 @@ export function HandbookCard({
     <article className="relative min-w-0 mp-surface hover:border-border-strong transition-colors flex items-center">
       {/* 有收集状态的卡片：图标亮着是已收集，点图标切换 */}
       {mark && (
-        <CollectIcon {...mark} className={clsx(iconBox, layout === 'grid' ? 'ml-3.5' : 'ml-3.5')}>
+        <CollectIcon {...mark} className={clsx(iconBox, 'ml-3.5')}>
           {iconImage}
         </CollectIcon>
       )}

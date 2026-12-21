@@ -1438,29 +1438,31 @@ export function StarseaWorkbenchModal({
               />
             </>
           ) : (
-            <div className={effectiveView === 'grid' ? handbookGrid : 'space-y-2'}>
+            <>
               <CollectIconHint>{t('handbook.collectIconHint', { state: t('handbook.visited') })}</CollectIconHint>
-              {visible.map((item) => (
-                <HandbookCard
-                  key={item.id}
-                  name={handbookName(item.names, locale)}
-                  icon={starItems[item.specialties[0]?.itemId]?.['zh-CN'] ?? item.names['zh-CN']}
-                  layout={effectiveView === 'list' ? 'list' : 'grid'}
-                  badge={
-                    highlighted.has(item.id)
-                      ? t('handbook.highlightMap')
-                      : t(`handbook.labels.${item.type}`, { defaultValue: item.type })
-                  }
-                  subtitle={caughtLabel(item)}
-                  onOpen={() => setSelected(item.id)}
-                  mark={{
-                    checked: owned.has(item.id),
-                    label: `${t('handbook.markVisited')} · ${handbookName(item.names, locale)}`,
-                    onToggle: () => toggle(item.id),
-                  }}
-                />
-              ))}
-            </div>
+              <div className={effectiveView === 'grid' ? handbookGrid : 'space-y-2'}>
+                {visible.map((item) => (
+                  <HandbookCard
+                    key={item.id}
+                    name={handbookName(item.names, locale)}
+                    icon={starItems[item.specialties[0]?.itemId]?.['zh-CN'] ?? item.names['zh-CN']}
+                    layout={effectiveView === 'list' ? 'list' : 'grid'}
+                    badge={
+                      highlighted.has(item.id)
+                        ? t('handbook.highlightMap')
+                        : t(`handbook.labels.${item.type}`, { defaultValue: item.type })
+                    }
+                    subtitle={caughtLabel(item)}
+                    onOpen={() => setSelected(item.id)}
+                    mark={{
+                      checked: owned.has(item.id),
+                      label: `${t('handbook.markVisited')} · ${handbookName(item.names, locale)}`,
+                      onToggle: () => toggle(item.id),
+                    }}
+                  />
+                ))}
+              </div>
+            </>
           ))}
         {!detailMode && !visible.length && (
           <p className="text-sm text-text-secondary">{t('handbook.noResults')}</p>
