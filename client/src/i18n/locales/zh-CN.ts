@@ -3281,7 +3281,6 @@ export default {
     formsToggle: '各形态',
     levelsToggle: '种植等级 Lv.{{lv}}',
     codexSub: '其中 68 种焕彩果王已收集 {{radiantOwned}} / {{radiantTotal}} 种（本地自动保存）',
-    levelRoadmapTitle: '种植能力 1~12 级升级路线与解锁清单',
     currentLevelHint: '当前标记为 Lv.{{lv}}（点击任意等级切换，自动同步配肥上限）',
     reqPrefix: '升级条件',
     levelRequirements: {

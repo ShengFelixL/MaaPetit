@@ -3306,11 +3306,10 @@ export default {
     nonCurrentLossWarn: '今期対象外の作物は即座に半額（50% OFF）となり、このまま売ると {{loss}} コイン損します！料理や堆肥の材料に回すのがおすすめです。',
     codexClear: "果実図鑑をすべてクリア",
     codexClearConfirm: "すべての作物の全形態、{{count}} 件の収集記録を消します（絞り込み中のものだけではありません）。クリアしますか？",
-    codexProgress: 'フルーツ図鑑 {{owned}} / {{total}}（{{pct}}%）',
+    codexProgress: '果実図鑑 {{owned}} / {{total}}（{{pct}}%）',
     formsToggle: '各形態',
     levelsToggle: '栽培レベル Lv.{{lv}}',
     codexSub: 'うち 68 種の輝くフルーツキング収集済み：{{radiantOwned}} / {{radiantTotal}} 種（ローカル自動保存）',
-    levelRoadmapTitle: '栽培スキル Lv.1〜12 成長ルート＆解放一覧',
     currentLevelHint: '現在の設定：Lv.{{lv}}（任意のレベルをクリックで切り替え、堆肥上限と自動同期）',
     reqPrefix: '昇格条件',
     levelRequirements: {

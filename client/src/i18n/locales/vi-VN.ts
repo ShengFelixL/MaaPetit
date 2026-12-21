@@ -3260,7 +3260,6 @@ export default {
     formsToggle: 'Các dạng',
     levelsToggle: 'Cấp trồng Lv.{{lv}}',
     codexSub: 'Đã sưu tập 68 Vua Rực Rỡ: {{radiantOwned}} / {{radiantTotal}} (lưu cục bộ)',
-    levelRoadmapTitle: 'Lộ trình & Mở khóa cấp trồng trọt 1–12',
     currentLevelHint: 'Cấp hiện tại: Lv.{{lv}} (nhấn cấp bất kỳ để đồng bộ giới hạn phân ủ)',
     reqPrefix: 'Yêu cầu',
     levelRequirements: {

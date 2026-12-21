@@ -3268,7 +3268,6 @@ export default {
     formsToggle: '各形態',
     levelsToggle: '種植等級 Lv.{{lv}}',
     codexSub: '其中 68 種煥彩果王已收集 {{radiantOwned}} / {{radiantTotal}} 種（本機自動儲存）',
-    levelRoadmapTitle: '種植能力 1~12 級升級路線與解鎖清單',
     currentLevelHint: '目前標記為 Lv.{{lv}}（點擊任意等級切換，自動同步配肥上限）',
     reqPrefix: '升級條件',
     levelRequirements: {

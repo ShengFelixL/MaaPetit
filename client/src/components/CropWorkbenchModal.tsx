@@ -681,8 +681,7 @@ export function CropWorkbenchModal({
                   </div>
                 )}
                 {codexPanel === 'forms' && (
-                  <div data-crop-forms>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4">
+                  <div data-crop-forms className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4">
                     {CROP_CATALOG.map((crop) => {
                       const cnt = crop.fruits.filter((f) => ownedFruits.has(f.id)).length;
                       const allOwned = cnt === crop.fruits.length;
@@ -737,7 +736,6 @@ export function CropWorkbenchModal({
                         </div>
                       );
                     })}
-                  </div>
                   </div>
                 )}
               </div>
