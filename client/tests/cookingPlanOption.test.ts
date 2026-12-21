@@ -63,7 +63,8 @@ describe('the task options store what the workbench tab sends', () => {
   it('writes the plan and the reserve in the shape of autoCookParams', () => {
     const sent = autoCookParams(plan);
     expect(JSON.parse(planOptionValue(plan.entries))).toEqual(sent.plan);
-    expect(JSON.parse(planOptionValue(plan.entries))[1]).toMatchObject({ recipe: '菌菇汤', target: 'unlock' });
+    // The auto-cook task only cooks: exploring is the auto-explore tab, so no entry carries a target.
+    expect(JSON.parse(planOptionValue(plan.entries))[1]).not.toHaveProperty('target');
     // A row of zeros stays in the editor (so clearing the counts does not drop it); the agent ignores it.
     expect(sent.reserve).toEqual({ [fish]: { stars: [1], keep: { 1: 10 } }, 41002: 4 });
     expect(JSON.parse(reserveOptionValue(plan.reserve))).toEqual({

@@ -32,8 +32,8 @@ const info = (status: RecipeStatusInfo['status'], proficiency: RecipeStatusInfo[
   unlockLevel: null,
 });
 
-describe('unlock first', () => {
-  it('is the default for locked and never-cooked dishes only', () => {
+describe('learned or not', () => {
+  it('counts locked and never-cooked dishes as not learned', () => {
     expect(needsUnlock(info('locked'))).toBe(true);
     expect(needsUnlock(info('unlocked', 0))).toBe(true); // 待掌握: shows 探索菜肴 in the game
     expect(needsUnlock(info('unlocked', 1))).toBe(false);
@@ -52,7 +52,7 @@ describe('unlock first', () => {
     expect([unlockable(four), unlockable(three)]).toEqual([true, true]);
   });
 
-  it('keeps the target through a saved plan and hands it to the agent only when set', () => {
+  it('cooks every dish of the auto-cook plan: exploring is the auto-explore tab', () => {
     const plan = sanitizePlan({
       entries: [
         { recipe: '时鱼汤', portions: 0, target: 'unlock' },
@@ -61,33 +61,25 @@ describe('unlock first', () => {
       ],
     });
     expect(plan.entries.map(({ recipe, target }) => [recipe, target])).toEqual([
-      ['时鱼汤', 'unlock'],
+      ['时鱼汤', 'cook'],
       ['天然沙拉', 'cook'],
       ['菌菇汤', 'cook'],
     ]);
-    const sent = autoCookParams(plan).plan as Record<string, unknown>[];
-    expect(sent[0]).toMatchObject({ recipe: '时鱼汤', portions: 0, target: 'unlock' });
-    expect(sent[1]).not.toHaveProperty('target');
-    expect(sent[2]).not.toHaveProperty('target');
+    for (const sent of autoCookParams(plan).plan as Record<string, unknown>[]) {
+      expect(sent).not.toHaveProperty('target');
+    }
   });
 
-  it('adds an unlock entry with no portions after it, and switches the target back and forth', async () => {
+  it('adds dishes to the auto-cook store to cook, five portions each', async () => {
     const { useAutoCookPlanStore } = await import('@/stores/cookingAutoCookPlanStore');
     const store = useAutoCookPlanStore.getState();
-    store.add('时鱼汤', undefined, 'unlock');
-    store.add('天然沙拉');
-    const entries = () => useAutoCookPlanStore.getState().plan.entries.map(({ recipe, portions, target }) => [recipe, portions, target]);
-    expect(entries()).toEqual([
-      ['时鱼汤', 0, 'unlock'],
-      ['天然沙拉', 5, 'cook'],
+    store.add('时鱼汤');
+    store.add('天然沙拉', 2);
+    expect(useAutoCookPlanStore.getState().plan.entries.map(({ recipe, portions, target }) => [recipe, portions, target])).toEqual([
+      ['时鱼汤', 5, 'cook'],
+      ['天然沙拉', 2, 'cook'],
     ]);
-    store.setTarget('时鱼汤', 'cook');
-    store.setTarget('天然沙拉', 'unlock');
-    expect(entries()).toEqual([
-      ['时鱼汤', 0, 'cook'],
-      ['天然沙拉', 5, 'unlock'],
-    ]);
-    expect(JSON.parse(values.get(AUTO_COOK_PLAN_KEY)!).entries[1].target).toBe('unlock');
+    expect(JSON.parse(values.get(AUTO_COOK_PLAN_KEY)!).entries[0].target).toBe('cook');
   });
 });
 

@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { Check, Compass, Flame, Square } from 'lucide-react';
+import { Check, Compass, Flame, Plus, Square } from 'lucide-react';
 import { SelectDropdown } from './ui/SelectDropdown';
 import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from './CookingAutoCookPlanEditor';
 import type { CuisineInventory } from '@/services/cuisineRecordService';
@@ -60,7 +60,7 @@ function RunButton({ plan, mode }: { plan: AutoCookPlan; mode: PanelMode }) {
   );
 }
 
-/** 菜谱卡片上的「加入自动探索」：已在清单里时高亮，再点一下移出 */
+/** 菜谱卡片右下角的「+自动探索」：已在清单里时显示「✓ 自动探索」，再点一下移出 */
 export function ExploreToggleButton({ recipeId }: { recipeId: string }) {
   const { t } = useTranslation();
   const added = useExplorePlanStore((state) => state.plan.entries.some((entry) => entry.recipe === recipeId));
@@ -75,13 +75,13 @@ export function ExploreToggleButton({ recipeId }: { recipeId: string }) {
       aria-label={t(added ? 'cookingWorkbench.exploreAdded' : 'cookingWorkbench.exploreAdd')}
       data-mp-tooltip={t(added ? 'cookingWorkbench.exploreAdded' : full ? 'cookingWorkbench.exploreFull' : 'cookingWorkbench.exploreAdd')}
       className={clsx(
-        'relative z-10 inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded-xs px-1 text-caption disabled:opacity-40',
-        added ? 'bg-accent/15 text-accent' : 'text-text-muted hover:bg-bg-hover hover:text-text-primary',
+        'relative z-10 inline-flex h-[20px] shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xs px-1.5 text-caption font-medium text-accent disabled:opacity-40',
+        added ? 'bg-accent/15' : 'hover:bg-accent/10',
       )}
       data-explore-toggle={recipeId}
     >
-      <Compass className="h-3 w-3" />
-      {added && <Check className="h-3 w-3" />}
+      {added ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+      {t('cookingWorkbench.tabExplore')}
     </button>
   );
 }
@@ -105,6 +105,8 @@ export function CookingAutoCookPanel({
   const { t } = useTranslation();
   const explore = mode === 'explore';
   const store = explore ? useExplorePlanStore : useAutoCookPlanStore;
+  // 自动做菜只做学会了的菜：没学会的菜从这里转去自动探索的清单
+  const toExplore = explore ? undefined : (recipeId: string) => useExplorePlanStore.getState().add(recipeId, 0, 'unlock');
   const plan = store((state) => state.plan);
   const { setEntries, setReserveAll, setQuality, setStars, setStopWhenFull, clear } = store.getState();
   const explorable = useCallback(
@@ -133,6 +135,7 @@ export function CookingAutoCookPanel({
           onChange={setEntries}
           only={explore ? explorable : undefined}
           categories={explore ? EXPLORE_CATEGORIES : undefined}
+          onExplore={toExplore}
         />
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <RunButton plan={plan} mode={mode} />
@@ -195,6 +198,7 @@ export function CookingAutoCookPanel({
         onChange={setEntries}
         emptyText={t(explore ? 'cookingWorkbench.exploreEmpty' : 'cookingWorkbench.autoCookEmpty')}
         explore={explore}
+        onExplore={toExplore}
       />
       <p className="text-caption text-text-muted">{t(explore ? 'cookingWorkbench.exploreNote' : 'cookingWorkbench.autoCookNote')}</p>
     </section>

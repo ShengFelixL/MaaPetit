@@ -18,7 +18,6 @@ import {
   sanitizePlan,
   setPlanMaterial,
   setPlanPortions,
-  setPlanTarget,
   removeReserve,
   type AutoCookPlan,
   type AutoCookPlanEntry,
@@ -41,7 +40,6 @@ export interface AutoCookPlanState {
   move: (recipe: string, offset: -1 | 1) => void;
   setPortions: (recipe: string, portions: number) => void;
   setMaterial: (recipe: string, slot: number, material: string | null) => void;
-  setTarget: (recipe: string, target: AutoCookTarget) => void;
   setQuality: (quality: AutoCookQuality) => void;
   setStars: (stars: AutoCookStars) => void;
   /** 设一种食材的保留数量（按星级，见 ReserveEntry）；null 表示从列表里去掉 */
@@ -77,7 +75,6 @@ function createPlanStore(
         update((plan) => ({ ...plan, entries: setPlanPortions(plan.entries, recipe, portions) })),
       setMaterial: (recipe, slot, material) =>
         update((plan) => ({ ...plan, entries: setPlanMaterial(plan.entries, recipe, slot, material) })),
-      setTarget: (recipe, target) => update((plan) => ({ ...plan, entries: setPlanTarget(plan.entries, recipe, target) })),
       setQuality: (maxQuality) => update((plan) => ({ ...plan, maxQuality })),
       setStars: (maxStars) => update((plan) => ({ ...plan, maxStars })),
       setReserve: (material, value) =>

@@ -18,6 +18,7 @@ import {
   BookOpen,
   Compass,
   Flame,
+  Plus,
   ChefHat,
   RotateCcw,
   SlidersHorizontal,
@@ -851,7 +852,7 @@ export function CookingWorkbenchModal({
                     onClick={() => useExplorePlanStore.getState().addMany(filteredRecipes.map((recipe) => recipe.id), 'unlock')}
                     className="mp-btn mp-btn-sm"
                   >
-                    <Compass className="h-3.5 w-3.5 shrink-0" />
+                    <Plus className="h-3.5 w-3.5 shrink-0" />
                     {t('cookingWorkbench.exploreAddAll', { count: filteredRecipes.length })}
                   </button>
                   <span>{t('cookingWorkbench.exploreAddAllHint', { max: AUTO_COOK_MAX_DISHES })}</span>
@@ -871,16 +872,18 @@ export function CookingWorkbenchModal({
                           recipe={recipe}
                           onOpen={() => setDetailId(recipe.id)}
                           statusSlot={
-                            <>
-                              <RecipeStatusControl
-                                recipeId={recipe.id}
-                                info={statusById.get(recipe.id)!}
-                                cookable={cookableById.get(recipe.id) ?? null}
-                                uncooked={uncookedById.get(recipe.id) ?? null}
-                                compact
-                              />
-                              {explorable(statusById.get(recipe.id), recipe, owned.has(recipe.id)) && <ExploreToggleButton recipeId={recipe.id} />}
-                            </>
+                            <RecipeStatusControl
+                              recipeId={recipe.id}
+                              info={statusById.get(recipe.id)!}
+                              cookable={cookableById.get(recipe.id) ?? null}
+                              uncooked={uncookedById.get(recipe.id) ?? null}
+                              compact
+                            />
+                          }
+                          actionSlot={
+                            explorable(statusById.get(recipe.id), recipe, owned.has(recipe.id))
+                              ? <ExploreToggleButton recipeId={recipe.id} />
+                              : null
                           }
                         />
                       );
@@ -932,7 +935,7 @@ export function CookingWorkbenchModal({
             <CookingAutoCookPanel key="cook" statusById={statusById} inventory={cuisineRecord?.inventory ?? null} />
           )}
 
-          {/* ── Tab 4: 自动探索（只放还没学会的菜，每道只探索；菜谱页卡片上的指南针按钮也加到这里） ── */}
+          {/* ── Tab 4: 自动探索（只放还没学会的菜，每道只探索；菜谱页卡片右下角的「+自动探索」也加到这里） ── */}
           {tab === 'explore' && (
             <CookingAutoCookPanel key="explore" mode="explore" statusById={statusById} inventory={cuisineRecord?.inventory ?? null} collected={owned} />
           )}

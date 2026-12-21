@@ -43,7 +43,7 @@ export interface AutoCookPlanEntry {
   portions: number;
   /** 每个槽位指定的食材（材料 id），null 表示用游戏自动放的 */
   materials: (string | null)[];
-  /** 'unlock' 时先探索，portions 是探索后再做的份数（0 表示只探索）；旧方案没有这一项，按 'cook' */
+  /** 'unlock' 只用在「自动探索」的清单：先探索，0 份；自动做菜只做学会了的菜，都是 'cook' */
   target?: AutoCookTarget;
 }
 
@@ -307,7 +307,7 @@ export function sanitizePlan(
       recipe: fields.recipe,
       portions: clampPortions(portions),
       materials: sanitizeMaterials(found, fields.materials),
-      target: fields.target === 'unlock' ? 'unlock' : 'cook',
+      target: 'cook',
     });
     if (entries.length >= AUTO_COOK_MAX_DISHES) break;
   }
@@ -439,8 +439,8 @@ export function unlockable(recipe: CuisineRecipe): boolean {
 }
 
 /**
- * 加进方案时默认先探索的菜：记录为未解锁，或记录为待掌握（还没做过，游戏里显示「探索菜肴」）。
- * 待确认的菜照常做；做不了时智能体会跳过并说明。给了 recipe 时，智能体探索不了的菜不算
+ * 还没学会的菜：记录为未解锁，或记录为待掌握（还没做过，游戏里显示「探索菜肴」）。自动做菜不收这些菜，
+ * 要先在「自动探索」探索；待确认的菜照常做，做不了时智能体会跳过并说明。给了 recipe 时，智能体探索不了的菜不算
  * （自由烹饪专属菜超过三格；菜谱列表里的四格菜在它的「探索菜肴」页做，算在内）。
  */
 export function needsUnlock(info: RecipeStatusInfo | undefined, recipe?: CuisineRecipe): boolean {
@@ -450,7 +450,7 @@ export function needsUnlock(info: RecipeStatusInfo | undefined, recipe?: Cuisine
 
 /**
  * 「自动探索」页签的方案：每道菜都是只探索（target 'unlock'，0 份），智能体探索不了的菜去掉，
- * 不用「今日熟练度已满」。智能体照常按清单走，和自动做菜里标了先探索、份数填 0 的菜一样。
+ * 不用「今日熟练度已满」。
  */
 export function asExplorePlan(plan: AutoCookPlan): AutoCookPlan {
   const entries = plan.entries
@@ -536,10 +536,6 @@ export function setPlanMaterial(
     materials[slot] = material;
     return { ...entry, materials };
   });
-}
-
-export function setPlanTarget(entries: readonly AutoCookPlanEntry[], recipe: string, target: AutoCookTarget): AutoCookPlanEntry[] {
-  return updateEntry(entries, recipe, (entry) => ({ ...entry, target }));
 }
 
 /** 这一项按星级的形式：旧格式的一个数换成空的按星级（不猜怎么拆分合计数） */
