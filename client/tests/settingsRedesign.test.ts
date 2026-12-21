@@ -99,6 +99,8 @@ it('keeps the grouped desktop and web navigation in display order', () => {
     'support',
   ]);
   expect(settingsPages(false, true)).toEqual(pages.filter((p) => p.id !== 'overlays'));
+  // A Windows host draws the UID cover, which the WebUI can set up: the page shows there too.
+  expect(settingsPages(false, true, true)).toEqual(pages);
   expect(settingsPages(true, false)).toEqual(pages.filter((p) => p.id !== 'update'));
 });
 
@@ -193,12 +195,19 @@ it('lets the LAN WebUI change the UID cover, and finds it only by its own words'
   // The overlays the desktop draws itself sit behind the desktop-only veil; the UID cover is a
   // backend setting, so its rows stay outside it.
   const html = render();
-  const veil = html.indexOf('inert');
+  const veil = html.lastIndexOf('<div', html.indexOf('inert'));
   expect(veil).toBeGreaterThan(-1);
+  let depth = 0;
+  let end = veil;
+  for (const tag of html.slice(veil).matchAll(/<\/?div\b/g)) {
+    depth += tag[0] === '<div' ? 1 : -1;
+    if (!depth) {
+      end = veil + tag.index;
+      break;
+    }
+  }
   const cover = html.indexOf('data-option="TaskUidMask"');
-  expect(cover).toBeGreaterThan(-1);
-  const veiled = html.slice(veil, cover);
-  expect(veiled.split('<div').length - 1, 'the cover is not inside the veil').toBe(veiled.split('</div>').length - 1);
+  expect(cover, 'the cover comes after the veil closes').toBeGreaterThan(end);
   // A search for the engine card no longer turns up the cover.
   expect(render('settings.cards.engineAndCompat')).not.toContain('TaskUidMask');
   expect(render('TaskUidMask')).toContain('TaskUidMask');

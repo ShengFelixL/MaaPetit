@@ -636,7 +636,9 @@ export function OverlaySection() {
         </DesktopOnlyWrapper>
         {/* 盖住游戏右下角 UID 的桌面浮窗（Windows），开关和样式来自 options/Runtime.json 的 uid_cover 组。
             设置存在后端配置里，局域网 WebUI 也能改，所以不放进上面的「仅桌面端」遮罩里 */}
-        <TaskSettingsSection sectionNames={['uid_cover']} embedded />
+        <div className="border-t border-border empty:hidden">
+          <TaskSettingsSection sectionNames={['uid_cover']} embedded />
+        </div>
       </div>
     </section>
   );
