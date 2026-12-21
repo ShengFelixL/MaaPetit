@@ -12,6 +12,12 @@ vi.mock('react-i18next', () => ({
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
   }),
 }));
+const records = vi.hoisted(() => ({ state: { view: null as null | { record: unknown }, load: () => Promise.resolve() } }));
+vi.mock('@/stores/cuisineRecordStore', () => ({
+  useCuisineRecordStore: Object.assign((select: (state: typeof records.state) => unknown) => select(records.state), {
+    getState: () => records.state,
+  }),
+}));
 const values = vi.hoisted(() => new Map<string, string>());
 vi.stubGlobal('localStorage', {
   getItem: (key: string) => values.get(key) ?? null,
@@ -19,7 +25,7 @@ vi.stubGlobal('localStorage', {
   removeItem: (key: string) => values.delete(key),
 });
 
-const { AutoCookToggleButton } = await import('@/components/CookingAutoCookPanel');
+const { AutoCookToggleButton, PlanButton } = await import('@/components/CookingAutoCookPanel');
 const { useAutoCookPlanStore, useExplorePlanStore } = await import('@/stores/cookingAutoCookPlanStore');
 const { AUTO_COOK_MAX_DISHES } = await import('@/utils/cookingAutoCookPlan');
 
@@ -114,5 +120,36 @@ describe('a full Auto-Cook list', () => {
     await click(toggle());
     await click(dialogButton('cookingWorkbench.exploreFirstExplore'));
     expect(exploring()).toEqual([soup.id]);
+  });
+});
+
+describe('the plan button shared by cards, details and the neighbor recipe peek', () => {
+  const show = (recipe: (typeof CUISINE_RECIPES)[number], status?: RecipeStatusInfo) =>
+    React.act(async () => root.render(React.createElement(PlanButton, { recipe, info: status })));
+  const marks = () => dom.document.body.elements()
+    .flatMap((element) => ['data-autocook-toggle', 'data-explore-toggle'].filter((name) => element.getAttribute(name) !== null));
+
+  it('offers Auto-Cook for a dish it cooks, Auto-Explore for an assorted dish not collected, and nothing else', async () => {
+    await show(soup, info('unlocked', 2));
+    expect(marks()).toEqual(['data-autocook-toggle']);
+    const assorted = CUISINE_RECIPES.find((recipe) => recipe.category === 'free')!;
+    // Without the handbook collection (万象收藏 never synced) it is not known whether it is collected.
+    await show(assorted, info('na'));
+    expect(marks()).toEqual([]);
+    records.state.view = { record: { collected_recipes: { items: [] } } };
+    await show(assorted, info('na'));
+    expect(marks()).toEqual(['data-explore-toggle']);
+    records.state.view = null;
+    const miracle = CUISINE_RECIPES.find((recipe) => recipe.category === 'miracle')!;
+    await show(miracle, info('na'));
+    expect(marks()).toEqual([]);
+  });
+
+  it('reads the cooking record once when no status is given (the neighbor handbook has none)', async () => {
+    const load = vi.fn(() => Promise.resolve());
+    records.state.load = load;
+    await show(soup);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(marks()).toEqual(['data-autocook-toggle']);
   });
 });

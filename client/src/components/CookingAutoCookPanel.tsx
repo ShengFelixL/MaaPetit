@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Check, Compass, Flame, Plus, Square } from 'lucide-react';
@@ -8,6 +8,9 @@ import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from './Cook
 import type { CuisineInventory } from '@/services/cuisineRecordService';
 import { cuisineScanAvailable, startAutoCook, stopCuisineScan, useCuisineScan } from '@/services/cuisineScanService';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/stores/cookingAutoCookPlanStore';
+import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
+import { hasCuisineAlbumData, ownedRecipeIds } from '@/utils/cuisineOwnedRecipes';
+import { getRecipeStatus } from '@/utils/cuisineRecipeStatus';
 import {
   AUTO_COOK_MAX_DISHES,
   AUTO_COOK_QUALITIES,
@@ -16,6 +19,7 @@ import {
   autoCookParams,
   explorable as canExplore,
   needsUnlock,
+  plannable,
   stillToExplore,
   type AutoCookPlan,
   type StockLimits,
@@ -107,6 +111,7 @@ export function ExploreFirstDialog({
         onClose();
       }}
       onCancel={onClose}
+      layerClassName="z-[170]"
     />
   );
 }
@@ -172,6 +177,26 @@ export function ExploreToggleButton({ recipeId }: { recipeId: string }) {
       {t('cookingWorkbench.tabExplore')}
     </button>
   );
+}
+
+/**
+ * 料理卡片、料理详情和友邻轻量食谱卡共用的加入按钮：自动做菜做得了的菜放「+自动做菜」，
+ * 自由烹饪专属菜图鉴里没收集时放「+自动探索」，其余不放。没给 info 时按当前料理记录算
+ * （友邻那边没有工作台的状态表），记录还没读过就先读一次。
+ */
+export function PlanButton({ recipe, info }: { recipe: CuisineRecipe; info?: RecipeStatusInfo }) {
+  const record = useCuisineRecordStore((state) => state.view?.record ?? null);
+  const loaded = useCuisineRecordStore((state) => state.view !== null);
+  useEffect(() => {
+    if (!info && !loaded) void useCuisineRecordStore.getState().load();
+  }, [info, loaded]);
+  const owned = useMemo(() => ownedRecipeIds(record), [record]);
+  // 自由烹饪专属菜只认图鉴收集：没同步过万象收藏时不知道（null），不算可探索
+  const collected = hasCuisineAlbumData(record, owned) ? owned.has(recipe.id) : null;
+  const status = info ?? getRecipeStatus(recipe, record, owned.has(recipe.id));
+  if (plannable(recipe)) return <AutoCookToggleButton recipe={recipe} info={status} />;
+  if (canExplore(status, recipe, collected)) return <ExploreToggleButton recipeId={recipe.id} />;
+  return null;
 }
 
 /**
