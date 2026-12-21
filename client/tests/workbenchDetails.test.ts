@@ -566,4 +566,14 @@ describe('neighbor gift tags', () => {
     expect(dom.document.body.elements('div').some((entry) => entry.getAttribute('data-gift-tag-peek'))).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('names every item in the current language, falling back to the market names', async () => {
+    setLanguage('en-US');
+    await render(React.createElement(NeighborWorkbenchModal, { open: true, onClose, initialNeighborId: 'manna' }));
+    await click(buttons().find((entry) => entry.getAttribute('data-gift-tag') === '拖鞋')!);
+    const peek = dom.document.body.elements('div').find((entry) => entry.getAttribute('data-gift-tag-peek') === '拖鞋')!;
+    const names = peek.elements('li').map(text);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name) => /\p{Script=Han}/u.test(name))).toEqual([]);
+  });
 });

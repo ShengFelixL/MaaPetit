@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 
 import { giftTagItems } from '@/utils/handbookGiftTags';
+import { marketItemName } from '../aggregator/aggregatorLocale';
 import { ModalPortal, useModalFocusTrap } from '../ui/Modal';
 import { HandbookItemIcon } from './HandbookItemIcon';
 
@@ -22,12 +23,17 @@ interface Props {
 }
 
 export function GiftTagPeek({ tag, label, onClose }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
-  useModalFocusTrap({ active: Boolean(tag), containerRef: dialog, onEscape: onClose });
-  if (!tag) return null;
-  const list = giftTagItems(tag.name);
-  if (!list) return null;
+  // 没有清单的标签不弹浮层，焦点也不该被困住
+  const list = tag ? giftTagItems(tag.name) : null;
+  useModalFocusTrap({ active: Boolean(list), containerRef: dialog, onEscape: onClose });
+  if (!tag || !list) return null;
+  // 友邻资料的译名只覆盖一部分物品；没有的用聚合站的物品译名
+  const itemName = (zhText: string) => {
+    const text = label(zhText);
+    return text !== zhText ? text : marketItemName(zhText, i18n.resolvedLanguage ?? i18n.language);
+  };
   const title = `#${label(tag.name.replace(/^#/, ''))}`;
   const total = tag.itemCount ?? list.items.length;
 
@@ -69,13 +75,13 @@ export function GiftTagPeek({ tag, label, onClose }: Props) {
             </button>
           </div>
           <div className="min-h-0 space-y-2 overflow-y-auto pr-1">
-            <ItemGrid items={list.items} label={label} />
+            <ItemGrid items={list.items} label={itemName} />
             {list.inferred.length > 0 && (
               <>
                 <p className="text-xs font-semibold text-text-secondary" data-gift-tag-inferred>
                   {t('handbook.giftTagInferred', { count: list.inferred.length })}
                 </p>
-                <ItemGrid items={list.inferred} label={label} />
+                <ItemGrid items={list.inferred} label={itemName} />
               </>
             )}
           </div>
