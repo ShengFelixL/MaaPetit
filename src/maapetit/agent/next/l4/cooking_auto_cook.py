@@ -689,12 +689,14 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
             result.unlocked += unlocked_now
             if unlocked.used and account is not None:
                 used = [Used(unit.name, unit.rank, unit.stars, 1) for unit in unlocked.used]
-                account.consume(used, stove.log)
+                taken = set(account.consume(used, stove.log))
                 total: dict[str, int] = {}
                 for use in used:
-                    total[use.name] = total.get(use.name, 0) + use.units
-                stove.log("库存记录已扣掉解锁用掉的：" + "、".join(f"{name} {units} 个" for name, units in total.items())
-                          + "。")
+                    if use.name in taken:
+                        total[use.name] = total.get(use.name, 0) + use.units
+                if total:  # what failed was said by consume; only what was taken off is reported as such
+                    stove.log("库存记录已扣掉探索用掉的："
+                              + "、".join(f"{name} {units} 个" for name, units in total.items()) + "。")
             if unlocked.status == "stop":
                 result.stop_reason = unlocked.stop_reason
                 result.endings.append(unlocked.stop_reason)
@@ -1132,14 +1134,8 @@ def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMa
             return
         mark_unlocked(known.key(), [name], explored=explored)
 
-    def spend(stacks: Sequence[Stack]) -> None:
-        taken = set(known.consume([Used(stack.name, stack.rank, stack.stars, 1) for stack in stacks], stove.log))
-        done = [stack.describe() for stack in stacks if stack.name in taken]
-        if done:  # what failed was said by consume; only what was taken off is reported as such
-            stove.log("库存记录已扣掉探索用掉的：" + "、".join(done))
-
     return Unlocker(catalog, free, stove, data, record, learned=known.learned, supply=known.supply,
-                    spend=spend, collected=known.collected, stock=known.record_stock)
+                    collected=known.collected, stock=known.record_stock)
 
 
 class KitchenParts(Protocol):

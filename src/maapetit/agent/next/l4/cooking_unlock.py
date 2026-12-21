@@ -164,8 +164,9 @@ class UnlockData:
 @dataclass(frozen=True)
 class UnlockOutcome:
     """``unlocked``: learned by this cook. ``already``: the game knew it. ``skipped``: not
-    unlocked (said why). ``stop``: the plan cannot go on. ``used`` holds the ingredients a
-    free-cooking attempt actually spent (empty when nothing was cooked)."""
+    unlocked (said why). ``stop``: the plan cannot go on. ``used``: the units the cook that taught
+    the dish spent, for ``run_plan`` to take off the inventory record; empty otherwise (a failed
+    探索 spends nothing)."""
 
     status: Literal["unlocked", "already", "skipped", "stop"]
     text: str
@@ -180,15 +181,12 @@ class Unlocker:
     cook taught it (proficiency 入门, collected in the handbook). ``learned`` says whether the
     account record has the dish as learned; ``supply`` whether the inventory record has a unit
     for a slot (False only when it is sure there is none); ``stock`` the record's units for a
-    dish, to plan from without reading the list first (None: read the screen); ``spend`` takes
-    what a successful cook used off the inventory record (the game spends it and puts the dish
-    in the bag, as for any cook; a failed one spends nothing)."""
+    dish, to plan from without reading the list first (None: read the screen)."""
 
     def __init__(self, catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMacros,
                  data: UnlockData, record: Callable[[str, bool], None], *,
                  learned: Callable[[str], bool] | None = None,
                  supply: Callable[[FreeSlot, Mapping[str, Reserve], int], bool | None] | None = None,
-                 spend: Callable[[Sequence[Stack]], None] | None = None,
                  collected: Callable[[str], bool | None] | None = None,
                  stock: Callable[[FreeDish, int], Mapping[Stack, int] | None] | None = None):
         self._catalog = catalog
@@ -198,7 +196,6 @@ class Unlocker:
         self._record = record
         self._learned = learned
         self._supply = supply
-        self._spend = spend
         self._collected = collected
         self._stock = stock
 
@@ -252,8 +249,8 @@ class Unlocker:
                                    stock=self._record_stock(dish, max_stars))
         used = "、".join(unit.describe() for unit in result.used)
         if result.outcome == "unlocked":
-            self._spent(result.used)
-            return UnlockOutcome("unlocked", f"探索成功（自由烹饪用了{used}）" + self._mark(name, True))
+            return UnlockOutcome("unlocked", f"探索成功（自由烹饪用了{used}）" + self._mark(name, True),
+                                 used=result.used)
         if result.outcome == "skipped":
             return UnlockOutcome("skipped", f"没有探索：{result.reason}")
         # No list confirms it: a cook of a dish the game knew shows no 探索成功 page either.
@@ -268,10 +265,6 @@ class Unlocker:
             raise
         except (OSError, RuntimeError, ValueError):  # the screen can still be read
             return None
-
-    def _spent(self, used: Sequence[Stack]) -> None:
-        if used and self._spend is not None:
-            self._spend(used)
 
     def run(self, name: str, category: str, names: Collection[str], *,
             tab: Callable[[str], int], max_quality: str, max_stars: int,
@@ -317,7 +310,6 @@ class Unlocker:
                                     stock=self._record_stock(dish, max_stars))
         used = "、".join(unit.describe() for unit in result.used)
         if result.outcome == "unlocked":
-            self._spent(result.used)
             return UnlockOutcome("unlocked", f"探索成功（用了{used}）" + self._mark(name, True),
                                  used=result.used)
         if result.outcome == "skipped":
@@ -325,7 +317,6 @@ class Unlocker:
         # One cook went through without a page naming the dish: the recipe list has the last word.
         catalog.enter_catalog()
         if catalog.select_dish(name, category, names) and stove.dish_status() in LEARNED:
-            self._spent(result.used)
             return UnlockOutcome("unlocked", f"探索成功（{result.reason}，菜谱列表里已经能做）" + self._mark(name, True),
                                  used=result.used)
-        return UnlockOutcome("skipped", f"用{used}做了一次，但没有确认探索成功：{result.reason}", used=result.used)
+        return UnlockOutcome("skipped", f"用{used}做了一次，但没有确认探索成功：{result.reason}")

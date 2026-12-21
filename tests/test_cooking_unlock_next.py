@@ -807,7 +807,7 @@ class UnlockerTest(unittest.TestCase):
         self.assertEqual((recorded, catalog.entered), (["甲"], 2))
         unlocker, _, _, _, recorded = self.unlocker({"甲"}, {"甲": ["unlearned", "unlearned"]}, unclear)
         outcome = self.run_one(unlocker)
-        self.assertEqual((outcome.status, outcome.used, recorded), ("skipped", UNLOCKED.used, []))
+        self.assertEqual((outcome.status, outcome.used, recorded), ("skipped", (), []))  # a failure spends nothing
         self.assertIn("没有确认探索成功", outcome.text)
 
     def test_nothing_cooked_is_skipped_without_a_record(self):
@@ -843,21 +843,17 @@ class UnlockerTest(unittest.TestCase):
 
     def test_a_cook_that_went_through_comes_off_the_inventory_record(self):
         """A successful 探索 spends the ingredients and gives the dish, like any cook."""
-        spent: list[tuple] = []
         marks: list[tuple[str, bool]] = []
         unclear = FreeCookResult("unclear", "x", UNLOCKED.used)
-        for result, statuses, expected in ((UNLOCKED, ["unlearned"], [UNLOCKED.used]),
-                                           (unclear, ["unlearned", "cookable"], [UNLOCKED.used]),
-                                           (unclear, ["unlearned"], []),  # not confirmed: a failure spends nothing
-                                           (FreeCookResult("skipped", "y", UNLOCKED.used), ["unlearned"], [])):
-            spent.clear()
+        for result, statuses, expected in ((UNLOCKED, ["unlearned"], UNLOCKED.used),
+                                           (unclear, ["unlearned", "cookable"], UNLOCKED.used),
+                                           (unclear, ["unlearned"], ()),  # not confirmed: a failure spends nothing
+                                           (FreeCookResult("skipped", "y", UNLOCKED.used), ["unlearned"], ())):
             marks.clear()
             catalog = FakeCatalog({"甲"})
             unlocker = Unlocker(catalog, FakeFree(result), FakeStove(catalog, {"甲": statuses}), DATA,
-                                lambda name, explored: marks.append((name, explored)),
-                                spend=lambda stacks: spent.append(tuple(stacks)))
-            self.run_one(unlocker)
-            self.assertEqual(spent, expected)
+                                lambda name, explored: marks.append((name, explored)))
+            self.assertEqual(self.run_one(unlocker).used, expected)
             self.assertEqual(marks, [("甲", True)] if expected else [])
 
     def test_a_free_cooking_only_dish_is_cooked_without_the_list(self):
@@ -865,21 +861,20 @@ class UnlockerTest(unittest.TestCase):
             Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ()), Slot("鱼类", (), "normal", ("鲑鱼",), None, ())), None),
             "盛宴": Recipe("盛宴", "miracle", "any", "c", 1, (), (), None)})
         marks: list[tuple[str, bool]] = []
-        spent: list[tuple] = []
         catalog = FakeCatalog(set())
         free = FakeFree(UNLOCKED)
         unlocker = Unlocker(catalog, free, FakeStove(catalog, {}), data,
                             lambda name, explored: marks.append((name, explored)),
-                            spend=lambda stacks: spent.append(tuple(stacks)), collected=lambda name: False)
+                            collected=lambda name: False)
         run = lambda name, category: unlocker.run(name, category, set(), tab=lambda n: 0, max_quality="blue", max_stars=3)
         outcome = run("什锦", "free")
         self.assertEqual((outcome.status, catalog.entered, catalog.pending, free.entered), ("unlocked", 0, [], 1))
-        self.assertEqual((marks, spent), ([("什锦", True)], [UNLOCKED.used]))
+        self.assertEqual((marks, outcome.used), ([("什锦", True)], UNLOCKED.used))
         # No 探索成功 page: no list to confirm it by, nothing spent or recorded.
         free.result = FreeCookResult("unclear", "回到了烹饪界面，但没有看到学会这道菜的提示", UNLOCKED.used)
-        marks.clear(); spent.clear()
-        self.assertEqual(run("什锦", "free").status, "skipped")
-        self.assertEqual((marks, spent), ([], []))
+        marks.clear()
+        outcome = run("什锦", "free")
+        self.assertEqual((outcome.status, outcome.used, marks), ("skipped", (), []))
         # Collected in the handbook already, or not a dish free cooking makes: not tried.
         unlocker._collected = lambda name: True
         self.assertEqual(run("什锦", "free").status, "already")
@@ -1008,7 +1003,7 @@ class UnlockInventoryTest(unittest.TestCase):
             SlotShown(index, SlotIcon(name, 0.9, 0.3), 0) for index, name in enumerate(shown)]
         free = FakeFree(free_result)
         recorded: list[str] = []
-        unlocker = Unlocker(catalog, free, stove, DATA, recorded.append)
+        unlocker = Unlocker(catalog, free, stove, DATA, lambda name, explored: recorded.append(name))
         account = Account(SimpleNamespace(account_key=lambda: self.KEY))  # type: ignore[arg-type]
         return unlocker, catalog, stove, account, recorded
 
@@ -1021,12 +1016,14 @@ class UnlockInventoryTest(unittest.TestCase):
                      [PlanEntry("甲", 0, unlock=True)], self.RECIPES, unlocker=unlocker, account=account)
         self.assertEqual(recorded, ["甲"])
         self.assertEqual(self.items(), {"50130": [1], "41270": [2, 3, 1], "30161": [10], "30215": [10]})
-        self.assertTrue(any("库存记录已扣掉解锁用掉的：香菇 2 个、鲑鱼 1 个。" in line for line in stove.logs))
+        self.assertTrue(any("库存记录已扣掉探索用掉的：香菇 2 个、鲑鱼 1 个。" in line for line in stove.logs))
 
-    def test_unclear_cook_decrements_inventory_whether_confirmed_or_not(self):
+    def test_unclear_cook_decrements_inventory_only_when_the_list_confirms_it(self):
+        """A failed 探索 spends nothing: only a dish learned after all comes off the record."""
+        spent = {"50130": [2], "41270": [2, 3, 1], "30161": [10], "30215": [10]}
         used = (Stack(0, 0, "香菇"), Stack(0, 2, "鲑鱼"))
         unclear = FreeCookResult("unclear", "回到了烹饪界面，但没有看到解锁这道菜的提示", used)
-        for final_status, expected_recorded in (("cookable", ["甲"]), ("unlearned", [])):
+        for final_status, expected_recorded, items in (("cookable", ["甲"], spent), ("unlearned", [], self.INITIAL)):
             with self.subTest(final_status=final_status):
                 from maapetit.agent.cuisine_record import replace_inventory
 
@@ -1037,7 +1034,18 @@ class UnlockInventoryTest(unittest.TestCase):
                     run_plan(catalog, stove, lambda *args: None, Settings(0, "blue", True, False, None, True),
                              [PlanEntry("甲", 0, unlock=True)], self.RECIPES, unlocker=unlocker, account=account)
                 self.assertEqual(recorded, expected_recorded)
-                self.assertEqual(self.items(), {"50130": [2], "41270": [2, 3, 1], "30161": [10], "30215": [10]})
+                self.assertEqual(self.items(), items)
+
+    def test_what_failed_to_come_off_is_not_reported_as_taken_off(self):
+        used = (Stack(0, 0, "香菇"), Stack(0, 2, "鲑鱼"))
+        for taken, line in ((["鲑鱼"], ["库存记录已扣掉探索用掉的：鲑鱼 1 个。"]), ([], [])):
+            with self.subTest(taken=taken):
+                account = Mock(consume=Mock(return_value=taken))
+                unlocker, catalog, stove, _, _ = self.make_env({"甲": ["unlearned"]}, FreeCookResult("unlocked", used=used))
+                run_plan(catalog, stove, lambda *args: None, Settings(0, "blue", True, False, None, True),
+                         [PlanEntry("甲", 0, unlock=True)], self.RECIPES, unlocker=unlocker, account=account)
+                self.assertEqual(account.consume.call_count, 1)
+                self.assertEqual([text for text in stove.logs if "已扣掉" in text], line)
 
     def test_already_and_skipped_do_not_decrement_inventory(self):
         used = (Stack(0, 0, "香菇"), Stack(0, 2, "鲑鱼"))
