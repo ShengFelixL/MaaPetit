@@ -8,6 +8,7 @@ import {
   DEFAULT_EXPLORE_PLAN,
   addPlanEntries,
   addPlanEntry,
+  asCookPlan,
   asExplorePlan,
   explorePlannable,
   plannable,
@@ -88,7 +89,7 @@ function createPlanStore(
   });
 }
 
-export const useAutoCookPlanStore = createPlanStore(AUTO_COOK_PLAN_KEY);
+export const useAutoCookPlanStore = createPlanStore(AUTO_COOK_PLAN_KEY, asCookPlan);
 
 /** 「自动探索」页签：只放还没学会的菜（也可以是自由烹饪专属的菜），每道只探索 */
 export const useExplorePlanStore = createPlanStore(AUTO_EXPLORE_PLAN_KEY, asExplorePlan, explorePlannable, DEFAULT_EXPLORE_PLAN);

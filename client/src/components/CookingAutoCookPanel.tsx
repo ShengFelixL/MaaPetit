@@ -186,8 +186,8 @@ export function CookingAutoCookPanel({
   statusById: Map<string, RecipeStatusInfo>;
   inventory: CuisineInventory | null;
   mode?: PanelMode;
-  /** 图鉴已收集的菜：自由烹饪专属的菜只在没收集时能探索 */
-  collected?: ReadonlySet<string>;
+  /** 图鉴已收集的菜：自由烹饪专属的菜只在没收集时能探索；null 是没同步过万象收藏，这些菜都不探索 */
+  collected?: ReadonlySet<string> | null;
 }) {
   const { t } = useTranslation();
   const explore = mode === 'explore';
@@ -199,13 +199,13 @@ export function CookingAutoCookPanel({
   const running = useCuisineScan((state) => state.kind !== null);
   const { setEntries, setReserveAll, setQuality, setStars, setStopWhenFull, clear } = store.getState();
   const explorable = useCallback(
-    (recipe: CuisineRecipe) => canExplore(statusById.get(recipe.id), recipe, collected?.has(recipe.id) ?? false),
+    (recipe: CuisineRecipe) => canExplore(statusById.get(recipe.id), recipe, collected ? collected.has(recipe.id) : null),
     [statusById, collected],
   );
   // 探索清单里已经学会的菜自动移出（见 stillToExplore）；任务运行期间不改清单。
   useEffect(() => {
     if (!explore || running) return;
-    const kept = stillToExplore(plan.entries, statusById, collected);
+    const kept = stillToExplore(plan.entries, statusById, collected ?? undefined);
     if (kept.length < plan.entries.length) setEntries(kept);
   }, [explore, running, plan.entries, statusById, collected, setEntries]);
   const qualityOptions = AUTO_COOK_QUALITIES.map((quality) => ({

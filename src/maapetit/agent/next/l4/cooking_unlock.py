@@ -189,7 +189,7 @@ class Unlocker:
                  learned: Callable[[str], bool] | None = None,
                  supply: Callable[[FreeSlot, Mapping[str, Reserve], int], bool | None] | None = None,
                  spend: Callable[[Sequence[Stack]], None] | None = None,
-                 collected: Callable[[str], bool] | None = None,
+                 collected: Callable[[str], bool | None] | None = None,
                  stock: Callable[[FreeDish, int], Mapping[Stack, int] | None] | None = None):
         self._catalog = catalog
         self._free = free
@@ -231,8 +231,14 @@ class Unlocker:
                    choices: Sequence[SlotChoice], keep: Mapping[str, Reserve] | None) -> UnlockOutcome:
         """A dish made only in free cooking: no list to look it up in or to confirm it by."""
         stove = self._stove
-        if self._collected is not None and self._collected(name):
+        known = self._collected(name) if self._collected is not None else False
+        if known:
             return UnlockOutcome("already", "图鉴收集里已经有了，不用探索")
+        if known is None:
+            # Without the collection a success could not be written down, and the next run would
+            # cook it again: only explore it once the collection is known.
+            stove.log(f"「{name}」没有探索：料理记录还没有图鉴收集（没同步过万象收藏），先在工作台同步再探索什锦菜。")
+            return UnlockOutcome("skipped", "没有探索：料理记录还没有图鉴收集，先同步万象收藏")
         max_rank = QUALITY_RANK.get(max_quality, 1)
         dish, why = self._data.dish(name, tab, max_rank, choices, keep)
         if dish is not None:

@@ -179,7 +179,7 @@ export function CookingWorkbenchModal({
   const planButton = (recipe: CuisineRecipe) =>
     plannable(recipe) ? (
       <AutoCookToggleButton recipe={recipe} info={statusById.get(recipe.id)} />
-    ) : explorable(statusById.get(recipe.id), recipe, owned.has(recipe.id)) ? (
+    ) : explorable(statusById.get(recipe.id), recipe, collectedOrUnknown(recipe.id)) ? (
       <ExploreToggleButton recipeId={recipe.id} />
     ) : null;
   // 只随库存重算：改状态、勾图鉴时不用把每道菜的槽位组合再试一遍
@@ -191,6 +191,8 @@ export function CookingWorkbenchModal({
   // 切到没有库存的账号时「库存可做」按钮会隐藏，这里一并关掉这个筛选，免得列表变空又看不到是谁筛掉的
   if (!inventory && statusFilters.cookableOnly) setStatusFilters((prev) => ({ ...prev, cookableOnly: false }));
   const albumKnown = useMemo(() => hasCuisineAlbumData(cuisineRecord, owned), [cuisineRecord, owned]);
+  // 自由烹饪专属菜只认图鉴收集：没同步过万象收藏时是 null（不知道），不算可探索
+  const collectedOrUnknown = (id: string): boolean | null => (albumKnown ? owned.has(id) : null);
   const uncookedById = useMemo(
     () =>
       new Map(
@@ -263,7 +265,7 @@ export function CookingWorkbenchModal({
         ) &&
         (levelFilter.length === 0 || levelFilter.includes(unlockLevelKey(recipe))) &&
         matchesNeighborGift(neighborGift, recipe) &&
-        (!exploreOnly || explorable(statusById.get(recipe.id), recipe, owned.has(recipe.id))) &&
+        (!exploreOnly || explorable(statusById.get(recipe.id), recipe, collectedOrUnknown(recipe.id))) &&
         (!itemId || recipeUsesItem(recipe, itemId)),
     );
   }, [
@@ -398,7 +400,7 @@ export function CookingWorkbenchModal({
     ).length;
     const uncollected = CUISINE_RECIPES.length - CUISINE_RECIPES.filter((r) => owned.has(r.id)).length;
     const uncooked = [...uncookedById.values()].filter((reason) => reason !== null).length;
-    const explore = CUISINE_RECIPES.filter((r) => explorable(statusById.get(r.id), r, owned.has(r.id))).length;
+    const explore = CUISINE_RECIPES.filter((r) => explorable(statusById.get(r.id), r, collectedOrUnknown(r.id))).length;
     return { unlock, proficiency, cookable, uncollected, uncooked, explore };
   }, [statusById, cookableById, owned, uncookedById]);
 
@@ -938,7 +940,7 @@ export function CookingWorkbenchModal({
 
           {/* ── Tab 4: 自动探索（只放还没学会的菜，每道只探索；菜谱页卡片右下角的「+自动探索」也加到这里） ── */}
           {tab === 'explore' && (
-            <CookingAutoCookPanel key="explore" mode="explore" statusById={statusById} inventory={cuisineRecord?.inventory ?? null} collected={owned} />
+            <CookingAutoCookPanel key="explore" mode="explore" statusById={statusById} inventory={cuisineRecord?.inventory ?? null} collected={albumKnown ? owned : null} />
           )}
 
           </>}

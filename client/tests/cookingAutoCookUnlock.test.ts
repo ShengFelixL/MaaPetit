@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTO_COOK_PLAN_KEY,
   AUTO_EXPLORE_PLAN_KEY,
+  asCookPlan,
   autoCookParams,
   defaultPortions,
   explorable,
   needsUnlock,
+  planFromOption,
   sanitizePlan,
   stillToExplore,
   unlockable,
@@ -53,19 +55,21 @@ describe('learned or not', () => {
     expect([unlockable(four), unlockable(three)]).toEqual([true, true]);
   });
 
-  it('cooks every dish of the auto-cook plan: exploring is the auto-explore tab', () => {
-    const plan = sanitizePlan({
+  it('cooks every dish of the auto-cook plan, and drops an old explore-only entry instead of cooking it all', () => {
+    const plan = asCookPlan(sanitizePlan({
       entries: [
-        { recipe: '时鱼汤', portions: 0, target: 'unlock' },
+        { recipe: '时鱼汤', portions: 0, target: 'unlock' }, // 0 portions would mean until the ingredients run out
         { recipe: '天然沙拉', portions: 3, target: 'bogus' },
-        { recipe: '菌菇汤', portions: 2 },
+        { recipe: '菌菇汤', portions: 2, target: 'unlock' },
+        { recipe: '乡蔬小麦面', portions: 0 },
       ],
-    });
-    expect(plan.entries.map(({ recipe, target }) => [recipe, target])).toEqual([
-      ['时鱼汤', 'cook'],
-      ['天然沙拉', 'cook'],
-      ['菌菇汤', 'cook'],
+    }));
+    expect(plan.entries.map(({ recipe, portions, target }) => [recipe, portions, target])).toEqual([
+      ['天然沙拉', 3, 'cook'],
+      ['菌菇汤', 2, 'cook'],
+      ['乡蔬小麦面', 0, 'cook'],
     ]);
+    expect(planFromOption(JSON.stringify([{ recipe: '时鱼汤', portions: 0, target: 'unlock' }]))).toEqual([]);
     for (const sent of autoCookParams(plan).plan as Record<string, unknown>[]) {
       expect(sent).not.toHaveProperty('target');
     }
@@ -125,7 +129,7 @@ describe('auto-explore tab', () => {
   it('takes a free cooking dish until the handbook has it', async () => {
     const { useExplorePlanStore } = await import('@/stores/cookingAutoCookPlanStore');
     const assorted = CUISINE_RECIPES.find((recipe) => recipe.category === 'free')!;
-    expect([explorable(info('na'), assorted), explorable(info('na'), assorted, true)]).toEqual([true, false]);
+    expect([explorable(info('na'), assorted), explorable(info('na'), assorted, true), explorable(info('na'), assorted, null)]).toEqual([true, false, false]);
     useExplorePlanStore.getState().add(assorted.id);
     expect(useExplorePlanStore.getState().plan.entries.map(({ recipe, target }) => [recipe, target])).toEqual([
       [assorted.id, 'unlock'],

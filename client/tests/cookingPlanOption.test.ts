@@ -46,7 +46,7 @@ const fish = slotCandidates(soup)[0][0];
 const plan = sanitizePlan({
   entries: [
     { recipe: '时鱼汤', portions: 8, materials: [fish, null] },
-    { recipe: '菌菇汤', portions: 0, target: 'unlock' },
+    { recipe: '菌菇汤', portions: 0 },
     { recipe: '天然沙拉', portions: 3 },
   ],
   reserve: { [fish]: { stars: [1], keep: { 1: 10, 2: 0 } }, 41006: { keep: {} }, 41002: 4 },

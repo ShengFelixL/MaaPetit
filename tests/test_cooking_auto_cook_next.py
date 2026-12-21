@@ -2898,9 +2898,15 @@ class StockRecordTest(unittest.TestCase):
         logs = []
         with patch("maapetit.agent.cuisine_record._root", lambda root=None: self.root):
             self.assertEqual((account.stock("苹果"), account.stock("青鱼"), account.stock("鲑鱼")), (12, 8, None))
-            account.consume([Used("苹果", 0, None, 5), Used("青鱼", 0, 3, 2), Used("鲑鱼", 0, None, 1)], logs.append)
+            taken = account.consume([Used("苹果", 0, None, 5), Used("青鱼", 0, 3, 2), Used("鲑鱼", 0, None, 1)],
+                                    logs.append)
             self.assertEqual((account.stock("苹果"), account.stock("青鱼")), (7, 6))
-        self.assertEqual(logs, ["库存记录里没有「鲑鱼」的数量，没有扣。"])
+            self.assertEqual(taken, ["苹果", "青鱼"])  # what was taken off, for the caller's log
+            # A record that cannot be written takes nothing off, and says so once.
+            with patch("maapetit.agent.cuisine_record.consume_inventory", side_effect=OSError("disk full")):
+                self.assertEqual(account.consume([Used("苹果", 0, None, 1)], logs.append), [])
+                self.assertEqual(account.consume([Used("苹果", 0, None, 1)], logs.append), [])
+        self.assertEqual(logs, ["库存记录里没有「鲑鱼」的数量，没有扣。", "用掉的食材没能记进库存记录：disk full"])
 
     def test_the_inventory_record_says_whether_a_slot_has_a_unit(self):
         from maapetit.agent.cuisine_record import replace_inventory
@@ -2941,6 +2947,14 @@ class StockRecordTest(unittest.TestCase):
             self.assertEqual(account.record_stock(dish, 3), {Stack(rank["奇异小麦"]["30216"], 2, "奇异小麦"): 2,
                                                              Stack(rank["苹果"]["30161"], 0, "苹果"): 3})
             self.assertEqual(account.record_stock(dish, 1), {Stack(rank["苹果"]["30161"], 0, "苹果"): 3})  # 2★ out of range
+            # Units to keep: the record may be ahead of the bag, and placed units are not counted
+            # again, so the screen is read instead; a star range alone keeps nothing.
+            kept = FreeDish(dish.name, dish.appliance, dish.slots, (), (), (("苹果", Reserve(keep=(2, 0, 0, 0))),))
+            self.assertIsNone(account.record_stock(kept, 3))
+            old = FreeDish(dish.name, dish.appliance, dish.slots, (), (), (("苹果", Reserve(total=2)),))
+            self.assertIsNone(account.record_stock(old, 3))
+            ranged = FreeDish(dish.name, dish.appliance, dish.slots, (), (), (("奇异小麦", Reserve(stars=(2,))),))
+            self.assertIsNotNone(account.record_stock(ranged, 3))
             # A scan of part of the list cannot plan alone: the screen is read instead.
             replace_inventory(self.KEY, {"30216": [0, 2, 0]}, root=self.root, complete=False)
             self.assertIsNone(account.record_stock(dish, 3))

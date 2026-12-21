@@ -907,16 +907,17 @@ class Account:
         entry = self._recipes.get(name)
         return entry if isinstance(entry, Mapping) and entry.get("state") == "unlocked" else None
 
-    def collected(self, name: str) -> bool:
-        """The record's handbook collection has the dish (False when it keeps none)."""
+    def collected(self, name: str) -> bool | None:
+        """The record's handbook collection has the dish. None when that is not known: the record
+        keeps no collection (万象收藏 never synced) or cannot be read."""
         from maapetit.agent.cuisine_record import CuisineRecordError, read_record
 
         try:
             collected = read_record(self.key()).get("collected_recipes")
         except (CuisineRecordError, OSError, RuntimeError, ValueError):
-            return False
+            return None
         items = collected.get("items") if isinstance(collected, Mapping) else None
-        return isinstance(items, list) and name in items
+        return name in items if isinstance(items, list) else None
 
     def learned(self, name: str) -> bool:
         """The record has the dish as learned (a scan saw it cookable, or a cook taught it).
@@ -1014,10 +1015,12 @@ class Account:
 
     def record_stock(self, dish: FreeDish, max_stars: int) -> dict[Stack, int] | None:
         """The inventory record's units ``dish`` may take: each candidate at its slots' ranks, at
-        a star level in range (an ingredient's reserve may set its own; the plan takes what a
-        reserve keeps off). None when the record cannot plan on its own: no whole-list scan, or a
-        candidate it has no material for. Stacks the scan left unread are not counted: the plan
-        takes what the record knows is there, the cheapest of that."""
+        a star level in range (an ingredient's reserve may set its own). None when the record cannot
+        plan on its own: no whole-list scan, a candidate it has no material for, or a candidate
+        with units to keep. A unit placed is never counted again (``counts=False``), so a record
+        ahead of the bag would eat into what a reserve keeps: those dishes read the list first.
+        Stacks the scan left unread are not counted: the plan takes what the record knows is
+        there, the cheapest of that."""
         from maapetit.agent.cuisine_record import MAX_STARS, CuisineRecordError, MaterialIndex, read_record
 
         try:
@@ -1038,6 +1041,8 @@ class Account:
             if not materials:
                 return None
             reserve = dish.reserve(name)
+            if reserve.total > 0 or any(reserve.keep):
+                return None  # units to keep: read what is really there (the screen) instead
             for material, rank in materials:
                 counts = items.get(str(material))
                 if rank not in ranks or counts is None:
@@ -1053,9 +1058,10 @@ class Account:
                         stock[Stack(rank, stars, name)] = count
         return stock
 
-    def consume(self, used: Sequence[Used], log: Callable[[str], None]) -> None:
+    def consume(self, used: Sequence[Used], log: Callable[[str], None]) -> list[str]:
         """Take ``used`` off the inventory record (``cuisine_record.consume_inventory``). An
-        ingredient without a count there, or a record that cannot be written, is said once."""
+        ingredient without a count there, or a record that cannot be written, is said once.
+        Returns the names of the ingredients taken off (none when the record was not written)."""
         from maapetit.agent.cuisine_record import CuisineRecordError, consume_inventory
 
         by_material: dict[str, dict[int, int]] = {}
@@ -1069,16 +1075,17 @@ class Account:
             level = use.stars or 0
             levels[level] = levels.get(level, 0) + use.units
         if not by_material:
-            return
+            return []
         try:
             missing = consume_inventory(self.key(), by_material)
         except (CuisineRecordError, OSError, RuntimeError, ValueError) as error:
             if not self._failed:
                 self._failed = True
                 log(f"用掉的食材没能记进库存记录：{error}")
-            return
+            return []
         if missing:
             log("库存记录里没有" + "、".join(f"「{names[material]}」" for material in missing) + "的数量，没有扣。")
+        return [names[material] for material in by_material if material not in missing]
 
 
 def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMacros,
@@ -1099,8 +1106,10 @@ def _unlocker(catalog: RecipeCatalogMacros, free: FreeCookMacros, stove: StoveMa
         mark_unlocked(known.key(), [name], explored=explored)
 
     def spend(stacks: Sequence[Stack]) -> None:
-        known.consume([Used(stack.name, stack.rank, stack.stars, 1) for stack in stacks], stove.log)
-        stove.log("库存记录已扣掉探索用掉的：" + "、".join(stack.describe() for stack in stacks))
+        taken = set(known.consume([Used(stack.name, stack.rank, stack.stars, 1) for stack in stacks], stove.log))
+        done = [stack.describe() for stack in stacks if stack.name in taken]
+        if done:  # what failed was said by consume; only what was taken off is reported as such
+            stove.log("库存记录已扣掉探索用掉的：" + "、".join(done))
 
     return Unlocker(catalog, free, stove, data, record, learned=known.learned, supply=known.supply,
                     spend=spend, collected=known.collected, stock=known.record_stock)

@@ -307,7 +307,7 @@ export function sanitizePlan(
       recipe: fields.recipe,
       portions: clampPortions(portions),
       materials: sanitizeMaterials(found, fields.materials),
-      target: 'cook',
+      target: fields.target === 'unlock' ? 'unlock' : 'cook',
     });
     if (entries.length >= AUTO_COOK_MAX_DISHES) break;
   }
@@ -462,6 +462,17 @@ export function asExplorePlan(plan: AutoCookPlan): AutoCookPlan {
   return { ...plan, entries, stopWhenFull: false };
 }
 
+/**
+ * 「自动做菜」的方案：只做学会了的菜，每道都是 'cook'。旧方案里标了先探索、份数 0（只探索）的菜直接去掉：
+ * 照常读会变成「做到食材用完」；标了先探索又有份数的，按照常做那么多份。
+ */
+export function asCookPlan(plan: AutoCookPlan): AutoCookPlan {
+  const entries = plan.entries
+    .filter((entry) => !(entry.target === 'unlock' && entry.portions === 0))
+    .map((entry) => ({ ...entry, target: 'cook' as const }));
+  return { ...plan, entries };
+}
+
 /** 一次加进多道菜（菜谱页筛出的可探索的菜），已在清单里的跳过，加满为止 */
 export function addPlanEntries(
   entries: readonly AutoCookPlanEntry[],
@@ -475,8 +486,9 @@ export function addPlanEntries(
  * 能加进「自动探索」的菜：在菜谱列表的分页签里、还没学会、自由烹饪放得下；
  * 或者是自由烹饪专属的菜，图鉴里还没收集（``collected``）
  */
-export function explorable(info: RecipeStatusInfo | undefined, recipe: CuisineRecipe, collected = false): boolean {
-  if (recipe.category === 'free') return unlockable(recipe) && !collected;
+export function explorable(info: RecipeStatusInfo | undefined, recipe: CuisineRecipe, collected: boolean | null = false): boolean {
+  // 自由烹饪专属菜只认图鉴收集：没同步过万象收藏（null）时不知道收没收集，不探索，免得每次都重做一次
+  if (recipe.category === 'free') return unlockable(recipe) && collected === false;
   return plannable(recipe) && needsUnlock(info, recipe);
 }
 
@@ -609,7 +621,7 @@ export function setReserveStars(
 /** 选项里的菜谱清单；不是 JSON 或形状不对时返回 null */
 export function planFromOption(value: string): AutoCookPlanEntry[] | null {
   const raw = readPlanOption(value);
-  return raw && sanitizePlan({ entries: raw }).entries;
+  return raw && asCookPlan(sanitizePlan({ entries: raw })).entries;
 }
 
 /** 选项里的保留数量；不是 JSON 或形状不对时返回 null */
@@ -619,7 +631,7 @@ export function reserveFromOption(value: string): Record<string, ReserveValue> |
 }
 
 export function planOptionValue(entries: readonly AutoCookPlanEntry[]): string {
-  return JSON.stringify(planParam(sanitizePlan({ entries }).entries));
+  return JSON.stringify(planParam(asCookPlan(sanitizePlan({ entries })).entries));
 }
 
 /** 和 autoCookParams 的 reserve 一样，只是留着 0 和不起作用的项：编辑时把个数清空，这一行不会消失 */

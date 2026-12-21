@@ -883,6 +883,12 @@ class UnlockerTest(unittest.TestCase):
         # Collected in the handbook already, or not a dish free cooking makes: not tried.
         unlocker._collected = lambda name: True
         self.assertEqual(run("什锦", "free").status, "already")
+        # No collection in the record (万象收藏 never synced): a success could not be kept, so the
+        # next run would cook it again. Not tried until the collection is known.
+        unlocker._collected = lambda name: None
+        entered = free.entered
+        self.assertEqual(run("什锦", "free").status, "skipped")
+        self.assertEqual(free.entered, entered)
         self.assertEqual(run("盛宴", "miracle").text, NOT_EXPLORABLE)
         self.assertEqual(free.entered, 2)
 

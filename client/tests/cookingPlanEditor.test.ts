@@ -57,7 +57,7 @@ const [fish, otherFish] = slotCandidates(soup)[0];
 const entries: AutoCookPlanEntry[] = sanitizePlan({
   entries: [
     { recipe: '时鱼汤', portions: 5, materials: [fish, null] },
-    { recipe: '菌菇汤', portions: 0, target: 'unlock' },
+    { recipe: '菌菇汤', portions: 0 },
   ],
 }).entries;
 const info = (status: RecipeStatusInfo['status'], proficiency: RecipeStatusInfo['proficiency'] = null): RecipeStatusInfo =>
