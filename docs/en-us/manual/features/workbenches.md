@@ -1,6 +1,6 @@
 # Planning Workbenches
 
-The **Petit Planet · Quick Assist** panel on the right provides six handbook workbenches for flowers, crops, cooking, Neighbors, creatures, and Starsea exploration. The expanded sidebar has a two-row, three-column launcher; when the sidebar is collapsed, use the **Petit Planet Handbooks** menu in the top bar. On Neighbor, crop, creature and Starsea cards, a bright icon means met, planted, collected or visited and a grey one means not yet; click the icon to switch (the checkmark in the card's top right corner is gone).
+The **Petit Planet · Quick Assist** panel on the right provides eight handbook workbenches for flowers, crops, cooking, Neighbors, creatures, furniture, outfits, and Starsea exploration. The expanded sidebar has a two-row, four-column launcher; when the sidebar is collapsed, use the **Petit Planet Handbooks** menu in the top bar. On Neighbor, crop, creature, furniture, outfit and Starsea cards, a bright icon means met, planted, collected or visited and a grey one means not yet; click the icon to switch (the checkmark in the card's top right corner is gone).
 
 Handbook data and planning calculations work offline without a connected game window. Item icons reuse the existing icon cache; uncached icons may require a network connection, and unavailable images fall back to text or a symbol while the data remains readable. Switch between grid and list cards and click a card for its detail view. Press `Escape` in a detail view to return to the list, then press it again to close the workbench. Related entries can open the matching detail in another workbench, with only one workbench visible at a time.
 
@@ -138,6 +138,24 @@ Open a creature for its names, rarity, size, price, description, and capture con
 
 In **Sync Album**, you can select **Fish**, **Insects** and **Shore** separately. Run a full scan the first time. Later, enable **Skip creature tabs with matching counts** to skip scrolling when two readings of the collected and total counts both match local progress. Equal counts do not guarantee identical entries; disable this after switching accounts or editing records. Overwrite disables skipping. A partial creature scan only adds records.
 
+## Furniture and Outfits
+
+The handbook section of the sidebar has two pages, **Furniture** and **Outfits**. They work the same way and keep their own collection progress:
+
+- **Furniture handbook**: 1,055 pieces of furniture, grouped into basic furniture, functional items, fixtures, decorations, greenery, and outdoor items.
+- **Outfit handbook**: 776 pieces of clothing, accessories, hair and makeup, and tool looks, which can also be filtered by style.
+
+Search by name or set, filter by type, set, source, color, quality, Neighbor, and collection status, and sort by quality or by the price at Glenn's Goods. **Source** includes crafting at the DIY Bench, Glenn's Goods, Starsea Call, Loomix Mart, and more. **Neighbor** shows only the items that Neighbor reacts to as gifts; it is worked out from their gift tags by color, material, style, and type, and may be incomplete. Click an icon to mark an item collected, or mark everything currently listed at once with the batch mark button.
+
+Click a card for its details:
+
+- **How to get it**: the materials and counts when it can be crafted; the price when Glenn's Goods sells it, with **See whose shop has it** to search for the item in the aggregator; and any other source. Items the data has no source for say **Source unknown**.
+- **Details**: type, size, color, material, style, and what a shop pays for it. Sizes are known only for part of the furniture.
+- **Set**: the other items of the set with your progress. Click one to switch to it.
+- **Neighbor reactions**: the Neighbors who love, like, or dislike it. Click one to open their profile.
+
+The data comes from the fan site [gameta.gg](https://gameta.gg/petit-planet/) and is not official.
+
 ## Starsea Exploration
 
 Open **Starsea Exploration** to browse **two galaxies, three regions, and 45 islets**: 12 each in Hexia H83, snowy-season Hexia H84, and Tafa T31, plus nine Neighbor encounters. Search islet names, creatures, or specialties, switch between star map, grid, and list, and mark visited islets, one at a time or all listed islets at once with the batch mark button (this only records the visit and does not mark the islet's creatures as collected). Islet cards show how many of the islet's creatures you have caught (only those the Creature Handbook can register; shells it cannot register are left out, and an islet with none says so), and in the details a caught creature's icon is bright and an uncaught one grey, both read from the Creature Handbook's collection record; after **Sync Album** in the page header they update with it. Star maps are available for the three mapped regions; Neighbor encounters use cards.
@@ -164,6 +182,8 @@ The current client or browser stores collection marks, flower stock, the simulat
 | `maapetit-crop-meta-v1` | Planting level and Dream King pity counters |
 | `maapetit-neighbor-met-v1` | Met Neighbors |
 | `maapetit-creature-owned-v1` | Collected creatures |
+| `maapetit-furniture-owned-v1` | Collected furniture |
+| `maapetit-clothing-owned-v1` | Collected outfits |
 | `maapetit-starsea-visited-v1` | Visited islets |
 
 If saving fails, a warning appears at the top of the workbench. Current marks remain visible in memory but may not survive closing or refreshing. Check that local storage is allowed in the client or browser; a visible mark alone does not confirm that it was saved.
