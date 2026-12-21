@@ -2940,7 +2940,6 @@ export default {
     shopSearch: "コミュニティ市場で検索",
     shopUnlimited: "グレンショップで買えるので必要なだけ手に入ります。手持ちの数は数えません。",
     stockCombos: "手持ちで交配 {{count}}",
-    stockCombosEmpty: "手持ちの花ではまだ交配できる組み合わせがありません。花カードで数を入力するか自動で読み取ってください。",
     baseSeed: '基本の種',
     hybridColor: '交配花色',
     owned: '所持済み',

@@ -2966,7 +2966,6 @@ export default {
     shopSearch: "Search the Community market",
     shopUnlimited: "Sold at Glenn's Market: as many as you need, so the stock is not counted.",
     stockCombos: "From stock: {{count}}",
-    stockCombosEmpty: "Your stock can't make a pair yet. Enter counts on the flower cards or read them automatically.",
     baseSeed: 'Base Seed',
     hybridColor: 'Hybrid Color',
     owned: 'Owned',

@@ -160,6 +160,24 @@ describe('workbench detail navigation', () => {
     }
   });
 
+  it('offers to clear the stock only when it holds a flower the shop does not sell', async () => {
+    let saved = JSON.stringify({ 'moon_rose:pink': 3 });
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (key === 'maapetit-flower-inventory-v1' ? saved : null),
+      setItem: () => {},
+      removeItem: () => {},
+    });
+    const clear = () => buttons().some((entry) => entry.getAttribute('data-flower-stock-clear') !== null);
+    await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose }));
+    expect(clear()).toBe(false);
+    await React.act(async () => root.unmount());
+    const { createRoot } = await import('react-dom/client');
+    root = createRoot(dom.document.body.appendChild(dom.document.createElement('div')) as unknown as HTMLElement);
+    saved = JSON.stringify({ 'moon_rose:pink': 3, 'moon_rose:mauve': 2 });
+    await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose }));
+    expect(clear()).toBe(true);
+  });
+
   it('fills a flower\'s stock on its card and counts it as collected', async () => {
     await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose }));
     const card = () => dom.document.body.elements('article').find((entry) => entry.getAttribute('data-flower-card') === 'mauve')!;

@@ -161,14 +161,24 @@ describe('格连商店的花', () => {
       family === 'moon_rose' && parentA === 'pink' && parentB === 'blue')).toBe(true);
   });
 
-  it('试算里商店花按上限算，不提示库存超过上限', async () => {
+  it('试算里商店花没手填时按固定株数算，阵型放得进自动摆阵，也不提示库存超过上限', async () => {
     const { withShopFlowers } = await import('../src/utils/handbookFlowers');
-    const { getInventoryLayoutInputs } = await import('../src/utils/flowerBoard');
-    const { flowerRoutes } = await import('../src/utils/flowerHybrid');
+    const { getInventoryLayoutInputs, SHOP_FLOWER_TRIAL } = await import('../src/utils/flowerBoard');
+    const { flowerRoutes, solveMultiRecipeFlowerLayout, MAX_PLACEMENT_SIDE } = await import('../src/utils/flowerHybrid');
     const recipe = flowerRoutes('moon_rose').find(({ parentA, parentB }) => parentA === 'pink' && parentB === 'blue')!;
-    const inputs = getInventoryLayoutInputs([recipe], withShopFlowers({}), {}, 12);
-    expect(inputs.displayCounts).toEqual({ pink: 12, blue: 12 });
+    const inputs = getInventoryLayoutInputs([recipe], withShopFlowers({}), {}, 99);
+    expect(inputs.displayCounts).toEqual({ pink: SHOP_FLOWER_TRIAL, blue: SHOP_FLOWER_TRIAL });
     expect(inputs.cappedStock.size).toBe(0);
+    expect(inputs.editedCounts).toEqual({});
     expect(inputs.recipes).toEqual([recipe]);
+    const layout = solveMultiRecipeFlowerLayout({
+      family: 'moon_rose', recipes: [recipe], spaceMode: 'unbounded', rows: 7, cols: 7, boundaryMode: 'open_grass',
+      quantityMode: 'fixed_pair', colorCounts: inputs.colorCounts, totalCount: 2 * SHOP_FLOWER_TRIAL,
+      strictNoByproduct: true, objective: 'max_judgments', effectiveRate: 0.08,
+    });
+    expect(Math.max(layout.rows, layout.cols)).toBeLessThanOrEqual(MAX_PLACEMENT_SIDE);
+    // 上限更低时按上限算；手填的数照用，算改过
+    expect(getInventoryLayoutInputs([recipe], withShopFlowers({}), {}, 12).displayCounts).toEqual({ pink: 12, blue: 12 });
+    expect(getInventoryLayoutInputs([recipe], withShopFlowers({}), { pink: 5 }, 99).editedCounts).toEqual({ pink: 5 });
   });
 });

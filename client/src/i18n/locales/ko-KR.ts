@@ -2928,7 +2928,6 @@ export default {
     shopSearch: "커뮤니티 마켓에서 검색",
     shopUnlimited: "글렌 상점에서 살 수 있어 필요한 만큼 구할 수 있으므로 보유 수량을 세지 않습니다.",
     stockCombos: "보유로 교배 {{count}}",
-    stockCombosEmpty: "보유한 꽃으로 만들 수 있는 조합이 아직 없습니다. 꽃 카드에서 수량을 입력하거나 자동으로 읽어 오세요.",
     baseSeed: '기본 씨앗',
     hybridColor: '교배 색상',
     owned: '보유 중',

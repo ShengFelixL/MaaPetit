@@ -372,7 +372,8 @@ function FlowerStockThumb({
             'absolute -right-2 -bottom-2 min-w-6 h-5 px-1.5 rounded-full border bg-bg-secondary inline-flex items-center justify-center text-caption font-semibold tabular-nums transition-opacity',
             stock > 0
               ? 'border-border-strong text-text-primary'
-              : 'border-border text-text-muted opacity-0 group-hover/flower:opacity-100 focus-visible:opacity-100',
+              // 能悬停时没填的「+」平时藏着；触屏没有悬停，一直显示
+              : 'border-border text-text-muted [@media(hover:hover)]:opacity-0 group-hover/flower:opacity-100 focus-visible:opacity-100',
           )}
         >
           {stock > 0 ? `×${stock}` : <Plus className="h-3 w-3" />}
@@ -1532,7 +1533,8 @@ export function FlowerWorkbenchModal({
                       </button>
                       <span className="ml-auto inline-flex flex-wrap items-center gap-2">
                         <FlowerScanButton />
-                        {Object.keys(inventory).length > 0 && (
+                        {/* 商店花的数量不计，只剩它们时没有可清空的 */}
+                        {Object.keys(inventory).some((key) => !SHOP_FLOWER_KEYS.has(key)) && (
                           <button
                             type="button"
                             onClick={() => changeInventory({}, false, reconcileStockNotes(ledger, inventory, {}, true))}
@@ -1578,43 +1580,40 @@ export function FlowerWorkbenchModal({
                   );
                 })()}
                 {nextView === 'stock' && (
-                  stockCombos.length > 0 ? (
-                    <div className="grid grid-cols-1 gap-x-3 md:grid-cols-2" data-flower-stock-list>
-                      {stockCombos.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between gap-3 border-b border-border px-1 py-2"
-                        >
-                          <div className="flex flex-wrap items-center gap-1.5 text-sm">
-                            <span className="font-semibold text-text-primary mr-1">
-                              {getFamilyName(item.family)}
-                            </span>
-                            <ColorChip family={item.family} color={item.parentA} size="sm" />
-                            {item.selfCross ? (
-                              <span className="text-text-secondary font-bold">×2</span>
-                            ) : (
-                              <>
-                                <span className="text-text-secondary font-bold">+</span>
-                                <ColorChip family={item.family} color={item.parentB} size="sm" />
-                              </>
-                            )}
-                            <ArrowRight className="h-4 w-4 text-text-secondary" />
-                            <ColorChip family={item.family} color={item.result} size="sm" />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleSimulateRecipe(item.recipe)}
-                            className="mp-btn mp-btn-sm shrink-0"
-                          >
-                            <Wand2 className="h-3.5 w-3.5" />
-                            {t('flowerWorkbench.goLayout')}
-                          </button>
+                  // 商店花不限量，任何时候都至少配得出一组，列表不会空
+                  <div className="grid grid-cols-1 gap-x-3 md:grid-cols-2" data-flower-stock-list>
+                    {stockCombos.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-3 border-b border-border px-1 py-2"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                          <span className="font-semibold text-text-primary mr-1">
+                            {getFamilyName(item.family)}
+                          </span>
+                          <ColorChip family={item.family} color={item.parentA} size="sm" />
+                          {item.selfCross ? (
+                            <span className="text-text-secondary font-bold">×2</span>
+                          ) : (
+                            <>
+                              <span className="text-text-secondary font-bold">+</span>
+                              <ColorChip family={item.family} color={item.parentB} size="sm" />
+                            </>
+                          )}
+                          <ArrowRight className="h-4 w-4 text-text-secondary" />
+                          <ColorChip family={item.family} color={item.result} size="sm" />
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-text-secondary">{t('flowerWorkbench.stockCombosEmpty')}</p>
-                  )
+                        <button
+                          type="button"
+                          onClick={() => handleSimulateRecipe(item.recipe)}
+                          className="mp-btn mp-btn-sm shrink-0"
+                        >
+                          <Wand2 className="h-3.5 w-3.5" />
+                          {t('flowerWorkbench.goLayout')}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 )}
                 {nextView === 'new' && (
                   nextUnlockables.length > 0 ? (
@@ -3234,7 +3233,8 @@ export function FlowerWorkbenchModal({
                             {t('flowerWorkbench.editInventory')}
                             <ArrowRight className="h-3.5 w-3.5" />
                           </button>
-                          {(pending || exceedsStockLimit) && (
+                          {/* 改过任何亲本的试算数量就能还原，包括只改了商店花（它不写回手头数量，pending 里没有） */}
+                          {Object.keys(inputs.editedCounts).length > 0 && (
                             <button
                               type="button"
                               onClick={() => reSolve({ colorCounts: {} })}

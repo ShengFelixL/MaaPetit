@@ -114,10 +114,8 @@ export default function AggregatorPage() {
   // 从花朵图鉴「去聚合站搜」跳来时，格连商店频道直接带着种子名搜索
   const initialSearch = shell?.aggregatorInitialSearch ?? '';
   const clearInitialSearch = shell?.clearAggregatorInitialSearch;
-  useEffect(() => {
-    if (initialSearch) clearInitialSearch?.();
-  }, [initialSearch, clearInitialSearch]);
-  const [channel, setChannel] = useState<AggregatorChannel>('shop'), [search, setSearch] = useState(initialSearch), [debounced, setDebounced] = useState(initialSearch);
+  const initialQuery = initialSearch ? marketItemName(initialSearch, i18n.language) : '';
+  const [channel, setChannel] = useState<AggregatorChannel>('shop'), [search, setSearch] = useState(initialQuery), [debounced, setDebounced] = useState(initialQuery);
   const [exactShopTarget, setExactShopTarget] = useState<{ display: string; canonical: string } | null>(null);
   const currentSiteUrl = getChannelSiteUrl(channel, aggregatorSource, i18n.language);
   const handlePublishClick = () => {
@@ -385,6 +383,13 @@ export default function AggregatorPage() {
     const displayName = marketItemName(itemName, i18n.language);
     cancelSearchDebounce(); setChannel('shop'); setActivePanel('channel'); setPage(1); setSearch(displayName); setDebounced(displayName); setExactShopTarget({ display: displayName, canonical: itemName }); setServerSearchFallback(false); setCrop(''); setFlower(''); setHabitat(false); setShopFilters(EMPTY_SHOP_FILTERS); setShopFilterOpen(false); setLocalOrder('recent');
   };
+  // 页面已经开着时也要换到格连商店频道搜：每次跳来都按当前语言的物品名精确搜这种种子
+  useEffect(() => {
+    if (!initialSearch) return;
+    searchFavoriteInShop(initialSearch);
+    clearInitialSearch?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSearch, clearInitialSearch]);
   const activeSubscriptionCount = subscriptions.filter(item => !item.sentAt).length;
   const visibleChannels = useMemo(
     () => (isExternalSource ? AGGREGATOR_CHANNELS.filter(name => name !== 'featured_flower') : AGGREGATOR_CHANNELS),

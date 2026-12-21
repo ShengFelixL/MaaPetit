@@ -2887,7 +2887,6 @@ export default {
     shopSearch: "Tìm trong Chợ cộng đồng",
     shopUnlimited: "Mua được ở Chợ Glenn, cần bao nhiêu có bấy nhiêu, nên không tính số lượng có.",
     stockCombos: "Lai từ số có {{count}}",
-    stockCombosEmpty: "Số hoa hiện có chưa ghép được cặp nào. Nhập số lượng trên thẻ hoa hoặc đọc tự động.",
     baseSeed: 'Hạt gốc',
     hybridColor: 'Màu lai',
     owned: 'Đã có',

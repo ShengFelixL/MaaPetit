@@ -2909,7 +2909,6 @@ export default {
     shopSearch: "在聚合站搜索",
     shopUnlimited: "格连商店能买，要多少有多少，不计手头数量。",
     stockCombos: "手头能配 {{count}}",
-    stockCombosEmpty: "手头的花还配不出组合，先在花卡片上填数量或自动读取。",
     baseSeed: '基础花种',
     hybridColor: '杂交花色',
     owned: '已拥有',
