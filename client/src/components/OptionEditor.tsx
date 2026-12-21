@@ -1090,7 +1090,7 @@ export function OptionEditor({
     : optionKey === 'CoastalFishing_CastStrategy' ? 'coastal'
     : optionKey === 'InlandLakeFishing_CastStrategy' ? 'pond' : null;
   const SelectComponent = useComboBox ? OptionSelectComboBox : OptionSelectDropdown;
-  // 选中项自带的说明（cases[].description）显示在下拉框下面，用来提醒这个选择的代价或风险
+  // 选中项自带的说明（cases[].description）显示在下拉框下面；标了 caution 的是风险提醒，用红字
   const selectedCaseNote = selectedCase?.description
     ? isMxuOption
       ? t(selectedCase.description)
@@ -1162,9 +1162,11 @@ export function OptionEditor({
         />
       </div>
       {selectedCaseNote && (
-        <p role="note" data-option-case-note={selectedCaseName}
-          className="flex items-start gap-1.5 text-caption font-medium text-red-700 dark:text-error">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <p role="note" data-option-case-note={selectedCaseName} data-caution={selectedCase?.caution ? 'yes' : undefined}
+          className={selectedCase?.caution
+            ? 'flex items-start gap-1.5 text-caption font-medium text-red-700 dark:text-error'
+            : 'text-caption text-text-muted'}>
+          {selectedCase?.caution && <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
           <RichLabel text={selectedCaseNote} />
         </p>
       )}

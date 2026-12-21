@@ -17,13 +17,11 @@ mod window_diagnostics;
 /// MaaToolkit): cheap enough for the UID cover to look for the game once a second.
 #[cfg(windows)]
 pub(in crate::commands) fn first_desktop_window(
-    class_regex: &str,
-    window_regex: &str,
+    class_re: &Regex,
+    window_re: &Regex,
 ) -> Option<u64> {
-    let class_re = Regex::new(class_regex).ok()?;
-    let window_re = Regex::new(window_regex).ok()?;
     let candidates = enumerate_all_windows().ok()?;
-    select_matching_desktop_windows(&candidates, Some(&class_re), Some(&window_re))
+    select_matching_desktop_windows(&candidates, Some(class_re), Some(window_re))
         .first()
         .map(|(_, window)| window.handle)
 }

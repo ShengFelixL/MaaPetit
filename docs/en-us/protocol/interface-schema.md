@@ -185,7 +185,7 @@ Each entry in an `option` map uses one of four schema types (`select` is assumed
 
 | Schema `type` | Schema Fields | Stored Shape in `config/mxu-MaaPetit.json` | `pipeline_override` Mechanism |
 | --- | --- | --- | --- |
-| `select` | `default_case` (`string`), `cases[]` (`name`, `label`, optional `description`, optional child `option[]`, `pipeline_override`) | `{"type": "select", "caseName": "<case>"}` | Applies the selected case's `pipeline_override`; the selected case's `description`, when it has one, shows below the select in red as a caution |
+| `select` | `default_case` (`string`), `cases[]` (`name`, `label`, optional `description` and `caution`, optional child `option[]`, `pipeline_override`) | `{"type": "select", "caseName": "<case>"}` | Applies the selected case's `pipeline_override`; the selected case's `description`, when it has one, shows below the select, in red as a caution when the case has `caution: true` |
 | `switch` | `default_case` (`"Yes"` or `"No"`), `cases[]` (`Yes` / `No` with `pipeline_override`) | `{"type": "switch", "value": true \| false}` | UI & MCP store boolean `value` and map `true -> "Yes"`, `false -> "No"` when applying case overrides |
 | `checkbox` | `default_case` (`string[]`), `cases[]` (`name`, `label`, `pipeline_override`) | `{"type": "checkbox", "caseNames": ["..."]}` | Merges `pipeline_override` blocks from every checked case in order |
 | `input` | `inputs[]` (`name`, `label`, `default`, optional `pipeline_type`, regex `verify`, `pattern_msg`), optional `min_filled`, `min_filled_msg`, `pipeline_override` | `{"type": "input", "values": {"<field>": "<text>"}}` | Interpolates `{field_name}` placeholders inside the option's `pipeline_override` (`pipeline_type: "int"` falls back to `0` when empty; `verify` checks non-empty values when `min_filled > 0`) |
@@ -207,7 +207,7 @@ Runtime & Hotkeys contains the `game_keys`, `pickup_assist` and `rhythm_assist` 
 | `FocusLostBehavior` | `options/Runtime.json` (`task_behavior`) | `select` | `Pause`, `Return`, `Background` | `"Pause"` | `MaaPetit_FocusLost` |
 | `TaskKeepAwake` | `options/Runtime.json` (`task_behavior`, Windows only) | `select` | `Off`, `System`, `Display` | `"System"` | — |
 | `TaskUidMask` | `options/Runtime.json` (`uid_cover`, Windows only) | `switch` | `Yes` (sub-option `TaskUidMaskStyle`), `No` | `"Yes"` | — |
-| `TaskUidMaskStyle` | `options/Runtime.json` (sub-option of `TaskUidMask`, Windows only) | `select` | `black`, `white`, `custom` (sub-option `TaskUidMaskColor`), `mosaic` (its `description`, the risk of a mode other than a solid color, shows below the select while chosen) | `"black"` | — |
+| `TaskUidMaskStyle` | `options/Runtime.json` (sub-option of `TaskUidMask`, Windows only) | `select` | `black`, `white`, `custom` (sub-option `TaskUidMaskColor`), `mosaic` (its `description`, the risk of a mode other than a solid color, shows below the select in red while chosen, as `caution: true` asks) | `"black"` | — |
 | `TaskUidMaskColor` | `options/Runtime.json` (sub-option of `TaskUidMaskStyle`, Windows only) | `input` | `color` (`input_type: "color"`; `#RRGGBB` or `#RGB`, the `#` optional) | `"#808080"` | — |
 | `GameDisplayProfile` | `options/Runtime.json` (`game_engine`) | `select` | `Windowed16x9`, `Fullscreen16x10` | `"Windowed16x9"` | `MaaPetit_DisplayProfile` |
 | `MouseMotionSpeed` | `options/Runtime.json` (`task_behavior`) | `select` | `Instant`, `Brisk`, `Natural`, `Relaxed` | `"Instant"` | `MaaPetit_MouseMotion` |

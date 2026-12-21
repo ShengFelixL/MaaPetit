@@ -112,7 +112,7 @@
         { "name": "black", "label": "$option.TaskUidMaskStyle.case.black" },
         { "name": "white", "label": "$option.TaskUidMaskStyle.case.white" },
         { "name": "custom", "label": "$option.TaskUidMaskStyle.case.custom", "option": ["TaskUidMaskColor"] },
-        { "name": "mosaic", "label": "$option.TaskUidMaskStyle.case.mosaic", "description": "$option.TaskUidMaskStyle.case.mosaic.description" }
+        { "name": "mosaic", "label": "$option.TaskUidMaskStyle.case.mosaic", "description": "$option.TaskUidMaskStyle.case.mosaic.description", "caution": true }
       ]
     },
     "TaskUidMaskColor": {

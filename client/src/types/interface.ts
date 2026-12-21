@@ -258,7 +258,10 @@ export interface CaseItem {
   name: string;
   /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/RichLabel.tsx */
   label?: string;
+  /** 选中这一项时显示在下拉框下面的说明 */
   description?: string;
+  /** MXU 扩展：说明是一条风险提醒，用红字显示（默认是普通的灰字说明） */
+  caution?: boolean;
   icon?: string;
   option?: string[];
   pipeline_override?: Record<string, unknown>;

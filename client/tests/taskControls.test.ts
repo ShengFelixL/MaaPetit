@@ -82,6 +82,18 @@ it('offers the UID cover styles under the switch, warning only for the mosaic', 
   expect(style()).not.toContain('data-option-case-note');
   expect(style('white')).not.toContain('data-option-case-note');
   expect(style('mosaic')).toContain('data-option-case-note="mosaic"');
+  expect(style('mosaic')).toContain('data-caution="yes"');
+  // A case's description is a plain note unless the case says it is a caution.
+  const plain = structuredClone(runtime);
+  delete (plain.option.TaskUidMaskStyle.cases[3] as { caution?: boolean }).caution;
+  useAppStore.setState({
+    projectInterface: { ...plain, interface_version: 2, name: 'Test', controller: [], resource: [], task: [] } as ProjectInterface,
+    globalOptionValues: { TaskUidMaskStyle: { type: 'select', caseName: 'mosaic' } },
+  });
+  const note = renderToStaticMarkup(createElement(OptionEditor, { optionKey: 'TaskUidMaskStyle', globalScope: true }));
+  expect(note).toContain('data-option-case-note="mosaic"');
+  expect(note).not.toContain('data-caution');
+  expect(note).not.toContain('text-red-700');
   // A colour of the user's: the colour field shows under the style, with its swatch.
   expect(style('custom')).toContain('data-color-swatch="#808080"');
 });

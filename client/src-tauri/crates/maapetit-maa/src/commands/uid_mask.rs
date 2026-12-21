@@ -9,6 +9,7 @@ use super::uid_mask_style::{
     GAME_WINDOW_REGEX,
 };
 use maapetit_config::AppConfigState;
+use regex::Regex;
 use std::{
     cell::RefCell,
     sync::{mpsc, Arc, LazyLock},
@@ -21,9 +22,9 @@ use windows::{
         Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
         Graphics::Gdi::{
             BeginPaint, BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC,
-            CreateSolidBrush, DeleteDC, DeleteObject, EndPaint, FillRect, GetDC, GetPixel,
-            GetStockObject, InvalidateRect, ReleaseDC, SelectObject, BLACK_BRUSH, CLR_INVALID,
-            HBRUSH, HDC, PAINTSTRUCT, SRCCOPY,
+            DeleteDC, DeleteObject, EndPaint, FillRect, GetDC, GetPixel, GetStockObject,
+            InvalidateRect, ReleaseDC, SelectObject, SetDCBrushColor, BLACK_BRUSH, CLR_INVALID,
+            DC_BRUSH, HBRUSH, HDC, PAINTSTRUCT, SRCCOPY,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -89,7 +90,6 @@ impl MaaState {
                     };
                     let mut delay = FRAME;
                     if !show {
-                        delay = Duration::from_millis(200);
                         mask = Mask::default();
                         last_error = None;
                     } else if let Err(error) = mask.sync(target, Instant::now()) {
@@ -107,7 +107,13 @@ impl MaaState {
                     // Do not keep the host or its configuration lock file alive while asleep.
                     drop(state);
                     drop(config);
-                    if mask.window.is_some() {
+                    if !show {
+                        // The cover is off: sleep until the settings change (every save wakes
+                        // the cover) or a task starts.
+                        if rx.recv().is_err() {
+                            break;
+                        }
+                    } else if mask.window.is_some() {
                         // A window thread must service synchronous messages even between frames.
                         // SAFETY: No kernel handles, only this thread's message queue.
                         unsafe {
@@ -120,8 +126,8 @@ impl MaaState {
                         }
                         pump_messages();
                     } else if target == Target::Idle {
-                        // The game is not open, or the cover is off: look again (the game, the
-                        // switch) a second later, or at a task's start.
+                        // The game is not open: look for it again a second later, or at a task's
+                        // start or a change of the settings.
                         if let Err(mpsc::RecvTimeoutError::Disconnected) =
                             rx.recv_timeout(GAME_SEARCH)
                         {
@@ -138,7 +144,7 @@ impl MaaState {
         }
     }
 
-    pub(super) fn wake_uid_mask(&self) {
+    pub fn wake_uid_mask(&self) {
         if let Some(tx) = self.uid_mask.get() {
             // Coalesce notifications. The worker always reads the latest reservation.
             let _ = tx.try_send(());
@@ -198,7 +204,16 @@ impl GameFinder {
             return None;
         }
         self.searched = Some(now);
-        self.handle = first_desktop_window(GAME_CLASS_REGEX, GAME_WINDOW_REGEX);
+        // The patterns are compiled once, not on every search.
+        static GAME: LazyLock<Option<(Regex, Regex)>> = LazyLock::new(|| {
+            Some((
+                Regex::new(GAME_CLASS_REGEX).ok()?,
+                Regex::new(GAME_WINDOW_REGEX).ok()?,
+            ))
+        });
+        self.handle = GAME
+            .as_ref()
+            .and_then(|(class, window)| first_desktop_window(class, window));
         self.handle
     }
 }
@@ -292,13 +307,14 @@ fn paint(hwnd: HWND, hdc: HDC) {
     if unsafe { GetClientRect(hwnd, &mut area) }.is_err() {
         return;
     }
+    // The DC's own brush takes each colour in turn: no brush is made or deleted per tile.
+    // SAFETY: A stock object, never deleted.
+    let brush = HBRUSH(unsafe { GetStockObject(DC_BRUSH) }.0);
     let fill = |rect: &RECT, color: Rgb| {
-        // SAFETY: The brush is created, used once on this paint's DC and deleted.
+        // SAFETY: This paint's DC, and the stock DC brush.
         unsafe {
-            let brush = CreateSolidBrush(colorref(color));
-            if !brush.is_invalid() {
+            if SetDCBrushColor(hdc, colorref(color)).0 != CLR_INVALID {
                 FillRect(hdc, rect, brush);
-                let _ = DeleteObject(brush.into());
             }
         }
     };
@@ -493,6 +509,9 @@ impl Window {
                 Some(GetModuleHandleW(None)?.into()),
                 None,
             )?;
+            // A new cover paints black until it reads the settings: never a previous cover's
+            // tiles (the paint state belongs to this thread, not to the window).
+            PAINT.with_borrow_mut(|paint| *paint = Paint::default());
             let window = Self {
                 game,
                 hwnd,
