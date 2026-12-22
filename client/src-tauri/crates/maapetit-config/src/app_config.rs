@@ -534,10 +534,9 @@ impl AppConfigState {
 
             // 文件存在但不可用：尝试从备份自愈。
             // 文件不存在时不做恢复，那是全新安装或用户主动移走了配置。
-            if let Some(mut recovered) =
+            if let Some(recovered) =
                 self.try_recover_config(data_dir, &config_filename, &config_path)
             {
-                crate::renamed_tasks::migrate(&mut recovered);
                 *self.config.lock().unwrap_or_else(PoisonError::into_inner) =
                     Snapshot::from(recovered);
                 return;
@@ -609,6 +608,7 @@ impl AppConfigState {
                 }
             };
 
+            crate::renamed_tasks::migrate(&mut parsed);
             if let Err(error) = self.seal_loaded(&mut parsed) {
                 log::error!("Backup credentials unavailable: {error}");
                 self.blocked = true;

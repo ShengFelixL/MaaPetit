@@ -437,6 +437,8 @@
       "type": "input",
       "label": "$option.AutoCook_SelectedPortions.label",
       "description": "$option.AutoCook_SelectedPortions.description",
+      "min_filled": 1,
+      "min_filled_msg": "$option.AutoCook_SelectedPortions.input.portions.pattern_msg",
       "inputs": [
         {
           "name": "portions",

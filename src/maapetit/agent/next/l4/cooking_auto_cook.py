@@ -1077,7 +1077,7 @@ def log_reserve(log: Callable[[str], None], keep: Mapping[str, Reserve], plan: S
 
 def settings_from(params: Mapping[str, Any], errors: list[str] | None = None) -> Settings:
     """The task's settings. A count of portions or rounds that is there but not a whole number of 0
-    or more is named in ``errors`` (and taken as 0 when the caller does not ask)."""
+    or more, or too many portions, is named in ``errors`` (and taken as 0 when the caller does not ask)."""
     from maapetit.agent.cooking_vision import DEFAULT_COOK_MAX_QUALITY, normalize_cook_max_quality
 
     screenshots = None
@@ -1094,6 +1094,9 @@ def settings_from(params: Mapping[str, Any], errors: list[str] | None = None) ->
         except (ValueError, RuntimeError):
             screenshots = None
     max_portions = _portions(params.get("max_portions"), 0)
+    if errors is not None and (_count(params.get("max_portions")) or 0) > MAX_PORTIONS:
+        # Not taken as the most there may be: a scheduled run has no form that checks it first.
+        errors.append(f"份数「{params.get('max_portions')}」超过了 {MAX_PORTIONS}")
     if max_portions is None:
         if errors is not None:
             errors.append(f"份数「{params.get('max_portions')}」不是 0 或正整数")

@@ -17,8 +17,10 @@ pub(crate) fn migrate(config: &mut Value) {
 }
 
 /// The experimental refactored Auto-Cooking became Auto-Cooking itself. Its options keep their
-/// values under the published prefix; its own portion count (0 meant no limit) is now one way to
-/// set the cooking limit. Shared flows are read by the client, which does the same
+/// values under the published prefix; its own portion count is now one way to set the cooking
+/// limit. Left out, blank or 0 it meant no limit. Anything else is kept as it was: a count goes
+/// on as that limit, and what is not one is refused before a run until it is corrected, for no
+/// limit would use up the ingredients. Shared flows are read by the client, which does the same
 /// (`client/src/utils/autoCookMigration.ts`).
 fn merge_auto_cook(task: &mut Map<String, Value>) {
     if task.get("taskName").and_then(Value::as_str) != Some(OLD_AUTO_COOK) {
@@ -35,31 +37,64 @@ fn merge_auto_cook(task: &mut Map<String, Value>) {
             None => (key, value),
         })
         .collect();
-    let portions = &renamed
-        .get("AutoCook_SelectedPortions")
-        .map_or(Value::Null, |option| option["values"]["portions"].clone());
-    if portions
-        .as_str()
-        .and_then(|text| text.trim().parse::<u32>().ok())
-        .is_some_and(|count| count > 0)
-    {
+    let portions = match renamed.remove("AutoCook_SelectedPortions") {
+        Some(option) => match &option["values"]["portions"] {
+            Value::Null => String::new(),
+            Value::String(text) => text.clone(),
+            other => other.to_string(), // an input holds text: a number stays that number
+        },
+        None => String::new(),
+    };
+    if !matches!(portions.trim(), "" | "0") {
+        renamed.insert(
+            "AutoCook_SelectedPortions".into(),
+            json!({"type": "input", "values": {"portions": portions}}),
+        );
         renamed.insert(
             "AutoCook_MaxRounds".into(),
             json!({"type": "select", "caseName": "portions"}),
         );
-    } else {
-        renamed.remove("AutoCook_SelectedPortions");
     }
     *options = renamed;
 }
 
 #[cfg(test)]
 mod tests {
+    use super::migrate;
     use crate::AppConfigState;
     use serde_json::{json, Value};
 
     fn select(case: &str) -> Value {
         json!({"type": "select", "caseName": case})
+    }
+
+    /// The same table as in `client/tests/autoCookMigration.test.ts`.
+    #[test]
+    fn only_a_left_out_blank_or_zero_portion_count_means_no_limit() {
+        let limit = |options: Value| {
+            let mut config = json!({"instances": [{"tasks": [
+                {"taskName": "auto_cook_next", "optionValues": options}]}]});
+            migrate(&mut config);
+            config["instances"][0]["tasks"][0]["optionValues"].clone()
+        };
+        assert_eq!(limit(json!({})), json!({}));
+        for none in [json!(null), json!(""), json!("  "), json!("0"), json!(" 0 "), json!(0)] {
+            let old = json!({"type": "input", "values": {"portions": none}});
+            assert_eq!(limit(json!({"AutoCookNext_SelectedPortions": old})), json!({}));
+        }
+        for (old, kept) in [
+            (json!("1"), "1"), (json!("999"), "999"), (json!(7), "7"),
+            (json!("-1"), "-1"), (json!("abc"), "abc"), (json!("2.5"), "2.5"), (json!("1e2"), "1e2"),
+            (json!("1000"), "1000"), (json!("007"), "007"), (json!(-1), "-1"), (json!(true), "true"),
+            (json!(["5"]), "[\"5\"]"),
+        ] {
+            let old = json!({"type": "input", "values": {"portions": old}});
+            assert_eq!(
+                limit(json!({"AutoCookNext_SelectedPortions": old})),
+                json!({"AutoCook_MaxRounds": select("portions"),
+                    "AutoCook_SelectedPortions": {"type": "input", "values": {"portions": kept}}})
+            );
+        }
     }
 
     #[test]

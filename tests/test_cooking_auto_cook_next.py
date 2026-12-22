@@ -991,6 +991,8 @@ class TaskWiringTest(unittest.TestCase):
             self.assertIsNone(re.fullmatch(field["verify"], value), value)
         self.assertEqual(option["pipeline_override"], {"MaaPetit_AutoCook": {"custom_action_param": {
             "max_portions": "{portions}"}}})
+        # Emptied, it must not go on with the default count.
+        self.assertEqual((option["min_filled"], option["min_filled_msg"]), (1, field["pattern_msg"]))
         self.assertEqual(settings_from({"plan": "", "max_portions": 7}).max_portions, 7)
         self.assertEqual(settings_from({"plan": ""}).max_portions, 0)
         keys = set(re.findall(r'"\$([^"]+)"', json.dumps(option, ensure_ascii=False)))
@@ -2602,6 +2604,13 @@ class BadValueTest(unittest.TestCase):
                 self.assertEqual((done, single, planned), (False, False, False))
                 self.assertTrue(any(name in text and "不是 0 或正整数" in text for text in logs), logs)
                 self.assertIn("任务选项里有不合法的数量或星级，没有做菜。请在任务选项里改正后重新运行。", logs)
+
+    def test_too_many_portions_for_the_selected_dish_do_nothing(self):
+        """A scheduled run hands over the saved count unchecked (review of #1459)."""
+        done, single, planned, logs = self.run_task({"plan": "", "max_portions": 1000})
+        self.assertEqual((done, single, planned), (False, False, False))
+        self.assertIn("份数「1000」超过了 999", logs)
+        self.assertTrue(self.run_task({"plan": "", "max_portions": 999})[0])
 
     def test_a_wrong_reserve_per_star_level_names_the_ingredient_and_does_nothing(self):
         fish = self.salmon
