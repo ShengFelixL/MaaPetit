@@ -154,6 +154,13 @@ Click a card for its details:
 - **Set**: the other items of the set with your progress. Click one to switch to it.
 - **Neighbor reactions**: the Neighbors who love, like, or dislike it. Click one to open their profile.
 
+Collection status can be read from the game: open the Omnidex home page in the game, then click **Sync Album** at the top right of the page. Opened from the furniture or outfit page, it selects only that category; you can add others.
+
+- The task only looks at the lists and pages through them. It claims no rewards and changes nothing in the game. Each tab is read from top to bottom; the set tabs, which show no item names, are not read.
+- By default it only adds items and never unticks what you marked by hand. With overwrite on, it unticks only items the game shows as not collected; items missing from the Omnidex stay as they are. Their names are read too, so it takes longer.
+- Names that could not be read are listed in the result and the rest is saved. When a tab seems to hold more collected items than its title says, that tab is not used and the log says so; run the sync again.
+- The game must be in Simplified Chinese with its window visible. Do not use the mouse or keyboard while it runs.
+
 The data comes from the fan site [gameta.gg](https://gameta.gg/petit-planet/) and is not official.
 
 ## Starsea Exploration
