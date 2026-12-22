@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from maapetit.agent.cooking_vision import CookStartButton, SlotSafetyReport
-from maapetit.agent.next.l2 import DetectionFailed, Observation
+from maapetit.agent.next.l2 import Batch, DetectionFailed, Observation
 from maapetit.agent.next.l2.cooking_picker import IngredientPicker, SlotIcon
 from maapetit.agent.next.l2.cooking_stove import MAX_BATCH
 from maapetit.agent.task_control import TaskStopped
@@ -45,6 +45,8 @@ class StoveView(Protocol):
     def slots(self, observation: Observation, tier: str) -> SlotSafetyReport: ...
 
     def button(self, observation: Observation) -> CookStartButton | None: ...
+
+    def batch(self, observation: Observation, button: CookStartButton) -> Batch: ...
 
     def log(self, text: str) -> None: ...
 
@@ -182,6 +184,7 @@ class SlotMacros:
         self._stack_pages: dict[tuple[str, int, int, int], int] = {}
         self._first_pages: dict[tuple[str, int], int] = {}
         self._badge_pages: dict[tuple[str, int], int] = {}
+        self._bare = False  # the dish has no batch control, so no counts under its slots (``_without_bar``)
 
     def _check_stop(self) -> None:
         if self._stove.stopped:
@@ -273,7 +276,11 @@ class SlotMacros:
         center = centers[choice.index]
         others = [c for i, c in enumerate(centers) if i != choice.index]
         held = picker.slot_icon(observation, center, choice.candidates)
-        _, placed = self._read_placed(center)
+        self._bare = False
+        seen, placed = self._read_placed(center)
+        if not placed and self._without_bar(seen):
+            self._bare = True
+            placed = self._units(seen, center)
         if placed is None:
             return 0, f"读不到第 {choice.index + 1} 个槽位的数量"
         if (plan.stack is not None and plan.left >= want and placed >= want
@@ -355,17 +362,32 @@ class SlotMacros:
         return sorted((slot.center for slot in self._stove.slots(observation, "gold").slots), key=lambda c: c[1])
 
     def _read_placed(self, center: tuple[int, int]) -> tuple[Observation, int | None]:
-        """Units in the slot: its ``placed/portions`` text, and 0 for an empty slot (dark, no text)."""
-        stove, picker = self._stove, self._picker
+        """Units in the slot (``_units``), looked at twice before giving up."""
+        stove = self._stove
         for _ in range(2):
             observation = stove.observe()
-            counts = picker.slot_counts(observation, center)
-            if counts is not None:
-                return observation, counts[0]
-            if picker.slot_empty(observation, center):
-                return observation, 0
+            units = self._units(observation, center)
+            if units is not None:
+                return observation, units
             stove.wait(0.2)
         return observation, None
+
+    def _units(self, observation: Observation, center: tuple[int, int]) -> int | None:
+        """Units in the slot on ``observation``: its ``placed/portions`` text, 0 for an empty slot
+        (dark, no text). The game writes no text under the slots of a dish below 掌握, which cooks
+        one portion at a time (realtest 2026-12-21: 番茄炸鱼披萨 at 入门): a filled slot holds 1
+        there. On any other dish its count did not read (None)."""
+        counts = self._picker.slot_counts(observation, center)
+        if counts is not None:
+            return counts[0]
+        if self._picker.slot_empty(observation, center):
+            return 0
+        return 1 if self._bare else None
+
+    def _without_bar(self, observation: Observation) -> bool:
+        """The cooking screen shows 开始烹饪 and surely no batch control."""
+        button = self._stove.button(observation)
+        return button is not None and self._stove.batch(observation, button).state == "none"
 
     def _swap(self, plan: SlotPlan, center: tuple[int, int], others: Sequence[tuple[int, int]], held: str | None,
               want: int, max_rank: int, need: tuple[int, int] | None,
@@ -492,8 +514,7 @@ class SlotMacros:
             return 0  # more slots than the others chosen for it show it
         held = 0
         for _, center in showing:
-            counts = self._picker.slot_counts(observation, center)
-            held += counts[0] if counts is not None else 0
+            held += self._units(observation, center) or 0
         return held
 
     def _carry(self, plan: SlotPlan, stock: Stock, hold: int = 0) -> Stock:
@@ -615,7 +636,7 @@ class SlotMacros:
                 # same point while the active slot's count goes down.
                 for _ in range(MAX_BATCH + 1):
                     before = placed
-                    others_before = [picker.slot_counts(observation, other) for other in others]
+                    others_before = [self._units(observation, other) for other in others]
                     if picker.click(observation, minus).stale:  # decided on the latest picture
                         return None
                     observation, now = self._read_placed(center)
@@ -627,8 +648,8 @@ class SlotMacros:
                         return True
                     if placed < before:
                         continue
-                    if any(old is not None and new is not None and new[0] < old[0] for old, new in
-                           zip(others_before, (picker.slot_counts(observation, other) for other in others))):
+                    if any(old is not None and new is not None and new < old for old, new in
+                           zip(others_before, (self._units(observation, other) for other in others))):
                         problem.append(f"「{held}」也放在别的槽位里，减少的是别的槽位")
                         return True
                     break  # this stack holds none of the active slot's units
