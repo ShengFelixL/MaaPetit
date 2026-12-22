@@ -3419,6 +3419,24 @@ class StockRecordTest(unittest.TestCase):
         run = KitchenMacros(ChooseIngredientTest().kitchen()).cook(max_portions=8, wait_for_menu=False)
         self.assertEqual(run.used, [])  # not asked for
 
+    def test_a_slot_that_does_not_read_keeps_its_picture_once(self):
+        # Real run 2026-12-22: slot 2 did not read in round 2; the log was all there was to go by.
+        kitchen = ChooseIngredientTest().kitchen()
+        read = kitchen.slot_icon
+
+        def blurred(observation, center, names):
+            icon = read(observation, center, names)
+            return dataclasses.replace(icon, margin=0.0) if center == kitchen.OTHER else icon
+
+        kitchen.slot_icon = blurred  # type: ignore[method-assign]
+        run = KitchenMacros(kitchen).cook(max_portions=8, wait_for_menu=False, track_use=True)
+        self.assertEqual((run.portions, [use.name for use in run.used]), (8, ["蓝带荷包鱼", "蓝带荷包鱼"]))
+        self.assertEqual([reason for reason, _ in kitchen.records], ["槽位里的食材认不准"])  # two rounds, one picture
+        details = kitchen.records[0][1]
+        self.assertEqual((details["rounds"], details["slot"]), (1, 2))
+        self.assertEqual([(slot["slot"], slot["sure"]) for slot in details["slots"]], [(1, True), (2, False)])
+        self.assertTrue(any(text.startswith("第 2 格的食材认不准") for text in kitchen.logs), kitchen.logs)
+
 
 class ReviewSupplementTest(unittest.TestCase):
     """The three edges of the supplementary review of #955 (6ea900eb), and its two small ones."""

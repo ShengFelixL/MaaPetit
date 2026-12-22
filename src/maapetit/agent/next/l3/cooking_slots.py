@@ -194,6 +194,10 @@ class SlotShown:
     def name(self) -> str | None:
         return self.icon.name if self.icon.sure else None
 
+    def record(self) -> dict[str, object]:
+        """For the failure record: the slot, its background and what each candidate scored."""
+        return {"slot": self.index + 1, "rank": self.rank, **self.icon.record()}
+
 
 class SlotMacros:
     """L3 for the ingredient slots of the cooking screen. Holds only L2 visions: what it may use
