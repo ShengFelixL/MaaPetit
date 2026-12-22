@@ -127,6 +127,39 @@ pub(super) async fn update_ingredient_groups(
 }
 
 #[derive(serde::Deserialize)]
+pub(super) struct WishlistPayload {
+    #[serde(rename = "accountKey")]
+    account_key: String,
+    changes: serde_json::Map<String, serde_json::Value>,
+}
+
+pub(super) async fn get_wishlist()
+-> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    maapetit_account::get_wishlist()
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+pub(super) async fn update_wishlist(
+    State(state): State<WebState>,
+    Json(payload): Json<WishlistPayload>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    maapetit_account::update_wishlist(
+        || {
+            state
+                .events
+                .emit(maapetit_maa::CoreEvent::WishlistChanged);
+        },
+        payload.account_key,
+        payload.changes,
+    )
+    .await
+    .map(Json)
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+#[derive(serde::Deserialize)]
 pub(super) struct FishingStatsQuery {
     #[serde(rename = "accountKey")]
     account_key: Option<String>,

@@ -475,7 +475,7 @@ fn load_record(root: &Path, key: &str) -> Result<(Value, bool), String> {
     Ok((record, moving))
 }
 
-fn active_key(root: &Path) -> Option<String> {
+pub(crate) fn active_key(root: &Path) -> Option<String> {
     let from_index = read_json(&root.join("config/accounts/index.json"))
         .ok()
         .flatten()
