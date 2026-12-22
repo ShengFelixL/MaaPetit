@@ -158,7 +158,8 @@ Collection status can be read from the game: open the Omnidex home page in the g
 
 - The task only looks at the lists and pages through them. It claims no rewards and changes nothing in the game. Each tab is read from top to bottom; the set tabs, which show no item names, are not read.
 - By default it only adds items and never unticks what you marked by hand. With overwrite on, it unticks only items the game shows as not collected; items missing from the Omnidex stay as they are. Their names are read too, so it takes longer.
-- Names that could not be read are listed in the result and the rest is saved. When a tab seems to hold more collected items than its title says, that tab is not used and the log says so; run the sync again.
+- Names that could not be read are listed in the result and the rest is saved. Those with a similar name in the catalog appear under **Review names** for you to choose, also with overwrite on.
+- When the count in a tab's title cannot be read clearly, or a tab seems to hold more collected items than its title says, that tab is not used, your marks stay as they are and the log says so; run the sync again.
 - The game must be in Simplified Chinese with its window visible. Do not use the mouse or keyboard while it runs.
 
 The data comes from the fan site [gameta.gg](https://gameta.gg/petit-planet/) and is not official.

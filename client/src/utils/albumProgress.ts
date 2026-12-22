@@ -337,8 +337,9 @@ function resolveTab(
       // Include longer competing names in the same uniqueness check before accepting it.
       const edge = /^(?:[a-zA-Z](\p{Script=Han}{2,})|(\p{Script=Han}{2,})[a-zA-Z])$/u.exec(folded);
       const edgeId = edge ? byVariant.get(edge[1] ?? edge[2]) : undefined;
-      let fuzzyMatch = edgeId;
-      for (const [candidate, candidateId] of normalizedEntries) {
+      // 多出一个字母的短名字正好是「没收集」的那件时，不去猜是不是别的物品，留给用户核对
+      let fuzzyMatch = edgeId != null && notCollected.has(edgeId) ? null : edgeId;
+      for (const [candidate, candidateId] of fuzzyMatch === null ? [] : normalizedEntries) {
         if ([...candidate].length < 3 || candidateId === fuzzyMatch) continue;
         if (notCollected.has(candidateId) || !isEditDistanceOne(folded, foldVariants(candidate))) continue;
         if (fuzzyMatch !== undefined) {

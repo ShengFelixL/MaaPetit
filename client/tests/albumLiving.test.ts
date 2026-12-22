@@ -75,6 +75,19 @@ describe('syncing furniture and clothing', () => {
     expect(plan.summaries[0].suggestions).toEqual([]);
   });
 
+  it.each([
+    ['z箭靶', '箭靶', 'furniture-other', furnitureCatalog],
+    ['挂帘x', '挂帘', 'clothing-hair', clothingCatalog],
+  ] as const)('takes %s for %s only when that was not read as not collected', (raw, item, tab, catalog) => {
+    const misread = { count: 1, names: [raw] };
+    expect(next({ [tab]: misread }, false, catalog)).toEqual([idOf(catalog, item)]);
+    for (const overwrite of [false, true]) {
+      const plan = planAlbumSync({ [tab]: { ...misread, missing: [item] } }, overwrite);
+      expect(plan).toMatchObject({ totalMatched: 0, totalAdded: 0, totalUnmatched: 1 });
+      expect(plan.summaries[0].suggestions.flatMap(({ candidates }) => candidates)).not.toContain(item);
+    }
+  });
+
   it('still checks the counts of the other sections when overwriting', () => {
     const results: AlbumResults = { crop: { count: 2, names: [] }, 'furniture-other': { count: 3, names: [], missing: [] } };
     expect(() => planAlbumSync(results, true)).toThrow();

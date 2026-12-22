@@ -477,6 +477,14 @@ def test_more_collected_items_than_the_title_says_are_not_reported(report):
     assert any("没有采用" in line for line in report()["lines"])
 
 
+def test_a_living_tab_whose_count_stays_unclear_is_left_alone_too(report):
+    game = Album({"furniture-other": items(7, {0, 1}), "furniture-plants": items(7, {4}, 30)})
+    game.extra["furniture-other"] = ["0/7"]
+    assert scan(game, game.tabs, missing_names=True) is True
+    assert set(report()["results"]) == {"furniture-plants"}
+    assert any("没有同步，本地进度不变" in line for line in report()["lines"][-2:])
+
+
 def test_items_not_seen_leave_out_the_missing_names(report):
     game = Album({"furniture-other": items(7, {0, 1})})
     game.counts["furniture-other"] = (2, 9)

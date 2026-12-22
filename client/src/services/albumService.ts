@@ -258,7 +258,8 @@ async function applyReport(
       }
     }
     await applyAlbumPlan(plan, safeReportLines(report), report.results ?? undefined);
-    if (!overwrite) offerReview(plan.summaries);
+    // 覆盖时别的分类数量对得上才会走到这里，不用再核对；家具和服饰不核对数量，认不准的名字仍然给出候选
+    offerReview(overwrite ? plan.summaries.filter(({ tab }) => livingSectionOf(tab) !== null) : plan.summaries);
   } catch (error) {
     if (error instanceof AlbumMismatchError) {
       offerReview(error.mismatches);

@@ -125,6 +125,7 @@ vi.mock('@/services/cuisineCollectedSync', () => ({
 import {
   applyAlbumChoices,
   applyAlbumPlan,
+  cancelPendingAlbumOverwrite,
   confirmPendingAlbumOverwrite,
   presetAlbumSections,
   retryAlbum,
@@ -286,6 +287,45 @@ describe('albumService lifecycle', () => {
       expect(JSON.parse(storage.getItem(furnitureCatalog.progressKey)!)).toEqual([String(second.id), String(first.id)]);
     }
     expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it('offers corrections for living items after an overwrite, and unticks nothing more for them', async () => {
+    const id = (name: string) => String(furnitureCatalog.items.find((item) => item.name === name)!.id);
+    const saved = () => JSON.parse(storage.getItem(furnitureCatalog.progressKey)!);
+    storage.setItem(furnitureCatalog.progressKey, JSON.stringify([id('灿烂月亮椅'), id('布艺小方凳')]));
+    useAlbum.setState({ sections: ['furniture'], overwrite: true });
+    mocks.waitForTaskResult.mockResolvedValueOnce('succeeded');
+    mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: [], results: {
+      'furniture-other': { count: 1, names: ['新生活甲色矮柜'], missing: ['灿烂月亮椅'] },
+    } });
+    await startAlbum();
+    const review = useAlbum.getState().review!;
+    expect(review.rows).toHaveLength(1);
+    expect([...review.rows[0].candidates].sort()).toEqual(['新生活浅色矮柜', '新生活深色矮柜'].sort());
+    expect(useAlbum.getState().pendingPlan?.totalRemoved).toBe(1);
+    await confirmPendingAlbumOverwrite();
+    expect(saved()).toEqual([id('布艺小方凳')]);
+
+    // The choice goes through the whole plan again: what was unticked stays so, and nothing is left to confirm.
+    await applyAlbumChoices(useAlbum.getState().review!, new Map([[0, '新生活深色矮柜']]));
+    expect(saved()).toEqual([id('布艺小方凳'), id('新生活深色矮柜')]);
+    expect(useAlbum.getState()).toMatchObject({ review: null, pendingPlan: null });
+  });
+
+  it('asks again before unticking when the overwrite was cancelled before a correction', async () => {
+    const id = (name: string) => String(furnitureCatalog.items.find((item) => item.name === name)!.id);
+    const before = JSON.stringify([id('灿烂月亮椅')]);
+    storage.setItem(furnitureCatalog.progressKey, before);
+    useAlbum.setState({ sections: ['furniture'], overwrite: true });
+    mocks.waitForTaskResult.mockResolvedValueOnce('succeeded');
+    mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: [], results: {
+      'furniture-other': { count: 1, names: ['新生活甲色矮柜'], missing: ['灿烂月亮椅'] },
+    } });
+    await startAlbum();
+    cancelPendingAlbumOverwrite();
+    await applyAlbumChoices(useAlbum.getState().review!, new Map([[0, '新生活深色矮柜']]));
+    expect(useAlbum.getState().pendingPlan).toMatchObject({ totalRemoved: 1, totalAdded: 1 });
+    expect(storage.getItem(furnitureCatalog.progressKey)).toBe(before);
   });
 
   it('selects only its own section on a living page and the earlier choice elsewhere', () => {
