@@ -95,6 +95,11 @@ class AlbumTitle:
     total: int
     single: bool  # one count was read; more than one leaves it open which is right
 
+    @property
+    def clear(self) -> bool:
+        """Whether the count can be taken for what the game shows."""
+        return self.single and 0 <= self.collected <= self.total and self.total > 0
+
     def says(self, words: Iterable[str]) -> bool:
         return any(word in self.text for word in words)
 
@@ -289,6 +294,9 @@ class AlbumVision:
 
     def log(self, text: str) -> None:
         self._ops.log(text)
+
+    def wait(self, seconds: float) -> None:
+        self._ops.wait(seconds)
 
     def check(self) -> None:
         if self._ops.stopped:

@@ -25,6 +25,7 @@ from maapetit.paths import app_root
 
 STOPPED = "图鉴同步已停止。"
 MAX_LINES = 120
+TITLE_READS = 5  # readings of a tab's title before its count is given up as unclear
 ALL_TABS = tuple(tab.key for section in ALBUM_SECTIONS for tab in section.tabs)
 
 
@@ -67,7 +68,7 @@ class AlbumPlan:
 
     def unchanged(self, tab: AlbumTab, title: AlbumTitle) -> bool:
         """Whether the client already has as many. A changed catalog or an unclear title never says so."""
-        return title.single and self.known.get(tab.key) == (title.collected, title.total)
+        return title.clear and self.known.get(tab.key) == (title.collected, title.total)
 
 
 class AlbumReport:
@@ -81,6 +82,11 @@ class AlbumReport:
         self._lines: list[str] = []
         self._results: dict[str, dict[str, Any]] = {}
         self._skipped: dict[str, int] = {}
+
+    @property
+    def empty(self) -> bool:
+        """Whether no tab was read."""
+        return not self._results
 
     def note(self, text: str) -> None:
         self._publish(text, required=False)
@@ -113,30 +119,48 @@ def scan_album(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport) -> Non
     """Run the plan, one tab after the other. Raises ``MacroFailed``; what was read before stays reported."""
     report.note("正在连接万象收藏…")
     sections = plan.sections()
+    unclear: list[str] = []
     for index, (section, tabs) in enumerate(sections):
         macros.open_section(section, report.note)
         for tab in tabs:
-            _scan_tab(macros, plan, report, tab)
+            if not _scan_tab(macros, plan, report, tab):
+                unclear.append(tab.title)
         if index + 1 < len(sections):
             macros.leave_section()
+    if unclear:
+        text = f"标题里的收集数量认不清，没有同步，本地进度不变：{'、'.join(unclear)}。可以再同步一次。"
+        if report.empty:
+            raise MacroFailed(text)
+        report.note(text)
 
 
-def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, tab: AlbumTab) -> None:
+def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, tab: AlbumTab) -> bool:
+    """Read one tab into the report. False when its count stays unclear: then nothing is reported,
+    for a count taken for 0 would clear what the user has, and one too low would hide a miss."""
     title = macros.open_tab(tab)
     if plan.unchanged(tab, title):
         title = macros.read_title_again()  # nothing is skipped on one reading alone
         if plan.unchanged(tab, title):
             report.skip(tab, title.collected, f"{tab.title} · 游戏与本地均为 {title.collected}，跳过滚动扫描")
-            return
-    if title.collected == 0:
-        title = macros.read_title_again()  # the first digit may have been missed
+            return True
+    nothing_of: int | None = None  # the total, when the reading before was a clear 0
+    for _ in range(TITLE_READS):
+        if title.clear and (title.collected > 0 or title.total == nothing_of):
+            break
+        # A digit may have been missed: 0 counts only when read twice in a row, of the same total.
+        nothing_of = title.total if title.clear else None
+        title = macros.read_title_again()
+    else:
+        report.note(f"{tab.title} · 标题里的收集数量认不清（{title.text}），跳过，本地进度不变")
+        return False
     if title.collected == 0:
         report.read(tab, AlbumReading(0), f"{tab.title} · 当前未收集，已跳过滚动。")
-        return
+        return True
     report.note(f"开始扫描 {tab.title} · 已收集 {title.collected}")
     reading = macros.read_tab(plan.speed, report.note)
     read = sum(bool(name) for name in reading.names)
     report.read(tab, reading, f"{tab.title} · 已缓存识别结果（读出 {read} / 已收集 {len(reading.names)} / 图鉴 {reading.count}）")
+    return True
 
 
 def album_scan_task(macros: AlbumMacros, params: Mapping[str, Any]) -> bool:

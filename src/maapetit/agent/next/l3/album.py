@@ -97,6 +97,7 @@ class AlbumMacros:
         """The open tab's title from a fresh picture, before something is decided from its count."""
         page = self._open_page()
         assert page.tab is not None
+        self._album.wait(0.25)  # what was over the count may be gone by then
         try:
             observation, title = self._album.find_title((page.tab.title,))
         except DetectionFailed as error:

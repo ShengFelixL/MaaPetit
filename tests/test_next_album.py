@@ -85,6 +85,7 @@ class Album:
         self.fading = 0          # pictures for which the old page still shows after going back
         self.after = None
         self.counts: dict[str, tuple[int, int]] = {}
+        self.extra: dict[str, list[str]] = {}  # more words the title reads as
         self.on_drag = self.on_name = self.on_title = lambda: None
         self._lists: dict[str, np.ndarray] = {}
         self._words = {name: self._word(name) for items in tabs.values() for name, _ in items}
@@ -140,7 +141,7 @@ class Album:
             return ["万象收藏"] if self.page == "home" else ["星布谷地"]
         items = self.tabs.get(self.page, [])
         owned, total = self.counts.get(self.page, (sum(owned for _, owned in items), len(items)))
-        return [self.section.title, TITLES[self.page], f"{owned}/{total}"]
+        return [self.section.title, TITLES[self.page], f"{owned}/{total}", *self.extra.get(self.page, [])]
 
     def _read_name(self, picture):
         self.names_read += 1
@@ -247,6 +248,48 @@ def test_an_empty_tab_is_not_scrolled(report):
     assert game.drags == 0 and report()["results"] == {"land": {"count": 0, "names": []}}
 
 
+# ── a count that is not clear (review of #1477) ─────────────────────────
+@pytest.mark.parametrize("counts,extra", [((0, 12), ["2/12"]), ((2, 12), ["5/12"]), ((13, 12), []), ((0, 0), [])])
+def test_a_tab_whose_count_stays_unclear_is_left_alone(report, counts, extra):
+    """Taken for 0, 「植物 作物 0/12 2/12」 cleared what the client had."""
+    game = Album({"crop": items(12, {0, 1}), "flower": items(12, {3}, 40)})
+    game.counts["crop"], game.extra["crop"] = counts, extra
+    assert scan(game, game.tabs) is True
+    result = report()
+    assert set(result["results"]) == {"flower"} and result["skipped"] == {}
+    assert any(line.startswith("作物 · 标题里的收集数量认不清") for line in result["lines"])
+    assert any("没有同步，本地进度不变：作物。" in line for line in result["lines"][-2:])
+
+
+def test_nothing_is_reported_when_every_count_stays_unclear(report):
+    game = Album({"crop": items(12, {0, 1})})
+    game.counts["crop"], game.extra["crop"] = (0, 12), ["2/12"]
+    assert scan(game, ["crop"]) is False
+    assert report()["results"] == {} and report()["status"] == "failed" and "作物" in report()["lines"][-1]
+    assert game.drags == 0
+
+
+@pytest.mark.parametrize("readings,count", [
+    ([((0, 12), []), ((2, 12), [])], 2),                         # a digit was missed at first
+    ([((0, 12), ["2/12"]), ((2, 12), [])], 2),                   # clear at the second look
+    ([((0, 12), []), ((0, 96), []), ((2, 12), [])], 2),          # two zeros of different totals
+    ([((0, 12), []), ((0, 12), ["2/12"]), ((2, 12), [])], 2),
+    ([((0, 12), ["2/12"]), ((0, 12), []), ((0, 12), [])], 0),    # a true 0 needs two clear readings
+])
+def test_a_title_is_read_until_its_count_is_clear(report, readings, count):
+    game = Album({"crop": items(12, {0, 1} if count else set())})
+    left = list(readings)
+
+    def change():
+        if game.page == "crop":
+            game.counts["crop"], game.extra["crop"] = left.pop(0) if len(left) > 1 else left[0]
+
+    game.on_title = change
+    assert scan(game, ["crop"]) is True
+    assert report()["results"] == {"crop": {"count": count, "names": collected(game, "crop")}}
+    assert (game.drags == 0) is (count == 0)
+
+
 # ── getting there ───────────────────────────────────────────────────────
 def test_nothing_is_clicked_outside_the_album(report):
     game = Album({"fish": items(4, {0})}, page="world")
@@ -310,6 +353,7 @@ def test_a_second_reading_that_differs_scans_the_tab(report):
     (AlbumTitle("生物水生2/13", 2, 13, True), {"fish": (2, 12)}, False),
     (AlbumTitle("生物水生2/12", 2, 12, False), {"fish": (2, 12)}, False),
     (AlbumTitle("生物水生2/12", 2, 12, True), {}, False),
+    (AlbumTitle("生物水生0/0", 0, 0, True), {"fish": (0, 0)}, False),
 ])
 def test_only_a_clear_equal_count_is_unchanged(title, known, same):
     plan = AlbumPlan(SESSION, frozenset({"fish"}), known=known)
