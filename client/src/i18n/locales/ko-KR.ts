@@ -36,7 +36,6 @@ export default {
       sortPriceAsc: "글렌 상점 가격 낮은 순",
       facts: "기본 정보",
       howToGet: "획득 방법",
-      findSeller: "판매 중인 상점 찾기",
       neighbors: "이웃의 반응",
       neighborsHint: "색상, 재질, 스타일, 종류를 이웃의 선물 태그와 비교한 결과로, 빠진 것이 있을 수 있습니다.",
       summary: "총 {{total}}개, 미수집 {{missing}}개",
@@ -507,6 +506,7 @@ export default {
     reportRiskOpenSite: "원 사이트 열기",
     reportRiskAcknowledge: "확인했습니다",
     "tabTitle": "커뮤니티 마켓",
+    shopSearch: "커뮤니티 마켓에서 검색",
     "channelsLabel": "마켓 채널",
     "channels": {
         "shop": "글렌 상점",
@@ -3093,7 +3093,6 @@ export default {
     stockEdit: "보유 수량 · {{name}}",
     stockClear: "보유 수량 비우기",
     cardHint: "아이콘이 밝으면 수집 완료, 회색이면 미수집입니다. 아이콘을 클릭해 전환하고, 오른쪽 아래 숫자(보유 수량)를 클릭해 입력하세요. ∞ 표시된 꽃은 글렌 상점에서 살 수 있어 수량을 세지 않습니다.",
-    shopSearch: "커뮤니티 마켓에서 검색",
     shopUnlimited: "글렌 상점에서 살 수 있어 필요한 만큼 구할 수 있으므로 보유 수량을 세지 않습니다.",
     stockCombos: "보유로 교배 {{count}}",
     baseSeed: '기본 씨앗',

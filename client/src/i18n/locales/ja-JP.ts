@@ -36,7 +36,6 @@ export default {
       sortPriceAsc: "グレンマートの安い順",
       facts: "基本情報",
       howToGet: "入手方法",
-      findSeller: "販売中の店を探す",
       neighbors: "住民の反応",
       neighborsHint: "色、素材、スタイル、種類を住民の好みのタグと照らし合わせた結果です。漏れがある場合があります。",
       summary: "全 {{total}} 点、未収集 {{missing}} 点",
@@ -507,6 +506,7 @@ export default {
     reportRiskOpenSite: "元のサイトを開く",
     reportRiskAcknowledge: "確認しました",
     "tabTitle": "コミュニティ市場",
+    shopSearch: "コミュニティ市場で検索",
     "channelsLabel": "市場チャンネル",
     "channels": {
         "shop": "グレンマート",
@@ -3105,7 +3105,6 @@ export default {
     stockEdit: "手持ちの数 · {{name}}",
     stockClear: "手持ちの数をクリア",
     cardHint: "アイコンが明るいと収集済み、灰色だと未収集です。アイコンをクリックで切り替え、右下の数字（手持ちの数）をクリックで編集できます。∞ の花はグレンマートで買えるので、数を数えません。",
-    shopSearch: "コミュニティ市場で検索",
     shopUnlimited: "グレンマートで買えるので必要なだけ手に入ります。手持ちの数は数えません。",
     stockCombos: "手持ちで交配 {{count}}",
     baseSeed: '基本の種',

@@ -36,7 +36,6 @@ export default {
       sortPriceAsc: "格连商店价格从低到高",
       facts: "基本信息",
       howToGet: "怎么获得",
-      findSeller: "看谁的商店在卖",
       neighbors: "友邻的反应",
       neighborsHint: "按颜色、材质、风格和种类对照友邻的礼物标签得出，可能不全。",
       summary: "共 {{total}} 件，还差 {{missing}} 件",
@@ -507,6 +506,7 @@ export default {
     reportRiskOpenSite: "前往原站",
     reportRiskAcknowledge: "我知道了",
     "tabTitle": "聚合站",
+    shopSearch: "在聚合站搜索",
     "channelsLabel": "聚合站频道",
     "channels": {
         "shop": "格连商店",
@@ -3074,7 +3074,6 @@ export default {
     stockEdit: "手头数量 · {{name}}",
     stockClear: "清空手头数量",
     cardHint: "图标亮着是已收集、灰色是未收集，点图标切换；右下角是手头数量，点它填写。标 ∞ 的花格连商店能买，不计数量。",
-    shopSearch: "在聚合站搜索",
     shopUnlimited: "格连商店能买，要多少有多少，不计手头数量。",
     stockCombos: "手头能配 {{count}}",
     baseSeed: '基础花种',

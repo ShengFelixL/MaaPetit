@@ -39,7 +39,6 @@ export default {
       sortPriceAsc: "Giá Tiệm Của Glenn thấp trước",
       facts: "Thông tin",
       howToGet: "Cách nhận",
-      findSeller: "Xem tiệm nào đang bán",
       neighbors: "Phản ứng của hàng xóm",
       neighborsHint: "Suy ra từ thẻ quà của hàng xóm theo màu, chất liệu, phong cách và loại; có thể chưa đủ.",
       summary: "{{total}} món, còn thiếu {{missing}}",
@@ -508,6 +507,7 @@ export default {
     reportRiskOpenSite: "Mở trang gốc",
     reportRiskAcknowledge: "Đã hiểu",
     "tabTitle": "Chợ cộng đồng",
+    shopSearch: "Tìm trong Chợ cộng đồng",
     "channelsLabel": "Kênh chợ",
     "channels": {
         "shop": "Tiệm Của Glenn",
@@ -3047,7 +3047,6 @@ export default {
     stockEdit: "Số lượng có · {{name}}",
     stockClear: "Xóa số lượng",
     cardHint: "Biểu tượng sáng là đã thu thập, màu xám là chưa; bấm biểu tượng để đổi. Số ở góc dưới bên phải là số lượng có, bấm để sửa. Hoa đánh dấu ∞ mua được ở Tiệm Của Glenn nên không tính số lượng.",
-    shopSearch: "Tìm trong Chợ cộng đồng",
     shopUnlimited: "Mua được ở Tiệm Của Glenn, cần bao nhiêu có bấy nhiêu, nên không tính số lượng có.",
     stockCombos: "Lai từ số có {{count}}",
     baseSeed: 'Hạt gốc',

@@ -217,9 +217,9 @@ describe('workbench detail navigation', () => {
     expect(card.elements('button').some((entry) => entry.getAttribute('data-flower-stock') !== null)).toBe(false);
     // The search button sits right of the 「格连商店」 caption on the card itself; flowers not sold there have none.
     const mauve = dom.document.body.elements('article').find((entry) => entry.getAttribute('data-flower-card') === 'mauve')!;
-    expect(mauve.elements('button').some((entry) => entry.getAttribute('data-flower-shop-search') !== null)).toBe(false);
-    const search = card.elements('button').find((entry) => entry.getAttribute('data-flower-shop-search') !== null)!;
-    expect(search.getAttribute('data-flower-shop-search')).toBe('粉月季种子');
+    expect(mauve.elements('button').some((entry) => entry.getAttribute('data-shop-search') !== null)).toBe(false);
+    const search = card.elements('button').find((entry) => entry.getAttribute('data-shop-search') !== null)!;
+    expect(search.getAttribute('data-shop-search')).toBe('粉月季种子');
     await click(search);
     expect(onSearchAggregator).toHaveBeenCalledWith('粉月季种子');
     // The button replaces the 「格连商店」 caption on the card.

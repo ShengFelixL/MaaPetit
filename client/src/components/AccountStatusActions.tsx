@@ -180,7 +180,8 @@ export function AccountStatusActions({ compact = false }: AccountStatusActionsPr
                 onJumpToNeighbor={jumpToNeighbor} />}
               {target.type === 'neighbor' && <NeighborWorkbenchModal open={isActive} onClose={closeWorkbench}
                 navigationBack={navigationBack} initialNeighborId={target.id ?? null}
-                onJumpToRecipe={jumpToRecipe} onJumpToStarsea={jumpToStarsea} />}
+                onJumpToRecipe={jumpToRecipe} onJumpToStarsea={jumpToStarsea}
+                onSearchAggregator={shell ? searchAggregator : undefined} />}
               {target.type === 'creature' && <CreatureWorkbenchModal open={isActive} onClose={closeWorkbench}
                 navigationBack={navigationBack} initialCreatureId={target.id ?? null}
                 onJumpToStarsea={jumpToStarsea} />}

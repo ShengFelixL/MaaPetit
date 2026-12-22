@@ -13,6 +13,7 @@ import { FlowerBreedingChart } from './FlowerBreedingChart';
 import { ColorChip } from './FlowerColorChip';
 import { HandbookBack, HandbookFilterRow, HandbookLayoutToggle, HandbookProgressPill, HandbookSearch, HandbookSection,
   WorkbenchNavigationBack, handbookSelected, type HandbookLayout, type ProgressFilter } from './handbook/HandbookUI';
+import { ShopSearchButton } from './aggregator/ShopSearchButton';
 import './flowerGarden.css';
 import { columnLabel, gardenHistogram, heatColor } from '../utils/flowerGardenView';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
@@ -75,7 +76,6 @@ import {
   Grid3X3,
   Info,
   Maximize2,
-  Navigation,
   RotateCcw,
   Save,
   SlidersHorizontal,
@@ -409,26 +409,12 @@ interface FlowerRecipeItemProps {
   onShopSearch?: (query: string) => void;
 }
 
-/** 「格连商店」小字右边的按钮：跳到聚合站的格连商店频道搜这种种子 */
-function ShopSearchButton({ family, color, onShopSearch }: {
+/** 商店卖种子的花才有「聚合站」按钮 */
+function SeedShopButton({ family, color, onShopSearch }: {
   family: FlowerFamilyId; color: FlowerColorId; onShopSearch?: (query: string) => void;
 }) {
-  const { t } = useTranslation();
   const seedName = shopSeedName(family, color);
-  if (!seedName || !onShopSearch) return null;
-  return (
-    <button
-      type="button"
-      onClick={() => onShopSearch(seedName)}
-      data-flower-shop-search={seedName}
-      data-mp-tooltip={seedName}
-      aria-label={`${t('flowerWorkbench.shopSearch')} ${seedName}`}
-      className="relative z-10 inline-flex items-center gap-1 h-6 px-2 rounded-sm border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent text-xs font-semibold hover:brightness-95 transition-all whitespace-nowrap shrink-0"
-    >
-      <Navigation className="w-3 h-3 shrink-0" />
-      <span>{t('aggregator.tabTitle')}</span>
-    </button>
-  );
+  return seedName && onShopSearch ? <ShopSearchButton name={seedName} onSearch={onShopSearch} /> : null;
 }
 
 function FlowerRecipeCard({
@@ -530,7 +516,7 @@ function FlowerRecipeCard({
         ) : (
           <>
             {shopButton ? (
-              <ShopSearchButton family={family} color={color} onShopSearch={onShopSearch} />
+              <SeedShopButton family={family} color={color} onShopSearch={onShopSearch} />
             ) : (
               <span className="text-text-muted truncate">{fallbackSource}</span>
             )}
@@ -636,7 +622,7 @@ function FlowerRecipeListRow({
         ) : (
           <>
             {shopButton ? (
-              <ShopSearchButton family={family} color={color} onShopSearch={onShopSearch} />
+              <SeedShopButton family={family} color={color} onShopSearch={onShopSearch} />
             ) : (
               <span className="text-caption text-text-muted truncate">{fallbackSource}</span>
             )}
@@ -694,7 +680,7 @@ function FlowerRecipeListRow({
         ) : (
           <>
             {shopButton ? (
-              <ShopSearchButton family={family} color={color} onShopSearch={onShopSearch} />
+              <SeedShopButton family={family} color={color} onShopSearch={onShopSearch} />
             ) : (
               <span className="text-text-muted truncate">{fallbackSource}</span>
             )}

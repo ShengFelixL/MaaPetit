@@ -36,7 +36,6 @@ export default {
       sortPriceAsc: "Glenn's price, low to high",
       facts: "Details",
       howToGet: "How to get it",
-      findSeller: "See whose shop has it",
       neighbors: "Neighbor reactions",
       neighborsHint: "Worked out from the neighbors' gift tags by color, material, style and type; it may be incomplete.",
       summary: "{{total}} items, {{missing}} not collected",
@@ -507,6 +506,7 @@ export default {
     reportRiskOpenSite: "Open Original Site",
     reportRiskAcknowledge: "Got It",
     "tabTitle": "Community market",
+    shopSearch: "Search the Community market",
     "channelsLabel": "Market channels",
     "channels": {
         "shop": "Glenn's Goods",
@@ -3131,7 +3131,6 @@ export default {
     stockEdit: "Stock · {{name}}",
     stockClear: "Clear stock",
     cardHint: "A bright icon is collected and a grey one is not; click the icon to switch. The number on its corner is your stock; click it to edit. Flowers marked ∞ are sold at Glenn's Goods, so their stock is not counted.",
-    shopSearch: "Search the Community market",
     shopUnlimited: "Sold at Glenn's Goods: as many as you need, so the stock is not counted.",
     stockCombos: "From stock: {{count}}",
     baseSeed: 'Base Seed',
