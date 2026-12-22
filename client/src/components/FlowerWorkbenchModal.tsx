@@ -23,6 +23,7 @@ import {
   KNOWN_FLOWER_KEYS,
   MAX_FLOWER_STOCK,
   buildBreedRecommendations,
+  collectFlowers,
   getInventoryLayoutInputs,
   getParentStockUpdate,
   readInventory,
@@ -1013,7 +1014,10 @@ export function FlowerWorkbenchModal({
     if (affectsPlan) (keepLayout ? updatePlan : reSolve)({ quantityMode: 'fixed_pair', colorCounts: remaining });
     else if (remaining !== colorCounts) updatePlan({ colorCounts: remaining });
   };
-  useFlowerScan(open, inventory, next => changeInventory(next, true));
+  useFlowerScan(open, inventory, (next, seen) => {
+    changeInventory(next, true);
+    setOwned(prev => collectFlowers(prev, seen));
+  });
 
   useEffect(() => {
     if (!open) {
@@ -1274,10 +1278,7 @@ export function FlowerWorkbenchModal({
   const setStock = (family: FlowerFamilyId, color: FlowerColorId, count: number) => {
     const next = updateFlowerStock(inventory, family, color, count);
     if (next !== inventory) changeInventory(next);
-    if (count > 0) {
-      const key = flowerKey(family, color);
-      setOwned((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
-    }
+    if (count > 0) setOwned((prev) => collectFlowers(prev, [flowerKey(family, color)]));
   };
 
   const setFamilyOwnedAll = (family: FlowerFamilyId, selectAll: boolean) => {
