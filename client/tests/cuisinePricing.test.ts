@@ -83,8 +83,8 @@ describe('slot candidates', () => {
     const melons = getSlotCandidateMaterials(melonTea.ingredients[0]);
     expect(melons.some((m) => m.name === '瘦小甜瓜')).toBe(true);
     expect(melons.some((m) => m.quality === 3)).toBe(true);
-    // 紫槽最低要特优：16 种紫花 + 7 种金花
-    const flowers = getSlotCandidateMaterials(melonTea.ingredients[2]);
+    // 紫槽最低要特优：16 种紫花 + 7 种金花（#1447 修正后位于第 2 槽）
+    const flowers = getSlotCandidateMaterials(melonTea.ingredients[1]);
     expect(flowers.length).toBe(23);
     expect(flowers.every((m) => m.quality >= 2)).toBe(true);
   });
