@@ -3101,14 +3101,16 @@ class ReviewSupplementTest(unittest.TestCase):
 
     def test_nothing_to_take_off_leaves_the_record_unwritten(self):
         import tempfile
+        from maapetit.agent.backpack_record import backpack_path
         from maapetit.agent.cuisine_record import consume_inventory, read_record, record_path, replace_inventory
 
         with tempfile.TemporaryDirectory() as folder:
             root, key = Path(folder), "CN:123456789"
             replace_inventory(key, {"30161": [12]}, root=root)
-            before = (read_record(key, root)["updated_at"], record_path(key, root).stat().st_mtime_ns)
+            before = (read_record(key, root)["updated_at"], backpack_path(root, key).stat().st_mtime_ns)
             self.assertEqual(consume_inventory(key, {"99999": {0: 1}}, root=root), ["99999"])
-            self.assertEqual((read_record(key, root)["updated_at"], record_path(key, root).stat().st_mtime_ns), before)
+            self.assertEqual((read_record(key, root)["updated_at"], backpack_path(root, key).stat().st_mtime_ns), before)
+            self.assertFalse(record_path(key, root).exists())
 
     def test_the_account_is_pinned_only_once_its_uid_is_read(self):
         from maapetit.agent.next.l4.cooking_auto_cook import Account

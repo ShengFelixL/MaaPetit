@@ -2,7 +2,8 @@
  * 按账号的料理记录（烹饪等级、每道菜的状态、库存、图鉴收集的菜）。
  *
  * 存储在应用数据目录 `config/cuisine/CN/<uid>.json`，还没有识别到游戏账号时用
- * `config/cuisine/default.json`。桌面端和局域网 Web 读写同一份文件，以后智能体扫描也写这里。
+ * `config/cuisine/default.json`。库存单独存在同一账号的背包文件 `config/backpack/` 里，读的时候合在一起。
+ * 桌面端、局域网 Web 和智能体扫描读写同一份文件。
  */
 import { command, query } from './hostClient';
 

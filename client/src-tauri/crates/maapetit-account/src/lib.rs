@@ -1,6 +1,7 @@
 //! Account journals, fishing history and redemption catalogs shared by both transports.
 mod account_rules;
 mod account_state;
+mod backpack;
 mod bot_stats;
 mod cuisine;
 mod fishing_report;
