@@ -105,10 +105,10 @@ MAX_PLAN = 30
 MAX_PORTIONS = 999
 QUALITY_BLOCK_LIMIT = 3  # dishes in a row stopped by the quality cap end the plan
 # What each ending means for the task (``outcome``). Done: the run did what was asked or stopped
-# where it is meant to (out of ingredients, the day's proficiency, a full backpack). Skipped: the
+# where it is meant to (out of ingredients or of those not kept, the day's proficiency, a full backpack). Skipped: the
 # rules kept a dish from being cooked (the quality range, a chosen ingredient's stock). Failed:
 # the task could not do its job. Unknown: whether the last click cooked cannot be known.
-DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
+DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "reserve_held", "daily_proficiency_full",
         "backpack_full")
 SKIPPED = ("hq_warning_modal", "blue_slot", "purple_slot", "gold_slot", "no_slots", "unknown_slot",
            "ingredient_choice_failed", "free_cook_skipped")
@@ -117,12 +117,13 @@ FAILED = ("missing_templates", "cooking_ui_not_found", "cooking_ui_closed", "qua
           "cook_other_dish")
 UNKNOWN = ("cook_start_unknown", "cook_unverified")
 # Per-dish endings after which the plan moves on to the next dish.
-DISH_DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
+DISH_DONE = ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "reserve_held", "daily_proficiency_full",
              "ingredient_choice_failed", "free_cook_skipped")
 STOP_TEXT = {
     "portions_reached": "已做够份数",
     "max_rounds_reached": "已完成设定轮数",
     "ingredients_exhausted": "食材用完",
+    "reserve_held": "再做可能用到设了保留数量的食材",
     "daily_proficiency_full": "今日熟练度已满",
     "backpack_full": "背包已满",
     "manual_stop": "已手动停止",
@@ -820,25 +821,29 @@ def _cook_entry(stove: StoveMacros, settings: Settings, entry: PlanEntry, recipe
     (0: until the ingredients run out), and why it was not cooked (None when it was).
 
     With several ingredients chosen for a slot the stove cooks with one of them until it runs
-    out, then again with the next (``Rotation``), up to the portions in all."""
+    out, then again with the next (``Rotation``), up to the portions in all. A slot ``guard_slots``
+    takes over from the game has only the ingredient it shows: the dish ends when that runs out."""
     slot_names = recipes.slots.get(entry.recipe)
     if not any(choice.others for choice in entry.choices):
         choices, portions, refused = guard_slots(stove, entry, recipes, keep, account)
         if refused is not None:
             return CookRun(), portions, refused
-        return _cook(stove, settings, portions, lambda run: progress(run, portions), wait_for_menu=False,
-                     choices=choices, bar_expected=bar, account=account, slot_names=slot_names), portions, None
+        run = _cook(stove, settings, portions, lambda run: progress(run, portions), wait_for_menu=False,
+                    choices=choices, bar_expected=bar, account=account, slot_names=slot_names)
+        if portions != entry.portions and run.stop_reason == "portions_reached":
+            run.stop_reason = "reserve_held"
+        return run, portions, None
     max_rank = QUALITY_RANK.get(settings.max_quality, 1)
     accepts = [tuple(dict.fromkeys(slot)) for slot in slot_names or ()]
     rotation = Rotation(
         entry.choices, max_rank=max_rank,
         choose=lambda index, name: recipes._choice(index, name, accepts[index], keep),
         quality=lambda name: recipes.quality.get(name, 0),
-        units=lambda choice: None if account is None else account.units(choice.name, choice.reserve, max_rank,
-                                                                       settings.max_stars))
+        units=lambda choice: (0, False) if account is None else account.units(choice.name, choice.reserve, max_rank,
+                                                                             settings.max_stars))
     if rotation.out_of_range:
         stove.log(f"「{entry.recipe}」选的{listed(rotation.out_of_range)}超出「食材品质范围」，不用。")
-    if rotation.current() is None:
+    if rotation.current(entry.portions) is None:
         return CookRun(), entry.portions, "有一格选的食材都超出「食材品质范围」"
     short = rotation.short(entry.portions)
     if short:
@@ -846,32 +851,41 @@ def _cook_entry(stove: StoveMacros, settings: Settings, entry: PlanEntry, recipe
     total = CookRun()
     cap: int | None = None  # portions still allowed so as not to touch a reserve (``guard_slots``)
     while True:
-        picked = rotation.current()
-        if picked is None:
+        left = entry.portions - total.portions if entry.portions else 0
+        turn = rotation.current(left)
+        if turn is None:
             total.stop_reason = "ingredients_exhausted" if total.rounds else "ingredient_choice_failed"
             why = "选的食材都用完了" if total.rounds else "选的食材在列表里都没有能用的"
-            if rotation.gave_up:
+            if rotation.held_out is not None:
+                index, name = rotation.held_out
+                why = f"第 {index + 1} 格接管后只用「{name}」，它没有可以用的了"
+            elif rotation.gave_up:
                 why += "（库存记录里没有的只试了几种；先扫描库存再做，能按记录直接选）"
             total.notes.append(why)
             stove.log(f"「{entry.recipe}」{why}（已完成 {total.rounds} 轮）。")
             break
-        left = entry.portions - total.portions if entry.portions else 0
-        choices, portions, refused = guard_slots(stove, replace(entry, choices=picked, portions=left), recipes, keep,
-                                                 account)
+        choices, portions, refused = guard_slots(stove, replace(entry, choices=turn.choices, portions=left), recipes,
+                                                 keep, account)
+        if refused is None and rotation.hold(choices):
+            # Slots taken over use what the others may use too: choose again with them.
+            refused = None if total.rounds else rotation.short(left) or None
+            if refused is None:
+                continue
         if refused is None and cap is not None:
             portions = min(portions, cap) if portions else cap
-            refused = "再做可能用到设了保留数量的食材" if portions <= 0 else None
+            refused = STOP_TEXT["reserve_held"] if portions <= 0 else None
         if refused is not None:
             if not total.rounds:
                 return total, entry.portions, refused
-            total.stop_reason = "ingredients_exhausted"
+            total.stop_reason = "reserve_held"
             stove.log(f"「{entry.recipe}」{refused}，不再继续做（已完成 {total.rounds} 轮）。")
             break
         stove.log(f"「{entry.recipe}」现在用：" + "、".join(
             f"第 {choice.index + 1} 格{choice.name}"
-            + (f"（{choice.reserve.describe()}）" if not choice.reserve.empty else "") for choice in picked) + "。")
+            + (f"（{choice.reserve.describe()}）" if not choice.reserve.empty else "") for choice in turn.choices) + "。")
         before = replace(total)
-        run = _cook(stove, settings, portions,
+        part = bool(turn.most) and (not portions or turn.most < portions)  # then others, to leave enough for each slot
+        run = _cook(stove, settings, turn.most if part else portions,
                     lambda run, before=before: progress(replace(run, rounds=before.rounds + run.rounds,
                                                                 portions=before.portions + run.portions),
                                                         entry.portions),
@@ -880,13 +894,16 @@ def _cook_entry(stove: StoveMacros, settings: Settings, entry: PlanEntry, recipe
         total.rounds += run.rounds
         total.portions += run.portions
         total.notes.extend(run.notes)
+        rotation.cooked(run.portions)
         if portions and portions != left:
             cap = portions - run.portions
-        if not run.spent:
-            total.stop_reason = run.stop_reason
+        if run.spent:
+            rotation.turn(run.spent, run.rounds > 0)
+        elif run.stop_reason != "portions_reached" or not part:
+            held = run.stop_reason == "portions_reached" and portions != left
+            total.stop_reason = "reserve_held" if held else run.stop_reason
             break
-        rotation.turn(run.spent, run.rounds > 0)
-    return total, entry.portions, None
+    return total, entry.portions or total.portions, None
 
 
 def guard_slots(stove: StoveMacros, entry: PlanEntry, recipes: Recipes, keep: Mapping[str, Reserve],
@@ -1121,21 +1138,21 @@ class Account:
         one of its ranks, a star level in range, beyond what ``keep`` leaves. False only when a
         whole-list scan shows none and no stack it could not read might be one; None when the
         record cannot tell."""
-        unsure = False
+        every = True
         for name in slot.candidates:
-            units = self._units(name, slot.ranks, keep.get(name) or Reserve(), max_stars)
+            units, sure = self._units(name, slot.ranks, keep.get(name) or Reserve(), max_stars)
             if units:
                 return True
-            unsure = unsure or units is None
-        return None if unsure else False
+            every = every and sure
+        return False if every else None
 
-    def units(self, name: str, reserve: Reserve, max_rank: int, max_stars: int) -> int | None:
-        """The units of ``name`` the inventory record says a chosen slot may take, at a quality up to
-        ``max_rank`` and beyond what ``reserve`` leaves. 0 only when ``supply`` would say False,
-        None when the record cannot tell."""
+    def units(self, name: str, reserve: Reserve, max_rank: int, max_stars: int) -> tuple[int, bool]:
+        """The units of ``name`` the inventory record knows a chosen slot may take, at a quality up to
+        ``max_rank`` and beyond what ``reserve`` leaves, and whether there are surely no more: not
+        when nothing was scanned whole, or a stack the scan could not read may be one of them."""
         return self._units(name, tuple(range(max_rank + 1)), reserve, max_stars)
 
-    def _units(self, name: str, ranks: Sequence[int], reserve: Reserve, max_stars: int) -> int | None:
+    def _units(self, name: str, ranks: Sequence[int], reserve: Reserve, max_stars: int) -> tuple[int, bool]:
         from maapetit.agent.cuisine_record import MAX_STARS, CuisineRecordError, MaterialIndex, read_record
 
         try:
@@ -1143,23 +1160,23 @@ class Account:
         except TaskStopped:
             raise
         except (CuisineRecordError, OSError, RuntimeError, ValueError):
-            return None
+            return 0, False
         if not isinstance(inventory, Mapping) or inventory.get("coverage") == "partial":
-            return None
+            return 0, False
         items = inventory.get("items")
         if not isinstance(items, Mapping) or not items:
-            return None
+            return 0, False
         unread = [entry for entry in inventory.get("unresolved") or [] if isinstance(entry, Mapping)]
         if self._index is None:
             self._index = MaterialIndex.load()
-        unsure = not self._index.materials(name)
+        sure = bool(self._index.materials(name))
         found = 0
         for material, rank in self._index.materials(name):
             if rank not in ranks:
                 continue
             if any(str(entry.get("material")) == str(material) if entry.get("material") is not None
                    else entry.get("rank") in (None, rank) for entry in unread):
-                unsure = True
+                sure = False
             counts = items.get(str(material))
             if not isinstance(counts, list) or not all(
                     isinstance(count, int) and not isinstance(count, bool) for count in counts):
@@ -1173,7 +1190,7 @@ class Account:
             if reserve.total:
                 usable = min(usable, sum(counts) - reserve.total)
             found += max(0, usable)
-        return found if found or not unsure else None
+        return found, sure
 
     def record_stock(self, dish: FreeDish, max_stars: int) -> dict[Stack, int] | None:
         """The inventory record's units ``dish`` may take: each candidate at its slots' ranks, at

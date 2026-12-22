@@ -252,7 +252,7 @@ export function slotCandidates(recipe: CuisineRecipe): string[][] {
  * （同一种食材用在两格要两倍）。智能体开始做这道菜时会按游戏里的实际库存拒绝；
  * 份数填 0 时做到指定食材用完，不算不够。
  * 选了几种的格子按这几种的合计算；几格选的有重叠时，要合起来也够（和 estimateServings 同一个道理），
- * 只报格数最少的那一组。
+ * 只报格数最少的那一组。已经单独报了不够的一种食材，和不用它的格子合起来当然也不够，不再报一次。
  */
 export function materialShortages(
   entry: AutoCookPlanEntry,
@@ -267,6 +267,7 @@ export function materialShortages(
     .filter(({ have, need }) => have < need);
   const groups = Array.from({ length: (1 << slots.length) - 1 }, (_, index) => slots.filter((_ids, slot) => (index + 1) & (1 << slot)))
     .filter((group) => group.some((ids) => ids.length > 1))
+    .filter((group) => !short.some(({ ids: [id] }) => group.every((ids) => !ids.includes(id) || ids.length === 1) && group.flat().includes(id)))
     .sort((a, b) => a.length - b.length);
   for (const group of groups) {
     const ids = [...new Set(group.flat())];

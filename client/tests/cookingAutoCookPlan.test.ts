@@ -485,6 +485,13 @@ describe('chosen ingredients and stock', () => {
     // Each slot has enough on its own, both together do not.
     expect(short(4, [['a', 'b'], ['a', 'b']])).toEqual([{ ids: ['a', 'b'], have: 7, need: 8 }]);
     expect(short(3, [['a', 'b'], 'a'])).toEqual([]);
+    // Slot 1 is short on its own and slot 2 has nothing to do with it: said once (review of #1408).
+    const apart: Record<string, number> = { a: 3, b: 4, c: 5 };
+    expect(materialShortages({ recipe: 'r', portions: 5, materials: ['a', ['b', 'c']] }, (id) => apart[id] ?? 0))
+      .toEqual([{ ids: ['a'], have: 3, need: 5 }]);
+    // Sharing the short one, slot 2 is short because of it too.
+    expect(materialShortages({ recipe: 'r', portions: 5, materials: ['a', ['a', 'b']] }, (id) => apart[id] ?? 0))
+      .toEqual([{ ids: ['a'], have: 3, need: 5 }, { ids: ['a', 'b'], have: 7, need: 10 }]);
   });
 
   it('keeps one id as before, a list for several, and drops what the slot does not take', () => {

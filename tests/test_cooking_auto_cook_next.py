@@ -2546,8 +2546,8 @@ class TaskEndingTest(unittest.TestCase):
     """One place decides the task's result for the selected dish and a plan alike."""
 
     ENDINGS = {
-        "done": ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
-                 "backpack_full"),
+        "done": ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "reserve_held",
+                 "daily_proficiency_full", "backpack_full"),
         "skipped": ("hq_warning_modal", "blue_slot", "purple_slot", "gold_slot", "no_slots", "unknown_slot",
                     "ingredient_choice_failed", "free_cook_skipped"),
         "failed": ("missing_templates", "cooking_ui_not_found", "cooking_ui_closed", "quantity_not_set",

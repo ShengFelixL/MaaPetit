@@ -10,15 +10,17 @@ from unittest.mock import patch
 from maapetit.agent.next.l3 import Reserve, SlotChoice
 from maapetit.agent.next.l3.cooking_budget import slots_out
 from maapetit.agent.next.l4.cooking_auto_cook import (
+    DISH_DONE,
     Account,
     PlanEntry,
     Recipes,
     Settings,
     _cook_entry,
     log_reserve,
+    outcome,
     parse_plan,
 )
-from maapetit.agent.next.l4.cooking_rotation import MAX_MISSES, Rotation, listed
+from maapetit.agent.next.l4.cooking_rotation import MAX_MISSES, Rotation, enough, listed
 from maapetit.agent.next.l4.cooking_unlock import UnlockData
 from maapetit.agent.task_control import TaskStopped
 from tests import test_cooking_auto_cook_next as kitchen_tests
@@ -46,9 +48,13 @@ class CookRotatingTest(unittest.TestCase):
         slots = self.RECIPES.slots["鱼汤"]
         choices = tuple(self.RECIPES._choice(index, names[0], tuple(slots[index]), keep, tuple(names[1:]))
                         for index, names in chosen.items())
-        account = None if units is None else SimpleNamespace(
-            units=lambda name, reserve, max_rank, max_stars: units.get(name), consume=lambda used, log: [],
-            stock=lambda name, rank: units.get(name))
+
+        def known(name, *_):
+            count = (units or {}).get(name)
+            return count if isinstance(count, tuple) else (count or 0, count is not None)
+
+        account = None if units is None else SimpleNamespace(units=known, consume=lambda used, log: [],
+                                                             stock=lambda name, rank: units.get(name))
         progress = []
         settings = Settings(0, max_quality, True, False, None, True)
         run, asked, refused = _cook_entry(macros, settings, PlanEntry("鱼汤", portions, choices), self.RECIPES, keep,
@@ -122,6 +128,79 @@ class CookRotatingTest(unittest.TestCase):
         _, refused, _, _ = self.cook(self.kitchen(), {0: ["金鱼", "金鱼"]}, 5)
         self.assertIn("超出「食材品质范围」", refused)
 
+    def test_slots_that_share_one_leave_it_to_the_slot_that_has_no_other(self):
+        """Self-review of #1408: 4 of each and 4 portions; both slots took the salmon and it stopped at 2."""
+        for chosen, count in (({0: [SALMON, BLUE], 1: [SALMON]}, 4), ({0: [SALMON], 1: [SALMON, BLUE]}, 4),
+                              ({0: [SALMON, BLUE], 1: [SALMON]}, 3), ({0: [BLUE, SALMON], 1: [SALMON, BLUE]}, 4)):
+            for target in (count, 0):
+                kitchen = self.kitchen(salmon=count, blue=count)
+                run, refused, _, _ = self.cook(kitchen, chosen, target, units={SALMON: count, BLUE: count})
+                with self.subTest(chosen=chosen, count=count, target=target):
+                    self.assertEqual((refused, run.portions), (None, count))
+                    self.assertEqual(run.stop_reason, "portions_reached" if target else "ingredients_exhausted")
+                    self.assertEqual((kitchen.stacks[AT[SALMON]][3], kitchen.stacks[AT[BLUE]][3]), (0, 0))
+
+    def test_what_a_slot_may_take_first_is_only_held_back_as_far_as_it_must(self):
+        # 6 salmon, 2 blue, 4 portions: salmon goes first (more of it), but only for 2 in both slots.
+        kitchen = self.kitchen(salmon=6, blue=2)
+        run, refused, macros, progress = self.cook(kitchen, {0: [SALMON, BLUE], 1: [SALMON]}, 4, units={SALMON: 6, BLUE: 2})
+        self.assertEqual((refused, run.stop_reason, macros.batches), (None, "portions_reached", [2, 2]))
+        self.assertEqual(progress, [(2, 4), (4, 4)])
+
+    def test_the_last_odd_unit_goes_to_the_slot_that_has_no_other(self):
+        # No record: both take salmon until one is left, then slot 1 turns to the blue one.
+        kitchen = self.kitchen(salmon=3, blue=20)
+        run, refused, macros, _ = self.cook(kitchen, {0: [SALMON, BLUE], 1: [SALMON]}, 0)
+        self.assertEqual((refused, run.stop_reason, macros.batches), (None, "ingredients_exhausted", [1, 1]))
+        self.assertEqual((kitchen.stacks[AT[SALMON]][3], kitchen.stacks[AT[BLUE]][3]), (0, 19))
+
+    def test_a_record_with_stacks_left_unread_never_refuses(self):
+        # Review of #1408: 7 are known, but a stack the scan could not read may be more of them.
+        run, refused, _, _ = self.cook(self.kitchen(), {0: [SALMON, BLUE]}, 12, units={SALMON: (7, False), BLUE: 0})
+        self.assertEqual((refused, run.portions), (None, 12))
+
+    def test_a_slot_taken_over_for_its_reserve_ends_the_dish_when_it_runs_out(self):
+        """Review of #1408: the slot has no other ingredient to turn to; it raised KeyError."""
+        keep = {PERCH: Reserve((0, 34, 0, 0))}
+        for units in (None, {SALMON: 7, BLUE: 20, PERCH: 6}):
+            kitchen = self.kitchen()
+            run, refused, macros, _ = self.cook(kitchen, {0: [SALMON, BLUE]}, 0, keep=keep, units=units)
+            with self.subTest(units=units):
+                self.assertEqual((refused, run.stop_reason, run.portions), (None, "ingredients_exhausted", 6))
+                self.assertEqual(kitchen.stacks[AT[PERCH]][3], 34)
+                self.assertIn("第 2 格接管后只用「黄脚立」，它没有可以用的了", run.notes[-1])
+        keep = {PERCH: Reserve((0, 40, 0, 0))}
+        run, refused, _, _ = self.cook(self.kitchen(), {0: [SALMON, BLUE]}, 9, keep=keep)
+        self.assertEqual((refused, run.stop_reason, run.rounds), (None, "ingredient_choice_failed", 0))
+        _, refused, _, _ = self.cook(self.kitchen(), {0: [SALMON, BLUE]}, 9, keep=keep, units={SALMON: 7, BLUE: 20, PERCH: 0})
+        self.assertIn("一共只能用 0 个，不够做 9 份", refused)
+
+    def test_a_slot_taken_over_counts_for_what_the_others_may_take(self):
+        # The game put perch in slot 2 and 6 of it may be used: slot 1 leaves them to it.
+        kitchen = self.kitchen(blue=6, salmon=0)
+        run, refused, _, _ = self.cook(kitchen, {0: [PERCH, BLUE]}, 6, keep={PERCH: Reserve((0, 34, 0, 0))},
+                                       units={BLUE: 6, PERCH: 6})
+        self.assertEqual((refused, run.stop_reason, run.portions), (None, "portions_reached", 6))
+        self.assertEqual((kitchen.stacks[AT[PERCH]][3], kitchen.stacks[AT[BLUE]][3]), (34, 0))
+
+    def test_a_dish_held_short_of_its_portions_by_a_reserve_says_so(self):
+        # Slot 2 shows perch, 6 of them in the record: past those the game could take the salmon kept back.
+        keep = {SALMON: Reserve((0, 5, 0, 0))}
+        for target in (0, 9):
+            for chosen in ({0: [BLUE, "金鱼"]}, {0: [BLUE]}):
+                macros = KitchenMacros(self.kitchen())
+                slots = self.RECIPES.slots["鱼汤"]
+                choices = tuple(self.RECIPES._choice(index, names[0], tuple(slots[index]), keep, tuple(names[1:]))
+                                for index, names in chosen.items())
+                account = SimpleNamespace(units=lambda *args: (20, True), consume=lambda used, log: [], stock=lambda *args: 6)
+                run, portions, refused = _cook_entry(macros, Settings(0, "blue", True, False, None, True),
+                                                     PlanEntry("鱼汤", target, choices), self.RECIPES, keep, account,
+                                                     lambda run, target: None, None)
+                with self.subTest(target=target, chosen=chosen):
+                    self.assertEqual((refused, run.stop_reason, run.portions), (None, "reserve_held", 6))
+                    self.assertTrue(portions)  # so that the line says how many were made
+        self.assertEqual((outcome("reserve_held"), "reserve_held" in DISH_DONE), ("done", True))
+
     def test_another_ending_ends_the_dish_without_turning(self):
         kitchen = self.kitchen(salmon=20)
         macros = KitchenMacros(kitchen)
@@ -147,7 +226,12 @@ class RotationTest(unittest.TestCase):
         return Rotation([SlotChoice(0, names[0], tuple(names), others=tuple(names[1:]))], max_rank=3,
                         choose=lambda index, name: SlotChoice(index, name, tuple(names)),
                         quality=lambda name: (quality or {}).get(name, 0),
-                        units=lambda choice: units.get(choice.name))
+                        units=lambda choice: (units.get(choice.name, 0), choice.name in units))
+
+    @staticmethod
+    def turn(rotation, *, cooked):
+        rotation.current()
+        return rotation.turn([0], cooked)
 
     def test_lower_quality_first_then_the_larger_stock_then_the_order_chosen(self):
         rotation = self.rotation("甲乙丙丁戊", {"甲": 3, "乙": 9, "丙": 50, "丁": 0}, {"丙": 1})
@@ -157,19 +241,43 @@ class RotationTest(unittest.TestCase):
         names = [f"食材{index}" for index in range(20)]
         rotation = self.rotation(names, {})
         turns = 0
-        while rotation.turn([0], cooked=False):
+        while self.turn(rotation, cooked=False):
             turns += 1
         self.assertEqual((turns, rotation.gave_up), (MAX_MISSES - 1, True))
         rotation = self.rotation(names, {})
         for _ in range(MAX_MISSES - 1):
-            rotation.turn([0], cooked=False)
-        self.assertTrue(rotation.turn([0], cooked=True))  # one that was there starts the count again
+            self.turn(rotation, cooked=False)
+        self.assertTrue(self.turn(rotation, cooked=True))  # one that was there starts the count again
         self.assertFalse(rotation.gave_up)
+
+    def test_every_one_tried_is_not_giving_up(self):
+        rotation = self.rotation([f"食材{index}" for index in range(MAX_MISSES)], {})
+        while self.turn(rotation, cooked=False):
+            pass
+        self.assertFalse(rotation.gave_up)  # review of #1408: nothing was left out
+
+    def test_the_stock_is_enough_only_for_every_slot_at_once(self):
+        both, one = ("甲", "乙"), ("甲",)
+        self.assertTrue(enough({"甲": 4, "乙": 4}, [(both, 4), (one, 4)]))
+        self.assertFalse(enough({"甲": 3, "乙": 9}, [(both, 4), (one, 4)]))
+        self.assertFalse(enough({"甲": 4, "乙": 3}, [(both, 4), (one, 4)]))
+        self.assertTrue(enough({}, [(both, 0)]))
+
+    def test_a_slot_with_a_choice_leaves_the_other_its_only_one(self):
+        choices = [SlotChoice(0, "甲", ("甲", "乙"), others=("乙",)), SlotChoice(1, "甲", ("甲", "乙"))]
+        rotation = Rotation(choices, max_rank=3, choose=lambda index, name: SlotChoice(index, name, ("甲", "乙")),
+                            quality=lambda name: 0, units=lambda choice: ({"甲": 9, "乙": 3}[choice.name], True))
+        for left, cooked, using, most in ((4, 0, "甲甲", 0), (0, 0, "甲甲", 3), (6, 3, "甲甲", 3), (3, 0, "乙甲", 0)):
+            turn = rotation.current(left)
+            assert turn is not None
+            with self.subTest(left=left):
+                self.assertEqual(("".join(choice.name for choice in turn.choices), turn.most), (using, most))
+            rotation.cooked(cooked)
 
     def test_slots_that_share_need_their_units_together(self):
         choices = [SlotChoice(index, "甲", ("甲", "乙"), others=("乙",)) for index in (0, 1)]
         rotation = Rotation(choices, max_rank=3, choose=lambda index, name: SlotChoice(index, name, ("甲", "乙")),
-                            quality=lambda name: 0, units=lambda choice: {"甲": 3, "乙": 4}[choice.name])
+                            quality=lambda name: 0, units=lambda choice: ({"甲": 3, "乙": 4}[choice.name], True))
         self.assertEqual(rotation.short(3), "")
         self.assertIn("第 1 格、第 2 格选的食材按库存记录一共只能用 7 个，不够做 4 份（需 8 个）", rotation.short(4))
 
@@ -220,12 +328,17 @@ class RecordUnitsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, \
                 patch("maapetit.agent.cuisine_record._root", lambda root=None: Path(folder)):
             account = Account(SimpleNamespace(account_key=lambda: self.KEY))  # type: ignore[arg-type]
-            self.assertIsNone(account.units(SALMON, Reserve(), 3, 3))  # nothing scanned yet
+            self.assertEqual(account.units(SALMON, Reserve(), 3, 3), (0, False))  # nothing scanned yet
             replace_inventory(self.KEY, {ids[SALMON]: [5, 3, 2]}, root=Path(folder))
-            self.assertEqual(account.units(SALMON, Reserve(), 3, 3), 10)
-            self.assertEqual(account.units(SALMON, Reserve(), 3, 1), 5)
-            self.assertEqual(account.units(SALMON, Reserve((0, 4, 0, 0), (1, 3)), 3, 1), 3)
-            self.assertEqual(account.units(BLUE, Reserve(), 3, 3), 0)  # a whole scan without it
+            self.assertEqual(account.units(SALMON, Reserve(), 3, 3), (10, True))
+            self.assertEqual(account.units(SALMON, Reserve(), 3, 1), (5, True))
+            self.assertEqual(account.units(SALMON, Reserve((0, 4, 0, 0), (1, 3)), 3, 1), (3, True))
+            self.assertEqual(account.units(BLUE, Reserve(), 3, 3), (0, True))  # a whole scan without it
+            # A stack the scan could not name may be more of it (review of #1408): 10 are known, not all.
+            replace_inventory(self.KEY, {ids[SALMON]: [5, 3, 2]}, unresolved=[{"rank": 0, "stars": 1, "count": 4}],
+                              root=Path(folder))
+            self.assertEqual(account.units(SALMON, Reserve(), 3, 3), (10, False))
+            self.assertEqual(account.units(BLUE, Reserve(), 3, 3), (0, False))
             with patch("maapetit.agent.cuisine_record.read_record", side_effect=TaskStopped("任务已停止")), \
                     self.assertRaises(TaskStopped):
                 account.units(SALMON, Reserve(), 3, 3)
