@@ -181,11 +181,11 @@ Python Agent 运行在独立子进程 `./python/python.exe -u -m maapetit.agent 
 - `smooth_turn.py`：不依赖 `cv2` 与 `numpy` 的纯 Python S-curve 加减速相机伺服模块，用于在海岸礁石尽头执行平滑 180 度转镜掉头，消除瞬时大步长鼠标位移引起的视角卡顿或过冲。
 - `water_edge.py`：鱼塘水岸寻路规划器。按水域分割掩码向陆侧偏移 50px 生成贴岸行走带，以四分之一分辨率测地 BFS Pure Pursuit 输出与 `LineContour2DPlan` 兼容的贴岸路线；支持锁定顺时针或逆时针巡岸方向，岸线缺口由任务层回退白线规划。
 
-### 6. 钓鱼视觉与焕彩个体解析（`fishing_vision.py` / `fish_rarity.py` / `food_vision.py`）
+### 6. 钓鱼视觉与焕彩个体解析（`fishing_vision.py` / `fish_rarity.py` / `stamina/vision.py`）
 
 - `fishing_vision.py` 结合 `fish_det.onnx` 与色彩形态特征完成鱼影品质筛选、咬钩判定和拉鱼张力环跟踪；起竿结算阶段通过 `recognize_catch_info` 解析普通结算卡、首次上钩弹窗以及「焕彩个体」描述性对话气泡中的真实鱼名。
 - `fish_rarity.py` 将 `ACTIVE_FISH_NAMES` 和 `EXTRA_FISH_NAMES` 合并为已知鱼名集合 `ALL_KNOWN_FISH_NAMES`，并维护蓝/紫/金稀有度映射，供 `fishing_stats.py` 落盘统计并在客户端报表中支持焕彩标记与筛选。
-- `food_vision.py` 在力气为 0 触发自动进食前，先做界面无遮挡确认，防止残留弹窗吞掉快捷进食 `Z` 键。
+- `stamina/vision.py` 负责识别食物 HUD/快捷栏状态；`stamina/engine.py` 的 `_SafeEatSession` 与 `stamina/recovery.py` 的 `RecoveryGuard` 在力气为 0 触发自动进食前做界面无遮挡确认，防止残留弹窗吞掉快捷进食 `Z` 键。
 
 ### 林区地图与路线规划
 
@@ -198,12 +198,12 @@ Python Agent 运行在独立子进程 `./python/python.exe -u -m maapetit.agent 
 
 ### DirectML 与拟人鼠标
 
-- **DirectML**：视觉推理默认使用 CPU，启动环境变量 `MAAPETIT_ORT_DML` 优先于开关。Windows 下开启后，可在「游戏画面与引擎」选择推理设备，下次启动任务生效。自动选择优先尝试 `MAAPETIT_DML_DEVICE`，再按 DXGI 顺序探测。手动选择按设备标识重新匹配，不使用环境变量中的编号；设备无法唯一匹配或初始化失败时直接回退 CPU，不尝试其他 GPU。设备更换或标识变化后请刷新并重新选择。推理日志按模型记录实际后端、显卡编号、名称和回退原因。此设置不改变游戏、界面或 HDR 采集使用的显卡。
+- **DirectML**：视觉推理默认使用 CPU，启动环境变量 `MAAPETIT_ORT_DML` 优先于开关。Windows 下开启后，可在「游戏画面与引擎」选择推理设备，下次启动任务生效。自动选择优先尝试 `MAAPETIT_DML_DEVICE`，再按 DXGI 顺序探测，最后尝试 Windows 确认为无独立渲染能力的间接显示设备。列表会标注这类设备，并在可用时显示驱动名称。手动选择按设备标识重新匹配，不使用环境变量中的编号；设备无法唯一匹配或初始化失败时直接回退 CPU，不尝试其他 GPU。设备更换或标识变化后请刷新并重新选择。推理日志按模型记录实际后端、显卡编号、名称和回退原因。此设置不改变游戏、界面或 HDR 采集使用的显卡。
 - **拟人鼠标**：`options/Runtime.json` 的 `MouseMotionSpeed` 通过 `MaaPetit_MouseMotion` 控制 `navigation/controller.py` 的分步移动。默认 `instant` 不拆分位移；`brisk`、`natural`、`relaxed` 调整步数和间隔。逐帧纠偏的闭环可调用 `relative_camera(..., humanize=False)`，避免叠加延迟。
 
 ### 类型化状态机、网络恢复与配额
 
-- `food_vision.py` 的 `_SafeEatSession` 封装单次安全进食的状态。处理网络中断时，按 `network_recovery.py` 的返回类型区分正常、已恢复、停止、交还控制和失败，不能只判断真假。重连受次数和等待时间限制，遇到登录或验证码时不能继续自动重试。
+- `stamina/engine.py` 的 `_SafeEatSession` 封装单次安全进食的状态。处理网络中断时，按 `network_recovery.py` 的返回类型区分正常、已恢复、停止、交还控制和失败，不能只判断真假。重连受次数和等待时间限制，遇到登录或验证码时不能继续自动重试。
 - `daily_quota.py` 的 `DailyQuotaStore` 按日期和应用版本维护 `QuotaState`。原子写入避免 JSON 残缺，但锁只在进程内有效。
 
 ### 兑换码

@@ -162,7 +162,7 @@
 下面三张表的「删除前要做的事」只写各项自己的；每一项删除前都要先满足：
 
 - 作者和维护者决定转正，转正后的重构版任务稳定运行一周以上。只有工作台旧界面留下的代码不等转正，见下表。
-- 被删功能的主要场景在实机上跑过。目前还没实机跑过的有：探索什锦类、自动做菜做什锦类（菜谱列表里的三格、四格菜已在自动探索页签实机探索成功）、保留数量、星级档位、从自动流的任务选项发起自动做菜、16:10。
+- 被删功能的主要场景在实机上跑过。目前还没实机跑过的有：探索什锦类、自动做菜做什锦类（菜谱列表里的三格、四格菜已在自动探索页签实机探索成功）、保留数量、星级档位、从自动流的任务选项发起自动做菜、16:10，以及 Linux 和 macOS 上的全部重构版任务。
 - 已发布的任务入口和选项键名不改名。去掉一个已发布的任务、选项或选项值，用户看得到：客户端要迁移用户存的任务和选项（可以参照 `appStore.ts` 去掉钓鱼任务时写的 `legacyFishingOptions`），并写进更新说明。
 - 新旧两边互不导入（`tests/test_next_layers.py`）：新代码原来借用的旧函数已经在 `next` 里另有一份，旧代码保持原样，删的时候不用再搬。两份代码并存期间，识别上的修复要两边都改。
 - 用户目录里的旧数据（`config/recipe_history/`、`config/cuisine-custom.json`）只是不再读，不删。
@@ -173,7 +173,7 @@
 
 | 旧代码 | 被什么取代 | 删除前要做的事 |
 | --- | --- | --- |
-| `action/cooking.py`：稳定版「自动做菜」（`maapetit.auto_cook`） | 自动做菜（重构版）：`next/l4/cooking_auto_cook.py` 和它下面的 L3、L2 | 重构版目前只支持 Windows，稳定版还支持 Linux（gamescope、portal）和 macOS，要先在这些控制器上实测重构版。`tests/test_cooking_vision.py` 去掉驱动 `run_auto_cook_loop` 和引用 `action.cooking` 的用例，识别部分的用例留着。`main.py` 去掉导入 |
+| `action/cooking.py`：稳定版「自动做菜」（`maapetit.auto_cook`） | 自动做菜（重构版）：`next/l4/cooking_auto_cook.py` 和它下面的 L3、L2 | 两版支持的控制器相同（Windows、Linux 的 gamescope 和 portal、macOS）；重构版在 Linux 和 macOS 上还没实机跑过，删之前要先实测。`tests/test_cooking_vision.py` 去掉驱动 `run_auto_cook_loop` 和引用 `action.cooking` 的用例，识别部分的用例留着。`main.py` 去掉导入 |
 | 「自动做菜」的任务定义：`tasks/Cooking.json` 的 `auto_cook` 和 `AutoCook_*`，`resource/pipeline/common.json` 的 `MaaPetit_AutoCook`，`resource/i18n` 的文案 | 不删入口，改由重构版实现 | 转正时要定下留哪个任务名。设计目标是已发布的入口和选项键名不变，所以建议保留 `auto_cook`、`MaaPetit_AutoCook` 和 `AutoCook_*`，节点改指重构版，再把实验期的 `auto_cook_next` 和 `AutoCookNext_*` 并过来。要迁移的有：用户任务列表里的 `auto_cook_next`；按轮计的 `AutoCook_MaxRounds` 和自定义轮数 `AutoCook_CustomRounds`（#912，1 到 999 轮；重构版按份计，一轮最多 5 份）。计轮和背包已满时停止，重构版和稳定版相同（#910）；默认行为只有一处不同：认不出跳过按钮时补按一次 Esc，写进更新说明。`AutoCook_MaxQuality`、`AutoCook_MaxBatch`、`AutoCook_MiracleFeastScreenshot*` 的文案重构版的选项也在用，不能删。预设 `AutoCook`、`submitted.rs` 的内置任务表、`docsLinks.ts`、`screenshotFolder.ts`（去掉 `AutoCookNext_MiracleFeastScreenshotDir` 一项）、使用手册和协议文档跟着改 |
 | 工作台旧界面留下的客户端代码：`cuisineCustomService.ts`、`cuisineCustomStore.ts` 和 `client/tests/cuisineCustom.test.ts`；`CookingSlotPicker.tsx` 和 `CookingHandbookDetail` 的槽位选材参数；`cuisineRecipes.ts` 里食材反查和成本计算的函数（如 `findCraftableRecipes`、`getRecipeMaterialCost`、`getStaminaPerCoin`）和只测它们的用例；`cookingWorkbench` 下约 40 个不再引用的文案键；文档不再引用的手头食材反查截图 `docs/images/cooking-pantry.png`、`cooking-pantry-en.png` | 工作台改成「菜谱」「库存」「自动做菜」三个页签：食材反查并入菜谱页的「库存可做」，按槽位指定食材改在「自动做菜」页签；卡片上不再显示材料成本和性价比，`config/cuisine-custom.json` 不再读 | 不依赖转正：拆分系列合入、稳定运行一周以上就可以删。逐项用 `tsc` 和 grep 确认没有引用，`sortRecipes` 里按价格、性价比排序的分支一起去掉 |
 
