@@ -20,12 +20,15 @@ from maa.custom_action import CustomAction
 
 from .recipe_hint import dish_title_roi, APPLIANCES, RecipeHintAction, recipe_card, recipe_key
 from maapetit.agent.client_config import parse_custom_param
-from maapetit.agent.cooking_vision import CookingVision, normalize_cook_max_quality
+from maapetit.agent.cooking_vision import QUANTITY_PLUS_HUD_X, CookingVision, normalize_cook_max_quality
 from maapetit.agent.daily.runtime import RESOURCE, Runtime
-from maapetit.agent.game_view import GameViewport, ocr_roi, panel_x
+from maapetit.agent.game_view import GameViewport, hud_x, ocr_roi, panel_x
 from maapetit.agent.recipe_survey import read_exploration_picker
 from maapetit.agent.registration import agent_action
 from maapetit.paths import app_root
+
+
+QUANTITY_MINUS_HUD_X = 752  # the batch bar's − button, x at 1280x720
 
 
 def display_scales(rt):
@@ -387,6 +390,37 @@ def portion_confirmed(frame, lines, *, free, button, report, planned, allow_rare
         return False
     badges = {tray_remove_point(frame, slot.center, scales) for slot in report.slots}
     return None not in badges and len(badges) == planned
+
+
+def batch_controls_shown(frame, vision, button, scales=(1., 1.)):
+    """Whether anything beside the cook button sets how many portions one cook makes.
+
+    A dish below 「掌握」 has no such control: the button stands alone and one cook makes 1. With
+    a control there is an active +, a pale bubble right above the button, or the yellow bar with
+    its bright − button.
+    """
+    if vision.detect_quantity_plus_button(frame, button) is not None:
+        return True
+    sx, sy = scales
+    x, y, w, _ = button.box
+    above = frame[max(0, y-round(62*sy)):max(0, y-2), max(0, x-round(20*sx)):x+w+round(20*sx)]
+    cy = button.click_point[1]
+    minus, plus = hud_x(QUANTITY_MINUS_HUD_X, sx), hud_x(QUANTITY_PLUS_HUD_X, sx)
+    track = frame[max(0, cy-4):cy+5, minus+round(30*sx):plus-round(30*sx)]
+    disc = frame[max(0, cy-16):cy+17, max(0, minus-16):minus+17]
+    if not above.size or not track.size or not disc.size:
+        return True  # out of the picture: cannot tell
+    _, saturation, value = cv2.split(cv2.cvtColor(above, cv2.COLOR_BGR2HSV))
+    pale = ((saturation <= 60) & (value >= 200)).astype(np.uint8)
+    found, _, stats, _ = cv2.connectedComponentsWithStats(pale)
+    if any(width >= 60*sx and height >= 24*sy and area >= 1200*sx*sy
+           for _, _, width, height, area in stats[1:found]):
+        return True
+    hue, saturation, value = cv2.split(cv2.cvtColor(track, cv2.COLOR_BGR2HSV))
+    if ((hue >= 15) & (hue <= 35) & (saturation >= 90) & (value >= 150)).mean() >= .3:
+        return True
+    _, saturation, value = cv2.split(cv2.cvtColor(disc, cv2.COLOR_BGR2HSV))
+    return bool(((value >= 210) & (saturation <= 70)).mean() >= .35)
 
 
 def clear_ingredients(rt, vision, capture, frame):
@@ -1156,6 +1190,30 @@ class _ExploreSession:
         fallback = self.vision.hud_roi((1060, 590, 155, 50), vertical_anchors=(720,))
         return [self.enlarged_text(frame, fallback)]
 
+    def reread_portions(self, frame, button, capture):
+        """Look again when 「可烹饪1份」 did not read: the bubble may still be opening, or the
+        dish has no batch control at all. Two pictures in a row must show neither a control nor
+        any words of a count before the dish is taken to make 1."""
+        assert self.vision is not None
+        bare = 0
+        lines = self.portions(frame)
+        for _ in range(4):
+            wordless = not any("份" in line or "烹" in line or any(c.isdigit() for c in line) for line in lines)
+            bare = bare+1 if wordless and not batch_controls_shown(
+                frame, self.vision, button, display_scales(self.rt)) else 0
+            if bare >= 2:
+                self.rt.log("这道菜没有份数可选，一次只做 1 份。")
+                return frame, ["可烹饪1份"]
+            self.rt.sleep(.3)
+            frame = capture()
+            current = self.vision.detect_cook_button(frame)
+            if self.rt.stopped or current is None or current.kind != button.kind or not current.enabled:
+                break
+            button, lines = current, self.portions(frame)
+            if single_portion(lines):
+                break
+        return frame, lines
+
     def is_catalog(self, frame):
         return "烹饪能力" in self.texts(frame, (1038, 12, 115, 35))
 
@@ -1509,6 +1567,8 @@ class _ExploreSession:
                 or APPLIANCES[tool] not in self.appliance(frame)):
             return self.stop("未确认制作条件。", halt=True)
         portions = self.portions(frame)
+        if not self.free_target and not single_portion(portions):
+            frame, portions = self.reread_portions(frame, btn, capture)
         if not portion_confirmed(frame, portions, free=bool(self.free_target), button=btn,
                                  report=report, planned=len(groups), scales=display_scales(rt),
                                  allow_rare=self.params.get("confirm_rare") is True and self.limit >= 2):

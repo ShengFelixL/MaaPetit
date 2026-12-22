@@ -182,6 +182,54 @@ class RecipeHintTests(unittest.TestCase):
         badge.side_effect = lambda _, center: None if center[1] == 372 else center
         self.assertFalse(check([]))
 
+    @staticmethod
+    def cook_screen():
+        """The bottom right of the cooking screen with 开始烹饪 alone: (frame, button)."""
+        import numpy as np
+        frame = np.full((720, 1280, 3), (70, 90, 80), np.uint8)
+        frame[640:690, 1040:1220] = (60, 200, 250)
+        return frame, SimpleNamespace(kind="start", enabled=True, box=(1040, 640, 180, 50), click_point=(1130, 665))
+
+    def test_each_batch_control_is_seen(self):
+        from maapetit.agent.action.recipe_explore import batch_controls_shown
+        frame, button = self.cook_screen()
+        vision = Mock()
+        vision.detect_quantity_plus_button.return_value = None
+        self.assertFalse(batch_controls_shown(frame, vision, button))
+        for name, (y0, y1, x0, x1), color in (("bubble", (585, 630, 1080, 1183), (235, 245, 245)),
+                                              ("bar", (658, 672, 770, 960), (60, 200, 250)),
+                                              ("minus", (645, 685, 732, 772), (240, 245, 245))):
+            shown = frame.copy()
+            shown[y0:y1, x0:x1] = color
+            with self.subTest(control=name):
+                self.assertTrue(batch_controls_shown(shown, vision, button))
+        vision.detect_quantity_plus_button.return_value = object()
+        self.assertTrue(batch_controls_shown(frame, vision, button))
+
+    def reread(self, *readings, controls=False, buttons=None):
+        """What ``reread_portions`` ends with when each picture's count reads as given."""
+        frame, button = self.cook_screen()
+        session = _ExploreSession.__new__(_ExploreSession)
+        session.rt = Mock(stopped=False, frame_viewport=None)
+        session.vision = Mock()
+        session.vision.detect_cook_button.side_effect = buttons or (lambda _: button)
+        with patch.object(session, "portions", side_effect=[list(lines) for lines in readings]), \
+                patch("maapetit.agent.action.recipe_explore.batch_controls_shown", return_value=controls):
+            return session.reread_portions(frame, button, lambda: frame)[1]
+
+    def test_a_dish_without_batch_control_makes_one(self):
+        self.assertEqual(self.reread([""], [""]), ["可烹饪1份"])
+        self.assertEqual(self.reread(["y"], [""]), ["可烹饪1份"])  # noise where nothing is written
+        self.assertEqual(self.reread([""], ["可烹饪1份"]), ["可烹饪1份"])  # the bubble opened late
+
+    def test_an_unread_batch_control_is_never_taken_for_one(self):
+        self.assertFalse(single_portion(self.reread(*[[""]] * 5, controls=True)))
+        for text in ("可烹饪5份", "可烹", "5"):
+            with self.subTest(text=text):
+                self.assertFalse(single_portion(self.reread(*[[text]] * 5)))
+        self.assertFalse(single_portion(self.reread([""], ["可烹饪2份"], [""], ["可烹饪2份"], [""])))
+        self.assertFalse(single_portion(self.reread([""], buttons=[None])))  # the button went away
+
     def test_portion_requires_positive_unambiguous_evidence(self):
         self.assertTrue(single_portion(["可烹饪1份"]))
         for result in ([], [""], ["1"], ["可烹饪11份"], ["可烹饪1份", "2份"]):
