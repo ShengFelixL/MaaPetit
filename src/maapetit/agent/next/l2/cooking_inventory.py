@@ -766,21 +766,25 @@ class CookingInventoryVision:
             return 1, has_digit, False
         count = int(stack_count(panel, center, read, unreadable=-1))
         # A number no stack shows (0, 1, a leading zero, more than MAX_STACK) is a misread.
+        cut = False  # OCR gave one digit of two
         if count >= 0 and shown_count(texts[-1]) == count:
-            end = quantity_ink_end(panel, center) if count >= 10 and count % 10 != 1 else None
-            if end is None or not 20 <= end <= 22:
+            end = quantity_ink_end(panel, center)
+            single = end is not None and 20 <= end <= 22  # where one digit ends, or two with a final 1
+            if end is None or single == (count < 10) or count >= 10 and count % 10 == 1:
                 return count, has_digit, True
-            # The ink ends where a single digit does: what reads as the tens is a leg or a claw.
-            x, y = center
-            units = shown_count(read(panel, (x + 13, y + 8, 20, 18)))
-            return (units if units == count % 10 else None), has_digit, False
+            if count >= 10:
+                # The ink ends where a single digit does: what reads as the tens is a leg or a claw.
+                x, y = center
+                units = shown_count(read(panel, (x + 13, y + 8, 20, 18)))
+                return (units if units == count % 10 else None), has_digit, False
+            cut = True
         if has_digit is None:
             return None, has_digit, False
         # The icon can intrude on the crop. Keep the tens digit and need two crops to agree.
         x, y = center
         first = read(panel, (x + 11, y + 8, 22, 18))
         value = shown_count(first)
-        if value is not None and first == read(panel, (x + 12, y + 8, 21, 18)):
+        if value is not None and not (cut and value < 10) and first == read(panel, (x + 12, y + 8, 21, 18)):
             return value, has_digit, False
         return None, has_digit, False
 

@@ -1076,6 +1076,9 @@ class VisionTest(unittest.TestCase):
         self.assertEqual(count(24, "52"), (52, True, True))
         self.assertEqual(count(22, "21"), (21, True, True))  # a final 1 is narrow
         self.assertEqual(count(21, "2"), (2, True, True))
+        # Realtest 2026-12-22, 37 read as 3 on one page: the ink goes on to where two digits end.
+        self.assertEqual(count(24, "3", "3"), (None, True, False))
+        self.assertEqual(count(24, "3", "37", "37"), (37, True, False))
 
     def test_free_spots_that_hold_no_whole_stack_stay_empty(self):
         frame, cells = short_list(4, columns=1)
