@@ -1413,6 +1413,49 @@ class ChooseIngredientTest(unittest.TestCase):
         self.assertNotIn("top", kitchen.turns)
         self.assertLessEqual(len(kitchen.turns), 6)
 
+    def test_a_later_survey_at_the_end_of_the_list_is_not_walked_again(self):
+        # Real run 2026-12-21: 遮目鱼 on the last page; the second slot read it, reached the end of
+        # the list, took that for "not found" and walked all 8 pages again from the top (13 s).
+        kitchen = self.paged(salmon_page=8, pages=9)
+        kitchen.page_of[self.PERCH] = 7
+        macros = SlotMacros(kitchen, kitchen)
+        self.assertEqual(macros.prepare(SlotPlan(self.CHOICE), 3, 1), (3, None))
+        kitchen.turns.clear()
+        self.assertEqual(macros.prepare(SlotPlan(self.CHOICE), 5, 1), (5, None))
+        self.assertNotIn("top", kitchen.turns)
+        self.assertNotIn("食材列表在记下的位置附近没找到，从顶上重新找。", kitchen.logs)
+
+    def test_one_picture_without_the_scroll_thumb_is_not_the_end_of_the_list(self):
+        kitchen = self.paged()
+        thumb, scroll, page_down = kitchen.thumb, kitchen.scroll, SlotMacros._page_down
+        missing = [False]
+
+        def flicker(observation):  # gone on the first look of the page turn below page 5
+            gone, missing[0] = missing[0], False
+            return None if gone else thumb(observation)
+
+        def turn(macros):
+            missing[0] = kitchen.page == 5
+            return page_down(macros)
+
+        kitchen.thumb = flicker  # type: ignore[method-assign]
+        # As the real one: without a thumb there is nothing to page down.
+        kitchen.scroll = lambda observation, *, upward=False: (  # type: ignore[method-assign]
+            None if not upward and kitchen.thumb(observation) is None else scroll(observation, upward=upward))
+        with patch.object(SlotMacros, "_page_down", turn):
+            self.assertEqual(self.prepare(kitchen, 3), (3, None))
+        self.assertEqual(kitchen.slot, [self.SALMON1] * 3)
+
+    def test_a_star_level_missing_at_the_end_of_the_list_is_looked_for_from_the_top(self):
+        kitchen = self.paged(salmon_page=8, pages=9)
+        macros = SlotMacros(kitchen, kitchen)
+        self.assertEqual(macros.prepare(SlotPlan(self.CHOICE), 3, 1), (3, None))
+        kitchen.page_of[self.SALMON3] = 2  # sorted elsewhere since
+        kitchen.turns.clear()
+        kitchen.logs.clear()
+        self.assertEqual(macros.prepare(SlotPlan(self.CHOICE), 5, 1), (5, None))
+        self.assertIn("食材列表在记下的位置附近没找到，从顶上重新找。", kitchen.logs)
+
     def test_a_slot_above_the_quality_range_stops_and_keeps_its_picture(self):
         # Realtest 2026-12-19: 仅白色 with blue in a slot stopped, with nothing to look at after.
         kitchen = self.kitchen()
