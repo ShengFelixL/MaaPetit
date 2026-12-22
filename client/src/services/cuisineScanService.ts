@@ -8,7 +8,7 @@
 import { create } from 'zustand';
 import i18n from '@/i18n';
 import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
-import { isTauri, isWindowsOS } from '@/utils/paths';
+import { isTauri } from '@/utils/paths';
 
 const INSTANCE_ID = 'maapetit-cuisine-scan';
 
@@ -43,9 +43,9 @@ export const useCuisineScan = create<CuisineScanState>(() => ({
   messageKind: null,
 }));
 
-/** The scan drives the Windows game window, so only the Windows desktop client can start it. */
+/** The scan drives the game window on this computer, so only the desktop client can start it. */
 export function cuisineScanAvailable(): boolean {
-  return isTauri() && isWindowsOS();
+  return isTauri();
 }
 
 export function stopCuisineScan(): void {
