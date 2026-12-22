@@ -230,7 +230,12 @@ function LivingBrowser({ catalog, owned, onToggle, onMark, onOpen }: {
           />
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <HandbookBatchMarkButton ids={visible.map((item) => String(item.id))} owned={owned} onApply={onMark} />
+          <HandbookBatchMarkButton
+            ids={visible.map((item) => String(item.id))}
+            owned={owned}
+            onApply={onMark}
+            pending={query !== filters.query}
+          />
           <HandbookLayoutToggle value={layout} onChange={setLayout} />
         </div>
       </div>
