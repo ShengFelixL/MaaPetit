@@ -939,6 +939,46 @@ class VisionTest(unittest.TestCase):
         self.assertEqual(found.pop(30), None)
         self.assertEqual(list(found.values()), ["bottom"])
 
+    @staticmethod
+    def crab(frame, center, legs=5, width=6):
+        """An icon like a crab's: a body with legs that reach over the edge of the disc."""
+        cv2.circle(frame, center, 17, (60, 110, 190), -1)
+        for turn in range(legs):
+            angle = 2 * np.pi * (turn + 0.5) / legs
+            tip = (round(center[0] + 33 * np.cos(angle)), round(center[1] + 33 * np.sin(angle)))
+            cv2.line(frame, center, tip, (60, 110, 190), width)
+
+    def test_a_stack_whose_icon_cuts_its_ring_is_found_from_the_grid(self):
+        for dx in (0, 2):
+            for rank in range(len(SWATCHES)):
+                frame, cells = short_list(5, columns=2, dx=dx)
+                spots = [cells[index].center for index in (0, 6, 13, 17)]  # corners, the middle, the last stack
+                for spot in spots:
+                    cv2.circle(frame, spot, RING_RADIUS, SWATCHES[rank], -1)
+                    self.crab(frame, spot)
+                with patch("maapetit.agent.next.l2.cooking_inventory._covered_rings", return_value=[]):
+                    self.assertEqual(len(cell_centers(frame)), len(cells) - len(spots))  # no ring of their own
+                found = cell_centers(frame)
+                self.assertEqual(len(found), len(cells))  # and nothing at the two free spots of the last row
+                for spot in spots:
+                    near = [item for item in found if abs(item[1][0] - spot[0]) <= 2 and abs(item[1][1] - spot[1]) <= 2]
+                    self.assertEqual([(item[0], item[2]) for item in near], [(rank, None)])
+
+    def test_free_spots_that_hold_no_whole_stack_stay_empty(self):
+        frame, cells = short_list(4, columns=1)
+        free = [(COLUMN_X[column], round(171 + 3 * ROW_PITCH)) for column in (1, 2, 3)]
+        cv2.circle(frame, free[0], RING_RADIUS, SWATCHES[0], -1)
+        cv2.rectangle(frame, (free[0][0] - 40, free[0][1] - 40), (free[0][0] + 40, free[0][1] + 4), (60, 110, 190), -1)
+        cv2.rectangle(frame, (free[2][0] - 36, free[2][1] - 36), (free[2][0] + 36, free[2][1] + 36), SWATCHES[0], -1)
+        self.assertEqual(len(cell_centers(frame)), len(cells))
+
+    def test_one_ring_alone_does_not_say_where_the_rows_are(self):
+        frame = list_frame(None)
+        cv2.circle(frame, (COLUMN_X[0], 171), RING_RADIUS, SWATCHES[1], -1)
+        cv2.circle(frame, (COLUMN_X[1], 171), RING_RADIUS, SWATCHES[1], -1)
+        self.crab(frame, (COLUMN_X[1], 171))
+        self.assertEqual(len(cell_centers(frame)), 1)
+
     def test_rank_matcher_names_an_outlined_icon_and_refuses_a_tie(self):
         icons = np.zeros((3, 64, 64, 4), np.uint8)
         cv2.circle(icons[0], (32, 32), 22, (40, 60, 220, 255), -1)  # red disc

@@ -72,6 +72,15 @@ COLUMN_PITCH = 68
 ROW_PITCH = 69.7
 FIRST_ROW_Y = 171  # centre of the first row with the list at its top
 RING_RADIUS = 29
+# A stack is a disc in its quality's colour. A crab's claws and legs reach over the edge and cut
+# the disc into pieces, so its outline is no ring; but a spot of the grid that shows the colour
+# along most of the disc's rim, and none of it just outside, holds a stack. On two recordings the
+# crabs show 0.75 to 0.88 of the rim, stacks with a selection badge at most 0.6.
+RIM_SHARE = 0.68
+_RIM_Y, _RIM_X = np.ogrid[-36:37, -36:37]
+_RIM_DISTANCE = np.hypot(_RIM_X, _RIM_Y)
+RIM = (_RIM_DISTANCE >= RING_RADIUS - 5) & (_RIM_DISTANCE <= RING_RADIUS - 1)
+OUTSIDE = (_RIM_DISTANCE >= RING_RADIUS + 2) & (_RIM_DISTANCE <= RING_RADIUS + 6)
 VIEW_TOP, VIEW_BOTTOM = 136, 611
 # Content height one thumb length moves, measured on recordings: 7.9 to 8.2 px per thumb px
 # with a 63 px thumb (a little more than the visible band, which the proportion alone would give).
@@ -344,6 +353,56 @@ def strip_position(panel: Frame, current: int | None, target: int,
     return y, False
 
 
+def _swatch_mask(area: Frame, rank: int) -> Frame:
+    """Where the picture shows the disc colour of one quality."""
+    color = SWATCHES[rank]
+    mask = _mask(area, tuple(v - 20 for v in color), tuple(v + 20 for v in color))
+    if rank == 0:
+        # A dimmed cream panel can enter the white stack's RGB range.
+        mask[cv2.subtract(area[:, :, 2], area[:, :, 0]) > 18] = 0
+    return mask
+
+
+def _covered_rings(panel: Frame, rings: Sequence[tuple[int, tuple[int, int], str | None]],
+                   layout: ListLayout) -> list[tuple[int, tuple[int, int], str | None]]:
+    """Whole stacks at the grid's free spots whose icon cuts the ring (``RIM_SHARE``).
+
+    The rings already found say where the rows are; without two that agree nothing is looked for.
+    """
+    rows = [center[1] for _, center, clipped in rings if clipped is None and grid_column(center[0]) is not None]
+    if len(rows) < 2:
+        return []
+    offsets = [(y - rows[0] + ROW_PITCH / 2) % ROW_PITCH - ROW_PITCH / 2 for y in rows]
+    middle = float(np.median(offsets))
+    if sum(abs(offset - middle) <= 3 for offset in offsets) < max(2, len(rows) / 2):
+        return []
+    top, bottom = layout.view
+    first = rows[0] + middle
+    first -= math.floor((first - top - RING_RADIUS) / ROW_PITCH) * ROW_PITCH
+    masks = [_swatch_mask(panel, rank) > 0 for rank in range(len(SWATCHES))]
+    height, width = panel.shape[:2]
+    reach = RIM.shape[0] // 2
+    found: list[tuple[int, tuple[int, int], str | None]] = []
+    for row in range(math.floor((bottom - RING_RADIUS - first) / ROW_PITCH) + 1):
+        y = round(first + row * ROW_PITCH)
+        for x in COLUMN_X:
+            if any(abs(center[0] - x) <= 14 and abs(center[1] - y) <= 14 for _, center, _ in rings):
+                continue
+            best: tuple[float, int, tuple[int, int]] | None = None
+            for rank, mask in enumerate(masks):
+                for u in range(x - 2, x + 3):
+                    for v in range(y - 2, y + 3):
+                        if not (reach <= u < width - reach and reach <= v < height - reach):
+                            continue
+                        spot = mask[v - reach:v + reach + 1, u - reach:u + reach + 1]
+                        share = float(spot[RIM].mean())
+                        if (best is None or share > best[0]) and share >= RIM_SHARE and spot[OUTSIDE].mean() <= 0.1:
+                            best = share, rank, (u, v)
+            if best is not None:
+                found.append((best[1], best[2], None))
+    return found
+
+
 def cell_centers(panel: Frame, layout: ListLayout = FREE_LIST) -> list[tuple[int, tuple[int, int], str | None]]:
     """Every stack ring in the list as (rank, centre, clipped), whatever its icon.
 
@@ -352,11 +411,8 @@ def cell_centers(panel: Frame, layout: ListLayout = FREE_LIST) -> list[tuple[int
     left, top, right, bottom = layout.list_area
     area = panel[top:bottom, left:right]
     found: list[tuple[int, tuple[int, int], str | None]] = []
-    for rank, color in enumerate(SWATCHES):
-        mask = _mask(area, tuple(v - 20 for v in color), tuple(v + 20 for v in color))
-        if rank == 0:
-            # A dimmed cream panel can enter the white stack's RGB range.
-            mask[cv2.subtract(area[:, :, 2], area[:, :, 0]) > 18] = 0
+    for rank in range(len(SWATCHES)):
+        mask = _swatch_mask(area, rank)
         # Antennae and claws split the ring. Bridge small gaps, then fit the outer arc.
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
         joined = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
@@ -383,6 +439,7 @@ def cell_centers(panel: Frame, layout: ListLayout = FREE_LIST) -> list[tuple[int
                     clipped = "bottom"
             if not any(abs(center[0] - u) < 12 and abs(center[1] - v) < 12 for _, (u, v), _ in found):
                 found.append((rank, center, clipped))
+    found += _covered_rings(panel, found, layout)
     return sorted(found, key=lambda item: (item[1][1] // 20, item[1][0]))
 
 
