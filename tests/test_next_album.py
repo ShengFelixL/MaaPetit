@@ -571,6 +571,22 @@ def test_a_note_the_client_blocks_is_dropped_but_a_result_is_not(tmp_path, monke
         report.finish("succeeded", "完成")
 
 
+def test_a_grey_dish_with_a_neighbours_portrait_is_not_collected():
+    """秘制 dishes show the neighbour's face over the lower right of the icon (realtest 2026-12-21:
+    71 read, 69 in the title; the two more were grey, with a coloured face)."""
+    dishes = items(12, {0, 4, 9})
+    image = grouped_list(dishes, "dishes", 1280)
+    before = album.grouped_items(image, "dishes")
+    lines = [y for y in range(image.shape[0]) if (image[y, 80:111] == 35).all(axis=1).any()]
+    starts = [y for i, y in enumerate(lines) if i == 0 or y - lines[i - 1] > 1]
+    for start in starts:
+        for y in range(start + 15 + 194, image.shape[0], 198):
+            for x in (167, 351, 535, 719, 903, 1087):
+                cv2.circle(image, (x + 57, y - 41), 18, (40, 120, 235), -1)
+    found = album.grouped_items(image, "dishes")
+    assert len(before) == len(found) == 3
+
+
 # ── against the released scan ───────────────────────────────────────────
 @pytest.mark.parametrize("tab", ["fish", "land", "star", "crop", "flower", "dishes"])
 def test_grouped_lists_read_as_in_the_released_scan(tab):

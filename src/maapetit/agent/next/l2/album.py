@@ -314,6 +314,7 @@ def grouped_items(image: Frame, tab: str) -> list[AlbumItem]:
                     continue
                 colour = cv2.cvtColor(icon, cv2.COLOR_BGR2HSV)[:, :, 1]
                 colour[:34, -40:] = 0  # the yellow 新 badge, which a grey icon can carry too
+                colour[-24:, -24:] = 0  # as it can the portrait of the neighbour a 秘制 dish comes from
                 if np.count_nonzero(colour > 70) >= 100:
                     z = y + (9 if tab == "dishes" else 0)
                     items.append(AlbumItem(image[max(0, z - 13):z + 15, x - 90:x + 90].copy(), True))
