@@ -18,7 +18,7 @@ settings; nothing here reads the other's.
 
 A slot may have several ingredients chosen (a list of material ids): it uses one of them at a time
 and turns to the next when that runs out (``cooking_rotation``), so the portions are cooked from
-what they hold together.
+what they hold together. An item of the list may be an ingredient group (``cooking_groups``).
 
 A reserve is set per ingredient and star level, ``{material id: {"stars": [1], "keep": {"1": 4,
 "3": 6}}}``: the slots chosen for it use only the star levels in ``stars`` (the task's 默认可用星级
@@ -68,9 +68,10 @@ from functools import cached_property
 import json
 from pathlib import Path
 import re
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from maapetit.agent.cuisine_catalog import CuisineCatalog, load_catalog
+from maapetit.agent.ingredient_groups import IngredientGroup, IngredientGroupError
 from maapetit.agent.next.l3 import (
     INVENTORY_TABS,
     NO_RESERVE,
@@ -96,6 +97,7 @@ from maapetit.paths import app_root
 
 from .cooking_free_cook import STOP_REASONS as FREE_STOP_TEXT
 from .cooking_free_cook import FreeCooker
+from .cooking_groups import Groups, is_group, needs_stored, slot_items
 from .cooking_rotation import Rotation, listed
 from .cooking_unlock import FREE_ONLY, LISTED, QUALITY_RANK, UnlockData, Unlocker
 
@@ -174,6 +176,15 @@ class PlanEntry:
     choices: tuple[SlotChoice, ...] = ()  # ingredients chosen for some slots
     unknown: tuple[int, ...] = ()  # slots whose chosen ingredient this build cannot name; left to the game
     unlock: bool = False  # 探索 first: cook it once in free cooking if the game has not learned it (``cooking_unlock``)
+    blocked: tuple[int, ...] = ()  # slots whose chosen ingredients the limits rule out, all of them: never cooked
+
+
+class SlotChoices(NamedTuple):
+    """What the plan chose for a dish's slots. A slot in none of these is the game's to fill."""
+
+    chosen: tuple[SlotChoice, ...] = ()
+    unknown: tuple[int, ...] = ()  # nothing chosen that this build can name: the game fills them
+    blocked: tuple[int, ...] = ()  # all chosen is ruled out by a group's star limit and the reserve together
 
 
 @dataclass(frozen=True)
@@ -222,35 +233,93 @@ class Recipes:
         return name if name in self._ingredients.values() else self._ingredients.get(recipe_key(name))
 
     def _choice(self, index: int, name: str, accepts: tuple[str, ...], keep: Mapping[str, Reserve],
-                others: tuple[str, ...] = ()) -> SlotChoice:
+                others: tuple[str, ...] = (), caps: tuple[tuple[str, int], ...] = ()) -> SlotChoice:
         tabs = tuple((candidate, self.tab(candidate)) for candidate in accepts)
-        return SlotChoice(index, name, accepts, tabs, keep.get(name, NO_RESERVE), others)
+        reserve = keep.get(name, NO_RESERVE)
+        cap = dict(caps).get(name)
+        return SlotChoice(index, name, accepts, tabs, reserve if cap is None else reserve.capped(cap), others, caps)
+
+    def _picked(self, items: Sequence[Any], accepts: Sequence[str], groups: Groups,
+                say: Callable[[str], None]) -> dict[str, int | None]:
+        """The ingredients one slot's ``items`` (material ids and groups) come to, in order, with
+        the most stars to use of each (None: the task's range). An ingredient named twice goes by
+        the looser of the two. ``say`` takes what was left out."""
+        picked: dict[str, int | None] = {}
+
+        def add(name: str, stars: int | None) -> None:
+            if name in picked and (stars is None or picked[name] is None):
+                picked[name] = None
+            else:
+                picked[name] = stars if stars is None else max(stars, picked.get(name) or 0)
+
+        unknown = 0
+        gone: list[str] = []
+        for item in dict.fromkeys(str(item) for item in items):
+            if not is_group(item):
+                name = self.materials.get(item)
+                if name is None or name not in accepts:
+                    unknown += 1
+                else:
+                    add(name, None)
+                continue
+            members = groups.members(item)
+            if members is None:
+                gone.append("选的食材组已经删除")
+                continue
+            fitting = {name: stars for name, stars in members.items() if name in accepts}
+            if not fitting:
+                gone.append("选的食材组里没有能放进这一格的食材")
+            for name, stars in fitting.items():
+                add(name, stars if name in self.starred else None)
+        for why in gone:
+            say(f"{why}，不用它" if picked else f"{why}，这一格按没选食材处理")
+        if unknown and picked:
+            say(f"选的食材有 {unknown} 种暂时认不出，只在其余 {len(picked)} 种里选")
+        return picked
 
     def choices(self, recipe: str, materials: Any, keep: Mapping[str, Reserve] | None = None,
-                notes: list[str] | None = None) -> tuple[tuple[SlotChoice, ...], tuple[int, ...]]:
-        """The workbench's per-slot material ids (one, or a list of those the slot may use), as slot
-        choices the stove can act on, and the slots with no chosen id this build knows. ``keep`` is
-        the reserve by ingredient name; ids left out of a list are said in ``notes``."""
+                notes: list[str] | None = None,
+                groups: Groups | None = None) -> SlotChoices:
+        """The workbench's per-slot material ids and ingredient groups (one, or a list of those the
+        slot may use), as slot choices the stove can act on. ``keep`` is the reserve by ingredient
+        name; what is left out is said in ``notes``."""
+        reserves = keep if keep is not None else dict[str, Reserve]()
         if not isinstance(materials, list):
-            return (), ()
+            return SlotChoices()
         slots = self.slots.get(recipe, [])
         chosen: list[SlotChoice] = []
         unknown: list[int] = []
+        blocked: list[int] = []
         for index, material in enumerate(materials[:len(slots)]):
-            if material is None or material == []:
+            items = slot_items(material)
+            if not items:
                 continue
+
+            def say(text: str, index: int = index) -> None:
+                if notes is not None:
+                    notes.append(f"「{recipe}」第 {index + 1} 格{text}")
+
             accepts = tuple(dict.fromkeys(slots[index]))
-            ids = list(dict.fromkeys(str(item) for item in (material if isinstance(material, list) else [material])))
-            names = tuple(name for name in dict.fromkeys(self.materials.get(item) for item in ids)
-                          if name is not None and name in accepts)
-            if not names:
-                unknown.append(index)
+            picked = self._picked(items, accepts, groups or Groups(self.materials, self.tags), say)
+            if not picked:
+                if not all(is_group(item) for item in items):  # what became of a group is said already
+                    unknown.append(index)
                 continue
-            if len(names) < len(ids) and notes is not None:
-                notes.append(f"「{recipe}」第 {index + 1} 格选的食材有 {len(ids) - len(names)} 种暂时认不出，"
-                             f"只在其余 {len(names)} 种里选")
-            chosen.append(self._choice(index, names[0], accepts, keep or {}, names[1:]))
-        return tuple(chosen), tuple(unknown)
+            for name in [name for name, stars in picked.items() if stars is not None]:
+                reserve, stars = reserves.get(name, NO_RESERVE), picked[name] or 0
+                if reserve.total > 0:
+                    say(f"不用「{name}」：它的保留数量是旧格式，不能再限星级，在保留数量里改一下就行")
+                    del picked[name]
+                elif not reserve.capped(stars).stars:
+                    say(f"不用「{name}」：食材组限 {stars}★ 及以下，和保留数量里设的星级范围没有重合")
+                    del picked[name]
+            names = tuple(picked)
+            if not names:
+                blocked.append(index)
+                continue
+            caps = tuple((name, stars) for name, stars in picked.items() if stars is not None)
+            chosen.append(self._choice(index, names[0], accepts, reserves, names[1:], caps))
+        return SlotChoices(tuple(chosen), tuple(unknown), tuple(blocked))
 
     def text_choices(self, recipe: str, text: str,
                      keep: Mapping[str, Reserve] | None = None) -> tuple[tuple[SlotChoice, ...], list[str]]:
@@ -417,14 +486,16 @@ def _option_json(raw: Any) -> Any:
 
 
 def parse_plan(raw: Any, recipes: Recipes, default_portions: int, *, keep: Mapping[str, Reserve] | None = None,
-               notes: list[str] | None = None, errors: list[str] | None = None) -> tuple[list[PlanEntry], list[str]]:
+               notes: list[str] | None = None, errors: list[str] | None = None,
+               groups: Groups | None = None) -> tuple[list[PlanEntry], list[str]]:
     """A plan from the workbench or the task option (``[{"recipe", "portions", "materials",
     "target"}]``, the option as JSON text), or plain text (``菜名*12（食材，2:食材），菜名``).
     Returns the entries and the names that are not recipes; whatever else was left out (an
     ingredient, a repeated dish, a value that cannot be read) is added to ``notes``, user-facing.
     A dish whose portion count is there but wrong (negative, not a whole number) is left out and
     named in ``errors`` (in ``notes`` when not given): the task must not run with it.
-    ``keep`` is the reserve by ingredient name, put on the chosen slots."""
+    ``keep`` is the reserve by ingredient name, put on the chosen slots; ``groups`` are the
+    ingredient groups its slots may name."""
     notes = notes if notes is not None else []
     errors = errors if errors is not None else notes
     raw = _option_json(raw)
@@ -468,8 +539,9 @@ def parse_plan(raw: Any, recipes: Recipes, default_portions: int, *, keep: Mappi
             notes.extend(problems)
             entries.append(PlanEntry(name, portions, choices, unlock=unlock.get(text, False)))
         else:
-            entries.append(PlanEntry(name, portions, *recipes.choices(name, materials, keep, notes),
-                                     unlock=unlock.get(text, False)))
+            picked = recipes.choices(name, materials, keep, notes, groups)
+            entries.append(PlanEntry(name, portions, picked.chosen, picked.unknown, unlock.get(text, False),
+                                     picked.blocked))
     return entries, unknown
 
 
@@ -703,6 +775,12 @@ def run_plan(catalog: RecipeCatalogMacros, stove: StoveMacros, show: Callable[..
         if stove.stopped:
             raise TaskStopped(STOPPED)
         title = f"自动做菜 · {entry.recipe}（{index + 1}/{len(plan)}）"
+        if entry.blocked:
+            # Left to the game such a slot could take the very ingredient that is ruled out.
+            where = "、".join(f"第 {slot + 1} 格" for slot in entry.blocked)
+            lines.append(f"{entry.recipe}：{where}选的食材都被星级上限和保留数量排除了，没有能用的，跳过")
+            show(f"{title}\n{where}没有能用的食材，跳过")
+            continue
         category = recipes.category[entry.recipe]
         unlocked_now = False
         if entry.unlock and unlocker is not None:
@@ -821,26 +899,31 @@ def _cook_entry(stove: StoveMacros, settings: Settings, entry: PlanEntry, recipe
     (0: until the ingredients run out), and why it was not cooked (None when it was).
 
     With several ingredients chosen for a slot the stove cooks with one of them until it runs
-    out, then again with the next (``Rotation``), up to the portions in all. A slot ``guard_slots``
-    takes over from the game has only the ingredient it shows: the dish ends when that runs out."""
+    out, then again with the next (``Rotation``), up to the portions in all. So it does when slots
+    hold one ingredient to different star levels, which it uses one after the other. A slot
+    ``guard_slots`` takes over from the game has only the ingredient it shows: the dish ends when that
+    runs out."""
     slot_names = recipes.slots.get(entry.recipe)
     if not any(choice.others for choice in entry.choices):
         choices, portions, refused = guard_slots(stove, entry, recipes, keep, account)
         if refused is not None:
             return CookRun(), portions, refused
-        run = _cook(stove, settings, portions, lambda run: progress(run, portions), wait_for_menu=False,
-                    choices=choices, bar_expected=bar, account=account, slot_names=slot_names)
-        if portions != entry.portions and run.stop_reason == "portions_reached":
-            run.stop_reason = "reserve_held"
-        return run, portions, None
+        if len({choice.part for choice in choices}) == len({choice.name for choice in choices}):
+            run = _cook(stove, settings, portions, lambda run: progress(run, portions), wait_for_menu=False,
+                        choices=choices, bar_expected=bar, account=account, slot_names=slot_names)
+            if portions != entry.portions and run.stop_reason == "portions_reached":
+                run.stop_reason = "reserve_held"
+            return run, portions, None
     max_rank = QUALITY_RANK.get(settings.max_quality, 1)
     accepts = [tuple(dict.fromkeys(slot)) for slot in slot_names or ()]
+    caps = {choice.index: choice.caps for choice in entry.choices}
     rotation = Rotation(
         entry.choices, max_rank=max_rank,
-        choose=lambda index, name: recipes._choice(index, name, accepts[index], keep),
+        choose=lambda index, name: recipes._choice(index, name, accepts[index], keep, caps=caps.get(index, ())),
         quality=lambda name: recipes.quality.get(name, 0),
-        units=lambda choice: (0, False) if account is None else account.units(choice.name, choice.reserve, max_rank,
-                                                                             settings.max_stars))
+        units=lambda choice: ({}, False) if account is None else account.units(choice.name, choice.reserve, max_rank,
+                                                                              settings.max_stars),
+        max_stars=settings.max_stars)
     if rotation.out_of_range:
         stove.log(f"「{entry.recipe}」选的{listed(rotation.out_of_range)}超出「食材品质范围」，不用。")
     if rotation.current(entry.portions) is None:
@@ -1141,18 +1224,20 @@ class Account:
         every = True
         for name in slot.candidates:
             units, sure = self._units(name, slot.ranks, keep.get(name) or Reserve(), max_stars)
-            if units:
+            if any(units.values()):
                 return True
             every = every and sure
         return False if every else None
 
-    def units(self, name: str, reserve: Reserve, max_rank: int, max_stars: int) -> tuple[int, bool]:
+    def units(self, name: str, reserve: Reserve, max_rank: int, max_stars: int) -> tuple[dict[int, int], bool]:
         """The units of ``name`` the inventory record knows a chosen slot may take, at a quality up to
-        ``max_rank`` and beyond what ``reserve`` leaves, and whether there are surely no more: not
-        when nothing was scanned whole, or a stack the scan could not read may be one of them."""
+        ``max_rank`` and beyond what ``reserve`` leaves, by star level (all under 0 without levels, or
+        with a reserve of every level together), and whether there are surely no more: not when
+        nothing was scanned whole, or a stack the scan could not read may be one of them."""
         return self._units(name, tuple(range(max_rank + 1)), reserve, max_stars)
 
-    def _units(self, name: str, ranks: Sequence[int], reserve: Reserve, max_stars: int) -> tuple[int, bool]:
+    def _units(self, name: str, ranks: Sequence[int], reserve: Reserve,
+               max_stars: int) -> tuple[dict[int, int], bool]:
         from maapetit.agent.cuisine_record import MAX_STARS, CuisineRecordError, MaterialIndex, read_record
 
         try:
@@ -1160,17 +1245,17 @@ class Account:
         except TaskStopped:
             raise
         except (CuisineRecordError, OSError, RuntimeError, ValueError):
-            return 0, False
+            return {}, False
         if not isinstance(inventory, Mapping) or inventory.get("coverage") == "partial":
-            return 0, False
+            return {}, False
         items = inventory.get("items")
         if not isinstance(items, Mapping) or not items:
-            return 0, False
+            return {}, False
         unread = [entry for entry in inventory.get("unresolved") or [] if isinstance(entry, Mapping)]
         if self._index is None:
             self._index = MaterialIndex.load()
         sure = bool(self._index.materials(name))
-        found = 0
+        found: dict[int, int] = {}
         for material, rank in self._index.materials(name):
             if rank not in ranks:
                 continue
@@ -1186,10 +1271,11 @@ class Account:
                           if reserve.allows(stars, max_stars)]
             else:
                 levels = [(0, sum(counts))]
-            usable = sum(max(0, count - reserve.kept(stars)) for stars, count in levels)
+            usable = {stars: max(0, count - reserve.kept(stars)) for stars, count in levels}
             if reserve.total:
-                usable = min(usable, sum(counts) - reserve.total)
-            found += max(0, usable)
+                usable = {0: max(0, min(sum(usable.values()), sum(counts) - reserve.total))}
+            for stars, count in usable.items():
+                found[stars] = found.get(stars, 0) + count
         return found, sure
 
     def record_stock(self, dish: FreeDish, max_stars: int) -> dict[Stack, int] | None:
@@ -1321,11 +1407,13 @@ class KitchenParts(Protocol):
     def free(self) -> FreeCookMacros | None: ...
 
 
-def auto_cook_task(kitchen: KitchenParts, params: Mapping[str, Any]) -> bool:
+def auto_cook_task(kitchen: KitchenParts, params: Mapping[str, Any],
+                   read_groups: Callable[[], Mapping[str, IngredientGroup]] = dict) -> bool:
     """The task ``maapetit.next.auto_cook`` (registered in ``next.wiring``). The selected dish
     uses only ``kitchen.stove``; a plan also takes the recipe list and, for entries to unlock
-    first and dishes made only in free cooking, free cooking. True when the task completed: every run ended done or skipped by the
-    rules (``completed``)."""
+    first and dishes made only in free cooking, free cooking. ``read_groups`` gives the user's
+    ingredient groups; it is only asked when the plan names one. True when the task completed:
+    every run ended done or skipped by the rules (``completed``)."""
     stove = kitchen.stove
     errors: list[str] = []  # values that are there but wrong: nothing is done with them
     settings = settings_from(params, errors)
@@ -1347,7 +1435,14 @@ def auto_cook_task(kitchen: KitchenParts, params: Mapping[str, Any]) -> bool:
         # A list was asked for but cannot be read: do not fall back to the selected dish.
         stove.log("菜谱清单的内容读不出来，没有做菜。请在任务选项里清空菜谱清单后重新添加。")
         return False
-    plan, unknown = parse_plan(raw_plan, recipes, settings.max_portions, keep=keep, notes=notes, errors=errors)
+    try:
+        stored = read_groups() if needs_stored(raw_plan) else {}
+    except IngredientGroupError as error:
+        # Without them a slot would be left to the game: never cook with other ingredients.
+        stove.log(f"清单里用到了食材组，但{error}没有做菜。")
+        return False
+    plan, unknown = parse_plan(raw_plan, recipes, settings.max_portions, keep=keep, notes=notes, errors=errors,
+                               groups=Groups(recipes.materials, recipes.tags, stored))
     if errors:
         # Checked before anything is done in the game: a wrong count or star level could cook
         # more than meant.

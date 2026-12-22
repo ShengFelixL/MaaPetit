@@ -19,6 +19,7 @@ import {
   sanitizePlan,
   slotCandidates,
   materialShortages,
+  pickLevels,
   addReserve,
   removeReserve,
   reserveParam,
@@ -401,7 +402,7 @@ describe('the reserve per star level', () => {
     expect(estimateServings(soup, items, { reserve: { 41002: 4 } })).toBe(3);
     expect(estimateServings(soup, items, { reserve: { 41002: 4 } }, ['41002', '41002'])).toBe(1);
     const limits = { reserve: { 41002: 4 } };
-    expect(materialShortages({ recipe: '时鱼汤', portions: 3, materials: ['41002', null] }, (id) => usableStock(items, id, limits)))
+    expect(materialShortages({ recipe: '时鱼汤', portions: 3, materials: ['41002', null] }, (pick) => pickLevels(items, pick, limits)))
       .toEqual([{ ids: ['41002'], have: 2, need: 3 }]);
   });
 });
@@ -410,9 +411,9 @@ describe('chosen ingredients and stock', () => {
   it('flags a chosen ingredient with less stock than the portions need', () => {
     const entry = { recipe: 'r', portions: 5, materials: ['a', 'b', 'a'] };
     const stock: Record<string, number> = { a: 9, b: 5 };
-    expect(materialShortages(entry, (id) => stock[id] ?? 0)).toEqual([{ ids: ['a'], have: 9, need: 10 }]);
-    expect(materialShortages({ ...entry, portions: 0 }, (id) => stock[id] ?? 0)).toEqual([]);
-    expect(materialShortages({ ...entry, materials: [null, null, null] }, () => 0)).toEqual([]);
+    expect(materialShortages(entry, ({ id }) => [[0, stock[id] ?? 0]])).toEqual([{ ids: ['a'], have: 9, need: 10 }]);
+    expect(materialShortages({ ...entry, portions: 0 }, ({ id }) => [[0, stock[id] ?? 0]])).toEqual([]);
+    expect(materialShortages({ ...entry, materials: [null, null, null] }, () => [])).toEqual([]);
   });
 
   it('aligns every recipe slot definition with its handbook slotCandidates at the exact same index', () => {
@@ -479,7 +480,7 @@ describe('chosen ingredients and stock', () => {
   it('counts several ingredients chosen for a slot together, and slots that share them too', () => {
     const stock: Record<string, number> = { a: 3, b: 4 };
     const short = (portions: number, materials: AutoCookPlanEntry['materials']) =>
-      materialShortages({ recipe: 'r', portions, materials }, (id) => stock[id] ?? 0);
+      materialShortages({ recipe: 'r', portions, materials }, ({ id }) => [[0, stock[id] ?? 0]]);
     expect(short(7, [['a', 'b'], null])).toEqual([]);
     expect(short(8, [['a', 'b'], null])).toEqual([{ ids: ['a', 'b'], have: 7, need: 8 }]);
     // Each slot has enough on its own, both together do not.
@@ -487,10 +488,10 @@ describe('chosen ingredients and stock', () => {
     expect(short(3, [['a', 'b'], 'a'])).toEqual([]);
     // Slot 1 is short on its own and slot 2 has nothing to do with it: said once (review of #1408).
     const apart: Record<string, number> = { a: 3, b: 4, c: 5 };
-    expect(materialShortages({ recipe: 'r', portions: 5, materials: ['a', ['b', 'c']] }, (id) => apart[id] ?? 0))
+    expect(materialShortages({ recipe: 'r', portions: 5, materials: ['a', ['b', 'c']] }, ({ id }) => [[0, apart[id] ?? 0]]))
       .toEqual([{ ids: ['a'], have: 3, need: 5 }]);
     // Sharing the short one, slot 2 is short because of it too.
-    expect(materialShortages({ recipe: 'r', portions: 5, materials: ['a', ['a', 'b']] }, (id) => apart[id] ?? 0))
+    expect(materialShortages({ recipe: 'r', portions: 5, materials: ['a', ['a', 'b']] }, ({ id }) => [[0, apart[id] ?? 0]]))
       .toEqual([{ ids: ['a'], have: 3, need: 5 }, { ids: ['a', 'b'], have: 7, need: 10 }]);
   });
 
