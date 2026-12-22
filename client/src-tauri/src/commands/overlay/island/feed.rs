@@ -94,11 +94,10 @@ impl Feed {
         if changed {
             let settle = self.active && !o.fishing_active;
             let owner = run.map(str::to_owned);
-            let retained = if self.run == owner {
-                self.frame.take()
-            } else {
-                None
-            };
+            // Keep the previous rendered frame across idle <-> active run transitions
+            // so starting a task does not tear down the visible native popup while
+            // the async ledger read catches up.
+            let retained = self.frame.take();
             self.clear();
             self.frame = retained;
             self.run = owner;

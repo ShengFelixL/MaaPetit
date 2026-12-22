@@ -118,7 +118,7 @@ Rather than shipping a separate `onnxruntime` Python wheel, `ort_ctypes.py` bind
   - `water_edge.py`: pond shoreline Pure Pursuit planner. Builds an on-bank walking ribbon offset 50 px from the segmented water mask and runs a quarter-resolution geodesic BFS to emit a bank-hugging `LineContour2DPlan`; locks clockwise or counter-clockwise patrol direction, with the task layer falling back to white-line planning on shoreline gaps.
 - **Fishing, Radiant Catches & Safe Auto-Eat**:
   - `fish_rarity.py` and `fishing_vision.py`: combine `fish_det.onnx` shadow detection with `recognize_catch_info()`, matching dialogue bubbles against `ALL_KNOWN_FISH_NAMES` (the union of `ACTIVE_FISH_NAMES` and `EXTRA_FISH_NAMES`) to record first-time catches and radiant individuals (`fishing_stats.py` + `FishingReportPanel.tsx`).
-  - `food_vision.py`: verifies an unobstructed main HUD before pressing `Z` to eat food and restore Strength so popups or transitions do not swallow keystrokes.
+  - `stamina/vision.py`: provides food HUD/status detection; `stamina/engine.py` + `stamina/recovery.py` verify an unobstructed main HUD before pressing `Z` to eat food and restore Strength so popups or transitions do not swallow keystrokes.
 
 ### Orchard map and route planner
 
@@ -131,12 +131,12 @@ Rather than shipping a separate `onnxruntime` Python wheel, `ort_ctypes.py` bind
 
 ### DirectML and Humanized Mouse Motion
 
-- **DirectML**: Vision inference defaults to CPU. `MAAPETIT_ORT_DML` overrides the switch. On Windows, enable it in Display & Vision Engine and choose a device for the next task. Automatic selection tries `MAAPETIT_DML_DEVICE` first, then DXGI order. Manual selection matches the saved device identity instead of using the environment index. If no unique match exists or initialization fails, inference falls back to CPU without trying another GPU. Refresh and reselect after a hardware or identity change. Inference logs report the actual backend, GPU index and name, and fallback reasons per model. This does not affect the game, UI or HDR capture GPU.
+- **DirectML**: Vision inference defaults to CPU. `MAAPETIT_ORT_DML` overrides the switch. On Windows, enable it in Display & Vision Engine and choose a device for the next task. Automatic selection tries `MAAPETIT_DML_DEVICE` first, then probes in DXGI order, trying indirect displays that Windows reports as lacking render support last. The picker labels these displays and shows their driver names when available. Manual selection matches the saved device identity instead of using the environment index. If no unique match exists or initialization fails, inference falls back to CPU without trying another GPU. Refresh and reselect after a hardware or identity change. Inference logs report the actual backend, GPU index and name, and fallback reasons per model. This does not affect the game, UI or HDR capture GPU.
 - **Humanized mouse motion**: `MouseMotionSpeed` in `options/Runtime.json` sets `MaaPetit_MouseMotion` for `navigation/controller.py`. The default `instant` sends one movement; `brisk`, `natural` and `relaxed` vary step counts and timing. Frame-by-frame control loops can use `relative_camera(..., humanize=False)` to avoid adding latency to their own corrections.
 
 ### Typed State Machines, Network Recovery and Quotas
 
-- `_SafeEatSession` in `food_vision.py` holds the state of one safe-eating attempt. For disconnects, distinguish the typed outcomes in `network_recovery.py` (OK, recovered, stopped, handback or fatal) rather than testing truthiness. Reconnection has retry and wait limits and cannot proceed through manual login or CAPTCHA.
+- `_SafeEatSession` in `stamina/engine.py` holds the state of one safe-eating attempt. For disconnects, distinguish the typed outcomes in `network_recovery.py` (OK, recovered, stopped, handback or fatal) rather than testing truthiness. Reconnection has retry and wait limits and cannot proceed through manual login or CAPTCHA.
 - `DailyQuotaStore` in `daily_quota.py` tracks `QuotaState` by day and app version. Atomic JSON writes prevent partial files, but the lock only coordinates threads within one process.
 
 ### Redeem Codes
