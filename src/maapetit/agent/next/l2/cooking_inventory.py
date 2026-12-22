@@ -42,6 +42,7 @@ from .cooking_ingredients import (
     category_index,
     minus_centers,
     quantity_has_digit,
+    quantity_ink_end,
     stack_count,
     stack_stars,
 )
@@ -367,17 +368,22 @@ def _covered_rings(panel: Frame, rings: Sequence[tuple[int, tuple[int, int], str
                    layout: ListLayout) -> list[tuple[int, tuple[int, int], str | None]]:
     """Whole stacks at the grid's free spots whose icon cuts the ring (``RIM_SHARE``).
 
-    The rings already found say where the rows are; without two that agree nothing is looked for.
+    The rings already found say where the grid is; without two that agree nothing is looked for.
+    A cut rim fits several places a pixel or two apart, and the star marks are read at fixed
+    distances from the centre, so the centre given is the grid's, not the best fit.
     """
-    rows = [center[1] for _, center, clipped in rings if clipped is None and grid_column(center[0]) is not None]
-    if len(rows) < 2:
+    whole = [(center, column) for _, center, clipped in rings
+             if clipped is None and (column := grid_column(center[0])) is not None]
+    if len(whole) < 2:
         return []
-    offsets = [(y - rows[0] + ROW_PITCH / 2) % ROW_PITCH - ROW_PITCH / 2 for y in rows]
+    start = whole[0][0][1]
+    offsets = [(center[1] - start + ROW_PITCH / 2) % ROW_PITCH - ROW_PITCH / 2 for center, _ in whole]
     middle = float(np.median(offsets))
-    if sum(abs(offset - middle) <= 3 for offset in offsets) < max(2, len(rows) / 2):
+    if sum(abs(offset - middle) <= 3 for offset in offsets) < max(2, len(whole) / 2):
         return []
+    right = float(np.median([center[0] - COLUMN_X[column] for center, column in whole]))
     top, bottom = layout.view
-    first = rows[0] + middle
+    first = start + middle
     first -= math.floor((first - top - RING_RADIUS) / ROW_PITCH) * ROW_PITCH
     masks = [_swatch_mask(panel, rank) > 0 for rank in range(len(SWATCHES))]
     height, width = panel.shape[:2]
@@ -385,21 +391,22 @@ def _covered_rings(panel: Frame, rings: Sequence[tuple[int, tuple[int, int], str
     found: list[tuple[int, tuple[int, int], str | None]] = []
     for row in range(math.floor((bottom - RING_RADIUS - first) / ROW_PITCH) + 1):
         y = round(first + row * ROW_PITCH)
-        for x in COLUMN_X:
+        for column_x in COLUMN_X:
+            x = round(column_x + right)
             if any(abs(center[0] - x) <= 14 and abs(center[1] - y) <= 14 for _, center, _ in rings):
                 continue
-            best: tuple[float, int, tuple[int, int]] | None = None
+            best: tuple[float, int] | None = None
             for rank, mask in enumerate(masks):
-                for u in range(x - 2, x + 3):
-                    for v in range(y - 2, y + 3):
+                for u in range(x - 1, x + 2):
+                    for v in range(y - 1, y + 2):
                         if not (reach <= u < width - reach and reach <= v < height - reach):
                             continue
                         spot = mask[v - reach:v + reach + 1, u - reach:u + reach + 1]
                         share = float(spot[RIM].mean())
                         if (best is None or share > best[0]) and share >= RIM_SHARE and spot[OUTSIDE].mean() <= 0.1:
-                            best = share, rank, (u, v)
+                            best = share, rank
             if best is not None:
-                found.append((best[1], best[2], None))
+                found.append((best[1], (x, y), None))
     return found
 
 
@@ -759,7 +766,13 @@ class CookingInventoryVision:
         count = int(stack_count(panel, center, read, unreadable=-1))
         # A number no stack shows (0, 1, a leading zero, more than MAX_STACK) is a misread.
         if count >= 0 and shown_count(texts[-1]) == count:
-            return count, has_digit, True
+            end = quantity_ink_end(panel, center) if count >= 10 and count % 10 != 1 else None
+            if end is None or not 20 <= end <= 22:
+                return count, has_digit, True
+            # The ink ends where a single digit does: what reads as the tens is a leg or a claw.
+            x, y = center
+            units = shown_count(read(panel, (x + 13, y + 8, 20, 18)))
+            return (units if units == count % 10 else None), has_digit, False
         if has_digit is None:
             return None, has_digit, False
         # The icon can intrude on the crop. Keep the tens digit and need two crops to agree.

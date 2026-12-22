@@ -31,6 +31,7 @@ from maapetit.agent.game_view import hud_x
 from maapetit.agent.next.l1 import STALE, Command, Observation, Sent, TextHit
 from maapetit.agent.next.l1.overlay import MAX_PICTURES, _thumbnails, guarded
 from maapetit.agent.next.l2 import Cell, CookingInventoryVision, DetectionFailed, PageCells, RankMatcher
+from maapetit.agent.next.l2.cooking_ingredients import stack_stars
 from maapetit.agent.next.l2.cooking_inventory import (
     COLUMN_X,
     CROP,
@@ -51,7 +52,7 @@ from maapetit.agent.next.l2.cooking_inventory import (
 )
 from maapetit.agent.next.l2.cooking_ingredients import SWATCHES
 from maapetit.agent.next.l3 import CookingMacros, MacroFailed, PageReading
-from maapetit.agent.next.l3.cooking import PageGrid, ShiftEstimate, place, row_offsets
+from maapetit.agent.next.l3.cooking import PageGrid, ShiftEstimate, describe_clash, place, row_offsets
 from maapetit.agent.next.l4.cooking_inventory_scan import (
     FailurePictures,
     InventoryScan,
@@ -829,6 +830,28 @@ class AlignmentTest(unittest.TestCase):
         self.assertEqual(row_offsets(before, after), [0])
         self.assertEqual(row_offsets(before, self.grid([(1, "鲫鱼"), (1, None)])), [])
 
+    def test_one_misread_stack_does_not_end_the_walk(self):
+        names = [[(0, f"{row}{column}") for column in "abcd"] for row in range(5)]
+        before = self.grid(*names)
+        rows = [list(row) for row in names[2:]]
+        rows[1][2] = (0, "别的")
+        after = self.grid(*rows)
+        self.assertEqual(row_offsets(before, after), [])
+        self.assertEqual(place(before, after, 2 * ROW_PITCH, ShiftEstimate([1.0])), 2)
+        self.assertIsNone(place(before, after, 2 * ROW_PITCH, ShiftEstimate()))  # the thumb is not calibrated yet
+        self.assertIsNone(place(before, after, ROW_PITCH, ShiftEstimate([1.0])))  # the thumb says otherwise
+        rows[2][0] = (0, "再一个")
+        self.assertIsNone(place(before, self.grid(*rows), 2 * ROW_PITCH, ShiftEstimate([1.0])))  # two of them
+        few = self.grid(rows[1])
+        self.assertIsNone(place(before, few, 3 * ROW_PITCH, ShiftEstimate([1.0])))  # too little in common
+
+    def test_the_log_names_the_stack_that_does_not_fit(self):
+        before = self.grid([(0, "甲"), (0, "乙")], [(0, "丙"), (0, "丁")])
+        after = self.grid([(0, "丙"), (0, "戊")])
+        self.assertEqual(describe_clash(before, after),
+                         "这一屏第 1 行第 2 格，上一屏读到丁 1 星，这一屏读到戊 1 星")
+        self.assertIsNone(describe_clash(before, self.grid([(0, "丙"), (0, "丁")])))
+
     def test_calibration_narrows_the_window_to_half_a_row(self):
         estimate = ShiftEstimate()
         low, high = estimate.window(300)
@@ -963,6 +986,37 @@ class VisionTest(unittest.TestCase):
                 for spot in spots:
                     near = [item for item in found if abs(item[1][0] - spot[0]) <= 2 and abs(item[1][1] - spot[1]) <= 2]
                     self.assertEqual([(item[0], item[2]) for item in near], [(rank, None)])
+
+    def test_a_cut_ring_gives_the_grid_centre_so_its_stars_are_read(self):
+        for dx in (0, 2):
+            frame, cells = short_list(5, columns=2, dx=dx)
+            spot = cells[6].center
+            cv2.circle(frame, spot, RING_RADIUS, SWATCHES[0], -1)
+            self.crab(frame, spot)
+            frame[spot[1] - 6:spot[1] + 6, spot[0] + 21:spot[0] + 34] = (60, 110, 190)  # cut more on one side
+            for x, y in ((-17, -23), (-23, -17), (-10, -26)):
+                cv2.rectangle(frame, (spot[0] + x - 2, spot[1] + y - 2), (spot[0] + x + 2, spot[1] + y + 2),
+                              (215, 250, 250), -1)
+            found = [center for _, center, _ in cell_centers(frame) if abs(center[0] - spot[0]) < 9
+                     and abs(center[1] - spot[1]) < 9]
+            self.assertEqual(found, [spot])
+            self.assertEqual(stack_stars(frame, found[0]), 3)
+
+    def test_a_leg_beside_a_single_digit_is_not_its_tens(self):
+        center = (204, 300)
+
+        def count(right, *texts):
+            frame = list_frame(None)
+            cv2.circle(frame, center, RING_RADIUS, SWATCHES[0], -1)
+            cv2.rectangle(frame, (center[0] + right - 6, center[1] + 11), (center[0] + right, center[1] + 22),
+                          (40, 60, 80), -1)
+            vision = CookingInventoryVision(FakeOps([frame], texts), pictures=None)  # type: ignore[arg-type]
+            return vision._count(frame, center, 1.0)
+        self.assertEqual(count(21, "52", "2"), (2, True, False))  # the ink ends where one digit does
+        self.assertEqual(count(21, "52", "52"), (None, True, False))  # the narrow look does not settle it
+        self.assertEqual(count(24, "52"), (52, True, True))
+        self.assertEqual(count(22, "21"), (21, True, True))  # a final 1 is narrow
+        self.assertEqual(count(21, "2"), (2, True, True))
 
     def test_free_spots_that_hold_no_whole_stack_stay_empty(self):
         frame, cells = short_list(4, columns=1)
@@ -1250,8 +1304,8 @@ class VisionTest(unittest.TestCase):
         center = (COLUMN_X[1], 241)
         cv2.circle(panel, center, RING_RADIUS, SWATCHES[0], -1)
         x, y = center
-        panel[y - CROP:y + CROP, x - CROP:x + CROP] = count_crop("7")  # ink where the count goes
         for read, expected in (("7", 7), ("46", 46), ("1", None), ("0", None), ("05", None), ("120", None)):
+            panel[y - CROP:y + CROP, x - CROP:x + CROP] = count_crop("46" if expected == 46 else "7")
             with self.subTest(read=read):
                 vision = CookingInventoryVision(FakeOps([panel], [read] * 3), pictures=None)  # type: ignore[arg-type]
                 self.assertEqual(vision.count_at(panel, center, 1.0), expected)
