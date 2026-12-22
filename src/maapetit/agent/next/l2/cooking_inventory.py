@@ -165,6 +165,7 @@ MAX_STACK = 99
 SCROLL_METHODS = ("拖动滑块", "滚轮", "前台滚轮", "拖动列表")
 # Fresh pictures one action may take after L1 refused its input as stale (``Command.stale``).
 STALE_LOOKS = 2
+STILL_DELTA = 0.4  # mean change between two pictures of a list that stands still
 
 
 def shown_count(text: str) -> int | None:
@@ -989,3 +990,30 @@ class CookingInventoryVision:
             self._ops.log(f"食材列表{method}没有滚动{note}，换一种方式。")
             basis, aim = refreshed, after
         raise DetectionFailed(f"食材列表未滚动（滑块 {lo}–{hi}），尚未查完。请保持游戏在前台。")
+
+    def push_down(self, observation: Observation) -> Observation | None:
+        """Move a list whose thumb is at the bottom of its track the last bit down, and wait until
+        it stands still. The thumb tells the end only to a pixel or two, and in a long list that
+        is enough to leave half of the last row below the edge. None when it could not be moved."""
+        looks = StaleBudget(self._ops, "翻动食材列表")
+        while True:
+            thumb = self.thumb(observation)
+            if thumb is None:
+                return None
+            command = self._scroll_gesture(self._scroll_method or SCROLL_METHODS[0], observation, thumb, upward=False)
+            if self._ops.stopped:
+                raise TaskStopped("任务已停止")
+            if not command.stale:
+                break
+            observation = looks.look_again()
+        if command.not_sent:
+            return None
+        left, top, right, bottom = self.layout.list_area
+        area = slice(top, bottom), slice(left, right)
+        latest = self._ops.observe()
+        for _ in range(8):  # it can run past its end and spring back
+            self._ops.wait(0.14)
+            before, latest = latest, self._ops.observe()
+            if cv2.absdiff(before.panel()[area], latest.panel()[area]).mean() < STILL_DELTA:
+                break
+        return latest

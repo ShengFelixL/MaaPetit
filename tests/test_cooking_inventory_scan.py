@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
@@ -489,7 +489,7 @@ class FakeList:
     THUMB = 63
 
     def __init__(self, rows, *, step=PAGE_SHIFT, thumbless=False, fits=True, modes=("free",), selected=0,
-                 thumb_scale=1.0, stop_at_page=None, stuck_at=0.0):
+                 thumb_scale=1.0, stop_at_page=None, stuck_at=0.0, short_of_end=0.0, pushes=True):
         self.rows = rows
         self.step = step
         self.thumbless = thumbless
@@ -508,6 +508,8 @@ class FakeList:
         self.logs = []
         last = 171 + (len(rows) - 1) * ROW_PITCH + RING_RADIUS + 12 if rows else 0
         self.end = max(0.0, last - VIEW_BOTTOM)
+        self.thumb_end = self.end - short_of_end  # where the thumb already looks to be at the bottom
+        self.pushes = pushes
 
     def observe(self):
         self.looks += 1
@@ -562,9 +564,15 @@ class FakeList:
                 return observation
             self.offset = 0.0
             return self.observe()
-        if self.thumbless or offset >= self.end:
+        if self.thumbless or offset >= self.thumb_end:
             return None
-        self.offset = min(self.end, offset + self.step)
+        self.offset = min(self.thumb_end, offset + self.step)
+        return self.observe()
+
+    def push_down(self, observation):
+        if not self.pushes:
+            return None
+        self.offset = self.end
         return self.observe()
 
     def cells(self, observation):
@@ -614,6 +622,24 @@ class MacroTest(unittest.TestCase):
         _, readings = walk(vision)
         self.assertTrue(all(not c.clipped for reading in readings[:-1] for c in reading.cells))
         self.assertEqual(readings[0].slots[-1], (5, 3))  # row 6 is cut on the first page
+
+    def test_a_last_row_cut_at_the_end_is_pushed_into_view(self):
+        for short in (20.0, 45.0):  # less than a row, whichever row the page starts with
+            for count in (9, 17, 20):
+                vision = FakeList(distinct_rows(count), short_of_end=short)
+                pages, readings = walk(vision)
+                self.assertTrue(pages.complete)
+                stacks = {slot: c for reading in readings for c, slot in zip(reading.cells, reading.slots)}
+                self.assertEqual(sorted(stacks), [(row, column) for row in range(count) for column in range(4)])
+                self.assertEqual([stacks[count - 1, column].count for column in range(4)],
+                                 [count + column for column in range(4)])
+                self.assertEqual([reading.page for reading in readings], list(range(1, len(readings) + 1)))
+
+    def test_a_last_row_that_stays_cut_is_still_reported(self):
+        pages, readings = walk(FakeList(distinct_rows(9), short_of_end=20.0, pushes=False))
+        self.assertTrue(pages.complete)
+        self.assertEqual([(slot, c.count) for c, slot in zip(readings[-1].cells, readings[-1].slots)][-4:],
+                         [((8, column), None) for column in range(4)])
 
     def test_repeated_rows_are_placed_by_the_thumb(self):
         # Every row alike: the stacks fit any offset, only the thumb singles one out.
@@ -721,6 +747,39 @@ class MacroTest(unittest.TestCase):
         self.assertEqual(scan.items, {"41002": [0, 3, 0]})
         self.assertTrue(scan.warnings[0].startswith("没有覆盖整个列表"))
         self.assertIsNone(write_refusal(scan))
+
+
+class PushDownTest(unittest.TestCase):
+    """``CookingInventoryVision.push_down`` on drawn pictures of the end of a long list."""
+
+    def push(self, pictures, sent):
+        shown = iter(pictures)
+        commands, looks = iter(sent), []
+
+        def observe():
+            looks.append(1)
+            return Observation(next(shown))
+        drag = Mock(side_effect=lambda *_, **__: next(commands))
+        ops = SimpleNamespace(stopped=False, observe=observe, drag=drag, wait=lambda _: None, log=lambda _: None)
+        first = observe()
+        return CookingInventoryVision(ops, SimpleNamespace()).push_down(first), drag, len(looks)  # type: ignore[arg-type]
+
+    def test_it_waits_until_the_list_stands_still(self):
+        cut, passing, whole = (ExploreListLayoutTest.frame(rows, (586, 614)) for rows in ([520, 590], [495, 565], [500, 570]))
+        lower, drag, looks = self.push([cut, cut, passing, whole, whole, cut], [Command(Sent.SENT)])
+        self.assertEqual(looks, 5)
+        np.testing.assert_array_equal(lower.frame, whole)
+        (_, start), (_, end) = drag.call_args.args
+        self.assertGreater(end, start)
+
+    def test_a_stale_picture_is_replaced_and_an_input_not_sent_gives_up(self):
+        cut = ExploreListLayoutTest.frame([520, 590], (586, 614))
+        lower, drag, _ = self.push([cut] * 5, [STALE, Command(Sent.SENT)])
+        self.assertIsNotNone(lower)
+        self.assertEqual(drag.call_count, 2)
+        self.assertIsNone(self.push([cut] * 5, [Command(Sent.NOT_SENT)])[0])
+        blank = np.full((720, 1280, 3), LIST_BACKGROUND, np.uint8)
+        self.assertIsNone(self.push([blank], [])[0])
 
 
 class ExploreListLayoutTest(unittest.TestCase):

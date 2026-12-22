@@ -228,6 +228,20 @@ class InventoryWalk:
         return PageReading(page, tuple(cell for _, _, cell in placed),
                            tuple((row, column) for row, column, _ in placed))
 
+    def _last_rows(self, observation: Observation, grid: PageGrid) -> tuple[PageGrid, int] | None:
+        """The page at the very end and how many rows it is further down, when the list's edge cuts
+        the last row of ``grid`` although the thumb is at the bottom. None when nothing better shows."""
+        if not any(cell.clipped == "bottom" for _, _, cell in grid.clipped):
+            return None
+        lower = self._vision.push_down(observation)
+        page = None if lower is None else PageGrid.of(self._read(lower))
+        if page is None:
+            return None
+        # The rest of a cut row is less than a row, so only one offset can be right.
+        fits = [overlap.offset for overlap in overlaps(grid, page) if overlap.pairs and not overlap.clashes
+                and -ROW_PITCH / 4 <= grid.reference + overlap.offset * ROW_PITCH - page.reference < ROW_PITCH * 3 / 4]
+        return (page, fits[0]) if len(fits) == 1 else None
+
     def _walk(self) -> Iterator[PageReading]:
         vision = self._vision
         observation = self._rewind()
@@ -253,6 +267,10 @@ class InventoryWalk:
         for page in range(1, MAX_PAGES + 1):
             following = vision.scroll(observation)
             last = following is None
+            if last and grid is not None and (lower := self._last_rows(observation, grid)) is not None:
+                yield self._reading(page, grid, top, last=False)
+                seen, page = seen or bool(grid.whole), page + 1
+                grid, top = lower[0], top + lower[1]
             if grid is not None:
                 reading = self._reading(page, grid, top, last)
                 seen = seen or bool(reading.cells)
