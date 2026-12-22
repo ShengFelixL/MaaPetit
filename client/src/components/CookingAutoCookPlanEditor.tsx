@@ -53,22 +53,19 @@ import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
 
 const recipeById = new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, recipe]));
 
+/** 解锁和熟练度。菜谱列表外的菜（什锦类）没有这两项，写「不适用」会被看成做不了，所以不写 */
+const hasStatus = (info: RecipeStatusInfo | undefined) => info !== undefined && info.status !== 'na';
+
 function StatusText({ info }: { info: RecipeStatusInfo | undefined }) {
   const { t } = useTranslation();
   const tierLabel = useProficiencyLabel();
-  if (!info) return null;
+  if (!info || !hasStatus(info)) return null;
   const text =
     info.status === 'unlocked'
       ? info.proficiency !== null
         ? tierLabel(info.proficiency)
         : t('cookingWorkbench.statusUnlocked')
-      : t(
-          info.status === 'locked'
-            ? 'cookingWorkbench.statusLocked'
-            : info.status === 'na'
-              ? 'cookingWorkbench.statusNotApplicable'
-              : 'cookingWorkbench.statusUnknown',
-        );
+      : t(info.status === 'locked' ? 'cookingWorkbench.statusLocked' : 'cookingWorkbench.statusUnknown');
   return <span className={clsx(info.status === 'locked' && 'text-warning')}>{text}</span>;
 }
 
@@ -217,10 +214,11 @@ export function AutoCookAddRecipe({
                     <HandbookItemIcon name={recipe.name} size={22} />
                     <span className="min-w-0 flex-1 truncate font-semibold text-text-primary">{getRecipeName(recipe)}</span>
                     <span className="shrink-0 text-caption text-text-secondary">
-                      <StatusText info={info} />
+                      {info?.status === 'na' ? !unlearned && getCategoryLabel(recipe.category) : <StatusText info={info} />}
                       {unlearned && (
-                        <span className="ml-1 text-warning">
-                          · {t(ask ? 'cookingWorkbench.autoCookUnlearned' : 'cookingWorkbench.autoCookUnlearnedSkip')}
+                        <span className={clsx('text-warning', hasStatus(info) && 'ml-1')}>
+                          {hasStatus(info) && '· '}
+                          {t(ask ? 'cookingWorkbench.autoCookUnlearned' : 'cookingWorkbench.autoCookUnlearnedSkip')}
                         </span>
                       )}
                     </span>
@@ -367,7 +365,8 @@ export function AutoCookPlanList({
             <div className="min-w-[140px] flex-1">
               <div className="truncate text-body font-semibold text-text-primary">{getRecipeName(recipe)}</div>
               <div className="truncate text-caption text-text-secondary">
-                {getCategoryLabel(recipe.category)} · <StatusText info={info} />
+                {getCategoryLabel(recipe.category)}
+                {hasStatus(info) && <> · <StatusText info={info} /></>}
               </div>
             </div>
             {unlearned && (
