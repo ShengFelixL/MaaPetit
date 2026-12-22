@@ -14,9 +14,9 @@ and ``cooking_free`` take their numbers from here.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Any, Literal
 
 from maapetit.agent.next.l2.cooking_stove import MAX_BATCH
 
@@ -66,6 +66,10 @@ class Reserve:
         """Also held to ``stars`` stars and fewer, within a star range of its own. Only for a
         material with star levels, and not for the old format, which knows no levels."""
         return replace(self, stars=tuple(level for level in (self.stars or STAR_LEVELS) if level <= stars))
+
+    def levels(self, max_stars: int = 3) -> tuple[int, ...]:
+        """The star levels ``allows`` lets in, 0 for a stack showing none."""
+        return tuple(stars for stars in (NO_STARS, *STAR_LEVELS) if self.allows(stars, max_stars))
 
     def kept(self, stars: int) -> int:
         """Units to leave of star level ``stars``."""
@@ -234,11 +238,12 @@ def portions_from_stock(stocks: Iterable[tuple[int | None, int]]) -> int:
     return min(((usable or 0) // max(1, uses) for usable, uses in stocks), default=0)
 
 
-def slots_out(slots: Iterable[tuple[int, str]], left: Mapping[str, int]) -> tuple[int, ...]:
-    """The slots that need another ingredient, from (slot, ingredient chosen for it) and the units
-    ``left`` of the ingredients to look at. None left: every slot chosen for it. Some left, but not
-    a unit for each of them: only the last one, so that the others go on with what is left."""
-    using: dict[str, list[int]] = {name: [] for name in left}
+def slots_out(slots: Iterable[tuple[int, Hashable]], left: Mapping[Any, int]) -> tuple[int, ...]:
+    """The slots that need another ingredient, from (slot, what is chosen for it: an ingredient and
+    its star levels) and the units ``left`` of those to look at. None left: every slot chosen for
+    it. Some left, but not a unit for each of them: only the last one, so that the others go on
+    with what is left."""
+    using: dict[Hashable, list[int]] = {name: [] for name in left}
     for index, name in slots:
         if name in using:
             using[name].append(index)

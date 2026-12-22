@@ -3473,6 +3473,7 @@ export default {
     groupStars_2: "2★ 及以下",
     groupStars_3: "3★ 及以下",
     groupStarsAll: "全部设为",
+    groupStarsMixed: "各不相同",
     groupStarsOf: "{{name}}的星级上限",
     groupStarsHint: "每种食材可以单独设最多用到几星，设了就不按「默认可用星级」；「单独保留」里也给它设了时，两边都要满足。",
     autoCookMaterialShort: "{{name}} 可用约 {{have}} 个，不够 {{need}} 个：指定食材时不做超出可用数量的份数，开始后这道菜会被拒绝。",

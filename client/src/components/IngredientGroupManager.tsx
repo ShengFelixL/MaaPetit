@@ -27,11 +27,18 @@ interface Draft {
 const FOUND_MAX = 60;
 const hasStars = (id: string) => reserveLevels(id)[0] !== NO_STAR_LEVEL;
 
-function StarLimit({ value, onChange, label }: { value: AutoCookStars | undefined; onChange: (value: AutoCookStars | undefined) => void; label: string }) {
+/** mixed：几种食材的上限不一样，哪一项都不算选中，选哪一项都会生效 */
+function StarLimit({ value, mixed = false, onChange, label }: {
+  value: AutoCookStars | undefined;
+  mixed?: boolean;
+  onChange: (value: AutoCookStars | undefined) => void;
+  label: string;
+}) {
   const { t } = useTranslation();
   return (
     <SelectDropdown
-      value={value === undefined ? '' : String(value)}
+      value={mixed ? 'mixed' : value === undefined ? '' : String(value)}
+      placeholder={t('cookingWorkbench.groupStarsMixed')}
       options={[
         { value: '', label: t('cookingWorkbench.groupStarsPlan') },
         ...AUTO_COOK_STARS.map((stars) => ({ value: String(stars), label: t(`cookingWorkbench.groupStars_${stars}`) })),
@@ -53,6 +60,7 @@ function GroupEditor({ draft, onChange }: { draft: Draft; onChange: (draft: Draf
     [language],
   );
   const chosen = new Set(draft.items.map(({ id }) => id));
+  const limits = new Set(draft.items.filter(({ id }) => hasStars(id)).map((item) => item.max_stars));
   const found = query.trim() ? [...names].filter(([id, name]) => !chosen.has(id) && matchesHandbookQuery(query, name, cookingItems[id].name)) : [];
   const setItems = (items: IngredientGroupItem[]) => onChange({ ...draft, items });
   const limit = (item: IngredientGroupItem, stars: AutoCookStars | undefined): IngredientGroupItem =>
@@ -97,13 +105,12 @@ function GroupEditor({ draft, onChange }: { draft: Draft; onChange: (draft: Draf
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold text-text-primary">{t('cookingWorkbench.groupChosen', { count: draft.items.length })}</span>
-        {draft.items.some(({ id }) => hasStars(id)) && (
+        {limits.size > 0 && (
           <span className="ml-auto inline-flex items-center gap-2">
             {t('cookingWorkbench.groupStarsAll')}
             <StarLimit
-              value={draft.items.filter(({ id }) => hasStars(id)).every((item, _index, all) => item.max_stars === all[0].max_stars)
-                ? draft.items.find(({ id }) => hasStars(id))?.max_stars
-                : undefined}
+              value={[...limits][0]}
+              mixed={limits.size > 1}
               onChange={(stars) => setItems(draft.items.map((item) => limit(item, stars)))}
               label={t('cookingWorkbench.groupStarsAll')}
             />

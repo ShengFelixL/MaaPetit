@@ -14,7 +14,7 @@ from maapetit.agent.ingredient_groups import (
     read_ingredient_groups,
 )
 from maapetit.agent.next.l3 import NO_RESERVE, Reserve
-from maapetit.agent.next.l4.cooking_auto_cook import Recipes, auto_cook_task, parse_plan
+from maapetit.agent.next.l4.cooking_auto_cook import Recipes, Settings, auto_cook_task, parse_plan, run_plan
 from maapetit.agent.next.l4.cooking_groups import PRESETS, Groups, needs_stored
 from maapetit.agent.next.l4.cooking_unlock import UnlockData
 from tests import test_cooking_auto_cook_next as kitchen_tests
@@ -82,10 +82,28 @@ class ExpandTest(unittest.TestCase):
         entry, notes = parse([["group:u-gone", IDS[SALMON]], None])
         self.assertEqual((entry.choices[0].names, entry.unknown), ((SALMON,), ()))
         self.assertEqual(notes, ["「时鱼汤」第 1 格选的食材组已经删除，不用它"])
-        entry, _ = parse(["group:u-gone", None])
-        self.assertEqual((entry.choices, entry.unknown), ((), (0,)))
+        # Said once: ``unknown`` is what this build cannot name, which these are not.
+        entry, notes = parse(["group:u-gone", None])
+        self.assertEqual((entry.choices, entry.unknown, entry.blocked), ((), (), ()))
+        self.assertEqual(notes, ["「时鱼汤」第 1 格选的食材组已经删除，这一格按没选食材处理"])
         entry, notes = parse(["group:flower", None])
-        self.assertEqual((entry.choices, notes), ((), ["「时鱼汤」第 1 格选的食材组里没有能放进这一格的食材"]))
+        self.assertEqual((entry.choices, entry.unknown, entry.blocked), ((), (), ()))
+        self.assertEqual(notes, ["「时鱼汤」第 1 格选的食材组里没有能放进这一格的食材，这一格按没选食材处理"])
+        entry, _ = parse(["not an id", None])
+        self.assertEqual((entry.choices, entry.unknown, entry.blocked), ((), (0,), ()))
+
+    def test_a_slot_whose_every_choice_is_ruled_out_is_told_apart_from_an_unknown_one(self):
+        only = groups(**{"u-a": {SALMON: 1}})
+        for keep in ({SALMON: Reserve(stars=(3,))}, {SALMON: Reserve(total=5)}):
+            entry, notes = parse(["group:u-a", None], only, keep)
+            with self.subTest(keep=keep):
+                self.assertEqual((entry.choices, entry.unknown, entry.blocked), ((), (), (0,)))
+                self.assertTrue(notes[0].startswith("「时鱼汤」第 1 格不用「鲑鱼」"), notes)
+                entry, _ = parse([["group:u-a", IDS[BLUE]], None], only, keep)  # another one will do
+                self.assertEqual(([choice.names for choice in entry.choices], entry.blocked), ([(BLUE,)], ()))
+        # Chosen by itself, it goes by its reserve alone.
+        entry, _ = parse([IDS[SALMON], None], only, {SALMON: Reserve(stars=(3,))})
+        self.assertEqual((entry.choices[0].reserve, entry.blocked), (Reserve(stars=(3,)), ()))
 
     def test_free_cooking_holds_the_ingredient_to_the_limit(self):
         data = UnlockData.load()
@@ -98,6 +116,43 @@ class ExpandTest(unittest.TestCase):
         self.assertEqual(dish.slots[0].candidates, (SALMON, BLUE))
         self.assertFalse(dish.reserve(SALMON).allows(2, 3))
         self.assertEqual(dish.reserve(BLUE), NO_RESERVE)
+
+
+class BlockedDishTest(unittest.TestCase):
+    """Review of #1446: left to the game, a slot whose every choice is ruled out took the 3★ 鲑鱼 the
+    plan was to leave alone."""
+
+    def run_plan(self, materials, **entry):
+        keep = {SALMON: Reserve(stars=(3,))}
+        plan = [{"recipe": "时鱼汤", "portions": 5, "materials": materials, **entry},
+                {"recipe": "汤汁番茄鱼", "portions": 1, "materials": []}]
+        entries, _ = parse_plan(plan, RECIPES, 0, keep=keep, groups=groups(**{"u-a": {SALMON: 1}}))
+        catalog, stove = kitchen_tests.FakeCatalog(), kitchen_tests.FakeStove({}, {})
+        stove.shown_slots = lambda names=None: []
+        select = catalog.select_dish
+
+        def follow(name, category, names):
+            stove.current = name
+            return select(name, category, names)
+
+        catalog.select_dish = follow
+        unlocker = SimpleNamespace(run=lambda *args, **kwargs: self.fail("explored a dish that is not to be cooked"))
+        with patch("maapetit.agent.next.l4.cooking_auto_cook.guard_slots",
+                   side_effect=lambda stove, entry, *args: (entry.choices, entry.portions, None)):
+            result = run_plan(catalog, stove, lambda *args: None, Settings(0, "blue", True, False, None, True), entries,
+                              RECIPES, keep=keep, unlocker=unlocker)
+        return result, catalog, stove
+
+    def test_it_is_skipped_before_anything_is_touched_and_the_next_dish_is_cooked(self):
+        for explore in (False, True):
+            result, catalog, stove = self.run_plan(["group:u-a", None], unlock=explore)
+            with self.subTest(explore=explore):
+                self.assertEqual((catalog.selected, stove.cooked), (["汤汁番茄鱼"], [("汤汁番茄鱼", 1)]))
+                self.assertIn("时鱼汤：第 1 格选的食材都被星级上限和保留数量排除了，没有能用的，跳过", result.lines)
+
+    def test_another_choice_that_is_allowed_still_cooks(self):
+        _, _, stove = self.run_plan([["group:u-a", IDS[BLUE]], None])
+        self.assertEqual(stove.cooked, [("时鱼汤", 5), ("汤汁番茄鱼", 1)])
 
 
 class StoredGroupsTest(unittest.TestCase):

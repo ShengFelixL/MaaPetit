@@ -45,7 +45,7 @@ vi.mock('@/components/ConfirmDialog', () => ({
 import { IngredientGroupManager } from '@/components/IngredientGroupManager';
 import { useAutoCookPlanStore } from '@/stores/cookingAutoCookPlanStore';
 import { useIngredientGroupStore } from '@/stores/ingredientGroupStore';
-import { dishesUsingGroup, dropPlanGroup, estimateServings, materialShortages, pickStock, resolveSlot, sanitizePlan, slotCandidates } from '@/utils/cookingAutoCookPlan';
+import { dishesUsingGroup, dropPlanGroup, estimateServings, materialShortages, pickLevels, pickStock, resolveSlot, sanitizePlan, slotCandidates } from '@/utils/cookingAutoCookPlan';
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
 import { groupMembers, listGroups, newGroupId } from '@/utils/ingredientGroups';
 
@@ -100,8 +100,24 @@ describe('ingredient groups in a plan', () => {
     const materials = ['group:u-a', 'group:u-a'];
     expect(estimateServings(soup, stock, { groups: members }, materials)).toBe(4); // (5 + 4) / 2
     const picks = materials.map((value) => resolveSlot(value, candidates, members)!);
-    expect(materialShortages({ recipe: '时鱼汤', portions: 5, materials }, (pick) => pickStock(stock, pick), picks))
+    expect(materialShortages({ recipe: '时鱼汤', portions: 5, materials }, (pick) => pickLevels(stock, pick), picks))
       .toEqual([{ ids: [first, second], have: 9, need: 10 }]);
+  });
+
+  it('checks every slot against the stars it may use when two hold one ingredient to different limits', () => {
+    const one = groupMembers([{ id: 'u-a', name: '一星', items: [{ id: first, max_stars: 1 }] }]);
+    const materials = ['group:u-a', first];
+    const picks = materials.map((value) => resolveSlot(value, candidates, one)!);
+    const short = (portions: number, counts: number[]) => {
+      const stock = inventory({ [first]: counts });
+      return [materialShortages({ recipe: '时鱼汤', portions, materials }, (pick) => pickLevels(stock, pick), picks),
+        estimateServings(soup, stock, { groups: one }, materials)];
+    };
+    // Together they hold 12, but slot 1 may only use the two of 1★ (review of #1446).
+    expect(short(5, [2, 10, 0])).toEqual([[{ ids: [first], have: 2, need: 5, maxStars: 1 }], 2]);
+    expect(short(5, [5, 5, 0])).toEqual([[], 5]);
+    // The 1★ units count once for both.
+    expect(short(5, [6, 1, 0])).toEqual([[{ ids: [first], have: 7, need: 10 }], 3]);
   });
 
   it('makes ids the backend takes', () => {
@@ -163,6 +179,19 @@ describe('the ingredient group manager', () => {
     await type(at('data-group-name'), '鱼');
     await click(at('data-group-save'));
     expect(backend.groups).toEqual([{ id: ref.slice(6), name: '鱼', items: [{ id, max_stars: 1 }] }]);
+  });
+
+  it('puts ingredients with different star limits back to the plan\'s range together', async () => {
+    backend.groups = [{ id: 'u-a', name: '鱼', items: [{ id: first, max_stars: 1 }, { id: second }] }];
+    await open();
+    await click(at('data-group-edit', 'group:u-a'));
+    const all = () => at('data-select', 'cookingWorkbench.groupStarsAll')!;
+    // SelectDropdown drops a click on the value it shows: a mixed list must show none of the options.
+    expect(all().elements('button').map((button) => button.getAttribute('data-option'))).not.toContain(all().getAttribute('data-value'));
+    await click(all().elements('button').find((button) => button.getAttribute('data-option') === ''));
+    expect(all().getAttribute('data-value')).toBe('');
+    await click(at('data-group-save'));
+    expect(backend.groups[0].items).toEqual([{ id: first }, { id: second }]);
   });
 
   it('copies a built-in group to change it, and keeps the draft when saving fails', async () => {

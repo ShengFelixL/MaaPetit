@@ -38,7 +38,7 @@ export const useIngredientGroupStore = create<IngredientGroupState>((set) => {
         accept((await fetchIngredientGroups()).groups, request);
       } catch (error) {
         loggers.app.warn('读取食材组失败:', error);
-        set({ error: String(error) });
+        if (request >= shownSeq) set({ error: String(error) }); // 之后的读取或保存已经成功时不再报错
       }
     },
     save: async (id, change) => {

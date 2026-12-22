@@ -213,18 +213,33 @@ export function usableStock(inventory: CuisineInventory | null, id: string, limi
   return reserveStock(inventory, id, limits.reserve?.[id], limits)?.usable ?? 0;
 }
 
+/** 能用的数量按星级分开；没有星级的食材、按所有星级合计的旧格式保留数量，都记在 0 下 */
+export type LevelStock = readonly (readonly [level: ReserveLevel, count: number])[];
+
 /**
- * 一格里能用几个：食材组给这种食材设了星级上限时，和保留数量里设的星级范围两边都要满足，
- * 不再看「默认可用星级」；旧格式的保留数量不分星级，没法再限，算 0（智能体也不用它）。
+ * 一格里每个星级能用几个：食材组给这种食材设了星级上限时，和保留数量里设的星级范围两边都要满足，
+ * 不再看「默认可用星级」；旧格式的保留数量不分星级，没法再限，算没有（智能体也不用它）。
  */
+export function pickLevels(inventory: CuisineInventory | null, pick: SlotPick, limits: StockLimits = {}): LevelStock {
+  let own = limits.reserve?.[pick.id];
+  if (pick.maxStars !== undefined && reserveLevels(pick.id)[0] !== NO_STAR_LEVEL) {
+    if (own !== undefined && isLegacyReserve(own) && own > 0) return [];
+    const entry = entryOf(own);
+    const stars = AUTO_COOK_STARS.filter((level) => level <= pick.maxStars! && (!entry.stars?.length || entry.stars.includes(level)));
+    if (!stars.length) return [];
+    own = { stars, keep: entry.keep };
+  }
+  const stock = reserveStock(inventory, pick.id, own, limits);
+  if (!stock || stock.qualityOut) return [];
+  if (own !== undefined && isLegacyReserve(own) && own > 0) return [[NO_STAR_LEVEL, stock.usable]];
+  return stock.levels.map(({ level, usable }) => [level, usable] as const);
+}
+
+const sumLevels = (stock: LevelStock): number => stock.reduce((sum, [, count]) => sum + count, 0);
+
+/** 一格里能用几个（pickLevels 各星级相加） */
 export function pickStock(inventory: CuisineInventory | null, pick: SlotPick, limits: StockLimits = {}): number {
-  const own = limits.reserve?.[pick.id];
-  if (pick.maxStars === undefined || reserveLevels(pick.id)[0] === NO_STAR_LEVEL) return usableStock(inventory, pick.id, limits);
-  if (own !== undefined && isLegacyReserve(own) && own > 0) return 0;
-  const entry = entryOf(own);
-  const stars = AUTO_COOK_STARS.filter((level) => level <= pick.maxStars! && (!entry.stars?.length || entry.stars.includes(level)));
-  if (!stars.length) return 0;
-  return usableStock(inventory, pick.id, { ...limits, reserve: { [pick.id]: { stars, keep: entry.keep } } });
+  return sumLevels(pickLevels(inventory, pick, limits));
 }
 
 /**
@@ -292,9 +307,19 @@ export function slotCandidates(recipe: CuisineRecipe): string[][] {
   return (cookingDetails[recipe.name]?.slotItems ?? []).map((slot) => [...new Set(slot)]);
 }
 
+/** 不够的食材：几格合起来能用 have 个，要 need 个 */
+export interface MaterialShortage {
+  ids: string[];
+  have: number;
+  need: number;
+  /** 只有星级上限在这以内的格子不够 */
+  maxStars?: AutoCookStars;
+}
+
 /**
- * 指定了食材的菜要做的份数超过可用库存（`stockOf`，范围内、扣掉保留数量后）时，列出不够的食材
- * （同一种食材用在两格要两倍）。智能体开始做这道菜时会按游戏里的实际库存拒绝；
+ * 指定了食材的菜要做的份数超过可用库存（`stockOf`，范围内、扣掉保留数量后，按星级分开）时，列出不够的食材
+ * （同一种食材用在两格要两倍；两格的星级上限不同时，限得紧的那一格也要够，`maxStars` 是不够的几格里最宽的上限）。
+ * 智能体开始做这道菜时会按游戏里的实际库存拒绝；
  * 份数填 0 时做到指定食材用完，不算不够。
  * 选了几种的格子按这几种的合计算；几格选的有重叠时，要合起来也够（和 estimateServings 同一个道理），
  * 只报格数最少的那一组。已经单独报了不够的一种食材，和不用它的格子合起来当然也不够，不再报一次。
@@ -302,35 +327,51 @@ export function slotCandidates(recipe: CuisineRecipe): string[][] {
  */
 export function materialShortages(
   entry: AutoCookPlanEntry,
-  stockOf: (pick: SlotPick) => number,
+  stockOf: (pick: SlotPick) => LevelStock,
   picks: readonly (readonly SlotPick[])[] = entry.materials.map((value) => chosenMaterials(value).map((id) => ({ id }))),
-): { ids: string[]; have: number; need: number }[] {
+): MaterialShortage[] {
   if (entry.portions <= 0) return [];
   const slots = picks.filter((slot) => slot.length > 0);
-  const uses = new Map<string, SlotPick[]>();
-  for (const slot of slots) if (slot.length === 1) uses.set(slot[0].id, [...(uses.get(slot[0].id) ?? []), slot[0]]);
-  const short = [...uses]
-    .map(([id, same]) => ({ ids: [id], have: Math.max(...same.map(stockOf)), need: entry.portions * same.length }))
-    .filter(({ have, need }) => have < need);
-  const subsets = Array.from({ length: (1 << slots.length) - 1 }, (_, index) => slots.filter((_slot, at) => (index + 1) & (1 << at)))
+  const shortOf = (subset: readonly (readonly SlotPick[])[]): MaterialShortage | null => {
+    const have = pooledStock(subset, stockOf);
+    const need = entry.portions * subset.length;
+    return have < need ? { ids: [...new Set(subset.flat().map(({ id }) => id))], have, need } : null;
+  };
+  const single = new Map<string, SlotPick[][]>();
+  for (const slot of slots) if (slot.length === 1) single.set(slot[0].id, [...(single.get(slot[0].id) ?? []), [slot[0]]]);
+  const short = [...single.values()].flatMap((same) => {
+    // 差得最多的那几格：星级上限都一样时就是全部
+    let worst: MaterialShortage | null = null;
+    for (const subset of subsetsOf(same)) {
+      const found = shortOf(subset);
+      if (!found || (worst && found.need - found.have < worst.need - worst.have)) continue;
+      const caps = subset.map(([pick]) => pick.maxStars);
+      worst = caps.every((stars) => stars !== undefined) ? { ...found, maxStars: Math.max(...caps) as AutoCookStars } : found;
+    }
+    return worst ? [worst] : [];
+  });
+  const subsets = subsetsOf(slots)
     .filter((subset) => subset.some((slot) => slot.length > 1))
     .filter((subset) => !short.some(({ ids: [id] }) => subset.flat().some((pick) => pick.id === id)
       && subset.every((slot) => slot.length === 1 || !slot.some((pick) => pick.id === id))))
     .sort((a, b) => a.length - b.length);
   for (const subset of subsets) {
-    const stock = pooledStock(subset, stockOf);
-    const have = [...stock.values()].reduce((sum, count) => sum + count, 0);
-    const need = entry.portions * subset.length;
-    if (have < need) return [...short, { ids: [...stock.keys()], have, need }];
+    const found = shortOf(subset);
+    if (found) return [...short, found];
   }
   return short;
 }
 
-/** 几格合起来每种食材能用几个：同一种在两格的星级上限不同时按放得宽的算 */
-function pooledStock(slots: readonly (readonly SlotPick[])[], stockOf: (pick: SlotPick) => number): Map<string, number> {
+/** 几格的所有非空组合，格数少的不一定在前 */
+function subsetsOf<T>(slots: readonly T[]): T[][] {
+  return Array.from({ length: (1 << slots.length) - 1 }, (_, index) => slots.filter((_slot, at) => (index + 1) & (1 << at)));
+}
+
+/** 几格合起来能用几个：按食材和星级去重，同一种在两格的星级上限不同时，共用的星级只算一次 */
+function pooledStock(slots: readonly (readonly SlotPick[])[], stockOf: (pick: SlotPick) => LevelStock): number {
   const stock = new Map<string, number>();
-  for (const pick of slots.flat()) stock.set(pick.id, Math.max(stock.get(pick.id) ?? 0, stockOf(pick)));
-  return stock;
+  for (const pick of slots.flat()) for (const [level, count] of stockOf(pick)) stock.set(`${pick.id}:${level}`, count);
+  return [...stock.values()].reduce((sum, count) => sum + count, 0);
 }
 
 function clampReserve(raw: unknown): number | null {
@@ -500,27 +541,22 @@ export function estimateServings(
   if (!inventory) return null;
   const detail = cookingDetails[recipe.name]?.slotItems;
   if (!detail?.length) return null;
-  const stock = new Map<string, number>();
+  const stock = new Map<string, LevelStock>();
   const usable = (pick: SlotPick) => {
     const key = `${pick.id}:${pick.maxStars ?? ''}`;
-    let count = stock.get(key);
-    if (count === undefined) {
-      count = pickStock(inventory, pick, limits);
-      stock.set(key, count);
+    let levels = stock.get(key);
+    if (levels === undefined) {
+      levels = pickLevels(inventory, pick, limits);
+      stock.set(key, levels);
     }
-    return count;
+    return levels;
   };
   const slots = detail.map((candidates, index) =>
     (resolveSlot(materials[index], candidates, limits.groups) ?? [...new Set(candidates)].map((id): SlotPick => ({ id })))
-      .filter((pick) => usable(pick) > 0));
+      .filter((pick) => sumLevels(usable(pick)) > 0));
   if (slots.some((slot) => slot.length === 0)) return 0;
   let servings = cap;
-  for (let group = 1; group < 1 << slots.length; group += 1) {
-    const subset = slots.filter((_slot, index) => group & (1 << index));
-    let total = 0;
-    for (const count of pooledStock(subset, usable).values()) total += count;
-    servings = Math.min(servings, Math.floor(total / subset.length));
-  }
+  for (const subset of subsetsOf(slots)) servings = Math.min(servings, Math.floor(pooledStock(subset, usable) / subset.length));
   return servings;
 }
 

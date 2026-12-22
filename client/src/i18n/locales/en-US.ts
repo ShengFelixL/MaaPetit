@@ -3534,6 +3534,7 @@ export default {
     groupStars_2: "2★ and below",
     groupStars_3: "3★ and below",
     groupStarsAll: "Set all to",
+    groupStarsMixed: "Mixed",
     groupStarsOf: "Star limit of {{name}}",
     groupStarsHint: "Each ingredient can have its own star limit, which replaces Default star levels. When it is also set under Keep per ingredient, both apply.",
     autoCookMaterialShort: "{{name}}: about {{have}} usable, short of the {{need}} needed. With a chosen ingredient no more portions are cooked than can be used, so this dish will be refused.",

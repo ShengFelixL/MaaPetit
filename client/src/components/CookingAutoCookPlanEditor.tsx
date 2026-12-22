@@ -27,6 +27,7 @@ import {
   estimateServings,
   explorable,
   materialShortages,
+  pickLevels,
   pickStock,
   movePlanEntry,
   needsUnlock,
@@ -268,7 +269,7 @@ function SlotIngredientRow({ recipe, entry, inventory, limits, onSet, disabled }
   const totalOf = (picks: readonly SlotPick[]) => picks.reduce((sum, pick) => sum + stockOf(pick), 0);
   const allGroups = listGroups(custom);
   const picks = slots.map((candidates, slot) => resolveSlot(entry.materials[slot], candidates, limits.groups) ?? []);
-  const shortages = inventory ? materialShortages(entry, stockOf, picks) : [];
+  const shortages = inventory ? materialShortages(entry, (pick) => pickLevels(inventory, pick, limits), picks) : [];
   return (
     <div className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 pl-[54px] text-caption text-text-secondary">
       {slots.map((candidates, slot) => {
@@ -302,7 +303,7 @@ function SlotIngredientRow({ recipe, entry, inventory, limits, onSet, disabled }
         <span key={short.ids.join()} className="basis-full text-warning" data-autocook-short={short.ids.join()}>
           {t('cookingWorkbench.autoCookMaterialShort', {
             name: short.ids.length === 1
-              ? itemName(short.ids[0])
+              ? itemName(short.ids[0]) + (short.maxStars ? ` (${t(`cookingWorkbench.groupStars_${short.maxStars}`)})` : '')
               : t('cookingWorkbench.autoCookMaterialGroup', { name: itemName(short.ids[0]), count: short.ids.length }),
             have: short.have,
             need: short.need,
@@ -697,7 +698,8 @@ export function AutoCookReserveList({
   const candidates = useMemo(() => {
     const accepted = new Set<string>();
     const chosen = new Set(entries.flatMap((entry) => {
-      const slots = slotCandidates(recipeById.get(entry.recipe)!);
+      const recipe = recipeById.get(entry.recipe);
+      const slots = recipe ? slotCandidates(recipe) : [];
       return entry.materials.flatMap((value, slot) => (resolveSlot(value, slots[slot] ?? [], groups) ?? []).map(({ id }) => id));
     }));
     for (const entry of entries) {

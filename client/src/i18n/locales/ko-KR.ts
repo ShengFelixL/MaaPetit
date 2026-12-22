@@ -3490,6 +3490,7 @@ export default {
     groupStars_2: "2★ 이하",
     groupStars_3: "3★ 이하",
     groupStarsAll: "모두 설정",
+    groupStarsMixed: "서로 다름",
     groupStarsOf: "{{name}} 별 상한",
     groupStarsHint: "재료마다 사용할 별 상한을 따로 정할 수 있으며, 정하면 \"기본 사용 별\"을 따르지 않습니다. \"개별 보관\"에도 설정했다면 둘 다 만족해야 합니다.",
     autoCookMaterialShort: "{{name}} 사용 가능 수량이 약 {{have}}개로 필요한 {{need}}개보다 적습니다. 재료를 지정하면 사용 가능 수량을 넘는 수량은 만들지 않으므로 이 요리는 시작 후 거부됩니다.",

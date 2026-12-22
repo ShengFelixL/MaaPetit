@@ -57,7 +57,11 @@ class SlotChoice:
     the slot may use (``cooking_budget.Reserve``). ``others`` are more ingredients the plan lets the
     slot use: the macros here only ever put ``name`` in, and the task turns to the next one between
     cooks (``l4.cooking_rotation``). ``caps`` is for the task too: ``reserve`` already holds ``name``
-    to its own."""
+    to its own.
+
+    Slots of a dish that hold one ingredient to different star levels are told apart by ``part``:
+    each part has units, a share and an end of its own. Parts are to have no star level in common (the
+    task sees to it), so that no part takes a unit another one counts on."""
 
     index: int
     name: str
@@ -66,6 +70,11 @@ class SlotChoice:
     reserve: Reserve = NO_RESERVE
     others: tuple[str, ...] = ()
     caps: tuple[tuple[str, int], ...] = ()  # the most stars the slot may use of an ingredient, when the plan set one
+
+    @property
+    def part(self) -> tuple[str, Reserve]:
+        """The ingredient and what the slot may use of it: slots with the same share one stock."""
+        return self.name, self.reserve
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -85,6 +94,7 @@ class SlotPlan:
     stock: int | None = None  # units it may use: within the quality and star range, less the reserve
     stack: tuple[int, int] | None = None  # (stars, rank) of the one stack that filled it last
     first: int = 0  # units it might use when the cook began (``StoveMacros.cook`` with ``rotate``)
+    apart: tuple[int, ...] = ()  # other slots that hold the ingredient to other star levels
     left: int = 0  # units that stack may still give after the rounds cooked from it (less where a reserve holds back)
     shared: bool = False  # the ingredient is chosen for another slot too
     out: bool = False  # the list showed no unit of the ingredient this slot may use (another ingredient could)
@@ -138,6 +148,10 @@ class _Ledger:
     fills: list[tuple[SlotPlan, dict[int | None, int], int]] = field(default_factory=list)
 
 
+# A round's ``budget``: the units read first for a part (``SlotChoice.part``), and what each star level
+# of it may still give (None: every level together).
+Part = tuple[str, Reserve]
+BudgetKey = Part | tuple[Part, int | None]
 RARITY_RANK = {"normal": 0, "blue": 1, "purple": 2, "gold": 3}  # a slot's background, as a list rank
 
 
@@ -162,7 +176,7 @@ class SlotMacros:
     def __init__(self, stove: StoveView, picker: IngredientPicker):
         self._stove = stove
         self._picker = picker
-        self._ledgers: dict[str, _Ledger] = {}  # by ingredient, for the cook under way
+        self._ledgers: dict[tuple[str, Reserve], _Ledger] = {}  # by ``SlotChoice.part``, for the cook under way
         # Where things were seen in the list, as the thumb top of their page, by tab: each stack by
         # (name, tab, stars, rank); an ingredient's first stack, and a stack in a slot, by (name, tab).
         self._stack_pages: dict[tuple[str, int, int, int], int] = {}
@@ -221,7 +235,7 @@ class SlotMacros:
 
     def prepare(self, plan: SlotPlan, want: int, max_rank: int = 3,
                 need: tuple[int, int] | None = None, max_stars: int = 3, *,
-                uses: int = 1, budget: dict[str, int] | None = None) -> tuple[int, str | None]:
+                uses: int = 1, budget: dict[BudgetKey, int] | None = None) -> tuple[int, str | None]:
         """Make the slot of ``plan`` hold ``want`` units of its chosen ingredient, from the cooking
         screen back to it. Returns (units in the slot, None) or (0, why not, user-facing).
 
@@ -235,9 +249,9 @@ class SlotMacros:
         ``−``, then click the stacks with the fewest stars first and ``+`` up to ``want``, never
         past the usable units of a star level.
 
-        ``uses`` is how many slots of the dish the ingredient is chosen for: a slot then takes at
-        most its share of the usable units. ``budget`` holds, for this round, the usable units
-        read for each ingredient and what each of its star levels may still give: the first of
+        ``uses`` is how many slots of the dish the ingredient is chosen for (``SlotChoice.part``): a
+        slot then takes at most its share of the usable units. ``budget`` holds, for this round, the
+        usable units read for each part and what each of its star levels may still give: the first of
         its slots reads them, and the others go by that count less what the slots before took,
         since a list that shows what is left drops once the first slot is filled, and one that
         does not would let each slot take the same units of a level."""
@@ -248,7 +262,7 @@ class SlotMacros:
 
     def _prepare(self, plan: SlotPlan, want: int, max_rank: int = 3,
                  need: tuple[int, int] | None = None, max_stars: int = 3, *,
-                 uses: int = 1, budget: dict[str, int] | None = None) -> tuple[int, str | None]:
+                 uses: int = 1, budget: dict[BudgetKey, int] | None = None) -> tuple[int, str | None]:
         """The steps of ``prepare``."""
         stove, picker = self._stove, self._picker
         choice = plan.choice
@@ -355,7 +369,7 @@ class SlotMacros:
 
     def _swap(self, plan: SlotPlan, center: tuple[int, int], others: Sequence[tuple[int, int]], held: str | None,
               want: int, max_rank: int, need: tuple[int, int] | None,
-              max_stars: int = 3, *, uses: int = 1, budget: dict[str, int] | None = None,
+              max_stars: int = 3, *, uses: int = 1, budget: dict[BudgetKey, int] | None = None,
               holding: int = 0, hold: int = 0) -> tuple[str | None, int]:
         """In the slot's list: survey, refuse a short stock, take the game's choice out, fill.
         Each step works under the ingredient's own tab (shorter than 全部), and falls back to
@@ -399,19 +413,19 @@ class SlotMacros:
         plan.stock = stock.usable
         if stock.problem == "reserve_unreadable":
             return _reserve_unread(choice.name, reserve, stock), 0
-        if budget is not None and choice.name not in budget:
-            stock = self._carry(plan, stock, hold)  # the round's first read of this ingredient
+        if budget is not None and choice.part not in budget:
+            stock = self._carry(plan, stock, hold)  # the round's first read of this part
             plan.stock = stock.usable
         reserved = stock.reserved
         room = stock.room()
         if budget is not None:
-            # The round's first read of this ingredient counts for all its slots, and a star level
+            # The round's first read of this part counts for all its slots, and a star level
             # gives no more than the slots before left of it (see ``prepare``). A later slot does
             # not go by its own read: one that leaves out what the slots hold would take off its
             # own units again.
-            plan.stock = budget.setdefault(choice.name, plan.stock)
+            plan.stock = budget.setdefault(choice.part, plan.stock)
             for level, usable in list(room.items()):
-                room[level] = budget.setdefault(_pool_key(choice.name, level), usable)
+                room[level] = budget.setdefault((choice.part, level), usable)
         if need is not None and plan.stock < need[0]:
             portions = f"{need[1]} 份" + (f"（需 {need[0]} 个）" if need[0] != need[1] else "")
             if reserved:
@@ -446,7 +460,7 @@ class SlotMacros:
         units, used = self._fill(center, choice, min(want, share), stacks, room, tab)
         if budget is not None:
             for level, left in room.items():
-                budget[_pool_key(choice.name, level)] = left
+                budget[choice.part, level] = left
         if not units:
             return f"没能把「{choice.name}」放进槽位", 0
         if len(used) == 1:
@@ -463,10 +477,14 @@ class SlotMacros:
                  uses: int) -> int:
         """Units of ``plan``'s ingredient the slots hold on the cooking screen: all a read of its
         list can leave out. 0 when a slot not chosen for it shows it too: the game takes from it
-        there, which the bookkeeping does not see, so no read may be raised (review of #955)."""
+        there, which the bookkeeping does not see, so no read may be raised (review of #955). Slots
+        that hold it to other star levels (``SlotPlan.apart``) take from stacks this read does not
+        count."""
         name, index = plan.choice.name, plan.choice.index
         showing = []
         for at, center in enumerate(centers):
+            if at in plan.apart:
+                continue
             icon = self._picker.slot_icon(observation, center, plan.choice.candidates)
             if icon.sure and icon.name == name:
                 showing.append((at, center))
@@ -484,10 +502,10 @@ class SlotMacros:
         slots hold of it (``_holding``). The bookkeeping starts with the cook's first read and
         takes off, for every slot chosen for the ingredient, what it gave since it was filled
         (``cooking_budget.consumed``). A plan it has not seen means a new cook."""
-        name = plan.choice.name
-        ledger = self._ledgers.get(name)
+        part = plan.choice.part
+        ledger = self._ledgers.get(part)
         if ledger is None or not any(member is plan for member, _, _ in ledger.fills):
-            ledger = self._ledgers[name] = _Ledger()
+            ledger = self._ledgers[part] = _Ledger()
         for index, (member, placed, mark) in enumerate(ledger.fills):
             for pool, units in consumed(placed, mark - member.left).items():
                 if pool in ledger.usable:
@@ -499,7 +517,7 @@ class SlotMacros:
 
     def _record(self, plan: SlotPlan, used: Sequence[tuple[Stack, int, int]]) -> None:
         """Note how ``plan``'s slot was filled, for ``_carry`` in the rounds to come."""
-        ledger = self._ledgers.get(plan.choice.name)
+        ledger = self._ledgers.get(plan.choice.part)
         if ledger is None:
             return
         placed: dict[int | None, int] = {}
@@ -688,12 +706,6 @@ class SlotMacros:
                 used.append((stack, after - placed, could))
             placed = after
         return placed or 0, used
-
-
-def _pool_key(name: str, level: int | None) -> str:
-    """The round's ``budget`` key for what one star level of ``name`` may still give (``level``
-    None: every level together); the plain name holds the units read first."""
-    return f"{name}#{'*' if level is None else level}"
 
 
 def _reserve_text(reserve: Reserve, stock: Stock) -> str:

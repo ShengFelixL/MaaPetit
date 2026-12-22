@@ -3502,6 +3502,7 @@ export default {
     groupStars_2: "2★ 以下",
     groupStars_3: "3★ 以下",
     groupStarsAll: "すべてに設定",
+    groupStarsMixed: "個別に設定",
     groupStarsOf: "{{name}} の★上限",
     groupStarsHint: "食材ごとに使う★の上限を設定できます。設定すると「標準で使う星」には従いません。「個別に残す」でも設定している場合は両方を満たすものだけを使います。",
     autoCookMaterialShort: "{{name}} の使用可能数は約 {{have}} 個で、必要な {{need}} 個に足りません。食材を指定したときは使用可能数を超える数は作らないため、この料理は開始後に拒否されます。",

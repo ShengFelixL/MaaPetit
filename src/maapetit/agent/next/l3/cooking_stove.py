@@ -47,7 +47,7 @@ from maapetit.agent.task_control import TaskStopped
 
 from .checkpoint import Requirement, Verdict, checkpoint
 from .cooking_budget import portions_from_stock, portions_left, round_cap, slots_out
-from .cooking_slots import SlotChoice, SlotMacros, SlotPlan, SlotSeen, SlotShown
+from .cooking_slots import BudgetKey, Part, SlotChoice, SlotMacros, SlotPlan, SlotSeen, SlotShown
 
 SLOT_MAX_RETRIES = 2
 SLOT_ROW_TOLERANCE = 12  # adjacent ingredient rows are ~93 px apart at 720p
@@ -918,9 +918,10 @@ class StoveMacros:
             return run
         tier = normalize_cook_max_quality(max_quality)
         plans = [SlotPlan(choice) for choice in choices]
-        uses = {name: sum(1 for plan in plans if plan.choice.name == name) for name in {p.choice.name for p in plans}}
         for plan in plans:
-            plan.shared = uses[plan.choice.name] > 1  # one stack feeds two slots: refill through the list
+            same = [other for other in plans if other is not plan and other.choice.name == plan.choice.name]
+            plan.shared = bool(same)  # one stack may feed two slots: refill through the list
+            plan.apart = tuple(other.choice.index for other in same if other.choice.part != plan.choice.part)
         cooked = 0  # portions cooked in this call, counted for the stock limit
         stock_limit: int | None = None  # portions the chosen ingredients allow, without a portion target
         stale = 0  # checks in a row whose picture went stale before the click
@@ -1034,7 +1035,7 @@ class StoveMacros:
         if left is not None and left <= 0:
             run.stop_reason = "ingredients_exhausted"
             if rotate:
-                run.spent = slots_out(_slots(plans), {plan.choice.name: plan.first - cooked * _uses(plans, plan)
+                run.spent = slots_out(_slots(plans), {plan.choice.part: plan.first - cooked * _uses(plans, plan)
                                                       for plan in plans})
             else:
                 stove.log(f"指定的食材已用完（共完成 {run.rounds} 轮）。")
@@ -1043,7 +1044,7 @@ class StoveMacros:
         if want > 1 and self._without_bar():
             want = 1  # the checks before the click still confirm it on two pictures
         units = []
-        budget: dict[str, int] = {}  # usable units read this round, by ingredient
+        budget: dict[BudgetKey, int] = {}  # usable units read this round
         for plan in plans:
             uses = _uses(plans, plan)
             need = (left * uses, left) if max_portions > 0 and left is not None and not rotate else None
@@ -1057,7 +1058,7 @@ class StoveMacros:
             if problem is not None and rotate and plan.out:
                 run.stop_reason = "ingredients_exhausted"
                 run.notes.append(problem)
-                run.spent = slots_out(_slots(plans), {plan.choice.name: plan.stock or 0})
+                run.spent = slots_out(_slots(plans), {plan.choice.part: plan.stock or 0})
                 stove.log(f"第 {plan.choice.index + 1} 格：{problem}。")
                 return None
             if problem is not None:
@@ -1086,12 +1087,12 @@ class StoveMacros:
 
 
 def _uses(plans: Sequence[SlotPlan], plan: SlotPlan) -> int:
-    """How many of the dish's slots ``plan``'s ingredient is chosen for."""
-    return sum(1 for other in plans if other.choice.name == plan.choice.name)
+    """How many of the dish's slots ``plan``'s ingredient is chosen for, at its star levels."""
+    return sum(1 for other in plans if other.choice.part == plan.choice.part)
 
 
-def _slots(plans: Sequence[SlotPlan]) -> list[tuple[int, str]]:
-    return [(plan.choice.index, plan.choice.name) for plan in plans]
+def _slots(plans: Sequence[SlotPlan]) -> list[tuple[int, Part]]:
+    return [(plan.choice.index, plan.choice.part) for plan in plans]
 
 
 def _stock_limit(plans: Sequence[SlotPlan]) -> int:
