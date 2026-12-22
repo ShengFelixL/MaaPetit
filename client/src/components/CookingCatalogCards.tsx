@@ -270,16 +270,22 @@ function StaminaReadout({
 interface CatalogCardProps {
   recipe: CuisineRecipe;
   onOpen: () => void;
+  /** 当前账号下还没解锁：菜品图标变灰 */
+  locked?: boolean;
   /** 当前账号下的菜谱状态（解锁、熟练度），可点击修改 */
   statusSlot?: ReactNode;
   /** 网格卡片右下角的按钮（如「+自动探索」） */
   actionSlot?: ReactNode;
 }
 
+/** 未解锁的菜图标是灰的，和其他图鉴里还没收集的图标一个样子；只表示状态，不能点 */
+const LOCKED_ICON = 'grayscale opacity-40';
+
 /** Artideck 定稿网格卡 */
 export function CookingCatalogGridCard({
   recipe,
   onOpen,
+  locked = false,
   statusSlot,
   actionSlot,
 }: CatalogCardProps) {
@@ -301,7 +307,7 @@ export function CookingCatalogGridCard({
           <HandbookItemIcon
             name={recipe.name}
             size={64}
-            className="!bg-transparent !p-0 !rounded-none"
+            className={clsx('!bg-transparent !p-0 !rounded-none', locked && LOCKED_ICON)}
           />
         </div>
 
@@ -352,6 +358,7 @@ export function CookingCatalogGridCard({
 function CookingCatalogListRow({
   recipe,
   onOpen,
+  locked = false,
   statusSlot,
 }: CatalogCardProps) {
   const displayName = getRecipeName(recipe);
@@ -372,7 +379,7 @@ function CookingCatalogListRow({
           <HandbookItemIcon
             name={recipe.name}
             size={64}
-            className="!w-full !h-full !bg-transparent !p-0 !rounded-none"
+            className={clsx('!w-full !h-full !bg-transparent !p-0 !rounded-none', locked && LOCKED_ICON)}
           />
         </div>
         <div className="mp-cook-row-info">
@@ -425,10 +432,12 @@ function CookingCatalogListRow({
 export function CookingCatalogList({
   recipes,
   onOpen,
+  isLocked,
   renderStatus,
 }: {
   recipes: readonly CuisineRecipe[];
   onOpen: (recipeId: string) => void;
+  isLocked?: (recipeId: string) => boolean;
   renderStatus?: (recipeId: string) => ReactNode;
 }) {
   const { t } = useTranslation();
@@ -449,6 +458,7 @@ export function CookingCatalogList({
               key={recipe.id}
               recipe={recipe}
               onOpen={() => onOpen(recipe.id)}
+              locked={isLocked?.(recipe.id)}
               statusSlot={renderStatus?.(recipe.id)}
             />
           );

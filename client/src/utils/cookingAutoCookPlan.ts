@@ -633,7 +633,7 @@ export function setReserveStars(
 /** 输入框里填的：个数；'all' 是全部保留（inf、-1 或 ∞）；还没输完或认不出时是 null */
 export function parseReserveCount(text: string): number | 'all' | null {
   const plain = text.normalize('NFKC').replace(/\s/g, '').toLowerCase();
-  if (/(?:[-−]1|inf|∞)$/.test(plain)) return 'all';
+  if (/^∞+$|(?:[-−]1|inf)$/.test(plain)) return 'all';
   const digits = plain.replace(/∞/g, ''); // 在 ∞ 旁边直接输入个数
   return /^\d+$/.test(digits) ? Number(digits) : null;
 }

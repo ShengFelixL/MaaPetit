@@ -105,7 +105,7 @@ When a count or star level in the task options is not valid (portions negative o
 
 Reaching the portions, running out of ingredients, today's proficiency being full, a full backpack, and stopping by the quality range or the chosen ingredients' rules all count as a normal end. When the quantity cannot be set or read, Start Cooking gets no response, the result page times out, the cooking screen closes, or it cannot tell whether cooking started, the task reports that it did not complete. The portions already cooked are still listed in the log and recorded, and the dish is not cooked again on its own.
 
-The **Auto-Cook** tab of the Cooking Recipe Workbench lets you line up dishes and portions and start them with **Start cooking** (Windows desktop client only). Its plan is used only when started from the tab. Run from your task flow, the task uses its own options. Both are edited with the same lists and offer the same settings: the recipe list (portions and chosen ingredients for each dish), ingredient quality, default star levels, skipping dishes whose proficiency is full today, and keep per ingredient. With an inventory record for the current account, both estimate from it how many portions each dish can make.
+The **Auto-Cook** tab of the Cooking Recipe Workbench lets you line up dishes and portions and start them with **Start cooking** (desktop client only). Its plan is used only when started from the tab. Run from your task flow, the task uses its own options. Both are edited with the same lists and offer the same settings: the recipe list (portions and chosen ingredients for each dish), ingredient quality, default star levels, skipping dishes whose proficiency is full today, and keep per ingredient. With an inventory record for the current account, both estimate from it how many portions each dish can make.
 
 ### Chosen Ingredients
 
@@ -154,7 +154,7 @@ In these cases the dish is skipped, the tray is emptied first, and the summary s
 
 ### The Auto-Explore tab
 
-To explore several dishes in one go, use the **Auto-Explore** tab of the Cooking Recipe Workbench (Windows desktop client only). It is not in the task list of the task flow; you start it from the tab.
+To explore several dishes in one go, use the **Auto-Explore** tab of the Cooking Recipe Workbench (desktop client only). It is not in the task list of the task flow; you start it from the tab.
 
 - Adding dishes: search or open the dropdown in the tab. It lists only dishes the game has not learned yet (Locked or To master), each cooked on its own explore page, plus Free cooking dishes (the assorted ones) not collected in the handbook yet. You can also turn on **Explorable** in the filters of the Recipes tab and use the button above the results to add every dish shown. To add one dish, click **+ Auto-Cook** at the bottom right of its card and choose **Auto-Explore only** in the dialog (Free cooking dishes too). The list holds at most 30 dishes, and dishes already on it are skipped.
 - Settings: Ingredient quality (gold and below by default on this tab), Default star levels, chosen ingredients for slots, and Keep per ingredient work as on the Auto-Cook tab. Each dish is cooked once to explore it, so there are no portions and no skipping when today's proficiency is full.

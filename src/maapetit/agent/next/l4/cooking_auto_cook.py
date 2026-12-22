@@ -66,10 +66,9 @@ from pathlib import Path
 import re
 from typing import Any, Protocol
 
-from maapetit.agent.action.recipe_hint import recipe_key
 from maapetit.agent.cuisine_catalog import CuisineCatalog, load_catalog
-from maapetit.agent.recipe_inventory import INVENTORY_TABS
 from maapetit.agent.next.l3 import (
+    INVENTORY_TABS,
     NO_RESERVE,
     NO_STARS,
     QUALITY_DESC,
@@ -86,6 +85,7 @@ from maapetit.agent.next.l3 import (
     Stack,
     StoveMacros,
     Used,
+    recipe_key,
 )
 from maapetit.agent.task_control import TaskStopped
 from maapetit.paths import app_root
