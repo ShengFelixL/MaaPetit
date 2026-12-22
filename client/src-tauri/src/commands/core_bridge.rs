@@ -35,8 +35,7 @@ pub async fn aggregator_fetch(
     state: State<'_, Arc<AggregatorState>>,
     request: AggregatorFetchRequest,
 ) -> Result<AggregatorFetchResponse, String> {
-    state
-        .fetch(request)
+    maapetit_web::publication::fetch(&state, "desktop", request)
         .await
         .map_err(|error| serde_json::json!({"error": error}).to_string())
 }
@@ -46,7 +45,12 @@ pub async fn aggregator_mutate(
     state: State<'_, Arc<AggregatorState>>,
     request: AggregatorMutateRequest,
 ) -> Result<AggregatorMutateResponse, AggregatorError> {
-    state.mutate(request).await
+    maapetit_web::publication::mutate(&state, "desktop", request, || true).await
+}
+
+#[tauri::command]
+pub fn aggregator_prepare(legacy: maapetit_web::publication::Snapshot) -> Result<maapetit_web::publication::Snapshot, AggregatorError> {
+    maapetit_web::publication::prepare("desktop",legacy)
 }
 
 /// JSON representation of an icon for the desktop IPC transport.
@@ -1085,10 +1089,12 @@ pub async fn get_github_release_by_version(
     owner: String,
     repo: String,
     target_version: String,
-    proxy_url: Option<String>,
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
 ) -> Result<Option<GitHubRelease>, GitHubFetchError> {
+    let proxy_url = state
+        .update_proxy()
+        .map_err(|message| GitHubFetchError::InvalidResponse { message })?;
     maapetit_update::get_github_release_by_version(
         &state,
         owner,
@@ -1106,10 +1112,12 @@ pub async fn get_github_releases(
     state: State<'_, Arc<AppConfigState>>,
     owner: String,
     repo: String,
-    proxy_url: Option<String>,
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
 ) -> Result<Vec<GitHubRelease>, GitHubFetchError> {
+    let proxy_url = state
+        .update_proxy()
+        .map_err(|message| GitHubFetchError::InvalidResponse { message })?;
     maapetit_update::get_github_releases(
         &state,
         owner,
@@ -1124,6 +1132,7 @@ pub async fn get_github_releases(
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn download_file(
+    state: State<'_, Arc<AppConfigState>>,
     app: tauri::AppHandle,
     url: String,
     save_path: String,
@@ -1133,6 +1142,7 @@ pub async fn download_file(
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
 ) -> Result<DownloadResult, String> {
+    let proxy_url = state.desktop_update_proxy(proxy_url, maapetit_update::is_official_asset(&url))?;
     maapetit_update::download_file(
         move |progress| {
             use tauri::Emitter;

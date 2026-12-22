@@ -136,7 +136,7 @@ Open **Creature Handbook** to search **317 creatures and 27 collection sets**, w
 
 Open a creature for its names, rarity, size, price, description, and capture conditions. Restricted seasons, times, and weather receive a highlighted background and must all be satisfied. Collection sets show progress and related creatures; click a member to switch details. Open an encounter islet to enter Starsea exploration with islets containing that creature highlighted.
 
-In **Sync Album**, you can select **Fish**, **Insects** and **Shore** separately. Run a full scan the first time. Later, enable **Skip creature tabs with matching counts** to skip scrolling when two readings of the collected and total counts both match local progress. Equal counts do not guarantee identical entries; disable this after switching accounts or editing records. Overwrite disables skipping. A partial creature scan only adds records.
+In **Sync Album**, you can select **Fish**, **Insects** and **Shore** separately. Run a full scan the first time. Later, enable **Skip creature tabs with matching counts** to skip scrolling when two readings of the collected and total counts both match local progress. Equal counts do not guarantee identical entries; disable this after switching accounts or editing records. Overwrite disables skipping. A partial creature scan only adds records. If the collected count in a tab's title cannot be read clearly, that tab is not synced, your marks stay as they are, and the log says so.
 
 ## Furniture and Outfits
 
@@ -153,6 +153,14 @@ Click a card for its details:
 - **Details**: type, size, color, material, style, and what a shop pays for it. Sizes are known only for part of the furniture.
 - **Set**: the other items of the set with your progress. Click one to switch to it.
 - **Neighbor reactions**: the Neighbors who love, like, or dislike it. Click one to open their profile.
+
+Collection status can be read from the game: open the Omnidex home page in the game, then click **Sync Album** at the top right of the page. Opened from the furniture or outfit page, it selects only that category; you can add others.
+
+- The task only looks at the lists and pages through them. It claims no rewards and changes nothing in the game. Each tab is read from top to bottom; the set tabs, which show no item names, are not read.
+- By default it only adds items and never unticks what you marked by hand. With overwrite on, it unticks only items the game shows as not collected; items missing from the Omnidex stay as they are. Their names are read too, so it takes longer.
+- Names that could not be read are listed in the result and the rest is saved. Those with a similar name in the catalog appear under **Review names** for you to choose, also with overwrite on.
+- When the count in a tab's title cannot be read clearly, or a tab seems to hold more collected items than its title says, that tab is not used, your marks stay as they are and the log says so; run the sync again.
+- The game must be in Simplified Chinese with its window visible. Do not use the mouse or keyboard while it runs.
 
 The data comes from the fan site [gameta.gg](https://gameta.gg/petit-planet/) and is not official.
 
