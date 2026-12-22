@@ -250,9 +250,9 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
 
   const sidebarBody = () => (
     <>
-      <FloatingScroll as="nav" className="relative z-[1] pl-3 pt-3 flex flex-col gap-4">
+      <FloatingScroll as="nav" className="relative z-[1] pl-3 flex flex-col gap-4">
         {/* Pinned primary entry: 自动流 */}
-        <div>
+        <div className="mp-nav-primary">
           <button
             id="sidebar-autoflow-entry"
             type="button"
