@@ -178,6 +178,8 @@ export default {
     "dislike": "不喜欢",
     "itemCount": "{{count}} 件",
     "giftTags": "#标签表示符合相应类别的物品。",
+    "giftsOpen": "带 › 的可以点开：料理看食谱，家具和服饰看怎么获得。格连商店有售的，点开后能直接去聚合站搜谁在卖。",
+    "giftTagItemsOpen": "点带 › 的物品看怎么获得；格连商店有售的，点开后能直接去聚合站搜谁在卖。",
     "giftTagsOpen": "#标签表示符合相应类别的物品，能查到清单的标签可点开查看。",
     "giftTagShowAll": "查看全部",
     "giftTagWiki": "BWIKI 玩家整理和友邻资料预览共 {{count}} 件，友邻资料记 {{total}} 件；非官方数据，可能不全。",

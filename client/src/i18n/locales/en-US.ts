@@ -178,6 +178,8 @@ export default {
     "dislike": "Dislikes",
     "itemCount": "{{count}} items",
     "giftTags": "A #tag applies to items in that category.",
+    "giftsOpen": "Entries with › can be opened: dishes show the recipe, furniture and outfits show how to get them. For items sold at Glenn's Goods, you can then search the Community market for sellers.",
+    "giftTagItemsOpen": "Open an item with › to see how to get it. For items sold at Glenn's Goods, you can then search the Community market for sellers.",
     "giftTagsOpen": "A #tag applies to items in that category. Tags with a known item list can be opened.",
     "giftTagShowAll": "Show all",
     "giftTagWiki": "BWIKI player-compiled list plus the Neighbor data previews: {{count}} items; the Neighbor data lists {{total}}. Unofficial and may be incomplete.",

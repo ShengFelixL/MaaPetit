@@ -181,6 +181,8 @@ export default {
     "dislike": "Không thích",
     "itemCount": "{{count}} vật phẩm",
     "giftTags": "Thẻ # áp dụng cho các vật phẩm thuộc danh mục đó.",
+    "giftsOpen": "Mục có dấu › có thể mở: món ăn hiện công thức, nội thất và trang phục hiện cách nhận. Với món bán ở Tiệm Của Glenn, bạn có thể tìm người bán ngay trong Chợ cộng đồng.",
+    "giftTagItemsOpen": "Mở vật phẩm có dấu › để xem cách nhận. Với món bán ở Tiệm Của Glenn, bạn có thể tìm người bán ngay trong Chợ cộng đồng.",
     "giftTagsOpen": "Thẻ # áp dụng cho các vật phẩm thuộc danh mục đó. Thẻ có danh sách có thể mở để xem.",
     "giftTagShowAll": "Xem tất cả",
     "giftTagWiki": "Danh sách người chơi BWIKI cùng các bản xem trước trong dữ liệu hàng xóm: {{count}} vật phẩm; dữ liệu hàng xóm ghi {{total}}. Không chính thức, có thể thiếu.",
