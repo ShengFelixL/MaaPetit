@@ -82,6 +82,7 @@ describe('choosing the shops', () => {
 const sold = (catalog: typeof furnitureCatalog, index: number) => catalog.items.filter((item) => item.glenn !== undefined && !item.craft)[index];
 const [CHAIR, LAMP] = [sold(furnitureCatalog, 0), sold(furnitureCatalog, 1)];
 const COAT = sold(clothingCatalog, 0);
+const BOTH = furnitureCatalog.items.find((item) => item.glenn !== undefined && item.craft)!;
 const [ONE, TWO, THREE] = ['AAAA1111', 'BBBB2222', 'CCCC3333'];
 const listing = (name: string, star_code: string, more = {}) => ({ id: `${name}${star_code}`, item_name: name, star_code, status: 'active', ...more });
 const answer = (items: object[], more = {}) => ({ data: { items }, stale: false, windowKey: aggregatorWindowKey('shop_items'), ...more });
@@ -93,7 +94,7 @@ beforeEach(() => {
   mocks.tauri = false;
   mocks.updateWishlist.mockImplementation(async (key: string, _changes: WishChanges) => ({ account_key: key, wishes: useWishlistStore.getState().wishes }));
   useWishShops.setState({ progress: null, search: null, skipped: new Set(), quota: { day: '', left: 5 } });
-  useAppStore.setState({ aggregatorSource: 'cn' });
+  useAppStore.setState({ gameServer: 'cn' });
   wish({ [CHAIR.id]: { count: 1 }, [LAMP.id]: { count: 2 }, [COAT.id]: { count: 1 } });
 });
 afterEach(() => vi.useRealTimers());
@@ -174,8 +175,8 @@ describe('the list of shops', () => {
 
   it('has the visit button beside every star code, for the desktop client only', async () => {
     await click('data-wish-shops-find');
-    const visits = () => elements().filter((element) => element.getAttribute('data-wish-shop-visit') !== null);
-    expect(visits().map((element) => element.getAttribute('data-wish-shop-visit'))).toEqual([ONE, TWO]);
+    const visits = () => elements().filter((element) => element.getAttribute('data-aggregator-visit-btn') !== null);
+    expect(visits().map((element) => element.getAttribute('data-aggregator-visit-btn'))).toEqual([ONE, TWO]);
     expect(visits()[0].getAttribute('disabled')).not.toBeNull();
     expect(visits()[0].getAttribute('data-mp-tooltip')).toBe('aggregator.starVisit.unavailableDesktopOnly');
     mocks.tauri = true;
@@ -184,8 +185,8 @@ describe('the list of shops', () => {
       projectInterface: { task: [{ name: 'star_visit' }], controller: [{ name: 'Win32', type: 'Win32' }], resource: [{ name: 'r' }] } as never,
     }));
     expect(visits()[0].getAttribute('disabled')).toBeNull();
-    await click('data-wish-shop-visit');
-    expect(mocks.visit).toHaveBeenCalledWith(ONE);
+    await click('data-aggregator-visit-btn');
+    expect(mocks.visit).toHaveBeenCalledWith(ONE, undefined);
   });
 
   it('chooses again without a shop that was skipped, asking nobody', async () => {
@@ -214,8 +215,43 @@ describe('the list of shops', () => {
     expect(at('data-wish-shops-expired')).toBeDefined();
   });
 
+  it('no longer buys a piece that is to be crafted after all', async () => {
+    wish({ [BOTH.id]: { count: 1, way: 'glenn' }, [COAT.id]: { count: 1 } });
+    await click('data-wish-shops-find');
+    expect(shops()).toEqual([ONE, TWO]);
+    await React.act(async () => wish({ [BOTH.id]: { count: 1, way: 'craft' }, [COAT.id]: { count: 1 } }));
+    expect(shops()).toEqual([TWO]);
+    expect(at('data-wish-shops')!.textContent).not.toContain(BOTH.name);
+  });
+
+  it('puts the result away at every refresh, also the one after searching again', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-23T12:00:00+08:00') });
+    vi.stubGlobal('window', Object.assign(dom.document.defaultView as object, { setTimeout, clearTimeout }));
+    const nextDay = () => React.act(async () => vi.advanceTimersByTime(24 * 3_600_000));
+    for (let day = 0; day < 2; day++) {
+      await click('data-wish-shops-find');
+      expect(shops()).toEqual([ONE, TWO]);
+      expect(at('data-wish-shops-expired')).toBeUndefined();
+      await nextDay();
+      expect(shops()).toEqual([]);
+      expect(at('data-wish-shops-expired')).toBeDefined();
+    }
+  });
+
+  it('starts the day with all purchases again, without a search', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-23T12:00:00+08:00') });
+    vi.stubGlobal('window', Object.assign(dom.document.defaultView as object, { setTimeout, clearTimeout }));
+    const field = () => elements().find((element) => element.tagName.toLowerCase() === 'input') as unknown as HTMLInputElement;
+    for (let day = 0; day < 2; day++) {
+      await React.act(async () => setPurchasesLeft(2));
+      expect(field().value).toBe('2');
+      await React.act(async () => vi.advanceTimersByTime(24 * 3_600_000));
+      expect(field().value).toBe('5');
+    }
+  });
+
   it('is only there for the CN market', async () => {
-    await React.act(async () => useAppStore.setState({ aggregatorSource: 'gameta_asia' as never }));
+    await React.act(async () => useAppStore.setState({ gameServer: 'asia' }));
     expect(at('data-wish-shops')).toBeUndefined();
   });
 });
