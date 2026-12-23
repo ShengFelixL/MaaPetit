@@ -4,8 +4,8 @@
  * 友邻资料（neighbors.json，第三方整理）里的礼物标签只带件数和几件预览（itemCount / preview），没有完整清单。
  * - 鱼、赶海生物、花、料理类、作物（辣椒）标签：直接用本地图鉴数据归类。
  * - 冰箱、浴缸、玩偶这类家具种类：用家具图鉴的细分类，那份资料比较大，由调用方加载好了传进来。
- * - 「含水果」「含番茄」「含海鲜」：按菜谱的食材归类，龙虾、蟹这些也算海鲜。游戏是否这样算未经核实
- *   （BWIKI 只给写明「海鲜」的菜标「含海鲜」，用龙虾的标「含龙虾」），界面上照实写明。
+ * - 「含水果」「含番茄」「含海鲜」：食谱里有一格写明就是这类食材的菜。用龙虾、草莓的菜在游戏里标的是
+ *   「含龙虾」「含草莓」，「水果类/鲜花」二选一的格子和什锦类都不标。结果和 BWIKI 菜肴页的标签一致。
  * - 家具/服饰的颜色、材质、风格、细分，以及甲虫、水果、肥料袋：来自 BWIKI 玩家整理的分类
  *   （neighborGiftTags.json 的 source 字段记录出处），不是官方数据，可能不全。
  * BWIKI 清单再并上友邻资料里的预览物品（同一标签在所有友邻处的 preview）。
@@ -15,7 +15,7 @@
  */
 import wiki from '@/data/handbook/neighborGiftTags.json';
 import { CROP_CATALOG } from './cropPlantingData';
-import { CUISINE_RECIPES, PANTRY_OPTIONS, expandPantrySelection, type IngredientId } from './cuisineRecipes';
+import { CUISINE_RECIPES, type IngredientId } from './cuisineRecipes';
 import { creatures } from './handbookCreatures';
 import { flowerDetails } from './handbookFlowers';
 import { neighbors } from './handbookNeighbors';
@@ -30,8 +30,6 @@ export interface GiftTagItems {
   items: readonly string[];
   /** 按花色推测属于这个标签的花（不在 items 里） */
   inferred: readonly string[];
-  /** 食材可以换、放了对应食材才算的菜（不在 items 里） */
-  optional: readonly string[];
 }
 
 export const giftTagWikiSource = wiki.source;
@@ -61,24 +59,18 @@ const FLOWER_COLOR_TAGS: Readonly<Record<string, string>> = {
 
 const RECIPE_TAGS = new Set(['素菜', '荤菜', '甜点', '饮品', '烧烤', '炖菜']);
 
-/** 「含…」标签对应的食材 */
-const INGREDIENT_TAGS: Readonly<Record<string, IngredientId>> = {
-  含水果: 'any_fruit',
-  含番茄: 'tomato',
-  含海鲜: 'any_seafood',
+/** 「含…」标签对应的食材：只算写明这一类的格子，写明草莓、龙虾的另有「含草莓」「含龙虾」 */
+const INGREDIENT_TAGS: Readonly<Record<string, readonly IngredientId[]>> = {
+  含水果: ['any_fruit', 'red_fruit', 'green_fruit', 'yellow_fruit', 'blue_fruit'],
+  含番茄: ['tomato'],
+  含海鲜: ['any_seafood'],
 };
 
-/** 菜谱里有一格只能放这种食材的，和有一格可以放、也可以不放的 */
-function recipesWith(ingredient: IngredientId): { always: string[]; optional: string[] } {
-  const kinds = PANTRY_OPTIONS.map(({ id }) => id).filter((id) => expandPantrySelection([id]).has(ingredient));
-  const fits = expandPantrySelection(kinds);
-  const always: string[] = [];
-  const optional: string[] = [];
-  for (const { name, ingredients } of CUISINE_RECIPES) {
-    if (ingredients.some(({ accepts }) => accepts.every((id) => kinds.includes(id)))) always.push(name);
-    else if (ingredients.some(({ accepts }) => accepts.some((id) => fits.has(id)))) optional.push(name);
-  }
-  return { always, optional };
+/** 食谱里有一格写明就是这类食材的菜 */
+function recipesWith(accepted: readonly IngredientId[]): string[] {
+  return CUISINE_RECIPES
+    .filter(({ ingredients }) => ingredients.some(({ accepts }) => accepts.every((id) => accepted.includes(id))))
+    .map((recipe) => recipe.name);
 }
 
 function localItems(tag: string): string[] {
@@ -108,15 +100,14 @@ export function giftTagItems(tag: string, living?: LivingEntries): GiftTagItems 
   const known = knownItems(key);
   if (known || !living) return known;
   const items = [...living.values()].filter(({ item }) => item.sub === key).map(({ item }) => item.name);
-  return items.length ? { source: 'local', items, inferred: [], optional: [] } : null;
+  return items.length ? { source: 'local', items, inferred: [] } : null;
 }
 
 function knownItems(key: string): GiftTagItems | null {
   if (cache.has(key)) return cache.get(key) ?? null;
   const ingredient = INGREDIENT_TAGS[key];
   if (ingredient) {
-    const { always, optional } = recipesWith(ingredient);
-    const found: GiftTagItems = { source: 'recipe', items: always, inferred: [], optional };
+    const found: GiftTagItems = { source: 'recipe', items: recipesWith(ingredient), inferred: [] };
     cache.set(key, found);
     return found;
   }
@@ -128,7 +119,7 @@ function knownItems(key: string): GiftTagItems | null {
     .filter(([name, detail]) => FLOWER_COLOR_TAGS[detail.color] === key && !known.has(name))
     .map(([name]) => name);
   const result: GiftTagItems | null = items.length
-    ? { source: local.length ? 'local' : 'wiki', items, inferred, optional: [] }
+    ? { source: local.length ? 'local' : 'wiki', items, inferred }
     : null;
   cache.set(key, result);
   return result;

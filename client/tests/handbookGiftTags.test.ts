@@ -50,17 +50,17 @@ describe('neighbor gift tag lists', () => {
     expect(giftTagItems('没有这个标签', living)).toBeNull();
   });
 
-  it('tells dishes that always contain an ingredient from those that only may', () => {
+  it('counts a dish only when its recipe names that kind of ingredient', () => {
+    // What the BWIKI pages of the dishes are tagged with; lobster and crab have tags of their own.
+    expect([...giftTagItems('含海鲜')!.items].sort()).toEqual([
+      '梦幻炝爆辣鲜饭', '梦幻蒜蓉海鲜咖', '海岸风情烤串', '海烩焗饭', '海鲜大铺面', '海鲜粥', '美味海风披萨', '蒸海鲜', '轰炸大菇肉', '鲜果叻沙海鲜',
+    ].sort());
+    expect(giftTagItems('含番茄')!.items).toHaveLength(11);
     const fruit = giftTagItems('含水果')!;
-    expect(fruit.source).toBe('recipe');
-    expect(fruit.items).toContain('竹香苹果冰');
-    expect(fruit.optional).toContain('和煦花果茶'); // fruit or flowers
-    expect(giftTagItems('含番茄')!.items).toContain('番茄龙虾汤');
-    expect(giftTagItems('含番茄')!.optional).toContain('炒鲜蔬'); // any vegetable
-    expect(giftTagItems('含海鲜')!.items).toContain('海鲜粥');
-    for (const { items, optional } of [fruit, giftTagItems('含番茄')!, giftTagItems('含海鲜')!]) {
-      expect(items.filter((item) => optional.includes(item))).toEqual([]);
-    }
+    expect(fruit).toMatchObject({ source: 'recipe', items: expect.arrayContaining(['竹香苹果冰', '百果甜甜圈']) });
+    expect(fruit.items).toHaveLength(36);
+    expect(fruit.items).not.toContain('草莓奶蛋糕'); // only strawberries
+    expect(fruit.items).not.toContain('和煦花果茶'); // fruit or flowers
   });
 
   it('has no duplicate items within a tag', () => {

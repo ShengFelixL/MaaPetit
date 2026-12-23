@@ -3,7 +3,7 @@
  *
  * 和 RecipePeekCard 一样原地弹出，不销毁友邻手册上下文。清单来自 giftTagItems：
  * 本地图鉴能归类的直接列出；家具/服饰类来自 BWIKI 玩家整理，浮层里写明出处和「可能不全」。
- * 颜色标签按花色推测的花、「含…」标签里食材可以换的菜，都单独成组并写明。
+ * 颜色标签按花色推测的花单独成组，标注「推测」。
  */
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -95,14 +95,6 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
                   {t('handbook.giftTagInferred', { count: list.inferred.length })}
                 </p>
                 <ItemGrid items={list.inferred} label={itemName} living={living} onOpenLiving={onOpenLiving} />
-              </>
-            )}
-            {list.optional.length > 0 && (
-              <>
-                <p className="text-xs font-semibold text-text-secondary" data-gift-tag-optional>
-                  {t('handbook.giftTagOptional', { count: list.optional.length })}
-                </p>
-                <ItemGrid items={list.optional} label={itemName} living={living} onOpenLiving={onOpenLiving} />
               </>
             )}
           </div>
