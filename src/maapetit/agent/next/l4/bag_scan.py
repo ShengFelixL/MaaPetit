@@ -20,6 +20,7 @@ import re
 from typing import Any
 
 from maapetit.agent.cuisine_record import certain_account_key
+from maapetit.agent.message_log import write_message
 from maapetit.agent.next.l3 import (
     ALBUM_SECTIONS,
     BAG_TABS,
@@ -119,7 +120,10 @@ def scan_bag(macros: BagMacros, plan: BagPlan, report: BagReport) -> None:
         reading = macros.read_tab(tab, album_pictures(tab), opened, report.note)
         if reading.opened:
             opened |= reading.opened
-            save_pictures(opened_path(tab.key), opened, len(opened))
+            try:
+                save_pictures(opened_path(tab.key), opened, len(opened))
+            except OSError as error:  # the counts are what was asked for
+                write_message(f"{LABEL} · {tab.title}点开过的格子没有存下来：{error}", None)
         report.read(tab, reading, _summary(tab, reading))
 
 

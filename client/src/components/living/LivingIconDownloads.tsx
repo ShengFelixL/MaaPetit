@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Download, RefreshCw, Square } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   downloadLivingIcons,
   fetchLivingIcons,
@@ -19,22 +20,23 @@ export function LivingIconDownloads() {
   const { t } = useTranslation();
   const [icons, setIcons] = useState<LivingIcons | null>(null);
   const [round, setRound] = useState(0);
+  const [sending, setSending] = useState(false);
+  /** 上次知道的是正在下载，或者刚开始下载：读不到状态时接着问，不能停在「正在下载」 */
+  const running = useRef(false);
 
   useEffect(() => {
     let left = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = async () => {
-      let again = true;
       try {
         const next = await fetchLivingIcons();
         if (left) return;
         setIcons(next);
-        again = next.downloading !== null;
+        running.current = next.downloading !== null;
       } catch (error) {
         loggers.app.warn('读取图标下载状态失败:', error);
-        again = false;
       }
-      if (again && !left) timer = setTimeout(() => void look(), POLL_MS);
+      if (running.current && !left) timer = setTimeout(() => void look(), POLL_MS);
     };
     void look();
     return () => {
@@ -43,11 +45,18 @@ export function LivingIconDownloads() {
     };
   }, [round]);
 
-  const act = useCallback((action: Promise<void>) => {
-    void action
-      .catch((error) => loggers.app.warn('图标下载操作失败:', error))
-      .finally(() => setRound((value) => value + 1));
-  }, []);
+  const act = async (action: () => Promise<void>) => {
+    setSending(true);
+    try {
+      await action();
+      running.current = true;
+    } catch (error) {
+      loggers.app.warn('图标下载操作失败:', error);
+      toast.error(t('bag.icons.actionFailed'));
+    }
+    setSending(false);
+    setRound((value) => value + 1);
+  };
 
   if (!icons) return null;
   const { pack, saved, total, downloading, failed } = icons;
@@ -81,14 +90,15 @@ export function LivingIconDownloads() {
         </p>
       )}
       {downloading ? (
-        <button type="button" className="mp-btn mp-btn-sm" onClick={() => act(stopLivingIcons())}>
+        <button type="button" className="mp-btn mp-btn-sm" disabled={sending} onClick={() => void act(stopLivingIcons)}>
           <Square className="w-3.5 h-3.5" />
           <span>{t('bag.icons.stop')}</span>
         </button>
       ) : !ready && (
         <div className="flex flex-wrap gap-2">
           {sources.map(({ source, label }) => (
-            <button key={source} type="button" className="mp-btn mp-btn-sm" onClick={() => act(downloadLivingIcons(source))}>
+            <button key={source} type="button" className="mp-btn mp-btn-sm" disabled={sending}
+              onClick={() => void act(() => downloadLivingIcons(source))}>
               <Download className="w-3.5 h-3.5" />
               <span>{label}</span>
             </button>

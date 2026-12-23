@@ -38,9 +38,9 @@ MaaPetit 的流水线文件与推理模型存放在 `resource/` 目录下。与�
 - 动作返回失败或抛出异常时，自动通过 `session.evidence.save()` 保存现场帧与堆栈尾部，并推送 `MaaPetit_Daily_Message` 提示。
 - 统计节点耗时与业务指标，对非静默动作发送匿名 `task_summary` 事件；若装饰器声明了 `stop_on_failure=True`，失败后会立即调用 `context.tasker.post_stop()` 终止后续队列。
 
-### Custom Action 全表（19 个 `maapetit.*` 动作 + 4 个内部/调试动作）
+### Custom Action 全表
 
-仓库当前在 13 个模块中共注册 23 个 `@agent_action` 名称，包含 19 个 `maapetit.*` 标准命名空间动作与 4 个 `PascalCase` 内部辅助或开发占位动作：
+下表列出注册的 `@agent_action` 名称。标准动作都在 `maapetit.*` 命名空间下，另有几个 `PascalCase` 的内部辅助或开发占位动作：
 
 | 注册名 | 入口文件与位置 | `stop_on_failure` | 绑定节点示例 | 职责说明 |
 | --- | --- | --- | --- | --- |

@@ -282,7 +282,10 @@ class ItemMatcher:
             place = int(total.argmax())
             best = float(total[place])
             total[place] = -np.inf
-            gain = best - max(float(total.max()), float((before[cell] + after[cell + 1]).max()))
+            # Without this cell, the ones above and below it may still share an item when names repeat.
+            skipped = float((before[cell] + after[cell + 1] if self._stacks
+                             else before[cell][used] + after[cell + 1][left]).max())
+            gain = best - max(float(total.max()), skipped)
             name, score = self._items.names[place], float(scores[cell, place])
             sure = (gain >= MIN_GAIN and score >= self._min_placed and (name == own.name or not own.sure)
                     and self._seen(place))

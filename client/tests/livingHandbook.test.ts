@@ -10,6 +10,15 @@ import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 const lag = vi.hoisted(() => ({ shown: undefined as string | undefined }));
 const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast: toastMock }));
+/** The filters, by label: their menus need a real page to open. */
+const dropdowns = vi.hoisted(() => new Map<string, { value: string; onChange: (value: string) => void }>());
+vi.mock('@/components/ui/SelectDropdown', async (original) => ({
+  ...(await original<object>()),
+  SelectDropdown: (props: { ariaLabel: string; value: string; onChange: (value: string) => void }) => {
+    dropdowns.set(props.ariaLabel, props);
+    return null;
+  },
+}));
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
   useDeferredValue: (value: unknown) => lag.shown ?? value,
@@ -118,6 +127,20 @@ it('marks nothing in bulk while the list has not caught up with the search box',
   lag.shown = '椅子';
   await search('椅子');
   expect(batch().getAttribute('disabled')).toBeNull();
+});
+
+it('shows everything again when the account open now has no scanned backpack', async () => {
+  const stool = String(byName(furnitureCatalog, '布艺小方凳').id);
+  const cards = () => elements().filter((element) => element.getAttribute('data-living-card') !== null).length;
+  const { useBag } = await import('@/services/bagService');
+  await render(React.createElement(LivingHandbook, { catalog: furnitureCatalog, title: '家具', browseLabel: '图鉴', pillLabel: '家具', open: true, variant: 'page' }));
+  const all = cards();
+  await React.act(async () => useBag.setState({ shelves: { furniture: { at: 1, unknown: 0, counts: { [stool]: 2 } } } }));
+  await React.act(async () => dropdowns.get('handbook.progress')!.onChange('bag'));
+  expect(cards()).toBe(1);
+  await React.act(async () => useBag.setState({ shelves: {} }));
+  expect(cards()).toBe(all);
+  expect(dropdowns.get('handbook.progress')!.value).toBe('all');
 });
 
 it('a card toggles by its icon and opens by its name', async () => {

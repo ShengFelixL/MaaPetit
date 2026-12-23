@@ -392,6 +392,26 @@ def test_cells_no_picture_settles_are_opened_once_and_known_from_then_on(kept, v
     assert again.opened == [] and kept.report()["results"]["furniture"] == result
 
 
+def test_clothing_is_one_a_cell_whatever_the_picture_looks_like(kept, monkeypatch):
+    read = []
+    monkeypatch.setattr(BagVision, "count", lambda *_, **__: read.append(1))
+    assert scan(Bag({"服装": [(seed, 7) for seed in range(100, 110)]}), ["clothing"]) is True
+    assert [item["count"] for item in kept.report()["results"]["clothing"]["items"]] == [1] * 10
+    assert not read
+
+
+def test_a_scan_counts_even_when_its_pictures_cannot_be_kept(kept, monkeypatch):
+    def full(*_):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(bag_scan, "save_pictures", full)
+    game = Bag({"家具": [(seed, 1) for seed in range(100, 112)]})  # not among the furniture that has icons
+    monkeypatch.setitem(ITEMS, "furniture", bare(range(100, 112)))
+    assert scan(game, ["furniture"]) is True
+    assert game.opened
+    assert kept.report()["results"]["furniture"]["unknown"] == 0
+
+
 def test_a_number_on_a_kept_cell_is_not_part_of_the_item(kept):
     items = lacking(range(12), (4, 8))
     assert scan(Bag({"家具": [(seed, 35) for seed in range(12)]}), items=items) is True
@@ -427,6 +447,16 @@ def test_nothing_is_clicked_where_the_cell_is_not_there_any_more():
     assert vision.read_card(row.centres[2], row.cells[2]) == (name(6), "摆件·其他") and game.opened == [name(6)]
     # Selected already: its card is open.
     assert vision.read_card(row.centres[2], row.cells[2])[0] == name(6) and len(game.clicks) == 1
+
+
+@pytest.mark.parametrize("view", [(1920, 1080), (1920, 1200), (3440, 1440)])
+def test_a_card_is_read_in_the_proportions_of_the_game(view):
+    """L1 undoes the width of an ultrawide screen itself, so the reader must not stretch it, too."""
+    game = Bag({"家具": [(1, 1)]}, view=view)
+    ops, seen = RuntimeOps(game), []
+    ops.read = lambda image, roi, **options: seen.append(options["width_scale"]) or []  # type: ignore[method-assign]
+    BagVision(ops).card(ops.observe())
+    assert seen == [pytest.approx(game.frame_viewport.vertical_scale)]
 
 
 def test_the_card_of_the_item_before_is_not_taken_for_this_one():
@@ -711,6 +741,16 @@ def test_clothing_repeats_and_furniture_does_not():
         assert named == [name(seed) for seed in seeds if not stacks or seed != 5]
 
 
+def test_a_poor_cell_between_two_of_the_same_piece_is_not_certain():
+    """Review of #1602: leaving the cell out was thought to cost one of the two around it."""
+    items = living(range(32))
+    places = [*range(12), 12, 12, 12, *range(13, 24)]
+    looks = [Look({place: 0.50 if index == 13 else 0.95}) for index, place in enumerate(places)]
+    named = ItemMatcher(items, {}, stacks=False).name(looks)
+    assert [match.sure for match in named] == [index != 13 for index in range(len(places))]
+    assert [match.name for match in named] == [items.names[place] for place in places]
+
+
 def test_an_item_out_of_its_place_is_not_certain():
     seeds = [*range(25), 3, *range(25, 45)]
     matcher = ItemMatcher(living(range(45)), {}, stacks=False)
@@ -842,6 +882,19 @@ def test_icons_come_from_the_pack_and_what_it_lacks_from_the_client(tmp_path):
     np.testing.assert_array_equal(named["肤色 #2"], icon(4))
 
     assert set(pictures(tmp_path / "none.npz")) == {"花野栖居舞台", "肤色 #2"}
+
+
+def test_icons_are_looked_for_where_the_client_keeps_its_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("MAAPETIT_DATA_DIR", str(tmp_path))
+    installed = tmp_path / "cache/resource-packs/living-icons.npz"
+    single = tmp_path / "cache/aggregator/icons/肤色 #2.png"
+    for path in (installed, single):
+        path.parent.mkdir(parents=True)
+    pack(installed)
+    cv2.imencode(".png", icon(4))[1].tofile(single)
+    found = {title for items in cooking_resources.living_items().values()
+             for title, picture in zip(items.names, items.icons()) if picture is not None}
+    assert found == {"花野栖居舞台", "肤色 #1", "肤色 #2"}
 
 
 def test_all_icons_one_by_one_are_as_good_as_the_pack(tmp_path):

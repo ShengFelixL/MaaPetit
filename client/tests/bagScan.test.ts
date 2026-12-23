@@ -200,6 +200,11 @@ describe('running a scan', () => {
     await startBagScan();
     expect(useBag.getState().lines.at(-1)).toBe('bag.invalid');
 
+    report('succeeded', {});
+    await startBagScan();
+    expect(useBag.getState().lines.at(-1)).toBe('bag.failed');
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+
     report('stopped', { furniture: FURNITURE });
     mocks.runWorkbenchTask.mockImplementation(async (run: Run) => {
       stopBagScan();

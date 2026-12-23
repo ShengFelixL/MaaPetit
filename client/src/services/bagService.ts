@@ -172,7 +172,8 @@ export async function startBagScan(): Promise<void> {
         if (signal.aborted) throw new Error(i18n.t('bag.stopped'));
         const lines = linesOf(report);
         if (lines.length) useBag.setState({ lines });
-        if (report?.status !== 'succeeded' || !report.results) throw new Error(i18n.t('bag.failed'));
+        // 一类也没有读到时没有东西可存，不能说成已保存
+        if (report?.status !== 'succeeded' || !Object.keys(report.results ?? {}).length) throw new Error(i18n.t('bag.failed'));
         await keepResults(report);
         const message = i18n.t('bag.saved');
         addLine(message);

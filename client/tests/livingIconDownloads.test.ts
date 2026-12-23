@@ -3,10 +3,11 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
-const host = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn(), invoke: vi.fn(), tauri: false }));
+const host = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn(), invoke: vi.fn(), toastError: vi.fn(), tauri: false }));
 vi.mock('@/utils/backendApi', () => ({ apiGet: host.apiGet, apiPost: host.apiPost }));
 vi.mock('@/utils/paths', () => ({ isTauri: () => host.tauri }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: host.invoke }));
+vi.mock('sonner', () => ({ toast: { error: host.toastError } }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, unknown>) =>
@@ -58,16 +59,52 @@ describe('the icons of the backpack scan', () => {
     host.apiGet.mockResolvedValue({ ...NONE, downloading: 'wiki', saved: 40 });
     await press('fromWiki');
     expect(host.apiPost).toHaveBeenCalledWith('/living-icons/download', { source: 'wiki' });
-    expect(text()).toContain('bag.icons.downloadingWiki(saved=40,total=1823)');
+    expect(text()).toContain(`bag.icons.downloadingWiki(saved=40,total=${NONE.total})`);
     expect(buttons()).toHaveLength(1);
 
-    host.apiGet.mockResolvedValue({ ...NONE, saved: 1823 });
+    host.apiGet.mockResolvedValue({ ...NONE, saved: NONE.total });
     await later();
     expect(text()).toContain('bag.icons.ready');
     expect(buttons()).toEqual([]);
     const asked = host.apiGet.mock.calls.length;
     await later();
     expect(host.apiGet).toHaveBeenCalledTimes(asked);
+  });
+
+  it('keeps asking when the state cannot be read for a moment', async () => {
+    await show({ ...NONE, downloading: 'wiki', saved: 40 });
+    host.apiGet.mockRejectedValueOnce(new Error('busy'));
+    await later();
+    expect(text()).toContain('saved=40');
+    host.apiGet.mockResolvedValue({ ...NONE, saved: NONE.total });
+    await later();
+    expect(text()).toContain('bag.icons.ready');
+  });
+
+  it('follows a download whose first state could not be read', async () => {
+    await show(NONE);
+    host.apiGet.mockRejectedValueOnce(new Error('busy'));
+    await press('fromWiki');
+    host.apiGet.mockResolvedValue({ ...NONE, downloading: 'wiki', saved: 13 });
+    await later();
+    expect(text()).toContain('saved=13');
+  });
+
+  it('says so when a download cannot be started or stopped, and takes no second click meanwhile', async () => {
+    await show(NONE);
+    let refuse = (_: Error) => {};
+    host.apiPost.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    await press('fromRepository');
+    expect(buttons().map((element) => element.getAttribute('disabled') !== null)).toEqual([true, true]);
+    await React.act(async () => refuse(new Error('no')));
+    expect(host.toastError).toHaveBeenCalledWith('bag.icons.actionFailed');
+    expect(buttons().map((element) => element.getAttribute('disabled') !== null)).toEqual([false, false]);
+    host.apiGet.mockResolvedValue({ ...NONE, downloading: 'wiki' });
+    await press('fromWiki');
+    host.apiPost.mockRejectedValueOnce(new Error('no'));
+    await press('stop');
+    expect(host.toastError).toHaveBeenCalledTimes(2);
+    expect(text()).toContain('downloadingWiki');
   });
 
   it('can be stopped, and then goes on where it was', async () => {
@@ -79,13 +116,13 @@ describe('the icons of the backpack scan', () => {
   });
 
   it('says what went wrong, but not once the icons are here', async () => {
-    await show({ ...NONE, failed: 'wiki', saved: 1800 });
+    await show({ ...NONE, failed: 'wiki', saved: NONE.total - 23 });
     expect(text()).toContain('bag.icons.failedWiki(count=23)');
     await React.act(async () => root.render(null));
     await show({ ...NONE, failed: 'repository' });
     expect(text()).toContain('bag.icons.failed');
     await React.act(async () => root.render(null));
-    await show({ ...NONE, failed: 'repository', saved: 1823 });
+    await show({ ...NONE, failed: 'repository', saved: NONE.total });
     expect(text()).not.toContain('bag.icons.failed');
   });
 

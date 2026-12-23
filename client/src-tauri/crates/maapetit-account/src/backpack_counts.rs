@@ -49,7 +49,8 @@ fn clean_section(value: &Value) -> Option<Value> {
     Some(section)
 }
 
-/// What the scan before counted and this one did not see, and when the oldest of it was read.
+/// What the scan before counted and this one did not see, and when the oldest of it was read. At most
+/// `MAX_ITEMS`, the newer ones first: with more, the whole section would read as broken.
 fn carried(previous: &Value, items: &Map<String, Value>) -> Option<(Map<String, Value>, String)> {
     let mut kept = Map::new();
     let mut oldest: Option<&str> = None;
@@ -59,7 +60,7 @@ fn carried(previous: &Value, items: &Map<String, Value>) -> Option<(Map<String, 
             continue;
         };
         for (id, count) in counts {
-            if !items.contains_key(id) && !kept.contains_key(id) {
+            if kept.len() < MAX_ITEMS && !items.contains_key(id) && !kept.contains_key(id) {
                 kept.insert(id.clone(), count.clone());
                 oldest = Some(oldest.map_or(stamp, |at| at.min(stamp)));
             }
@@ -234,6 +235,19 @@ mod tests {
         let last = scan(json!({ "2": 1 }), 0);
         assert!(last.get("carried").is_none() && last.get("carried_at").is_none());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn no_more_is_carried_than_a_section_may_hold() {
+        let items = |from: usize, to: usize| (from..to).map(|id| (id.to_string(), json!(1))).collect::<Map<_, _>>();
+        let previous = json!({
+            "items": items(1, 3001), "updated_at": "2026-01-02T00:00:00Z",
+            "carried": items(3001, 6001), "carried_at": "2026-01-01T00:00:00Z",
+        });
+        let (kept, _) = carried(&previous, &Map::new()).unwrap();
+        assert_eq!(kept.len(), MAX_ITEMS);
+        assert!(clean_items(&json!(kept)).is_some());
+        assert!((1..3001).all(|id| kept.contains_key(&id.to_string())), "the newer ones first");
     }
 
     #[test]

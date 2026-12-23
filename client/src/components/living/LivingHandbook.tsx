@@ -209,9 +209,11 @@ function LivingBrowser({ catalog, owned, bag, onToggle, onMark, onOpen, onSearch
     setPage(0);
   }
 
+  // 换到没扫描过背包的账号时，「背包里有」没有意义，当作不筛选
+  const progress = filters.progress === 'bag' && !bag ? 'all' : filters.progress;
   const visible = useMemo(
-    () => filterLiving(catalog, { ...filters, query }, owned, language, gifts, { ...bag?.carried?.counts, ...bag?.counts }),
-    [catalog, filters, query, owned, language, gifts, bag],
+    () => filterLiving(catalog, { ...filters, progress, query }, owned, language, gifts, { ...bag?.carried?.counts, ...bag?.counts }),
+    [catalog, filters, progress, query, owned, language, gifts, bag],
   );
   const options = useMemo(() => {
     const group = catalog.groups.find(({ id }) => id === filters.group);
@@ -316,7 +318,7 @@ function LivingBrowser({ catalog, owned, bag, onToggle, onMark, onOpen, onSearch
         />
         <SelectDropdown
           ariaLabel={t('handbook.progress')}
-          value={filters.progress}
+          value={progress}
           onChange={(value) => change('progress', value as LivingFilters['progress'])}
           align="start"
           minMenuWidth={132}

@@ -1213,6 +1213,18 @@ fn local_icon_cache_single_flight_disk_hit_and_traversal_rejection() {
         let many: &'static [String] = Vec::leak(icon_paths().keys().filter(|name| has_wiki_icon(name)).take(200).cloned().collect());
         assert!(state.save_icons(many).await.is_err());
         assert!(calls.load(Ordering::Relaxed) < 5 + 3 * ICON_FAILURES);
+        // Icons that arrive but cannot be written are not saved: it gives up as well.
+        fail.store(false, Ordering::Relaxed);
+        let blocked = dir.join("blocked");
+        std::fs::create_dir_all(&blocked).unwrap();
+        std::fs::write(blocked.join("icons"), b"in the way").unwrap();
+        let mut state = AggregatorState::new(Some(blocked)).unwrap();
+        state.icon_origin = format!("http://{addr}/");
+        state.client = reqwest::Client::builder().no_proxy().no_gzip().build().unwrap();
+        let state = Arc::new(state);
+        let before = calls.load(Ordering::Relaxed);
+        assert_eq!(state.save_icons(many).await, Err(many.len()));
+        assert!(calls.load(Ordering::Relaxed) - before < 3 * ICON_FAILURES);
         let _ = std::fs::remove_dir_all(dir);
     });
 }

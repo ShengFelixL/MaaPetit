@@ -1566,14 +1566,23 @@ impl AggregatorState {
     }
     /// 把这些图标都存到本机，已经有的不再下载。返回没拿到的张数；连着 `ICON_FAILURES` 张都拿不到时不再试剩下的。
     pub async fn save_icons(self: &Arc<Self>, names: &'static [String]) -> Result<(), usize> {
-        let requests: Vec<_> = names.iter().map(|name| self.get_icon(name)).collect();
+        let requests: Vec<_> = names.iter().map(|name| async move {
+            // 只在内存里、没能存到本机的不算数。
+            self.get_icon(name).await.is_ok() && self.has_saved_icon(name).await
+        }).collect();
         let mut icons = futures_util::stream::iter(requests).buffer_unordered(ICON_DOWNLOADS);
         let (mut saved, mut in_a_row) = (0, 0);
         while let Some(icon) = icons.next().await {
-            if icon.is_ok() { saved += 1; in_a_row = 0; } else { in_a_row += 1; }
+            if icon { saved += 1; in_a_row = 0; } else { in_a_row += 1; }
             if in_a_row == ICON_FAILURES { break; }
         }
         if saved == names.len() { Ok(()) } else { Err(names.len() - saved) }
+    }
+    async fn has_saved_icon(&self, name: &str) -> bool {
+        let Some(directory) = &self.directory else { return false };
+        let Ok((_, ext)) = icon_path(name) else { return false };
+        let path = directory.join("icons").join(format!("{name}.{ext}"));
+        tokio::task::spawn_blocking(move || path.is_file()).await.unwrap_or(false)
     }
     async fn load_icon(&self, name: &str, rel: &str, ext: &str) -> Result<Arc<AggregatorIcon>, AggregatorError> {
         let path = self.directory.as_ref().map(|d| d.join("icons").join(format!("{name}.{ext}")));

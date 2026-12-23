@@ -88,7 +88,7 @@ These carrier nodes return `RunResult(success=True)` if executed directly; their
 
 All Python extensions register through decorators in `agent/registration.py` (`@agent_action` and `@agent_recognition`) when `agent/main.py` imports the 12 modules under `agent/action/` and 1 module under `agent/recognition/`.
 
-The codebase registers **19 `maapetit.*` namespaced custom actions**, **4 PascalCase utility/placeholder custom actions** (23 `@agent_action` handlers total), and **1 custom recognition** (`maapetit.ui_template`).
+Custom actions live in the `maapetit.*` namespace, beside a few PascalCase utility and placeholder actions; the table below lists them. There is one custom recognition, `maapetit.ui_template`.
 
 ### Custom Actions (`@agent_action`)
 

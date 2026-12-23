@@ -1,4 +1,4 @@
-//! 「扫描背包」认家具和服饰用的图标，用户点了才下载：仓库里的资源包，或者 BWIKI 上的原图。
+//! 「扫描背包」认家具和服饰用的图标，用户点了才下载：GitHub 上的资源包，或者 BWIKI 上的原图。
 //! 桌面端和网页端共用，同时只有一个下载；下到哪里看磁盘上的文件，不另外计数。
 use super::*;
 use maapetit_update::LivingIconPack;
@@ -87,13 +87,16 @@ pub fn download(
     app_config: &AppConfigState,
     source: IconSource,
 ) -> Result<(), String> {
+    let data_dir = maapetit_storage::get_app_data_dir()?;
+    // 只有从 GitHub 下载才用得到代理和镜像；在拿锁之前读好。
+    let (proxy, (mirrors, mirrors_only)) = match source {
+        IconSource::Repository => (app_config.update_proxy()?, mirrors(&app_config.snapshot().value)),
+        IconSource::Wiki => (None, (Vec::new(), false)),
+    };
     let mut latest = latest();
     if latest.as_ref().is_some_and(|download| !download.task.is_finished()) {
         return Ok(());
     }
-    let data_dir = maapetit_storage::get_app_data_dir()?;
-    let proxy = app_config.update_proxy()?;
-    let (mirrors, mirrors_only) = mirrors(&app_config.snapshot().value);
     let aggregator = aggregator.clone();
     let failed = Arc::new(AtomicBool::new(false));
     let outcome = failed.clone();

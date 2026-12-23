@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, lru_cache
 import json
 from pathlib import Path
 from types import MappingProxyType
@@ -29,6 +29,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
+from maapetit.agent.runtime_paths import data_directory
 from maapetit.paths import app_root
 
 from .cooking_ingredients import IngredientAtlas
@@ -37,12 +38,26 @@ INGREDIENT_ATLAS = app_root() / "resource" / "data" / "cuisine_ingredient_icons.
 DISH_ATLAS = app_root() / "resource" / "data" / "cuisine_dish_icons.npz"
 LIVING_LIST = app_root() / "resource" / "data" / "living_items.json"
 LIVING_ALIKE = app_root() / "resource" / "data" / "living_alike.json"
-LIVING_PACK = app_root() / "cache" / "resource-packs" / "living-icons.npz"  # optional
-CLIENT_ICONS = app_root() / "cache" / "aggregator" / "icons"
 # The BWIKI has these icons under another name than the handbook has the item.
 ICON_NAMES = {"三角眉": "三角簇眉"}
 COMPLETE = 0.98  # of the icons: a few items have none anywhere
 LIVING_SECTIONS = ("furniture", "clothing")  # as numbered in the pack
+
+
+def _downloaded(*parts: str) -> Path:
+    """Where the client keeps what it downloads. It can lie outside the program's folder, so it is
+    looked up when it is needed."""
+    return data_directory(app_root()).joinpath("cache", *parts)
+
+
+def living_pack() -> Path:
+    """The optional icon pack, once the user has installed it."""
+    return _downloaded("resource-packs", "living-icons.npz")
+
+
+def client_icons() -> Path:
+    """The single icons the client downloaded."""
+    return _downloaded("aggregator", "icons")
 
 
 def _read_only(array: Frame) -> Frame:
@@ -154,7 +169,7 @@ def _living_alike(path: Path, listed: Path) -> Mapping[str, Mapping[int, tuple[t
     return MappingProxyType(result)
 
 
-@cache
+@lru_cache(maxsize=2)  # a pack installed anew takes the place of the one before
 def _living_pack(path: Path, _changed: int) -> Mapping[tuple[str, str], bytes]:
     with np.load(path, allow_pickle=False) as data:
         sections, names = data["section"].tolist(), data["names"].tolist()
@@ -165,13 +180,15 @@ def _living_pack(path: Path, _changed: int) -> Mapping[tuple[str, str], bytes]:
                              for section, name, start, end in zip(sections, names, [0, *ends], ends)})
 
 
-def living_items(listed: Path = LIVING_LIST, pack: Path = LIVING_PACK, icons: Path = CLIENT_ICONS,
+def living_items(listed: Path = LIVING_LIST, pack: Path | None = None, icons: Path | None = None,
                  alike: Path = LIVING_ALIKE) -> Mapping[str, LivingItems]:
     """``furniture`` and ``clothing``. The list comes with the program, the icons do not: they are in
-    ``pack`` when the user has installed it (read again when the file changed), and what it lacks may
-    be among the single icons the client downloaded into ``icons`` for its own pages."""
+    ``pack`` (``living_pack``) when the user has installed it (read again when the file changed), and
+    what it lacks may be among the single icons the client downloaded into ``icons``
+    (``client_icons``) for its own pages."""
+    pack, icons = pack or living_pack(), icons or client_icons()
     try:
-        packed = _living_pack(Path(pack).resolve(), pack.stat().st_mtime_ns)
+        packed = _living_pack(pack.resolve(), pack.stat().st_mtime_ns)
     except (OSError, ValueError, KeyError, IndexError, BadZipFile):  # not installed, or not usable
         packed = None
     listed = Path(listed).resolve()

@@ -463,9 +463,9 @@ class BagVision:
         character in a name scores low, and a name has to be a known one anyway."""
         x, y, w, h = CARD_ROI
         (left, top), (right, bottom) = self._aim(observation, x, y), self._aim(observation, x + w, y + h)
-        sx, sy = observation.scales
+        # The picture is squeezed: L1 undoes the width of ultrawide screens itself, not the height of 16:10.
         hits = self._ops.read(observation.frame, (left, top, right - left, bottom - top), zoom=zoom,
-                              width_scale=sy / sx, min_score=0.3)
+                              width_scale=observation.scales[1], min_score=0.3)
         placed = sorted((hit.box[1], normalize_zh_ocr(hit.text).strip()) for hit in hits if hit.box is not None)
         return tuple(text for _, text in placed if text)
 

@@ -150,7 +150,7 @@ The read-only module `cuisine_catalog.py` links materials, recipes, slot candida
 
 | Change | Where |
 | --- | --- |
-| New material, recipe, or tag in the game | The data files; rerun `scripts/build_cuisine_atlas.py` for new materials, and with `--dishes` for new dishes; for new furniture and clothing run `scripts/sync_living_catalog.py`, then `scripts/build_living_atlas.py`; `--pack` also updates the optional icon pack (`build/resource-packs`: in the repository, not in the installer, downloaded by the client on request) and the list of look-alikes (`living_alike.json`) |
+| New material, recipe, or tag in the game | The data files; rerun `scripts/build_cuisine_atlas.py` for new materials, and with `--dishes` for new dishes; for new furniture and clothing run `scripts/sync_living_catalog.py`, then `scripts/build_living_atlas.py`; `--pack` also updates the list of look-alikes (`living_alike.json`) and the optional icon pack. The pack is written to `.build/resource-packs` and belongs neither in the repository nor in the installer: upload it to the release that `url` in `build/resource-packs/living-icons.json` points to, from where the client downloads it on request. New content gets a new file name; keep the older files, since older clients still use them |
 | Cooking screen changes in the game | The cooking recognition in L2 |
 | New feature | A task entry in L4, registered in `main.py` |
 | New compound step | A macro in L3 |

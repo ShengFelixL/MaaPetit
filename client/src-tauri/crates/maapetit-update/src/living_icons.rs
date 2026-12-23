@@ -1,24 +1,25 @@
-//! 「扫描背包」的可选图标资源包：放在仓库里，不随程序安装，用户点了才下载。
-use std::path::Path;
-use std::sync::LazyLock;
-use std::time::Duration;
+//! 「扫描背包」的可选图标资源包：不随程序安装，用户点了才从清单里写的地址下载。
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, SystemTime};
 
 use log::warn;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::download::{build_http_client, detect_system_proxy_for_url};
-use super::update_mirrors::{collect_custom_bases, CONFIG};
+use super::download::{build_github_routes, build_http_client, RequestRoute};
+use super::update_mirrors::{collect_custom_bases, collect_proxy_bases};
 
-/// 智能体从这里读（`next/l2/cooking_resources.py` 的 `LIVING_PACK`）。
+/// 智能体从这里读（`next/l2/cooking_resources.py` 的 `living_pack`）。
 const INSTALLED: &str = "cache/resource-packs/living-icons.npz";
-const FOLDER: &str = "build/resource-packs";
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
-/// 和资源包一起由 `scripts/build_living_atlas.py` 写出。
+/// 清单。资源包本身放在仓库外面；换地方存放时只改 `url`，换内容时由
+/// `scripts/build_living_atlas.py` 重写大小和校验值。
 #[derive(Deserialize)]
 struct Pack {
-    file: String,
+    /// GitHub Release 里的文件。
+    url: String,
     bytes: u64,
     sha256: String,
 }
@@ -49,34 +50,52 @@ pub fn living_icon_pack(data_dir: &Path) -> LivingIconPack {
     pack_state(data_dir, &PACK)
 }
 
+/// 上一次算过校验值的文件，和它是不是那个包：下载时每秒问一次状态，不重复读整个文件。
+static CHECKED: Mutex<Option<(PathBuf, SystemTime, String, bool)>> = Mutex::new(None);
+
 fn pack_state(data_dir: &Path, pack: &Pack) -> LivingIconPack {
-    match std::fs::read(data_dir.join(INSTALLED)) {
-        Ok(bytes) if is_current(&bytes, pack) => LivingIconPack::Current,
-        Ok(_) => LivingIconPack::Outdated,
-        Err(_) => LivingIconPack::Missing,
+    let path = data_dir.join(INSTALLED);
+    let Ok(file) = std::fs::metadata(&path) else {
+        return LivingIconPack::Missing;
+    };
+    if file.len() != pack.bytes {
+        return LivingIconPack::Outdated;
+    }
+    let mut checked = CHECKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let modified = file.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+    let known = checked.as_ref().filter(|(known, at, sha256, _)| {
+        *known == path && *at == modified && *sha256 == pack.sha256
+    });
+    let current = match known {
+        Some((_, _, _, current)) => *current,
+        None => {
+            let current = std::fs::read(&path).is_ok_and(|bytes| is_current(&bytes, pack));
+            *checked = Some((path, modified, pack.sha256.clone(), current));
+            current
+        }
+    };
+    if current {
+        LivingIconPack::Current
+    } else {
+        LivingIconPack::Outdated
     }
 }
 
-/// 先取这个版本发布时的文件，开发版没有对应的标签时取主分支的；用户自己设的镜像排在后面，
-/// 设了「只用自定义镜像」就只走镜像。
-fn sources(pack: &Pack, custom_mirrors: &[String], mirrors_only: bool) -> Vec<String> {
-    let official: Vec<String> = [concat!("v", env!("CARGO_PKG_VERSION")), "main"]
-        .iter()
-        .map(|branch| {
-            format!(
-                "https://raw.githubusercontent.com/{}/{branch}/{FOLDER}/{}",
-                CONFIG.repository, pack.file
-            )
-        })
-        .collect();
-    let mirrored: Vec<String> = collect_custom_bases(Some(custom_mirrors))
-        .iter()
-        .flat_map(|base| official.iter().map(move |url| format!("{base}/{url}")))
-        .collect();
-    if mirrors_only && !mirrored.is_empty() {
-        return mirrored;
-    }
-    official.into_iter().chain(mirrored).collect()
+/// 和下载更新时一样的线路。
+fn routes(
+    pack: &Pack,
+    proxy_url: Option<&str>,
+    custom_mirrors: &[String],
+    mirrors_only: bool,
+) -> Vec<RequestRoute> {
+    let through = |bases: Vec<String>| bases.iter().map(|base| format!("{base}/{}", pack.url)).collect();
+    build_github_routes(
+        &pack.url,
+        through(collect_proxy_bases(Some(custom_mirrors))),
+        proxy_url,
+        mirrors_only,
+        through(collect_custom_bases(Some(custom_mirrors))),
+    )
 }
 
 async fn fetch(url: &str, proxy: Option<&str>) -> Result<Vec<u8>, String> {
@@ -113,22 +132,14 @@ pub async fn install_living_icon_pack(
     custom_mirrors: &[String],
     mirrors_only: bool,
 ) -> Result<(), String> {
-    install(data_dir, &PACK, sources(&PACK, custom_mirrors, mirrors_only), proxy_url).await
+    let routes = routes(&PACK, proxy_url.as_deref(), custom_mirrors, mirrors_only);
+    install(data_dir, &PACK, routes).await
 }
 
-async fn install(
-    data_dir: &Path,
-    pack: &Pack,
-    sources: Vec<String>,
-    proxy_url: Option<String>,
-) -> Result<(), String> {
+async fn install(data_dir: &Path, pack: &Pack, routes: Vec<RequestRoute>) -> Result<(), String> {
     let mut errors = Vec::new();
-    for url in sources {
-        let proxy = proxy_url
-            .clone()
-            .filter(|proxy| !proxy.trim().is_empty())
-            .or_else(|| detect_system_proxy_for_url(&url));
-        match fetch(&url, proxy.as_deref()).await {
+    for route in routes {
+        match fetch(&route.url, route.proxy.as_deref()).await {
             Ok(bytes) if is_current(&bytes, pack) => {
                 let path = data_dir.join(INSTALLED);
                 return tokio::task::spawn_blocking(move || {
@@ -144,7 +155,7 @@ async fn install(
             Ok(_) => errors.push("内容和这个版本的资源包不一致".to_string()),
             Err(error) => errors.push(error),
         }
-        warn!("[图标资源包] 线路失败: {}", errors[errors.len() - 1]);
+        warn!("[图标资源包] 线路失败: {}: {}", route.label, errors[errors.len() - 1]);
     }
     errors.dedup();
     Err(format!("图标资源包下载失败: {}", errors.join("; ")))
@@ -157,7 +168,7 @@ mod tests {
 
     fn pack_of(bytes: &[u8]) -> Pack {
         Pack {
-            file: "living-icons.npz".into(),
+            url: "https://github.com/owner/repo/releases/download/packs/icons.npz".into(),
             bytes: bytes.len() as u64,
             sha256: format!("{:x}", Sha256::digest(bytes)),
         }
@@ -182,23 +193,36 @@ mod tests {
         format!("http://{address}/pack")
     }
 
+    /// 不走代理、直接访问的线路。
+    fn direct(url: &str) -> RequestRoute {
+        build_github_routes(url, vec![], None, true, vec![url.to_string()]).remove(0)
+    }
+
+    fn proxied(routes: &[RequestRoute]) -> Vec<(&str, Option<&str>)> {
+        routes.iter().map(|route| (route.url.as_str(), route.proxy.as_deref())).collect()
+    }
+
     #[test]
-    fn the_description_names_a_file_of_this_repository() {
+    fn the_description_names_a_release_file() {
         assert_eq!(PACK.sha256.len(), 64);
         assert!(PACK.bytes < MAX_BYTES);
+        assert!(PACK.url.starts_with("https://github.com/"));
+        // Every version has a file of its own: an older client still asks for the older one.
+        let name = format!("living-icons-{}.npz", &PACK.sha256[..8]);
+        assert!(PACK.url.contains("/releases/download/") && PACK.url.ends_with(&name), "{}", PACK.url);
+    }
+
+    #[test]
+    fn mirrors_are_reached_without_the_proxy() {
+        let pack = pack_of(b"icons");
         let mirrors = ["https://mirror.example/".to_string(), "http://plain.example".to_string()];
-        let urls = sources(&PACK, &mirrors, false);
-        let official = format!(
-            "https://raw.githubusercontent.com/{}/v{}/build/resource-packs/living-icons.npz",
-            CONFIG.repository,
-            env!("CARGO_PKG_VERSION")
-        );
-        assert_eq!(urls.len(), 4);
-        assert_eq!(urls[0], official);
-        assert!(urls[1].contains("/main/"));
-        assert_eq!(urls[2], format!("https://mirror.example/{official}"));
-        assert_eq!(sources(&PACK, &mirrors, true), urls[2..]);
-        assert_eq!(sources(&PACK, &[], true), urls[..2]);
+        let mirrored = format!("https://mirror.example/{}", pack.url);
+        let used = routes(&pack, Some("http://127.0.0.1:7890"), &mirrors, false);
+        let expected = [(pack.url.as_str(), Some("http://127.0.0.1:7890")), (mirrored.as_str(), None)];
+        assert_eq!(proxied(&used), expected);
+        assert_eq!(proxied(&routes(&pack, Some("http://127.0.0.1:7890"), &mirrors, true)), expected[1..]);
+        // Without a proxy of the user's own there is always a direct try, whatever the system has set.
+        assert!(proxied(&routes(&pack, None, &[], false)).contains(&(pack.url.as_str(), None)));
     }
 
     #[tokio::test]
@@ -207,7 +231,7 @@ mod tests {
         let pack = pack_of(b"icons");
         assert_eq!(pack_state(dir.path(), &pack), LivingIconPack::Missing);
         let url = serve(vec![("404 Not Found", b""), ("200 OK", b"other"), ("200 OK", b"icons")]);
-        install(dir.path(), &pack, vec![url.clone(), url.clone(), url], None).await.unwrap();
+        install(dir.path(), &pack, vec![direct(&url), direct(&url), direct(&url)]).await.unwrap();
         assert_eq!(pack_state(dir.path(), &pack), LivingIconPack::Current);
         assert_eq!(pack_state(dir.path(), &pack_of(b"newer")), LivingIconPack::Outdated);
     }
@@ -216,10 +240,28 @@ mod tests {
     async fn a_failed_download_leaves_the_installed_pack_alone() {
         let dir = tempfile::tempdir().unwrap();
         let old = pack_of(b"old");
-        install(dir.path(), &old, vec![serve(vec![("200 OK", b"old")])], None).await.unwrap();
+        install(dir.path(), &old, vec![direct(&serve(vec![("200 OK", b"old")]))]).await.unwrap();
         let url = serve(vec![("200 OK", b"broken")]);
-        let error = install(dir.path(), &pack_of(b"icons"), vec![url], None).await.unwrap_err();
+        let error = install(dir.path(), &pack_of(b"icons"), vec![direct(&url)]).await.unwrap_err();
         assert!(error.contains("不一致"), "{error}");
         assert_eq!(pack_state(dir.path(), &old), LivingIconPack::Current);
+    }
+
+    #[test]
+    fn a_file_is_looked_at_again_only_when_it_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(INSTALLED);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"icons").unwrap();
+        let at = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let pack = pack_of(b"icons");
+        assert_eq!(pack_state(dir.path(), &pack), LivingIconPack::Current);
+        // The same size and time: not read again. Another time: read.
+        std::fs::write(&path, b"other").unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(at).unwrap();
+        assert_eq!(pack_state(dir.path(), &pack), LivingIconPack::Current);
+        file.set_modified(at + Duration::from_secs(5)).unwrap();
+        assert_eq!(pack_state(dir.path(), &pack), LivingIconPack::Outdated);
     }
 }

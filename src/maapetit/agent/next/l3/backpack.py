@@ -104,7 +104,9 @@ class BagMacros:
         for index, (place, cell) in enumerate(cells.items(), start=1):
             bag.check()
             if place in names:
-                reading.items.append(BagItem(names[place], bag.count(cell, listed.views(place))))
+                # Without stacks every piece has a cell of its own, and no number.
+                count = bag.count(cell, listed.views(place)) if tab.stacks else 1
+                reading.items.append(BagItem(names[place], count))
             if index % READ_STEP == 0:
                 note(f"{tab.title} · 正在读数量 {index}/{len(cells)}")
         bag.check()

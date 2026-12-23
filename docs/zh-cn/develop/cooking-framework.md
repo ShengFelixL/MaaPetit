@@ -150,7 +150,7 @@
 
 | 情况 | 改哪里 |
 | --- | --- |
-| 游戏新增材料、菜谱或标签 | 改数据文件；新材料重跑 `scripts/build_cuisine_atlas.py`，新菜加 `--dishes` 重跑；新家具和服饰先跑 `scripts/sync_living_catalog.py`，再重跑 `scripts/build_living_atlas.py`；加 `--pack` 同时更新可选的图标资源包（`build/resource-packs`，进仓库，不进安装包，由客户端按需下载）和外形相近物品的清单（`living_alike.json`） |
+| 游戏新增材料、菜谱或标签 | 改数据文件；新材料重跑 `scripts/build_cuisine_atlas.py`，新菜加 `--dishes` 重跑；新家具和服饰先跑 `scripts/sync_living_catalog.py`，再重跑 `scripts/build_living_atlas.py`；加 `--pack` 同时更新外形相近物品的清单（`living_alike.json`）和可选的图标资源包。资源包写在 `.build/resource-packs`，不进仓库，也不进安装包：把它传到清单 `build/resource-packs/living-icons.json` 的 `url` 指的 Release，由客户端按需下载。每次内容变了文件名也会变，旧文件留着，旧版客户端还要用 |
 | 游戏调整料理界面 | L2 的烹饪识别 |
 | 新增一个功能 | L4 写一个任务入口，在 `main.py` 登记 |
 | 新增一个复合步骤 | L3 加一个宏 |
