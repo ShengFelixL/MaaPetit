@@ -42,6 +42,7 @@ import {
   type AggregatorShopFilters,
   type ShopFilterGroupKey,
 } from './aggregator/aggregatorShopFilters';
+import { useShopCollection } from './aggregator/shopCollection';
 import { isAggregatorFavorite, loadAggregatorFavorites, MAX_FAVORITES, toggleAggregatorFavorite } from '@/aggregator/aggregatorFavorites';
 import { aggregatorLikeKey, loadAggregatorLikes, optimisticAggregatorLikeCount, rollbackAggregatorLikeCount, saveAggregatorLikes, setAggregatorLikeState } from './aggregator/aggregatorLikes';
 import { AggregatorItemSubscriptionsPanel } from './aggregator/AggregatorItemSubscriptionsPanel';
@@ -145,6 +146,8 @@ export default function AggregatorPage() {
   const [page, setPage] = useState(1), [limit, setLimit] = useState(24), [crop, setCrop] = useState(''), [flower, setFlower] = useState(''), [habitat, setHabitat] = useState(false), [order, setOrder] = useState<'asc' | 'desc'>('desc');
   const [shopFilters, setShopFilters] = useState<AggregatorShopFilters>(EMPTY_SHOP_FILTERS);
   const [shopFilterOpen, setShopFilterOpen] = useState(false);
+  const [uncollectedOnly, setUncollectedOnly] = useState(false);
+  const shopCollection = useShopCollection(uncollectedOnly);
   const [view, setView] = useState<AggregatorViewMode>(loadSavedViewMode), [hiddenIds, setHiddenIds] = useState(getHiddenConsignmentIds), [offerIds, setOfferIds] = useState(getMyWantedOfferIds);
   const initialPanel = shell?.aggregatorInitialPanel;
   const [favorites, setFavorites] = useState(loadAggregatorFavorites), [activePanel, setActivePanel] = useState<AggregatorPanel>(isDesktopRuntime && initialPanel ? initialPanel : 'channel');
@@ -174,6 +177,7 @@ export default function AggregatorPage() {
     setFlower('');
     setHabitat(false);
     setShopFilters(EMPTY_SHOP_FILTERS);
+    setUncollectedOnly(false);
     setShopFilterOpen(false);
     setExactShopTarget(null);
     setServerSearchFallback(false);
@@ -233,7 +237,7 @@ export default function AggregatorPage() {
   const localPinyinSearch = !isExternalSource && isZhLanguage && isPinyinSearchQuery(debounced) && !serverSearchFallback;
   const hasServerSearch = ['shop', 'consignment', 'wanted'].includes(channel) && !externalLocalSearch;
   const habitatLocalPinyin = !isExternalSource && channel === 'shop' && habitat && localPinyinSearch;
-  const hasShopFilters = !isExternalSource && channel === 'shop' && hasActiveShopFilters(shopFilters);
+  const hasShopFilters = !isExternalSource && channel === 'shop' && (uncollectedOnly || hasActiveShopFilters(shopFilters));
   const shopAggregatedFilter = !isExternalSource && channel === 'shop' && (hasShopFilters || shopFilterOpen);
   const aggregateAllPages = localSearchActive || shopAggregatedFilter;
   const localSearchPaginated = localSearchActive || habitatLocalPinyin || shopAggregatedFilter;
@@ -286,6 +290,7 @@ export default function AggregatorPage() {
     () => buildAggregatorPageView(channel, displayResponse, {
       search: clientSearch,
       shopFilters: !isExternalSource && channel === 'shop' ? shopFilters : undefined,
+      shopCollection: !isExternalSource && channel === 'shop' ? shopCollection : null,
       hiddenConsignmentIds: hiddenSet,
       localOrder,
       page,
@@ -294,7 +299,7 @@ export default function AggregatorPage() {
       now: feed.now,
       language: i18n.language,
     }),
-    [channel, displayResponse, clientSearch, isExternalSource, shopFilters, hiddenSet, localOrder, page, limit, effectiveLocalSearchPaginated, feed.now, i18n.language],
+    [channel, displayResponse, clientSearch, isExternalSource, shopFilters, shopCollection, hiddenSet, localOrder, page, limit, effectiveLocalSearchPaginated, feed.now, i18n.language],
   );
   useEffect(() => {
     if (channel !== 'shop' || isExternalSource) {
@@ -344,8 +349,13 @@ export default function AggregatorPage() {
     setShopFilters(current => removeShopFilterChip(current, group, value, pruneSourceItems));
     setPage(1);
   };
+  const toggleUncollectedOnly = () => {
+    setUncollectedOnly(only => !only);
+    setPage(1);
+  };
   const clearShopFiltersOnly = () => {
     setShopFilters(EMPTY_SHOP_FILTERS);
+    setUncollectedOnly(false);
     setPage(1);
   };
   useEffect(() => { if (response && page > totalPages) setPage(totalPages); }, [response, page, totalPages]);
@@ -354,7 +364,7 @@ export default function AggregatorPage() {
   const nextReset = nextChannelResetMs(channel, feed.now);
   const switchChannel = (next: AggregatorChannel) => {
     if (next === channel) { setActivePanel('channel'); return; }
-    cancelSearchDebounce(); setChannel(next); setActivePanel('channel'); setPage(1); setSearch(''); setDebounced(''); setExactShopTarget(null); setServerSearchFallback(false); setCrop(''); setFlower(''); setShopFilters(EMPTY_SHOP_FILTERS); setShopFilterOpen(false); setLocalOrder('recent'); setOverlay(null);
+    cancelSearchDebounce(); setChannel(next); setActivePanel('channel'); setPage(1); setSearch(''); setDebounced(''); setExactShopTarget(null); setServerSearchFallback(false); setCrop(''); setFlower(''); setShopFilters(EMPTY_SHOP_FILTERS); setUncollectedOnly(false); setShopFilterOpen(false); setLocalOrder('recent'); setOverlay(null);
   };
   const updateSearch = (value: string) => { setSearch(value); setExactShopTarget(null); setServerSearchFallback(false); if (localSearchActive) setPage(1); };
   useEffect(() => {
@@ -397,7 +407,7 @@ export default function AggregatorPage() {
   };
   const searchFavoriteInShop = (itemName: string) => {
     const displayName = marketItemName(itemName, i18n.language);
-    cancelSearchDebounce(); setChannel('shop'); setActivePanel('channel'); setPage(1); setSearch(displayName); setDebounced(displayName); setExactShopTarget({ display: displayName, canonical: itemName }); setServerSearchFallback(false); setCrop(''); setFlower(''); setHabitat(false); setShopFilters(EMPTY_SHOP_FILTERS); setShopFilterOpen(false); setLocalOrder('recent');
+    cancelSearchDebounce(); setChannel('shop'); setActivePanel('channel'); setPage(1); setSearch(displayName); setDebounced(displayName); setExactShopTarget({ display: displayName, canonical: itemName }); setServerSearchFallback(false); setCrop(''); setFlower(''); setHabitat(false); setShopFilters(EMPTY_SHOP_FILTERS); setUncollectedOnly(false); setShopFilterOpen(false); setLocalOrder('recent');
   };
   // 页面已经开着时也要换到格连商店频道搜：每次跳来都按当前语言的物品名精确搜这种种子
   useEffect(() => {
@@ -725,7 +735,7 @@ export default function AggregatorPage() {
   const listingActions = (records: AggregatorItem[], showCompletedInline = true) => channel === 'vegetable_price'
     ? <div className="space-y-1.5">{records.map((record, index) => <div key={String(record.id)} data-vegetable-record={String(record.id)} className={`flex flex-wrap items-center justify-between gap-1.5 ${index > 0 ? 'pt-1.5 border-t border-dashed border-border/70' : ''}`}>{records.length > 1 && <span className="text-xs font-medium text-text-secondary truncate max-w-[140px]">{parseCropsData(record.crops_data).map(price => localName(price.crop)).join(' / ') || localName(String(record.related_name ?? record.title ?? ''))}</span>}{itemActions(record, showCompletedInline)}</div>)}</div>
     : itemActions(records[0], showCompletedInline);
-  const clearAllFilters = () => { applySearchImmediate(''); setServerSearchFallback(false); setCrop(''); setFlower(''); setHabitat(false); setShopFilters(EMPTY_SHOP_FILTERS); };
+  const clearAllFilters = () => { applySearchImmediate(''); setServerSearchFallback(false); setCrop(''); setFlower(''); setHabitat(false); setShopFilters(EMPTY_SHOP_FILTERS); setUncollectedOnly(false); };
   const hasActiveFilters = Boolean(search.trim() || debounced.trim() || crop || flower || habitat || hasShopFilters);
 
   const visitStatus = (starVisit.phase !== 'idle' || starVisit.lastError) && (
@@ -985,11 +995,14 @@ export default function AggregatorPage() {
           facets={shopFacets}
           expanded={shopFilterOpen}
           isMobile={isMobile}
-          loading={shopAggregatedFilter && (feed.loading || !feed.aggregated)}
+          loading={shopAggregatedFilter && (feed.loading || !feed.aggregated || (uncollectedOnly && !shopCollection))}
           aggregated={Boolean(response && feed.aggregated)}
           scannedCount={shopScannedCount}
           upstreamTotal={shopUpstreamTotal}
           matchedCount={total}
+          uncollectedOnly={uncollectedOnly}
+          unmarkedCatalogs={shopCollection?.unmarked}
+          onToggleUncollected={toggleUncollectedOnly}
           onToggleExpanded={() => setShopFilterOpen(open => !open)}
           onToggleTag={toggleShopFilter}
           onClearGroup={clearShopGroup}

@@ -488,6 +488,12 @@ export default {
       scanning: "絞り込み候補をさらに読み込んでいます…",
       scopeHint: "最新 {{scanned}} 件（全 {{total}} 件）から絞り込み中。キーワードと併用するとさらに絞り込めます",
       scopeExact: "{{matched}} 件が一致",
+      uncollected: "未収集のみ",
+      uncollectedHint: "家具図鑑と衣装図鑑の収集記録と照らし合わせます。どちらの図鑑にもないアイテムは表示しません。",
+      unmarked: {
+        furniture: "家具図鑑に収集記録がないため、家具はすべて未収集として扱われます。先に家具図鑑で同期するか、収集済みにしてください。",
+        clothing: "衣装図鑑に収集記録がないため、衣装はすべて未収集として扱われます。先に衣装図鑑で同期するか、収集済みにしてください。",
+      },
       groups: {
         categories: "大分類",
         subcategories: "中分類",

@@ -488,6 +488,12 @@ export default {
       scanning: "正在載入更多在售物品以完善篩選項…",
       scopeHint: "已基於最新 {{scanned}} 筆在售商品篩選（共 {{total}} 筆），可搭配關鍵字進一步縮小範圍",
       scopeExact: "已依條件篩出 {{matched}} 筆結果",
+      uncollected: "只看沒收集的",
+      uncollectedHint: "對照家具圖鑑和服飾圖鑑裡的收集記錄，圖鑑裡沒有的物品不顯示",
+      unmarked: {
+        furniture: "家具圖鑑還沒有收集記錄，家具會全部算成沒收集。請先去家具圖鑑同步或標記。",
+        clothing: "服飾圖鑑還沒有收集記錄，服飾會全部算成沒收集。請先去服飾圖鑑同步或標記。",
+      },
       groups: {
         categories: "物品大類",
         subcategories: "一級分類",

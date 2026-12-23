@@ -489,6 +489,12 @@ export default {
       scanning: "Đang tải thêm tin đăng để tổng hợp tùy chọn lọc...",
       scopeHint: "Đang lọc trên {{scanned}} tin mới nhất (tổng {{total}}), thêm từ khóa để thu hẹp hơn",
       scopeExact: "Tìm thấy {{matched}} kết quả phù hợp",
+      uncollected: "Chỉ món chưa thu thập",
+      uncollectedHint: "Đối chiếu với các món đã đánh dấu trong sổ tay nội thất và sổ tay trang phục. Món không có trong hai sổ tay sẽ bị ẩn.",
+      unmarked: {
+        furniture: "Sổ tay nội thất chưa có món nào được đánh dấu, nên mọi nội thất đều tính là chưa thu thập. Hãy đồng bộ hoặc đánh dấu trong sổ tay trước.",
+        clothing: "Sổ tay trang phục chưa có món nào được đánh dấu, nên mọi trang phục đều tính là chưa thu thập. Hãy đồng bộ hoặc đánh dấu trong sổ tay trước.",
+      },
       groups: {
         categories: "Nhóm lớn",
         subcategories: "Phân loại cấp 1",

@@ -488,6 +488,12 @@ export default {
       scanning: "필터 옵션을 불러오는 중…",
       scopeHint: "최신 {{scanned}}건(전체 {{total}}건) 기준으로 필터링 중이며 키워드와 함께 더 좁힐 수 있습니다",
       scopeExact: "{{matched}}건 일치",
+      uncollected: "미수집만 보기",
+      uncollectedHint: "가구 도감과 의상 도감의 수집 기록과 대조합니다. 두 도감에 없는 아이템은 표시하지 않습니다.",
+      unmarked: {
+        furniture: "가구 도감에 수집 기록이 없어 모든 가구가 미수집으로 표시됩니다. 먼저 가구 도감에서 동기화하거나 표시해 주세요.",
+        clothing: "의상 도감에 수집 기록이 없어 모든 의상이 미수집으로 표시됩니다. 먼저 의상 도감에서 동기화하거나 표시해 주세요.",
+      },
       groups: {
         categories: "대분류",
         subcategories: "1차 분류",

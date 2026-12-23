@@ -31,6 +31,7 @@ import {
   hasActiveShopFilters,
   type AggregatorShopFilters,
 } from './aggregatorShopFilters';
+import { isUncollected, type ShopCollection } from './shopCollection';
 import { marketItemName, matchesLocalizedText } from './aggregatorLocale';
 
 /** Price listings store their crop names separately from other aggregator items. */
@@ -423,6 +424,8 @@ export function buildAggregatorPageView(
   options: {
     search?: string;
     shopFilters?: AggregatorShopFilters;
+    /** 有值时只留图鉴里还没收集的 */
+    shopCollection?: ShopCollection | null;
     hiddenConsignmentIds?: ReadonlySet<string>;
     localOrder: LocalItemOrder;
     page: number;
@@ -443,9 +446,13 @@ export function buildAggregatorPageView(
     now: options.now,
     language: options.language,
   });
-  const filteredItems = channel === 'shop' && options.shopFilters && hasActiveShopFilters(options.shopFilters)
+  const taggedItems = channel === 'shop' && options.shopFilters && hasActiveShopFilters(options.shopFilters)
     ? filterAggregatorShopItems(baseItems, options.shopFilters)
     : baseItems;
+  const { shopCollection } = options;
+  const filteredItems = channel === 'shop' && shopCollection
+    ? taggedItems.filter((item) => isUncollected(item, shopCollection))
+    : taggedItems;
   const orderedItems = channel === 'vegetable_price'
     ? filteredItems
     : sortClientItems(filteredItems, options.localOrder);

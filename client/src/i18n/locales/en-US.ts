@@ -488,6 +488,12 @@ export default {
       scanning: "Loading more listings to populate filter options...",
       scopeHint: "Filtering latest {{scanned}} of {{total}} listings; add keywords to narrow further",
       scopeExact: "{{matched}} matching listings",
+      uncollected: "Uncollected only",
+      uncollectedHint: "Checks listings against your marks in the furniture and outfit handbooks. Items in neither handbook are hidden.",
+      unmarked: {
+        furniture: "The furniture handbook has no items marked as collected, so all furniture counts as uncollected. Sync or mark your items there first.",
+        clothing: "The outfit handbook has no items marked as collected, so all outfits count as uncollected. Sync or mark your items there first.",
+      },
       groups: {
         categories: "Category",
         subcategories: "Subcategory",
