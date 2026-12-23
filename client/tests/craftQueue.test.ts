@@ -29,7 +29,7 @@ import { useCraftQueueStore } from '@/stores/craftQueueStore';
 import { useWishlistStore } from '@/stores/wishlistStore';
 import type { BagShelves } from '@/utils/bagLiving';
 import {
-  addCrafts, craftLines, craftSeen, craftWishes, estimateCrafts, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, moveCraft, sanitizeCraftQueue, takeCrafted,
+  addCrafts, craftEarnings, craftLines, craftSeen, craftWishes, estimateCrafts, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, moveCraft, sanitizeCraftQueue, takeCrafted,
 } from '@/utils/craftQueue';
 import { furnitureCatalog } from '@/utils/furnitureCatalog';
 import { getMaterialById } from '@/utils/materialPrices';
@@ -118,6 +118,24 @@ describe('what the backpack is enough for', () => {
     expect(possible(shelf({}, 1, ORE_EACH * 2))).toEqual([null, null]);
     expect(possible(shelf({}, 1))).toEqual([null, null]);
     expect(possible(shelf({}, 0))).toEqual([0, 0]);
+  });
+});
+
+describe('what the queue earns', () => {
+  const id = (name: string) => String(byName(name).id);
+  const [BRIDGE, SEAT, TOWER] = [id('绿意铁桥'), id('红橡木软垫单人椅'), id('人和家顺红包塔')]; // +120, -70 and a material without a price
+
+  it('is worked out for every entry and for all of them, for as many pieces as are to be made', () => {
+    const { profits, total, unpriced } = craftEarnings(furnitureCatalog, [{ id: BRIDGE, count: 3 }, { id: SEAT, count: 2 }]);
+    expect([...profits]).toEqual([[BRIDGE, 360], [SEAT, -140]]);
+    expect(total).toEqual({ sell: 3 * 720 + 2 * 80, materials: 3 * 600 + 2 * 150, starred: false });
+    expect(unpriced).toBe(0);
+  });
+
+  it('leaves out what cannot be worked out, and says how many', () => {
+    const one = craftEarnings(furnitureCatalog, [{ id: TOWER, count: 2 }, { id: BRIDGE, count: 1 }]);
+    expect([one.profits.get(TOWER), one.total?.sell, one.unpriced]).toEqual([null, 720, 1]);
+    expect(craftEarnings(furnitureCatalog, [{ id: TOWER, count: 2 }])).toMatchObject({ total: null, unpriced: 1 });
   });
 });
 
@@ -234,15 +252,36 @@ describe('the tab', () => {
     expect(at('data-craft-run').getAttribute('disabled')).toBeNull();
   });
 
-  it('lists the materials before the queue, without a number nobody can place', async () => {
+  it('sums up the materials in one row above the entries, without a number nobody can place', async () => {
     useCraftQueueStore.getState().add([{ id: chair, count: 1 }]);
     useBag.setState({ shelves: { furniture: { at: 1, unknown: 0, counts: { [chair]: 2 } } } });
     await show();
-    const [materials, queue] = ['handbook.living.wishMaterials', 'craftQueue.queue'].map((title) => text().indexOf(title));
-    expect(materials).toBeGreaterThan(-1);
-    expect(queue).toBeGreaterThan(materials);
-    expect(text()).not.toMatch(/wishMaterials ·|craftQueue\.queue ·/);
+    const rows = elements().filter((element) => ['data-craft-total', 'data-craft-row'].some((name) => element.getAttribute(name) !== null));
+    expect(rows.map((row) => row.getAttribute('data-craft-row'))).toEqual([null, chair]);
+    expect(rows[0].textContent).toContain(`陨星矿石×${ORE_EACH}`);
+    expect(text()).not.toMatch(/craftQueue\.queue ·/);
     expect(at('data-bag-count', '2')).toBeDefined();
+  });
+
+  it('writes the profit of every entry and of the whole queue, and follows the counts', async () => {
+    const tower = String(byName('人和家顺红包塔').id);
+    const bridge = String(byName('绿意铁桥').id);
+    useCraftQueueStore.setState({ entries: [{ id: bridge, count: 2 }, { id: tower, count: 1 }] });
+    await show();
+    const profits = () => elements().filter((element) => element.getAttribute('data-craft-profit') !== null).map((element) => element.textContent);
+    expect(profits()).toEqual(['craftQueue.profitEach(profit=+120)craftQueue.profitAll(profit=+240)', 'craftQueue.profitUnknown']);
+    const total = () => at('data-craft-earnings');
+    expect(total().textContent).toBe('craftQueue.profitTotal(profit=+240)');
+    expect(total().getAttribute('data-mp-tooltip')).toBe('handbook.living.profitValue(profit=+240,sell=1440,materials=1200)');
+    expect(at('data-craft-notes').textContent).toContain('craftQueue.earningsUnpriced(count=1)');
+    await React.act(async () => useCraftQueueStore.getState().setCount(bridge, 3));
+    expect(profits()[0]).toContain('profitAll(profit=+360)');
+    expect(total().textContent).toContain('profit=+360');
+    // Gold is for what earns something.
+    const sofa = String(byName('红橡木软垫单人椅').id);
+    await React.act(async () => useCraftQueueStore.setState({ entries: [{ id: bridge, count: 1 }, { id: sofa, count: 1 }] }));
+    const gold = elements().filter((element) => element.getAttribute('data-craft-profit') !== null).map((element) => element.className.includes('gold'));
+    expect(gold).toEqual([true, false]);
   });
 
   it('says that a count is not certain, but only once the backpack was scanned', async () => {
