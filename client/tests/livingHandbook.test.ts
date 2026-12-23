@@ -72,6 +72,17 @@ describe('the detail of an item', () => {
     expect(calls.onToggle).toHaveBeenCalledWith(String(chair.id));
   });
 
+  it('says what crafting it earns, or that this cannot be worked out', async () => {
+    await detail(furnitureCatalog, '绿意铁桥');
+    expect(dom.document.body.textContent).toContain('handbook.living.profitValue(profit=+120,sell=720,materials=600)');
+    await detail(furnitureCatalog, '红橡木软垫单人椅');
+    expect(dom.document.body.textContent).toContain('(profit=-70,sell=80,materials=150)');
+    await detail(furnitureCatalog, '人和家顺红包塔');
+    expect(dom.document.body.textContent).toContain('handbook.living.profitUnknown');
+    await detail(furnitureCatalog, '布艺小方凳');
+    expect(dom.document.body.textContent).not.toContain('handbook.living.profit');
+  });
+
   it('searches the aggregator for what the shop sells, by its Chinese name', async () => {
     const calls = await detail(furnitureCatalog, '布艺小方凳');
     expect(dom.document.body.textContent).toContain('handbook.coinsAmount(price=220)');

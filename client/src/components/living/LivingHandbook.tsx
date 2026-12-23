@@ -16,10 +16,10 @@ import {
   countLiving,
   DEFAULT_LIVING_FILTERS,
   filterLiving,
-  LIVING_SORTS,
   livingGiftReactions,
   livingItemName,
   livingLabel,
+  livingSorts,
   livingWays,
   type LivingCatalog,
   type LivingFilters,
@@ -53,6 +53,7 @@ const SORT_KEYS: Readonly<Record<LivingSort, string>> = {
   missingFirst: 'handbook.sortMissingFirst',
   qualityDesc: 'handbook.living.sortQualityDesc',
   priceAsc: 'handbook.living.sortPriceAsc',
+  profitDesc: 'handbook.living.sortProfitDesc',
 };
 
 export interface LivingPageProps {
@@ -291,7 +292,7 @@ function LivingBrowser({ catalog, owned, onToggle, onMark, onOpen }: {
           align="start"
           minMenuWidth={150}
           triggerClassName={SELECT_CLASS}
-          options={LIVING_SORTS.map((value) => ({ value, label: t(SORT_KEYS[value]) }))}
+          options={livingSorts(catalog).map((value) => ({ value, label: t(SORT_KEYS[value]) }))}
         />
         {changed && (
           <button

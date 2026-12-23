@@ -152,7 +152,7 @@ The handbook section of the sidebar has two pages, **Furniture** and **Outfits**
 - **Furniture handbook**: 1,055 pieces of furniture, grouped into basic furniture, functional items, fixtures, decorations, greenery, and outdoor items.
 - **Outfit handbook**: 776 pieces of clothing, accessories, hair and makeup, and tool looks, which can also be filtered by style.
 
-Search by name or set, filter by type, set, source, color, quality, Neighbor, and collection status, and sort by quality or by the price at Glenn's Goods. **Source** includes crafting at the DIY Bench, Glenn's Goods, Starsea Call, Loomix Mart, and more. **Neighbor** shows only the items that Neighbor reacts to as gifts; it is worked out from their gift tags by color, material, style, and type, and may be incomplete. Click an icon to mark an item collected, or mark everything currently listed at once with the batch mark button.
+Search by name or set, filter by type, set, source, color, quality, Neighbor, and collection status, and sort by quality, by the price at Glenn's Goods, or by crafting profit (furniture only; outfits cannot be crafted). **Source** includes crafting at the DIY Bench, Glenn's Goods, Starsea Call, Loomix Mart, and more. **Neighbor** shows only the items that Neighbor reacts to as gifts; it is worked out from their gift tags by color, material, style, and type, and may be incomplete. Click an icon to mark an item collected, or mark everything currently listed at once with the batch mark button.
 
 To fill the gaps in your collection, click **Uncollected only** in the filter bar of the aggregator's Glenn's Goods channel. Only furniture and outfits on sale that are not yet marked as collected in the handbooks stay listed. Like the other filters, it covers only the most recent listings, and you can add a keyword to narrow them down. Seeds, groceries, and items that are in neither handbook are hidden.
 
@@ -160,6 +160,7 @@ Click a card for its details:
 
 - **How to get it**: the materials and counts when it can be crafted; the price when Glenn's Goods sells it, with a **Community market** button to search for whose shop has it; and any other source. Items the data has no source for say **Source unknown**.
 - **Details**: type, size, color, material, style, and what a shop pays for it. Sizes are known only for part of the furniture.
+- **Crafting profit**: for furniture you can craft, what a shop pays for one piece less what it pays for the materials, in Dough. The cards show it too. Materials with star levels (fish and insects) count at 1 star, so using better ones earns less. When a material has no known price, it says the profit is unknown.
 - **Set**: the other items of the set with your progress. Click one to switch to it.
 - **Neighbor reactions**: the Neighbors who love, like, or dislike it. Click one to open their profile.
 
