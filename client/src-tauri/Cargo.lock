@@ -3088,6 +3088,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "log",
+ "maapetit-game-time",
  "regex",
  "reqwest 0.12.28",
  "serde",
@@ -3102,10 +3103,8 @@ dependencies = [
  "axum",
  "chrono",
  "futures-util",
- "iana-time-zone",
  "log",
  "maapetit-account",
- "maapetit-aggregator",
  "maapetit-config",
  "maapetit-core",
  "maapetit-maa",
@@ -3119,7 +3118,6 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "uuid",
- "windows 0.61.3",
 ]
 
 [[package]]
@@ -3138,6 +3136,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "getrandom 0.2.17",
+ "iana-time-zone",
  "indexmap 2.13.0",
  "log",
  "maapetit-credentials",
@@ -3145,7 +3144,9 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sys-locale",
  "tempfile",
+ "windows 0.61.3",
 ]
 
 [[package]]
@@ -3208,6 +3209,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "maapetit-game-time"
+version = "2.7.1-maapetit.35"
+dependencies = [
+ "chrono",
+]
+
+[[package]]
 name = "maapetit-hdr"
 version = "2.7.1-maapetit.35"
 dependencies = [
@@ -3224,6 +3232,7 @@ name = "maapetit-island"
 version = "2.7.1-maapetit.35"
 dependencies = [
  "chrono",
+ "maapetit-game-time",
  "serde",
  "serde_json",
  "windows 0.61.3",
@@ -3562,6 +3571,7 @@ dependencies = [
  "maapetit-assets",
  "maapetit-config",
  "maapetit-core",
+ "maapetit-game-time",
  "maapetit-island",
  "maapetit-maa",
  "maapetit-notification",

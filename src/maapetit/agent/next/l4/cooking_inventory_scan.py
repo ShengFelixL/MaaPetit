@@ -23,13 +23,11 @@ from maapetit.agent.cuisine_record import (
 )
 from maapetit.agent.diagnostics import save_image
 from maapetit.agent.img_types import Frame
-from maapetit.agent.next.l3 import LIST_COLUMNS, Cell, CookingMacros, MacroFailed, PageReading
+from maapetit.agent.next.l3 import LIST_COLUMNS, RANK_COLOURS, Cell, CookingMacros, MacroFailed, PageReading
 from maapetit.agent.runtime_paths import data_directory
 from maapetit.paths import app_root
 
 
-
-RANK_COLOURS = ("白", "蓝", "紫", "金")
 MAX_PICTURES = 30  # saved per run
 
 

@@ -117,6 +117,7 @@ export function LivingHandbook({
       onBack={!isPage && item ? () => setItemId(null) : undefined}
       title={title}
       saveFailed={saveFailed}
+      tabKey={tab}
       navigation={isPage ? (
         <PageHeaderTabs
           overflowLabel={t('common.more')}

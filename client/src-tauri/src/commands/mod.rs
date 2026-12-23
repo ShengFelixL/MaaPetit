@@ -23,7 +23,6 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         core_bridge::aggregator_fetch,
         core_bridge::aggregator_mutate,
         core_bridge::aggregator_prepare,
-        core_bridge::aggregator_get_icon,
         core_bridge::aggregator_cache_status,
         core_bridge::aggregator_clear_cache,
         core_bridge::get_account_state,
@@ -215,7 +214,6 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         system::autostart_enable,
         system::autostart_disable,
         system::autostart_is_enabled,
-        system::get_aggregator_recommendation,
         system::get_arch,
         system::get_os,
         system::get_system_info,
@@ -278,6 +276,5 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         // 匿名遥测命令
         core_bridge::telemetry_init,
         core_bridge::telemetry_set_enabled,
-        core_bridge::get_telemetry_identifiers,
     ]
 }
