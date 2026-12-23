@@ -3,8 +3,8 @@
 //! an item id, so one list holds both.
 //!
 //! Stored in `config/wishlist/CN/<uid>.json`, or `config/wishlist/default.json` before any
-//! game account is known; the first account that is known then takes that list over. The desktop
-//! and web clients edit it.
+//! game account is known; the first account that is known then takes that list over, as soon as its
+//! wishes are read or edited. The desktop and web clients edit it.
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
@@ -69,16 +69,31 @@ fn read_file(path: &Path) -> Result<Option<Map<String, Value>>, String> {
         .ok_or_else(|| "愿望单文件格式无效。".to_string())
 }
 
-/// The account's wishes, and whether they still sit in the default file.
-fn load(root: &Path, key: &str) -> Result<(Map<String, Value>, bool), String> {
-    if let Some(own) = read_file(&wishes_path(root, key))? {
-        return Ok((own, false));
+/// The account's wishes. An account without a list of its own takes over the one made before any
+/// account was known: the file is moved in one step, so no other account can have it as well, and
+/// when that fails nothing has changed. The caller holds the store lock.
+fn load(root: &Path, key: &str) -> Result<Map<String, Value>, String> {
+    let path = wishes_path(root, key);
+    if let Some(own) = read_file(&path)? {
+        return Ok(own);
     }
+    let default = wishes_path(root, DEFAULT_KEY);
     if key == DEFAULT_KEY {
-        return Ok((Map::new(), false));
+        return Ok(Map::new());
     }
-    let left = read_file(&wishes_path(root, DEFAULT_KEY))?;
-    Ok((left.clone().unwrap_or_default(), left.is_some()))
+    let Some(left) = read_file(&default)? else {
+        return Ok(Map::new());
+    };
+    create_dir(&path)?;
+    std::fs::rename(&default, &path).map_err(|_| "无法把愿望单转到当前账号。")?;
+    Ok(left)
+}
+
+fn create_dir(path: &Path) -> Result<(), String> {
+    let Some(dir) = path.parent() else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(dir).map_err(|_| "无法创建愿望单目录。".to_string())
 }
 
 fn response(key: &str, wishes: Map<String, Value>) -> Value {
@@ -86,13 +101,15 @@ fn response(key: &str, wishes: Map<String, Value>) -> Value {
 }
 
 fn read_wishlist_in(root: &Path) -> Result<Value, String> {
+    let _lock = lock_store(root)?;
     let key = active_key(root).unwrap_or_else(|| DEFAULT_KEY.to_string());
-    let (wishes, _) = load(root, &key)?;
+    let wishes = load(root, &key)?;
     Ok(response(&key, wishes))
 }
 
 /// Apply `{item id: {"count", "way"?} | null}` to one account's list: each piece is set or
-/// removed on its own, so two clients editing different pieces keep each other's changes.
+/// removed on its own, so two clients editing different pieces keep each other's changes. An edit
+/// of the default list that arrives after an account became known belongs to that account.
 fn update_wishlist_in(
     root: &Path,
     key: &str,
@@ -102,7 +119,9 @@ fn update_wishlist_in(
         return Err("账号 UID 无效。".into());
     }
     let _lock = lock_store(root)?;
-    let (mut wishes, taking_over) = load(root, key)?;
+    let active = active_key(root).filter(|_| key == DEFAULT_KEY);
+    let key = active.as_deref().unwrap_or(key);
+    let mut wishes = load(root, key)?;
     for (id, change) in changes {
         if !valid_item_id(id) {
             return Err("物品编号无效。".into());
@@ -117,17 +136,10 @@ fn update_wishlist_in(
         return Err(format!("愿望单最多 {MAX_WISHES} 种物品。"));
     }
     let path = wishes_path(root, key);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|_| "无法创建愿望单目录。")?;
-    }
+    create_dir(&path)?;
     let file = json!({ "schema_version": SCHEMA_VERSION, "wishes": wishes, "updated_at": now() });
     let bytes = serde_json::to_vec_pretty(&file).map_err(|_| "愿望单编码失败。")?;
     write_atomic(&path, bytes).map_err(|_| "无法保存愿望单。")?;
-    if taking_over {
-        // Only one account takes the default list over. Left behind it would do no harm but show
-        // up again in the next account, so failing to remove it is not an error.
-        let _ = std::fs::remove_file(wishes_path(root, DEFAULT_KEY));
-    }
     Ok(response(key, wishes))
 }
 
@@ -212,6 +224,44 @@ mod tests {
         );
         sign_in(root, "CN:100000002");
         assert_eq!(read_wishlist_in(root).unwrap()["wishes"], json!({}));
+    }
+
+    #[test]
+    fn looking_at_the_list_is_enough_to_take_it_over() {
+        let temp = TempRoot(crate::make_temp_root("wishes-look"));
+        let root = &temp.0;
+        let other = "CN:100000002";
+        let wishes = || read_wishlist_in(root).unwrap()["wishes"].clone();
+        let two = json!({ "1101": { "count": 2 } });
+        update(root, DEFAULT_KEY, two.clone()).unwrap();
+        sign_in(root, ACCOUNT);
+        assert_eq!(wishes(), two);
+        // The first account edited nothing. The second one starts with a list of its own.
+        sign_in(root, other);
+        assert_eq!(wishes(), json!({}));
+        update(root, other, json!({ "1102": { "count": 1 } })).unwrap();
+        assert_eq!(wishes(), json!({ "1102": { "count": 1 } }));
+        sign_in(root, ACCOUNT);
+        assert_eq!(wishes(), two);
+        // An edit still on its way from before the account was known goes to the account.
+        let saved = update(root, DEFAULT_KEY, json!({ "1103": { "count": 1 } })).unwrap();
+        assert_eq!(saved["account_key"], ACCOUNT);
+        assert_eq!(wishes(), json!({ "1101": { "count": 2 }, "1103": { "count": 1 } }));
+        assert!(!wishes_path(root, DEFAULT_KEY).exists());
+        sign_in(root, other);
+        assert_eq!(wishes(), json!({ "1102": { "count": 1 } }));
+    }
+
+    #[test]
+    fn a_default_list_that_does_not_read_is_not_taken_over() {
+        let temp = TempRoot(crate::make_temp_root("wishes-default-bad"));
+        let root = &temp.0;
+        update(root, DEFAULT_KEY, json!({ "1101": { "count": 2 } })).unwrap();
+        let path = wishes_path(root, DEFAULT_KEY);
+        std::fs::write(&path, r#"{"schema_version": 2, "wishes": {}}"#).unwrap();
+        sign_in(root, ACCOUNT);
+        assert!(read_wishlist_in(root).is_err());
+        assert!(path.exists() && !wishes_path(root, ACCOUNT).exists());
     }
 
     #[test]
