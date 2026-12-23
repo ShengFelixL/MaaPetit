@@ -13,11 +13,19 @@ from pathlib import Path
 from statistics import median
 
 from maapetit.agent.next.l2 import Cell, CookingInventoryVision, DetectionFailed, Observation
-from maapetit.agent.next.l2.cooking_inventory import COLUMN_X, FIRST_ROW_Y, ROW_PITCH, grid_column, grid_row
+from maapetit.agent.next.l2.cooking_inventory import (
+    COLUMN_X,
+    FIRST_ROW_Y,
+    RANK_COLOURS,
+    ROW_PITCH,
+    grid_column,
+    grid_row,
+)
 from maapetit.agent.task_control import TaskStopped
 
 ALL_CATEGORY = "全部"
 MAX_PAGES = 64
+MOVED = 4  # px a page has to move up before it counts as another page
 STALE_FAILURE = "切换烹饪模式时画面一再过期（游戏窗口失焦后恢复，或有别的操作），没有按旧画面继续操作。请保持游戏在前台后重试。"
 LIST_COLUMNS = len(COLUMN_X)
 
@@ -125,7 +133,8 @@ def describe_clash(before: PageGrid, after: PageGrid) -> str | None:
     row, column, old, new = min(likely.clashes, key=lambda item: item[:2])
 
     def text(cell: Cell) -> str:
-        return f"{cell.name or '没认出'}{f' {cell.stars} 星' if cell.stars else ''}"
+        colour = f"（{RANK_COLOURS[cell.rank]}底）" if old.rank != new.rank else ""
+        return f"{cell.name or '没认出'}{f' {cell.stars} 星' if cell.stars else ''}{colour}"
     return f"这一屏第 {row + 1} 行第 {column + 1} 格，上一屏读到{text(old)}，这一屏读到{text(new)}"
 
 
@@ -237,9 +246,10 @@ class InventoryWalk:
         page = None if lower is None else PageGrid.of(self._read(lower))
         if page is None:
             return None
-        # The rest of a cut row is less than a row, so only one offset can be right.
+        # The rest of a cut row is less than a row, so only one offset can be right. A list that
+        # did not move shows nothing new.
         fits = [overlap.offset for overlap in overlaps(grid, page) if overlap.pairs and not overlap.clashes
-                and -ROW_PITCH / 4 <= grid.reference + overlap.offset * ROW_PITCH - page.reference < ROW_PITCH * 3 / 4]
+                and MOVED <= grid.reference + overlap.offset * ROW_PITCH - page.reference < ROW_PITCH * 3 / 4]
         return (page, fits[0]) if len(fits) == 1 else None
 
     def _walk(self) -> Iterator[PageReading]:

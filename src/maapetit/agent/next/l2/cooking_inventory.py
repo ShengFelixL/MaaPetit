@@ -212,9 +212,12 @@ class StaleBudget:
         return self._ops.observe()
 
 
+RANK_COLOURS = ("白", "蓝", "紫", "金")
+
+
 @dataclass(frozen=True)
 class Cell:
-    rank: int  # background colour: 0 white, 1 blue, 2 purple, 3 gold
+    rank: int  # background colour, an index into RANK_COLOURS
     name: str | None  # ingredient name, None when the icon was not recognised
     stars: int  # 0 when the stack has no star marks
     count: int | None  # None when the number could not be confirmed
@@ -769,15 +772,14 @@ class CookingInventoryVision:
         cut = False  # OCR gave one digit of two
         if count >= 0 and shown_count(texts[-1]) == count:
             end = quantity_ink_end(panel, center)
-            single = end is not None and 20 <= end <= 22  # where one digit ends, or two with a final 1
-            if end is None or single == (count < 10) or count >= 10 and count % 10 == 1:
-                return count, has_digit, True
-            if count >= 10:
+            if end is not None and count >= 10 and end <= 22 and count % 10 != 1:
                 # The ink ends where a single digit does: what reads as the tens is a leg or a claw.
                 x, y = center
                 units = shown_count(read(panel, (x + 13, y + 8, 20, 18)))
                 return (units if units == count % 10 else None), has_digit, False
-            cut = True
+            cut = end is not None and count < 10 and end >= 23  # the ink goes on to where two digits end
+            if not cut:
+                return count, has_digit, True
         if has_digit is None:
             return None, has_digit, False
         # The icon can intrude on the crop. Keep the tens digit and need two crops to agree.

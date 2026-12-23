@@ -641,6 +641,15 @@ class MacroTest(unittest.TestCase):
         self.assertEqual([(slot, c.count) for c, slot in zip(readings[-1].cells, readings[-1].slots)][-4:],
                          [((8, column), None) for column in range(4)])
 
+    def test_a_push_that_moves_nothing_does_not_show_the_page_twice(self):
+        vision = FakeList(distinct_rows(9), short_of_end=20.0)
+        vision.push_down = lambda observation: vision.observe()
+        pages, readings = walk(vision)
+        self.assertTrue(pages.complete)
+        self.assertEqual(len(readings), len(walk(FakeList(distinct_rows(9), short_of_end=20.0, pushes=False))[1]))
+        self.assertEqual([(slot, c.count) for c, slot in zip(readings[-1].cells, readings[-1].slots)][-4:],
+                         [((8, column), None) for column in range(4)])
+
     def test_repeated_rows_are_placed_by_the_thumb(self):
         # Every row alike: the stacks fit any offset, only the thumb singles one out.
         rows = [[(2, "草鱼", 1, 3)] * 4 for _ in range(16)]
@@ -909,6 +918,8 @@ class AlignmentTest(unittest.TestCase):
         after = self.grid([(0, "丙"), (0, "戊")])
         self.assertEqual(describe_clash(before, after),
                          "这一屏第 1 行第 2 格，上一屏读到丁 1 星，这一屏读到戊 1 星")
+        self.assertEqual(describe_clash(before, self.grid([(0, "丙"), (2, "丁")])),
+                         "这一屏第 1 行第 2 格，上一屏读到丁 1 星（白底），这一屏读到丁 1 星（紫底）")
         self.assertIsNone(describe_clash(before, self.grid([(0, "丙"), (0, "丁")])))
 
     def test_calibration_narrows_the_window_to_half_a_row(self):
@@ -1076,6 +1087,9 @@ class VisionTest(unittest.TestCase):
         self.assertEqual(count(24, "52"), (52, True, True))
         self.assertEqual(count(22, "21"), (21, True, True))  # a final 1 is narrow
         self.assertEqual(count(21, "2"), (2, True, True))
+        # Ink that ends before a single digit does: one digit is all there can be.
+        self.assertEqual(count(19, "2"), (2, True, True))
+        self.assertEqual(count(19, "52", "2"), (2, True, False))
         # Realtest 2026-12-22, 37 read as 3 on one page: the ink goes on to where two digits end.
         self.assertEqual(count(24, "3", "3"), (None, True, False))
         self.assertEqual(count(24, "3", "37", "37"), (37, True, False))
