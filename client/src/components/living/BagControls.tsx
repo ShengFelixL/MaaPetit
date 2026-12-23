@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import clsx from 'clsx';
@@ -148,32 +148,48 @@ export function bagTime(at: number, language: string): string {
 }
 
 /** 「背包 ×2」；没看清数量时只说在背包里，沿用的旧数后面标明 */
-export function bagCountText({ count, old }: Pick<BagEntry, 'count' | 'old'>, t: TFunction): string {
+function bagCountText({ count, old }: BagEntry, t: TFunction): string {
   if (count === null) return t(old ? 'bag.inBagOld' : 'bag.inBag');
   return t(old ? 'bag.countOld' : 'bag.count', { count });
 }
 
-/** 卡片上的件数；不在背包里什么都不显示 */
+function readAt({ at, edited }: BagEntry, language: string, t: TFunction): string {
+  return t(edited ? 'bag.editedAt' : 'bag.scannedAt', { time: bagTime(at, language) });
+}
+
+/** 小图标旁边的件数，写成文字；不在背包里什么都不显示 */
 export function BagCount({ entry }: { entry: BagEntry | null }) {
   const { t } = useTranslation();
   if (!entry) return null;
+  return <span data-bag-count={entry.count ?? ''} className="mp-pill mp-pill-sm mp-pill-neutral tabular-nums">{bagCountText(entry, t)}</span>;
+}
+
+/** 图标右下角标上背包里的件数；没看清数量写「×?」，沿用的旧数用虚线框。不在背包里只显示图标 */
+export function BagBadge({ entry, children }: { entry: BagEntry | null; children: ReactNode }) {
+  const { t, i18n } = useTranslation();
   return (
-    <span
-      data-bag-count={entry.count ?? ''}
-      className={clsx('mp-pill mp-pill-sm tabular-nums', entry.old ? 'mp-pill-neutral' : 'mp-pill-accent')}
-    >
-      {bagCountText(entry, t)}
+    <span className="relative inline-flex shrink-0">
+      {children}
+      {entry && (
+        <span
+          data-bag-count={entry.count ?? ''}
+          data-mp-tooltip={`${bagCountText(entry, t)} · ${readAt(entry, i18n.resolvedLanguage ?? i18n.language, t)}`}
+          className={clsx('mp-icon-count z-20', entry.old && 'border-dashed text-text-muted')}
+        >
+          {`×${entry.count ?? '?'}`}
+        </span>
+      )}
     </span>
   );
 }
 
-/** 详情里的一行：件数、什么时候读到的，沿用旧数时说明原因 */
+/** 详情里的一行：角标上的件数是什么时候读到的，沿用旧数时说明原因 */
 export function BagLine({ entry }: { entry: BagEntry | null }) {
   const { t, i18n } = useTranslation();
   if (!entry) return null;
   return (
     <p className="text-xs text-text-secondary" data-living-bag>
-      {`${bagCountText(entry, t)} · ${t(entry.edited ? 'bag.editedAt' : 'bag.scannedAt', { time: bagTime(entry.at, i18n.resolvedLanguage ?? i18n.language) })}`}
+      {`${t(entry.count === null ? 'bag.unreadLine' : 'bag.countLine')} · ${readAt(entry, i18n.resolvedLanguage ?? i18n.language, t)}`}
       {entry.old && <span className="block">{t('bag.oldNote')}</span>}
     </p>
   );

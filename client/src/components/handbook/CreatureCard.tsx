@@ -5,7 +5,7 @@ import type { Creature } from '@/utils/handbookCreatures';
 import { creatureCardInfo, creatureRankTagClass, creatureThumbClass } from './creatureCardInfo';
 import { HandbookItemIcon } from './HandbookItemIcon';
 import { CollectIcon } from './CollectIcon';
-import { BagCount, useBagEntry } from '../living/BagControls';
+import { BagBadge, useBagEntry } from '../living/BagControls';
 
 interface Props {
   item: Creature;
@@ -49,30 +49,33 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
       )}
       {compact ? (
         <div className="flex flex-1 flex-col items-center gap-1">
-          <CollectIcon checked={checked} label={markLabel} onToggle={() => onToggle(item.id)} className="inline-flex rounded-panel">
-            <HandbookItemIcon name={item.names['zh-CN']} size={64} className="!bg-transparent" />
-          </CollectIcon>
+          <BagBadge entry={inBag}>
+            <CollectIcon checked={checked} label={markLabel} onToggle={() => onToggle(item.id)} className="inline-flex rounded-panel">
+              <HandbookItemIcon name={item.names['zh-CN']} size={64} className="!bg-transparent" />
+            </CollectIcon>
+          </BagBadge>
           <button type="button" onClick={() => onOpen(item.id)} className="flex flex-col items-center gap-1 text-sm font-semibold text-text-primary [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-panel">
             {number}{name}
             <span className="text-xs font-normal text-text-secondary">{label(item.habitat)}</span>
           </button>
-          <BagCount entry={inBag} />
         </div>
       ) : (
         <>
           <div className="flex flex-col items-center gap-1.5 min-w-0 @[145px]:flex-row @[145px]:items-start @[145px]:gap-2 @[190px]:gap-2.5 @[250px]:gap-[clamp(16px,5.5cqi,20px)]">
-            <CollectIcon
-              checked={checked}
-              label={markLabel}
-              onToggle={() => onToggle(item.id)}
-              className={clsx(
-                'w-[72px] h-[72px] rounded-panel p-1 border shrink-0 inline-flex items-center justify-center overflow-hidden',
-                '@[145px]:@max-[190px]:size-[52px]',
-                creatureThumbClass(item.rank),
-              )}
-            >
-              <HandbookItemIcon name={item.names['zh-CN']} size={64} className="max-h-full max-w-full" />
-            </CollectIcon>
+            <BagBadge entry={inBag}>
+              <CollectIcon
+                checked={checked}
+                label={markLabel}
+                onToggle={() => onToggle(item.id)}
+                className={clsx(
+                  'w-[72px] h-[72px] rounded-panel p-1 border shrink-0 inline-flex items-center justify-center overflow-hidden',
+                  '@[145px]:@max-[190px]:size-[52px]',
+                  creatureThumbClass(item.rank),
+                )}
+              >
+                <HandbookItemIcon name={item.names['zh-CN']} size={64} className="max-h-full max-w-full" />
+              </CollectIcon>
+            </BagBadge>
             <div className="flex-1 min-w-0 max-w-full min-h-[72px] pt-[1px] flex flex-col gap-[5px] items-center @[145px]:items-start [overflow-wrap:anywhere]">
               <button
                 type="button"
@@ -91,7 +94,6 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
                 <span className="px-[5px] py-[1.5px] rounded-xs bg-bg-panel text-caption leading-[15px] font-medium text-text-secondary">
                   {label(item.kind)}
                 </span>
-                <BagCount entry={inBag} />
               </div>
               <span className="min-h-[18px] text-caption text-text-secondary text-center @[145px]:text-left">{locText}</span>
             </div>

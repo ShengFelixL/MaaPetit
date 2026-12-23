@@ -101,7 +101,7 @@ function FlowerStockThumb({
           title={t('flowerWorkbench.shopUnlimited')}
           aria-label={t('flowerWorkbench.shopUnlimited')}
           data-flower-stock="unlimited"
-          className="absolute -right-2 -bottom-2 min-w-6 h-5 px-1.5 rounded-full border border-border-strong bg-bg-secondary inline-flex items-center justify-center text-caption font-semibold text-text-primary"
+          className="mp-icon-count"
         >
           ∞
         </span>
@@ -128,7 +128,7 @@ function FlowerStockThumb({
           }}
           onBlur={(event) => commit(event.currentTarget.value)}
           data-flower-stock-input
-          className="absolute -right-2 -bottom-2 w-14 h-6 rounded-md border border-accent bg-bg-primary px-1.5 text-right text-caption tabular-nums text-text-primary"
+          className="absolute -right-1.5 -bottom-1.5 w-14 h-6 rounded-md border border-accent bg-bg-primary px-1.5 text-right text-caption tabular-nums text-text-primary"
         />
       ) : (
         <button
@@ -141,11 +141,9 @@ function FlowerStockThumb({
           title={t('flowerWorkbench.stockEdit', { name })}
           data-flower-stock={stock}
           className={clsx(
-            'absolute -right-2 -bottom-2 min-w-6 h-5 px-1.5 rounded-full border bg-bg-secondary inline-flex items-center justify-center text-caption font-semibold tabular-nums transition-opacity',
-            stock > 0
-              ? 'border-border-strong text-text-primary'
-              // 能悬停时没填的「+」平时藏着；触屏没有悬停，一直显示
-              : 'border-border text-text-muted [@media(hover:hover)]:opacity-0 group-hover/flower:opacity-100 focus-visible:opacity-100',
+            'mp-icon-count transition-opacity',
+            // 能悬停时没填的「+」平时藏着；触屏没有悬停，一直显示
+            stock === 0 && 'border-border text-text-muted [@media(hover:hover)]:opacity-0 group-hover/flower:opacity-100 focus-visible:opacity-100',
           )}
         >
           {stock > 0 ? `×${stock}` : <Plus className="h-3 w-3" />}

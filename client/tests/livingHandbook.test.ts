@@ -42,6 +42,7 @@ vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () 
 import { LivingCard } from '@/components/living/LivingCard';
 import { LivingHandbook } from '@/components/living/LivingHandbook';
 import { LivingDetail } from '@/components/living/LivingDetail';
+import { livingQualityClass } from '@/components/living/livingCardInfo';
 import { BagControls } from '@/components/living/BagControls';
 import { CreatureCard } from '@/components/handbook/CreatureCard';
 import { useBag } from '@/services/bagService';
@@ -77,7 +78,7 @@ const click = (element: WorkbenchElement) => React.act(async () => element.click
 describe('the detail of an item', () => {
   const detail = async (catalog: LivingCatalog, name: string, owned: string[] = []) => {
     const calls = { onToggle: vi.fn(), onOpen: vi.fn(), onSearchAggregator: vi.fn(), onJumpToNeighbor: vi.fn() };
-    await render(React.createElement(LivingDetail, { catalog, item: byName(catalog, name), owned: new Set(owned), ...calls }));
+    await render(React.createElement(LivingDetail, { catalog, item: byName(catalog, name), named: false, owned: new Set(owned), ...calls }));
     return calls;
   };
 
@@ -161,6 +162,33 @@ it('a card toggles by its icon and opens by its name', async () => {
   expect(calls.onOpen).toHaveBeenCalledWith(String(item.id));
 });
 
+it('leaves to the detail what the picture tells, and names only the places it does not', async () => {
+  const card = async (catalog: LivingCatalog, name: string, layout: 'grid' | 'list' = 'grid') => {
+    await render(React.createElement(LivingCard, { catalog, item: byName(catalog, name), checked: true, bag: undefined, layout, onOpen: vi.fn(), onToggle: vi.fn() }));
+    return dom.document.body.textContent;
+  };
+  for (const layout of ['grid', 'list'] as const) {
+    expect(await card(furnitureCatalog, '布艺小方凳', layout)).not.toMatch(/qualities|单人椅/);
+    expect(await card(clothingCatalog, '露草农服', layout)).not.toMatch(/qualities|上装/);
+    expect(await card(furnitureCatalog, '点星挂饰', layout)).toContain('顶挂装饰');
+    expect(await card(clothingCatalog, '岁岁亨通披风', layout)).toContain('背部饰品');
+  }
+  const icon = elements().find((element) => element.getAttribute('data-collect-icon') !== null)!;
+  expect(icon.getAttribute('data-mp-tooltip')).toContain('handbook.living.qualities.');
+  const item = byName(furnitureCatalog, '布艺小方凳');
+  const detail = (named: boolean) => render(React.createElement(LivingDetail, { catalog: furnitureCatalog, item, named, bag: undefined, owned: new Set<string>(), onOpen: vi.fn(), onToggle: vi.fn() }));
+  const titles = () => elements().filter((element) => element.localName === 'h3' && element.textContent === item.name);
+  await detail(true); // the window has the name already
+  expect(titles()).toEqual([]);
+  expect(dom.document.body.textContent).toContain('座椅 · 单人椅');
+  await detail(false);
+  expect(titles()).toHaveLength(1);
+});
+
+it('tells the two highest qualities apart by their background', () => {
+  expect(new Set([1, 2, 3, 4, 5].map(livingQualityClass)).size).toBe(5);
+});
+
 it('puts a piece one can craft into the crafting queue and takes it out again', async () => {
   const chair = byName(furnitureCatalog, '灿烂月亮椅');
   const id = String(chair.id);
@@ -191,20 +219,23 @@ it('says on the card and in the detail how many are in the backpack', async () =
     const bag = counts && { at: 0, unknown: 0, counts, ...(carried && { carried: { at: 0, counts: carried } }) };
     await render(React.createElement(React.Fragment, null,
       React.createElement(LivingCard, { ...props, bag, checked: true, layout: 'grid' }),
-      React.createElement(LivingDetail, { ...props, bag, owned: new Set<string>() })));
+      React.createElement(LivingDetail, { ...props, bag, named: false, owned: new Set<string>() })));
+    const badges = elements().filter((element) => element.getAttribute('data-bag-count') !== null);
+    expect(new Set(badges.map((badge) => badge.textContent)).size).toBeLessThan(2); // the same on both
     return [
-      elements().find((element) => element.getAttribute('data-bag-count') !== null)?.textContent,
+      badges[0]?.textContent,
+      badges[0]?.getAttribute('data-mp-tooltip')?.split(' · ')[0],
       elements().find((element) => element.getAttribute('data-living-bag') !== null)?.textContent.split(' · ')[0],
     ];
   };
-  expect(await shown({ [id]: 26 })).toEqual(['bag.count(count=26)', 'bag.count(count=26)']);
-  expect(await shown({ [id]: null })).toEqual(['bag.inBag', 'bag.inBag']);
-  expect(await shown({}, { [id]: 26 })).toEqual(['bag.countOld(count=26)', 'bag.countOld(count=26)']);
+  expect(await shown({ [id]: 26 })).toEqual(['×26', 'bag.count(count=26)', 'bag.countLine']);
+  expect(await shown({ [id]: null })).toEqual(['×?', 'bag.inBag', 'bag.unreadLine']);
+  expect(await shown({}, { [id]: 26 })).toEqual(['×26', 'bag.countOld(count=26)', 'bag.countLine']);
   expect(dom.document.body.textContent).toContain('bag.oldNote');
-  expect(await shown({ [id]: 3 }, {})).toEqual(['bag.count(count=3)', 'bag.count(count=3)']);
+  expect(await shown({ [id]: 3 }, {})).toEqual(['×3', 'bag.count(count=3)', 'bag.countLine']);
   expect(dom.document.body.textContent).not.toContain('bag.oldNote');
-  expect(await shown({})).toEqual([undefined, undefined]);
-  expect(await shown()).toEqual([undefined, undefined]);
+  expect(await shown({})).toEqual([undefined, undefined, undefined]);
+  expect(await shown()).toEqual([undefined, undefined, undefined]);
 });
 
 describe('the backpack on the creature page', () => {
@@ -219,9 +250,9 @@ describe('the backpack on the creature page', () => {
     };
     useBag.setState({ shelves: { ingredients: shelf({ 41001: 115 }), creatures: shelf({ 44062: 3 }) } });
     await card('三色锦鲤');
-    expect(pill()).toBe('bag.count(count=115)');
+    expect(pill()).toBe('×115');
     await card('萤火虫', true);
-    expect(pill()).toBe('bag.count(count=3)');
+    expect(pill()).toBe('×3');
     await card('太阳鱼');
     expect(pill()).toBeUndefined();
   });

@@ -124,6 +124,7 @@ export function LivingHandbook({
     <LivingDetail
       catalog={catalog}
       item={item}
+      named={isPage}
       owned={owned}
       bag={bag}
       onToggle={toggle}

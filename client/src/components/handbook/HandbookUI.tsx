@@ -434,12 +434,16 @@ export function HandbookSection({
 export function HandbookHero({
   name,
   icon,
+  thumb,
   caption,
   tone = 'accent',
   children,
 }: {
-  name: string;
+  /** 外面的窗口标题已经写了名字时不传 */
+  name?: string;
   icon: string;
+  /** 代替圆形图标 */
+  thumb?: ReactNode;
   caption?: string;
   tone?: 'accent' | 'success' | 'warning';
   children?: ReactNode;
@@ -455,9 +459,9 @@ export function HandbookHero({
         }[tone],
       )}
     >
-      <HandbookItemIcon name={icon} size={80} rounded />
+      {thumb ?? <HandbookItemIcon name={icon} size={80} rounded />}
       <div className="min-w-0 flex-1 space-y-2">
-        <h3 className="break-words text-xl font-bold text-text-primary">{name}</h3>
+        {name && <h3 className="break-words text-xl font-bold text-text-primary">{name}</h3>}
         {caption && <p className="text-xs text-text-secondary">{caption}</p>}
         {children}
       </div>

@@ -13,7 +13,7 @@ import { CreatureCard } from './handbook/CreatureCard';
 import { CreatureAlbum } from './handbook/CreatureAlbum';
 import { albumKindLabel, albumKinds, compareAlbumSlots } from '@/utils/creatureAlbum';
 import { AlbumControls } from './handbook/AlbumControls';
-import { BagControls, BagLine, useBagEntry } from './living/BagControls';
+import { BagBadge, BagControls, BagLine, useBagEntry } from './living/BagControls';
 import { loadBagShelves } from '@/services/bagService';
 import { HandbookBatchMarkButton } from './handbook/HandbookBatchMarkButton';
 import { handbookCreatureDescription, handbookName, isVietnameseLanguage } from '@/utils/handbook';
@@ -385,6 +385,7 @@ export function CreatureWorkbenchModal({
       <HandbookHero
         name={handbookName(creature.names, language)}
         icon={creature.names['zh-CN']}
+        thumb={<BagBadge entry={inBag}><HandbookItemIcon name={creature.names['zh-CN']} size={80} rounded /></BagBadge>}
         tone={creature.kind === 'fish' ? 'accent' : creature.kind === 'shore' ? 'warning' : 'success'}
         caption={language.toLowerCase().startsWith('zh') ? `${creature.names.en} · ${creature.names['zh-TW']}` : undefined}
       >

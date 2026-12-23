@@ -3,15 +3,13 @@ import { useTranslation } from 'react-i18next';
 import { bagEntry, type BagShelf } from '@/utils/bagLiving';
 import { livingItemName, livingLabel, type LivingCatalog, type LivingItem } from '@/utils/livingCatalog';
 import { ShopSearchButton } from '../aggregator/ShopSearchButton';
-import { CollectIcon } from '../handbook/CollectIcon';
-import { HandbookItemIcon } from '../handbook/HandbookItemIcon';
 import type { HandbookLayout } from '../handbook/HandbookUI';
-import { BagCount } from './BagControls';
 import { CraftButton } from './CraftButton';
-import { livingQualityClass, livingWaySummary } from './livingCardInfo';
+import { livingPlace, livingWaySummary } from './livingCardInfo';
+import { LivingThumb } from './LivingThumb';
 import { WishButton } from './WishButton';
 
-/** 家具和服饰图鉴共用的卡片：图标兼收集开关，下面是品质、种类、套组和怎么获得，最后是「想要」「自动制作」和「聚合站」 */
+/** 家具和服饰图鉴共用的卡片：图标、名称、怎么获得，最后是「想要」「自动制作」和「聚合站」。分类和套组在详情里 */
 export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onToggle, onSearchAggregator }: {
   catalog: LivingCatalog;
   item: LivingItem;
@@ -26,52 +24,29 @@ export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onTogg
   const language = i18n.resolvedLanguage ?? i18n.language;
   const id = String(item.id);
   const name = livingItemName(item, language);
+  const place = livingPlace(catalog, item, language);
   const list = layout === 'list';
   return (
     <article
       data-living-card={id}
       className={clsx(
-        'relative flex min-w-0 items-center gap-3 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] transition-colors hover:border-border-strong',
-        list ? 'px-3.5 py-2' : 'p-3.5',
+        'relative flex min-w-0 items-center gap-3 rounded-panel border border-border bg-bg-elevated px-3.5 shadow-[var(--mp-card-shadow)] transition-colors hover:border-border-strong',
+        list ? 'py-2' : 'py-3',
       )}
     >
-      <CollectIcon
-        checked={checked}
-        label={`${t('handbook.markOwned')} · ${name}`}
-        onToggle={() => onToggle(id)}
-        className={clsx(
-          'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-panel border p-1',
-          list ? 'size-12' : 'size-[72px]',
-          livingQualityClass(item.quality),
-        )}
-      >
-        <HandbookItemIcon name={item.name} size={list ? 40 : 64} className="!bg-transparent" />
-      </CollectIcon>
+      <LivingThumb item={item} size={list ? 48 : 72} checked={checked} onToggle={() => onToggle(id)} bag={bagEntry(bag, id)} />
       <div className={clsx('min-w-0 flex-1', list ? 'flex flex-wrap items-center gap-x-3 gap-y-1' : 'flex flex-col gap-1')}>
-        <button
-          type="button"
-          onClick={() => onOpen(id)}
-          className={clsx(
-            'truncate text-left text-body font-bold text-text-primary after:absolute after:inset-0 after:rounded-panel',
-            list && 'min-w-[180px]',
-          )}
-        >
-          {name}
-        </button>
-        <span className="flex flex-wrap items-center gap-1">
-          <span className={clsx('rounded-xs border px-[5px] text-caption font-semibold', livingQualityClass(item.quality))}>
-            {t(`handbook.living.qualities.${item.quality}`)}
-          </span>
-          <span className="rounded-xs bg-bg-panel px-[5px] py-px text-caption text-text-secondary">
-            {livingLabel(item.sub ?? catalog.kindName(item.kind), language)}
-          </span>
-          {item.set && (
-            <span className="rounded-xs bg-bg-panel px-[5px] py-px text-caption text-text-secondary">
-              {livingLabel(item.set, language)}
-            </span>
-          )}
-          <BagCount entry={bagEntry(bag, id)} />
+        <span className={clsx('flex flex-wrap items-baseline gap-x-2', list && 'min-w-[180px]')}>
+          <button
+            type="button"
+            onClick={() => onOpen(id)}
+            className="min-w-0 text-left text-body font-bold text-text-primary [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-panel"
+          >
+            {name}
+          </button>
+          {place && <span className="text-caption text-text-secondary" data-living-place>{place}</span>}
         </span>
+        {list && item.set && <span className="text-caption text-text-secondary">{livingLabel(item.set, language)}</span>}
         <span className={clsx('text-caption text-text-secondary', list ? 'ml-auto' : 'line-clamp-2')} data-living-way>
           {livingWaySummary(item, language, t)}
         </span>

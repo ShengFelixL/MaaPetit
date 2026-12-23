@@ -1,4 +1,3 @@
-import clsx from 'clsx';
 import { Check, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCraftRun } from '@/services/craftQueueService';
@@ -39,7 +38,7 @@ export function CraftButton({ item, name }: { item: LivingItem; name: string }) 
       data-craft-toggle={queued}
       disabled={busy || (!added && full)}
       onClick={toggle}
-      className={clsx(livingButton(added), 'disabled:cursor-not-allowed disabled:opacity-40')}
+      className={livingButton(added)}
     >
       {added ? <Check className="w-3 h-3 shrink-0" /> : <Plus className="w-3 h-3 shrink-0" />}
       <span>{t('craftQueue.tab')}</span>
