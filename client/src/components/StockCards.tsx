@@ -7,6 +7,7 @@ import type { StockLevels } from '@/utils/cuisineInventory';
 import type { MaterialQuality } from '@/utils/materialPrices';
 import { StockItemEditor } from './CookingInventoryEdit';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
+import { qualityClass } from './handbook/qualityClass';
 import { SearchInput } from './ui/SearchInput';
 import { Segmented } from './ui/Segmented';
 
@@ -43,13 +44,8 @@ export function isStocked({ total, levels }: StockRow): boolean {
 /** 库存卡片排序：品质从金到白（默认），或数量从多到少（各星级加起来） */
 export type StockSort = 'quality' | 'count';
 
-/** 卡片底色和游戏里食材的品质底色一致：白、蓝、紫、金 */
-export const QUALITY_CLASS: Record<MaterialQuality, string> = {
-  0: 'border-border/70 bg-bg-elevated',
-  1: 'mp-cook-thumb-normal',
-  2: 'mp-cook-thumb-purple',
-  3: 'mp-cook-thumb-gold',
-};
+/** 食材资料里的品质从 0 数起 */
+export const stockQualityClass = (quality: MaterialQuality) => qualityClass(quality + 1);
 
 /** 卡片的先后。修改时不按数量排，免得改完一格卡片跳走 */
 export function compareStock(sort: StockSort, editing: boolean) {
@@ -114,7 +110,7 @@ export function StockGroup({ label, rows, editing, onChange }: {
         {rows.map((row) => (
           <div
             key={row.id}
-            className={clsx('flex items-center gap-2 rounded-md border px-2 py-1.5', QUALITY_CLASS[row.quality])}
+            className={clsx('flex items-center gap-2 rounded-md border px-2 py-1.5', stockQualityClass(row.quality))}
             data-stock-item={row.id}
             data-quality={row.quality}
             data-stock-state={row.state}

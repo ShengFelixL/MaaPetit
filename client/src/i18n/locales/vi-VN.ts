@@ -3053,7 +3053,7 @@ export default {
     tabSimulator: 'Cách bố trí hoa',
     stockEdit: "Số lượng có · {{name}}",
     stockClear: "Xóa số lượng",
-    cardHint: "Biểu tượng sáng là đã thu thập, màu xám là chưa; bấm biểu tượng để đổi. Số ở góc dưới bên phải là số lượng có, bấm để sửa. Hoa đánh dấu ∞ mua được ở Tiệm Của Glenn nên không tính số lượng.",
+    cardHint: "Biểu tượng sáng: đã thu thập. Bấm để đổi. Bấm số ở góc dưới để sửa số lượng; ∞ là mua được ở Tiệm Của Glenn.",
     shopUnlimited: "Mua được ở Tiệm Của Glenn, cần bao nhiêu có bấy nhiêu, nên không tính số lượng có.",
     stockCombos: "Lai từ số có {{count}}",
     baseSeed: 'Hạt gốc',

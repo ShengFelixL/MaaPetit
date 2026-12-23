@@ -4,8 +4,8 @@ import type { BagEntry } from '@/utils/bagLiving';
 import { livingItemName, type LivingItem } from '@/utils/livingCatalog';
 import { CollectIcon } from '../handbook/CollectIcon';
 import { HandbookItemIcon } from '../handbook/HandbookItemIcon';
+import { qualityClass } from '../handbook/qualityClass';
 import { BagBadge } from './BagControls';
-import { livingQualityClass } from './livingCardInfo';
 
 const SIZES = { 48: 'size-12', 56: 'size-14', 72: 'size-[72px]', 80: 'size-20' } as const;
 
@@ -30,7 +30,7 @@ export function LivingThumb({ item, size, checked, onToggle, bag = null }: {
         className={clsx(
           'inline-flex items-center justify-center overflow-hidden rounded-panel border p-1',
           SIZES[size],
-          livingQualityClass(item.quality),
+          qualityClass(item.quality),
         )}
       >
         <HandbookItemIcon name={item.name} size={size - 8} className="!bg-transparent" />

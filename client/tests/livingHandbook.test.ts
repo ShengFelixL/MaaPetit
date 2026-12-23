@@ -42,7 +42,7 @@ vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () 
 import { LivingCard } from '@/components/living/LivingCard';
 import { LivingHandbook } from '@/components/living/LivingHandbook';
 import { LivingDetail } from '@/components/living/LivingDetail';
-import { livingQualityClass } from '@/components/living/livingCardInfo';
+import { qualityClass } from '@/components/handbook/qualityClass';
 import { BagControls } from '@/components/living/BagControls';
 import { CreatureCard } from '@/components/handbook/CreatureCard';
 import { useBag } from '@/services/bagService';
@@ -208,7 +208,7 @@ it('leaves to the detail what the picture tells, and names only the places it do
 });
 
 it('tells the two highest qualities apart by their background', () => {
-  expect(new Set([1, 2, 3, 4, 5].map(livingQualityClass)).size).toBe(5);
+  expect(new Set([1, 2, 3, 4, 5].map(qualityClass)).size).toBe(5);
 });
 
 it('puts a piece one can craft into the crafting queue and takes it out again', async () => {

@@ -4,15 +4,6 @@ import { craftProfit } from '@/utils/craftProfit';
 import { CRAFT_WAY, GLENN_WAY, livingLabel, livingWays, UNKNOWN_WAY, type LivingCatalog, type LivingItem } from '@/utils/livingCatalog';
 import { signed } from '@/utils/signed';
 
-/** 品质的底色：和游戏一样，普通灰、优质蓝、珍稀紫、特等金、奇迹流光 */
-export function livingQualityClass(quality: number): string {
-  if (quality === 5) return 'mp-chip-miracle';
-  if (quality === 4) return 'mp-chip-gold';
-  if (quality === 3) return 'mp-chip-purple';
-  if (quality === 2) return 'mp-chip-blue';
-  return 'border-border bg-bg-panel text-text-secondary';
-}
-
 /** 一种来源的叫法 */
 export function livingWayLabel(way: string, language: string, t: TFunction): string {
   if (way === CRAFT_WAY) return t('handbook.living.craft');

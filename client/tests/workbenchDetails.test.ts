@@ -12,7 +12,7 @@ import { islets } from '@/utils/handbookStarsea';
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
 import { MAX_FERTILIZER_INPUT_ITEMS } from '@/utils/cropPlanting';
 import { giftReactions } from '@/utils/cookingNeighborGifts';
-import { creatureById } from '@/utils/handbookCreatures';
+import { creatureById, creatures } from '@/utils/handbookCreatures';
 import { CROP_CATALOG } from '@/utils/cropPlantingData';
 import i18n, { setLanguage } from '@/i18n';
 import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
@@ -227,6 +227,7 @@ describe('workbench detail navigation', () => {
     const toggle = () => card().elements('button').find((entry) => entry.getAttribute('data-flower-collected') !== null)!;
     const chip = () => card().elements('button').find((entry) => entry.getAttribute('data-flower-stock') !== null)!;
     expect([toggle().getAttribute('aria-pressed'), chip().getAttribute('data-flower-stock')]).toEqual(['false', '0']);
+    expect(toggle().getAttribute('class')).toContain('mp-chip-blue'); // the quality shows before it is collected
     await click(chip());
     const input = card().elements('input').find((entry) => entry.getAttribute('data-flower-stock-input') !== null)!;
     expect(input).toBeDefined();
@@ -1003,14 +1004,24 @@ describe('creature album layout', () => {
     const card = (id: string) => dom.document.body.elements('article').find((entry) => entry.getAttribute('data-creature-card') === id)!;
     expect(text(card('43070'))).toContain(`${i18n.t('handbook.labels.winter')} · ${i18n.t('handbook.labels.day')} · ${i18n.t('handbook.labels.snow')}`);
     expect(text(card('41009'))).toContain(`${i18n.t('handbook.whereShort.home')} · ${i18n.t('handbook.labels.lowlake')}`);
-    expect(text(card('41104'))).toContain(i18n.t('handbook.labels.gold'));
+    // The background tells the quality, as in the game, and the icon names it; common ones are grey.
+    const icon = (id: string) => card(id).elements('button').find((entry) => entry.getAttribute('data-collect-icon') !== null)!;
+    const common = creatures.find((creature) => creature.rank === 1)!.id;
+    expect(icon('41104').getAttribute('class')).toContain('mp-chip-gold');
+    expect(icon('41104').getAttribute('aria-label')).toContain(i18n.t('handbook.labels.gold'));
+    expect(icon(common).getAttribute('class')).not.toContain('mp-chip');
+    expect(icon(common).getAttribute('aria-label')).toContain(i18n.t('handbook.labels.common'));
+    // Only the part that narrows it down stands out.
+    const limited = (id: string) => card(id).elements('span').filter((entry) => entry.getAttribute('data-creature-limited') !== null).map(text);
+    expect(limited('43070')).toEqual([i18n.t('handbook.labels.winter'), `${i18n.t('handbook.labels.day')} · ${i18n.t('handbook.labels.snow')}`]);
+    expect(limited('41104')).toEqual([]);
     expect(text(card('41104'))).toContain(`${i18n.t('handbook.labels.yearRound')} · ${i18n.t('handbook.labels.allDay')}`);
     expect(text(card('41104'))).toContain(i18n.t('handbook.coinsAmount', { price: 152 }));
     await click(button(i18n.t('album.star')));
     expect(dom.document.body.elements('details')).toHaveLength(7);
     const first = dom.document.body.elements('details')[0];
     expect(text(first)).toContain('浪潮涌岸·沐雪');
-    const mark = buttons().find((b) => b.getAttribute('aria-label') === `${i18n.t('handbook.markOwned')} · 拟海螯虾`)!;
+    const mark = buttons().find((b) => b.getAttribute('aria-label')?.startsWith(`${i18n.t('handbook.markOwned')} · 拟海螯虾`))!;
     await click(mark);
     expect(mark.getAttribute('aria-pressed')).toBe('true');
     expect(text(first)).toContain('1 / 12');

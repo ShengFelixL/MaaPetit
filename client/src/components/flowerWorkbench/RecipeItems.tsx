@@ -11,32 +11,10 @@ import { isShopFlower, shopSeedName } from '@/utils/handbookFlowers';
 import { ColorChip } from '../FlowerColorChip';
 import { ShopSearchButton } from '../aggregator/ShopSearchButton';
 import { HandbookItemIcon } from '../handbook/HandbookItemIcon';
+import { qualityClass } from '../handbook/qualityClass';
 
-function qualityThumbClass(quality: string) {
-  if (quality === 'gold') {
-    return 'mp-chip-gold';
-  }
-  if (quality === 'purple') {
-    return 'mp-chip-purple';
-  }
-  if (quality === 'blue') {
-    return 'mp-chip-blue';
-  }
-  return 'bg-bg-panel border-border/70';
-}
-
-function qualityMetaTagClass(quality: string) {
-  if (quality === 'gold') {
-    return 'mp-chip-gold font-semibold';
-  }
-  if (quality === 'purple') {
-    return 'mp-chip-purple font-semibold';
-  }
-  if (quality === 'blue') {
-    return 'mp-chip-blue font-semibold';
-  }
-  return 'bg-bg-panel text-text-secondary font-medium';
-}
+/** 花朵资料里的品质写法 */
+const QUALITY: Readonly<Record<string, number>> = { common: 1, blue: 2, purple: 3, gold: 4 };
 
 /**
  * 花卡片的图标：亮着是已收集、灰的是还没收集，点图标切换；右下角是手头数量（游戏仓库格子的样子），
@@ -81,19 +59,19 @@ function FlowerStockThumb({
       <button
         type="button"
         aria-pressed={owned}
-        aria-label={`${t('handbook.markOwned')} · ${name}`}
-        title={t('handbook.markOwned')}
+        aria-label={`${t('handbook.markOwned')} · ${name} · ${t(`handbook.labels.${quality}`)}`}
+        data-mp-tooltip={`${t(`handbook.labels.${quality}`)} · ${t('handbook.markOwned')}`}
         onClick={onToggleOwned}
         data-flower-collected={owned ? 'yes' : 'no'}
         className={clsx(
           'w-full h-full border inline-flex items-center justify-center overflow-hidden transition-colors rounded-[inherit] p-[inherit]',
-          owned ? qualityThumbClass(quality) : 'bg-bg-panel border-border/70',
+          qualityClass(QUALITY[quality] ?? 1),
         )}
       >
         <HandbookItemIcon
           name={icon}
           size={64}
-          className={clsx(iconClassName, !owned && 'grayscale opacity-40')}
+          className={clsx('!bg-transparent', iconClassName, !owned && 'grayscale opacity-40')}
         />
       </button>
       {unlimited ? (
@@ -231,14 +209,6 @@ export function FlowerRecipeCard({
             {name}
           </button>
           <div className="flex items-center gap-1 whitespace-nowrap overflow-hidden">
-            <span
-              className={clsx(
-                'mp-badge shrink-0',
-                qualityMetaTagClass(quality),
-              )}
-            >
-              {t(`handbook.labels.${quality}`)}
-            </span>
             <span className="mp-badge mp-badge-neutral font-medium text-text-secondary shrink-0">
               {genText}
             </span>
@@ -283,11 +253,6 @@ export function FlowerRecipeCard({
               <SeedShopButton family={family} color={color} onShopSearch={onShopSearch} />
             ) : (
               <span className="text-text-muted truncate">{fallbackSource}</span>
-            )}
-            {generation === 0 && (
-              <span className="inline-flex items-center h-6 px-2 rounded-xs bg-bg-panel text-text-muted shrink-0">
-                {t('flowerWorkbench.baseParent')}
-              </span>
             )}
           </>
         )}
@@ -347,14 +312,6 @@ export function FlowerRecipeListRow({
             {name}
           </button>
           <div className="flex flex-wrap items-center gap-1">
-            <span
-              className={clsx(
-                'mp-badge',
-                qualityMetaTagClass(quality),
-              )}
-            >
-              {t(`handbook.labels.${quality}`)}
-            </span>
             <span className="mp-badge mp-badge-neutral font-medium text-text-secondary">
               {genText}
             </span>
@@ -407,10 +364,6 @@ export function FlowerRecipeListRow({
           >
             {t('flowerWorkbench.simulateRecipe')}
           </button>
-        ) : generation === 0 ? (
-          <span className="inline-flex items-center h-6 px-2 rounded-xs bg-bg-panel text-caption text-text-muted whitespace-nowrap">
-            {t('flowerWorkbench.baseParent')}
-          </span>
         ) : (
           <span className="text-caption text-text-muted">—</span>
         )}
@@ -447,11 +400,6 @@ export function FlowerRecipeListRow({
               <SeedShopButton family={family} color={color} onShopSearch={onShopSearch} />
             ) : (
               <span className="text-text-muted truncate">{fallbackSource}</span>
-            )}
-            {generation === 0 && (
-              <span className="inline-flex items-center h-6 px-2 rounded-xs bg-bg-panel text-text-muted shrink-0">
-                {t('flowerWorkbench.baseParent')}
-              </span>
             )}
           </>
         )}

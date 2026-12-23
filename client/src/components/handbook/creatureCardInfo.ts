@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { Creature } from '@/utils/handbookCreatures';
+import { qualityClass } from './qualityClass';
 
 export function creatureCardInfo(item: Creature, language: string, t: TFunction) {
   const label = (key: string) => t(`handbook.labels.${key}`, { defaultValue: key });
@@ -19,22 +20,5 @@ export function creatureCardInfo(item: Creature, language: string, t: TFunction)
   return { rankText, locText, seasonPart, timePart, isSeasonRestricted, isTimeRestricted };
 }
 
-export function creatureThumbClass(rank: number) {
-  if (rank === 3) {
-    return 'mp-chip-gold';
-  }
-  if (rank === 2) {
-    return 'mp-chip-purple';
-  }
-  return 'mp-chip-blue';
-}
-
-export function creatureRankTagClass(rank: number) {
-  if (rank === 3) {
-    return 'mp-chip-gold font-semibold';
-  }
-  if (rank === 2) {
-    return 'mp-chip-purple font-semibold';
-  }
-  return 'mp-chip-blue font-semibold';
-}
+/** 生物资料的品质只有三档：1 普通、2 紫、3 金 */
+export const creatureQualityClass = (rank: number) => qualityClass(rank === 3 ? 4 : rank === 2 ? 3 : 1);

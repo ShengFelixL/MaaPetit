@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { Loader2, PackageOpen, ScanLine, Square } from 'lucide-react';
 import { AddStockItem } from './CookingInventoryEdit';
-import { compareStock, isStocked, QUALITY_CLASS, StockGroup, stockRow, StockToolbar, type StockRow, type StockSort } from './StockCards';
+import { compareStock, isStocked, StockGroup, stockQualityClass, stockRow, StockToolbar, type StockRow, type StockSort } from './StockCards';
 import type { CuisineInventory, UnresolvedStack } from '@/services/cuisineRecordService';
 import { cuisineScanAvailable, startInventoryScan, stopCuisineScan, useCuisineScan } from '@/services/cuisineScanService';
 import { isPartial, stockLevels, unresolvedStacks } from '@/utils/cuisineInventory';
@@ -85,7 +85,7 @@ function UnresolvedChip({ group }: { group: UnresolvedGroup }) {
     <span
       className={clsx(
         'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-caption text-text-secondary tabular-nums',
-        stack.rank === null ? 'border-dashed border-border bg-bg-elevated' : QUALITY_CLASS[stack.rank],
+        stack.rank === null ? 'border-dashed border-border bg-bg-elevated' : stockQualityClass(stack.rank),
       )}
       data-stock-unresolved={stack.rank ?? 'slot'}
     >
