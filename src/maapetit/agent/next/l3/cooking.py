@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from statistics import median
 
-from maapetit.agent.next.l2 import Cell, CookingInventoryVision, DetectionFailed, Observation
+from maapetit.agent.next.l2 import Cell, CookingInventoryVision, DetectionFailed, Observation, TrayNotEmpty
 from maapetit.agent.next.l2.cooking_inventory import (
     COLUMN_X,
     FIRST_ROW_Y,
@@ -251,6 +251,8 @@ class InventoryWalk:
         self._cards[slot] = None
         try:
             name, text, observation = self._vision.read_card(observation, cell, names)
+        except TrayNotEmpty:
+            raise  # the counts and pages after it would be wrong, and the user has to empty the tray
         except DetectionFailed as error:
             self._vision.log(f"{where}：{error}后面认不出的格子不再点开。")
             self._names = None

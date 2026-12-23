@@ -30,7 +30,14 @@ from maapetit.agent.cuisine_record import (
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.next.l1 import STALE, Command, Observation, Sent, TextHit
 from maapetit.agent.next.l1.overlay import MAX_PICTURES, _thumbnails, guarded
-from maapetit.agent.next.l2 import Cell, CookingInventoryVision, DetectionFailed, PageCells, RankMatcher
+from maapetit.agent.next.l2 import (
+    Cell,
+    CookingInventoryVision,
+    DetectionFailed,
+    PageCells,
+    RankMatcher,
+    TrayNotEmpty,
+)
 from maapetit.agent.next.l2.cooking_ingredients import stack_stars
 from maapetit.agent.next.l2.cooking_inventory import (
     COLUMN_X,
@@ -707,14 +714,22 @@ class MacroTest(unittest.TestCase):
         self.assertEqual(vision.opened, slots[:MAX_UNREAD])
         self.assertTrue(pages.complete)
 
-    def test_a_stack_that_stays_in_the_tray_ends_the_selecting(self):
+    def test_a_stack_that_could_not_be_clicked_ends_the_selecting(self):
         rows, cards, names = self.unnamed(9, (0, 0), (0, 1))
-        cards[0, 0] = DetectionFailed("点开的食材没能从托盘里取出来，请手动清空托盘。")
+        cards[0, 0] = DetectionFailed("点开食材时画面一再过期。")
         vision = FakeList(rows, cards=cards)
         pages, _ = walk(vision, names)
         self.assertEqual(vision.opened, [(0, 0)])
         self.assertTrue(pages.complete)
-        self.assertTrue(any("手动清空托盘" in line for line in vision.logs))
+        self.assertTrue(any("不再点开" in line for line in vision.logs))
+
+    def test_a_stack_that_stays_in_the_tray_ends_the_scan(self):
+        rows, cards, names = self.unnamed(9, (0, 0), (0, 1))
+        cards[0, 0] = TrayNotEmpty("点开的食材没能从托盘里取出来。请手动清空托盘后再扫描。")
+        vision = FakeList(rows, cards=cards)
+        with self.assertRaisesRegex(MacroFailed, "手动清空托盘"):
+            walk(vision, names)
+        self.assertEqual(vision.opened, [(0, 0)])
 
     def test_repeated_rows_are_placed_by_the_thumb(self):
         # Every row alike: the stacks fit any offset, only the thumb singles one out.
@@ -913,6 +928,11 @@ class ReadCardTest(unittest.TestCase):
     def test_a_card_that_said_the_same_before_counts_with_a_minus(self):
         self.assertEqual(self.read(StoveOps(before="草鱼")), ("草鱼", "草鱼"))
 
+    def test_a_card_that_changes_after_the_minus_shows_is_waited_for(self):
+        names = ("草鱼", "鲫鱼")
+        late = StoveOps(["鲫鱼", "鲫鱼", "鲫鱼", "草鱼", "草鱼"], before="鲫鱼")
+        self.assertEqual(self.read(late, names), ("草鱼", "草鱼"))
+
     def test_two_looks_running_must_read_the_same_name(self):
         self.assertEqual(self.read(StoveOps(["草", "草鱼", "草", "草鱼", "草鱼"]))[0], "草鱼")
         self.assertIsNone(self.read(StoveOps(["草鱼", "鱼"] * 20))[0])
@@ -939,8 +959,29 @@ class ReadCardTest(unittest.TestCase):
         ops = StoveOps(sticks=1)
         self.assertEqual(self.read(ops)[0], "草鱼")
         self.assertEqual(ops.clicks, [ops.STACK, ops.minus(), ops.minus()])
-        with self.assertRaisesRegex(DetectionFailed, "手动清空托盘"):
+        with self.assertRaisesRegex(TrayNotEmpty, "手动清空托盘"):
             self.read(StoveOps(sticks=9))
+
+    def test_a_minus_gone_from_a_newer_picture_is_not_clicked_where_it_was(self):
+        ops = StoveOps()
+        click = ops.click
+
+        def taken_out(x, y, **kwargs):
+            if ops.selected is None:
+                return click(x, y, **kwargs)
+            ops.selected = None  # by the user, just before the click went out
+            return STALE
+        ops.click = taken_out
+        self.assertEqual(self.read(ops)[0], "草鱼")
+        self.assertEqual(ops.clicks, [ops.STACK])
+
+    def test_a_minus_that_is_never_clicked_leaves_the_tray_to_the_user(self):
+        ops = StoveOps()
+        click = ops.click
+        ops.click = lambda x, y, **kwargs: click(x, y, **kwargs) if ops.selected is None else STALE
+        with self.assertRaisesRegex(TrayNotEmpty, "画面一再过期.*手动清空托盘"):
+            self.read(ops)
+        self.assertEqual(ops.clicks, [ops.STACK])
 
     def test_a_minus_on_another_stack_is_clicked_too(self):
         for late in (0, 3):

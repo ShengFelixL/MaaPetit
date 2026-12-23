@@ -198,6 +198,10 @@ class DetectionFailed(RuntimeError):
     """A closed-loop action could not confirm its result. The message is user-facing."""
 
 
+class TrayNotEmpty(DetectionFailed):
+    """A stack this tool selected may still be in the tray."""
+
+
 class StaleBudget:
     """The fresh looks one closed-loop action may take after L1 refuses its input as stale.
 
@@ -862,7 +866,9 @@ class CookingInventoryVision:
         stack's when the only minus in the list is the one on it; with a minus anywhere else the
         click went to another stack, and nothing is told about this one. A stack the tool does not
         take gets no minus; its card counts only when it says something else than before the click.
-        Raises ``DetectionFailed`` when the stack may still be in the tray."""
+        With a minus, a card that still says the same is looked at for longer: the minus can show
+        before the card changes. Raises ``DetectionFailed`` when nothing was clicked, and
+        ``TrayNotEmpty`` when the stack may still be in the tray."""
         x, y = cell.center
         around = slice(y - RING_RADIUS, y + RING_RADIUS), slice(x - RING_RADIUS, x + RING_RADIUS)
         picture = observation.panel()[around]
@@ -887,11 +893,14 @@ class CookingInventoryVision:
                 break
             name = known.get(text.translate(MISREAD)) if text == last else None
             last = text
-            if selected and name is not None:
+            if selected and name is not None and text != before:
                 break
             self._ops.wait(0.12)
         if selected:
-            observation = self._empty_tray(observation)
+            try:
+                observation = self._empty_tray(observation)
+            except DetectionFailed as error:
+                raise TrayNotEmpty(f"{error}请手动清空托盘后再扫描。") from error
         if astray:
             self._ops.log("点开时选中的是别的格子，已取出来，这一格不记名字。")
             return None, "", observation
@@ -906,9 +915,10 @@ class CookingInventoryVision:
             found = badges(observation.panel(), self.layout)
             if found:
                 self._check()
-                while self._ops.click(*observation.panel_point(*found[0][0]), post_delay=0.2, basis=observation).stale:
+                while found and self._ops.click(*observation.panel_point(*found[0][0]), post_delay=0.2,
+                                                basis=observation).stale:
                     observation = looks.look_again()
-                    found = badges(observation.panel(), self.layout) or found
+                    found = badges(observation.panel(), self.layout)
                     self._check()
                 self._uncover()
             clear = 0
@@ -919,13 +929,13 @@ class CookingInventoryVision:
                 if clear == 2:
                     return observation
                 self._ops.wait(0.12)
-        raise DetectionFailed("点开的食材没能从托盘里取出来，请手动清空托盘。")
+        raise DetectionFailed("点开的食材没能从托盘里取出来。")
 
     def _uncover(self) -> None:
         """Move the cursor from a minus it hides, and off the stacks, to the list's header."""
         if self._ops.can_move:
             observation = self._ops.observe()
-            self._ops.move(*observation.panel_point(*CATEGORY_ROI[:2]), basis=observation)
+            self._ops.move(*observation.panel_point(*self.layout.category_roi[:2]), basis=observation)
 
     def toggle_mode(self, observation: Observation) -> Command:
         """Click the bottom-left mode button seen on ``observation``; ``stale`` when that picture
