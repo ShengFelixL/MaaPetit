@@ -181,6 +181,18 @@ Collection status can be read from the game: open the Omnidex home page in the g
 - When the count in a tab's title cannot be read clearly, or a tab seems to hold more collected items than its title says, that tab is not used, your marks stay as they are and the log says so; run the sync again.
 - The game must be in Simplified Chinese with its window visible. Do not use the mouse or keyboard while it runs.
 
+You can also read which furniture and outfits are in your backpack and how many: leave the game on its main screen and click **Scan Backpack** at the top right of the page. Items in the backpack then show **Backpack ×2** on their card and in their details, and the collection status filter gains **In backpack**. Outfits you are wearing are not in the game's backpack, so they are not counted.
+
+- The task opens the backpack with the Backpack key and only looks at it, scrolls, and selects items to show their details. It uses, moves, and discards nothing. By default it scans only the category of the page; you can scan both at once.
+- Items are recognized by their icons. After going through the list once, the task selects the slots an icon did not settle and reads the names in the details on the right. The pictures of these slots are kept on this computer (`cache/bag-pictures`), so the next scan recognizes them without selecting them.
+- The more icons are on this computer, the fewer slots have to be selected. The icons are optional and do not come with the app. Download them under **Icons** in the scan window from one of two sources: a pack of small icons from the app repository (2.5 MB), or the originals one by one from the BWIKI (about 81 MB; a stopped download can be continued). Scanning works without them too, but the first scan has to select many slots and takes much longer.
+- For categories you have synced, the icons Sync Album kept on this computer are used as well, which makes it more accurate.
+- With the backpack in its default order, items that look alike are told apart by their place in the list. Other orders work too, with a few more slots not recognized.
+- A slot whose name could not be read either is not guessed, only reported as not recognized, and its picture is kept with the diagnostics (`debug/on_error`). This happens with items new to the game that the app does not know yet. An item whose number could not be read is marked **In backpack** without a number.
+- The number is what the backpack shows, and every scan replaces the previous result of that category. Hairstyles, eyebrows and eyes are not in the backpack and get no number.
+- If an item was there before and is not seen this time while some slots were not recognized, it may be in one of those slots. It keeps its earlier number, shown as **Backpack ×2 (earlier)**, until a scan recognizes every slot.
+- The counts are saved per account in `config/backpack/CN/<UID>.json`, the same file as the cooking inventory, shared by the desktop client and the LAN web page. The account is the one whose UID the game shows at the lower right when the scan starts, or the client's current account when the UID cannot be read. If you switch accounts afterwards, the counts still go to the account that was scanned. An open backpack covers the UID, so after changing accounts start the scan from the main screen.
+
 The data comes from the fan site [gameta.gg](https://gameta.gg/petit-planet/) and is not official.
 
 ## Starsea Exploration

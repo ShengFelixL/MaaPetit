@@ -85,6 +85,34 @@ pub async fn read_album_sync(session: String) -> Result<Option<Value>, String> {
 }
 
 #[tauri::command]
+pub async fn read_bag_scan(session: String) -> Result<Option<Value>, String> {
+    maapetit_account::read_bag_scan(session)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn living_icons_status(
+    aggregator: State<'_, Arc<AggregatorState>>,
+) -> Result<maapetit_web::living_icons::LivingIcons, String> {
+    maapetit_web::living_icons::status(&aggregator).await
+}
+
+#[tauri::command]
+pub async fn download_living_icons(
+    aggregator: State<'_, Arc<AggregatorState>>,
+    app_config: State<'_, Arc<AppConfigState>>,
+    source: maapetit_web::living_icons::IconSource,
+) -> Result<(), String> {
+    maapetit_web::living_icons::download(&aggregator, &app_config, source)
+}
+
+#[tauri::command]
+pub fn stop_living_icons() {
+    maapetit_web::living_icons::stop();
+}
+
+#[tauri::command]
 pub async fn get_redeem_codes_state(
     account_key: Option<String>,
     force_refresh: Option<bool>,
@@ -150,6 +178,27 @@ pub fn clear_fertilizer_timer(
     id: String,
 ) -> Result<(), String> {
     maapetit_app::fertilizer::clear(&config, &events, &id)
+}
+
+#[tauri::command]
+pub async fn get_backpack(account_key: Option<String>) -> Result<Value, String> {
+    maapetit_account::get_backpack(account_key).await
+}
+
+#[tauri::command]
+pub async fn save_backpack_scan(
+    events: State<'_, Arc<EventBus>>,
+    account_key: String,
+    sections: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
+    maapetit_account::save_backpack_scan(
+        || {
+            events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
+        },
+        account_key,
+        sections,
+    )
+    .await
 }
 
 #[tauri::command]

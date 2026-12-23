@@ -177,7 +177,7 @@ fn push_valid_base(raw: &str, out: &mut Vec<String>) {
     }
 }
 
-fn collect_custom_bases(custom_mirrors: Option<&[String]>) -> Vec<String> {
+pub(super) fn collect_custom_bases(custom_mirrors: Option<&[String]>) -> Vec<String> {
     let mut bases = Vec::new();
     if let Some(custom) = custom_mirrors {
         for base in custom {

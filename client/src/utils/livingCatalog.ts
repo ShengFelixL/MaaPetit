@@ -134,7 +134,8 @@ export interface LivingFilters {
   color: string;
   style: string;
   quality: string;
-  progress: 'all' | 'missing' | 'owned';
+  /** 「bag」是背包里有 */
+  progress: 'all' | 'missing' | 'owned' | 'bag';
   sortBy: LivingSort;
 }
 
@@ -195,6 +196,7 @@ export function filterLiving(
   owned: ReadonlySet<string>,
   language: string,
   gifts: NeighborGiftFilter,
+  bag: Readonly<Record<string, unknown>> = {},
 ): LivingItem[] {
   const kinds = filters.group === ANY ? null : new Set(catalog.groups.find((group) => group.id === filters.group)?.kinds);
   const query = filters.query.trim();
@@ -206,7 +208,7 @@ export function filterLiving(
     && (filters.color === ANY || (item.colors?.includes(filters.color) ?? false))
     && (filters.style === ANY || (item.styles?.includes(filters.style) ?? false))
     && (filters.quality === ANY || item.quality === Number(filters.quality))
-    && matchesProgress(filters.progress, owned.has(String(item.id)))
+    && (filters.progress === 'bag' ? String(item.id) in bag : matchesProgress(filters.progress, owned.has(String(item.id))))
     && matchesGiftFilter(gifts, (neighborId) => livingGiftReactions(catalog, item, neighborId))
     && (!query || matchesHandbookQuery(
       query, item.name, livingItemName(item, language), item.set, item.set && livingLabel(item.set, language), item.sub,

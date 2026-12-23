@@ -21,6 +21,13 @@ vi.mock('react-i18next', () => ({
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
   }),
 }));
+vi.mock('@/services/backpackService', () => ({
+  fetchBackpack: async () => ({ selected_key: 'default', active_key: null, sections: {} }),
+}));
+vi.mock('@/services/hostClient', async (original) => ({
+  ...(await original<typeof import('@/services/hostClient')>()),
+  watchJournal: () => () => undefined,
+}));
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
 import { LivingCard } from '@/components/living/LivingCard';
@@ -122,4 +129,29 @@ it('a card toggles by its icon and opens by its name', async () => {
   expect(calls.onOpen).not.toHaveBeenCalled();
   await click(button('露草农服'));
   expect(calls.onOpen).toHaveBeenCalledWith(String(item.id));
+});
+
+it('says on the card and in the detail how many are in the backpack', async () => {
+  const item = byName(furnitureCatalog, '布艺小方凳');
+  const id = String(item.id);
+  const props = { catalog: furnitureCatalog, item, onOpen: vi.fn(), onToggle: vi.fn() };
+  type Counts = Record<string, number | null>;
+  const shown = async (counts?: Counts, carried?: Counts) => {
+    const bag = counts && { at: 0, unknown: 0, counts, ...(carried && { carried: { at: 0, counts: carried } }) };
+    await render(React.createElement(React.Fragment, null,
+      React.createElement(LivingCard, { ...props, bag, checked: true, layout: 'grid' }),
+      React.createElement(LivingDetail, { ...props, bag, owned: new Set<string>() })));
+    return [
+      elements().find((element) => element.getAttribute('data-bag-count') !== null)?.textContent,
+      elements().find((element) => element.getAttribute('data-living-bag') !== null)?.textContent.split(' · ')[0],
+    ];
+  };
+  expect(await shown({ [id]: 26 })).toEqual(['bag.count(count=26)', 'bag.count(count=26)']);
+  expect(await shown({ [id]: null })).toEqual(['bag.inBag', 'bag.inBag']);
+  expect(await shown({}, { [id]: 26 })).toEqual(['bag.countOld(count=26)', 'bag.countOld(count=26)']);
+  expect(dom.document.body.textContent).toContain('bag.oldNote');
+  expect(await shown({ [id]: 3 }, {})).toEqual(['bag.count(count=3)', 'bag.count(count=3)']);
+  expect(dom.document.body.textContent).not.toContain('bag.oldNote');
+  expect(await shown({})).toEqual([undefined, undefined]);
+  expect(await shown()).toEqual([undefined, undefined]);
 });

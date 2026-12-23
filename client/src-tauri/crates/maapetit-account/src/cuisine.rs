@@ -537,7 +537,10 @@ fn listed_accounts(root: &Path, active: Option<&str>, selected: &str) -> Vec<Str
     keys
 }
 
-fn select_key(root: &Path, requested: Option<&str>) -> Result<(String, Option<String>), String> {
+pub(crate) fn select_key(
+    root: &Path,
+    requested: Option<&str>,
+) -> Result<(String, Option<String>), String> {
     let active = active_key(root);
     let selected = match requested.map(str::trim).filter(|k| !k.is_empty()) {
         Some(key) if key == "default" || valid_account_key(key) => key.to_string(),
