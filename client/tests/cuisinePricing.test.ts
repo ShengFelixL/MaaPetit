@@ -120,6 +120,13 @@ describe('what a dish is worth', () => {
     }
   });
 
+  it('leaves out stunted crops, which sell for half', () => {
+    const used = CUISINE_RECIPES.flatMap((recipe) => recipeValue(recipe)?.slots ?? []).flatMap(({ materials }) => materials);
+    expect(used.filter(({ category, quality }) => category === 'crop' && quality === 0)).toEqual([]);
+    expect(recipeValue(findRecipe('暖暖阳汤面'))!.cost).toBe(24);
+    expect(recipeValue(findRecipe('番茄烤薯饼'))!.cost).toBe(48);
+  });
+
   it('counts what the shop sells at its shop price, so such a dish can lose money', () => {
     const losing = CUISINE_RECIPES.filter((recipe) => (cookingProfit(recipe) ?? 0) < 0);
     expect(losing.length).toBeGreaterThan(0);

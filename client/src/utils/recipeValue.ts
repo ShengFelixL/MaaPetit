@@ -8,7 +8,7 @@ import {
 } from './materialPrices';
 
 export interface RecipeValue {
-  /** 每格都用最便宜的食材时，这些食材一共值多少碎钱（分星级的按 1 星） */
+  /** 每格都用最便宜的食材时，这些食材一共值多少碎钱（分星级的按 1 星，不算「瘦小」的作物） */
   cost: number;
   /** 用它们做成菜，完美熟练度时卖多少碎钱 */
   sale: number;
@@ -28,9 +28,12 @@ export function recipeValue(recipe: CuisineRecipe): RecipeValue | null {
   return value;
 }
 
+/** 「瘦小」的作物是减产的，价钱减半，平时不会专门拿来做菜 */
+const isStunted = ({ category, quality }: MaterialPriceEntry) => category === 'crop' && quality === 0;
+
 function calculate(recipe: CuisineRecipe): RecipeValue | null {
   const slots = recipe.ingredients.map((slot) => {
-    const candidates = getSlotCandidateMaterials(slot, recipe.appliance);
+    const candidates = getSlotCandidateMaterials(slot, recipe.appliance).filter((material) => !isStunted(material));
     const price = Math.min(...candidates.map((material) => getMaterialCookingCost(material)));
     return { slot, price, materials: candidates.filter((material) => getMaterialCookingCost(material) === price) };
   });

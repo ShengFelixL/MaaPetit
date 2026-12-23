@@ -189,7 +189,7 @@ function valueHint({ sale, slots }: RecipeValue, language: string, t: TFunction)
 }
 
 /** 材料价、性价比（力气/碎钱）和做好卖掉的收益；没有固定食材的菜不显示 */
-function ValueReadout({ recipe, className }: { recipe: CuisineRecipe; className?: string }) {
+function ValueReadout({ recipe, onOpen, className }: { recipe: CuisineRecipe; onOpen: () => void; className?: string }) {
   const { t, i18n } = useTranslation();
   const value = recipeValue(recipe);
   const profit = cookingProfit(recipe);
@@ -204,7 +204,8 @@ function ValueReadout({ recipe, className }: { recipe: CuisineRecipe; className?
     <div
       data-cooking-value={recipe.id}
       data-mp-tooltip={valueHint(value, uiLanguage(i18n.resolvedLanguage ?? i18n.language), t)}
-      className={clsx('relative z-10 flex flex-wrap gap-x-3 gap-y-0.5 text-caption text-text-secondary tabular-nums', className)}
+      onClick={onOpen}
+      className={clsx('relative z-10 flex cursor-pointer flex-wrap gap-x-3 gap-y-0.5 text-caption text-text-secondary tabular-nums', className)}
     >
       {parts.map(([label, text]) => (
         <span key={label} className="inline-flex items-baseline gap-1 whitespace-nowrap">
@@ -299,7 +300,7 @@ export function CookingCatalogGridCard({
         </div>
       </div>
 
-      <ValueReadout recipe={recipe} className="mt-auto justify-between border-t border-border/60 pt-2" />
+      <ValueReadout recipe={recipe} onOpen={onOpen} className="mt-auto justify-between border-t border-border/60 pt-2" />
     </article>
   );
 }
@@ -374,7 +375,7 @@ function CookingCatalogListRow({
             <CatalogBuffBadge recipe={recipe} />
           </div>
         </div>
-        <ValueReadout recipe={recipe} className="mp-cook-row-value" />
+        <ValueReadout recipe={recipe} onOpen={onOpen} className="mp-cook-row-value" />
       </div>
     </article>
   );
