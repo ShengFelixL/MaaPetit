@@ -353,7 +353,7 @@ export default {
     "itemCount": "{{count}} items",
     "giftsOpen": "Entries with › can be opened.",
     "giftTagMarket": "Can open in the Community market",
-    "giftWays": { "gather": "Gather it", "bamboo": "Chop bamboo", "goldflux": "Mine Goldflux deposits", "appleTree": "Shake apple trees", "avocadoTree": "Shake avocado trees" },
+    "giftWays": { "gather": "Gather it", "bamboo": "Chop bamboo", "goldflux": "Mine Goldflux deposits", "appleTree": "Shake apple trees", "avocadoTree": "Shake avocado trees", "chest": "Open chests" },
     "giftTagShowAll": "Show all",
     "giftTagWiki": "{{count}} items · from BWIKI, may be incomplete",
     "giftTagInferred": "{{count}} flowers of the same color, may be incomplete",

@@ -262,7 +262,7 @@ describe('workbench detail navigation', () => {
     const search = card.elements('button').find((entry) => entry.getAttribute('data-shop-search') !== null)!;
     expect(search.getAttribute('data-shop-search')).toBe('粉月季种子');
     await click(search);
-    expect(onSearchAggregator).toHaveBeenCalledWith('粉月季种子');
+    expect(onSearchAggregator).toHaveBeenCalledWith('粉月季种子', 'shop');
     // The button replaces the 「格连商店」 caption on the card.
     expect(card.textContent).not.toContain('格连商店');
   });

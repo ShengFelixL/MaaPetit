@@ -353,7 +353,7 @@ export default {
     "itemCount": "{{count}} 件",
     "giftsOpen": "帶 › 的可以點開。",
     "giftTagMarket": "支援跳轉聚合站",
-    "giftWays": { "gather": "採集", "bamboo": "砍竹子", "goldflux": "敲流金礦", "appleTree": "搖蘋果樹", "avocadoTree": "搖酪梨樹" },
+    "giftWays": { "gather": "採集", "bamboo": "砍竹子", "goldflux": "敲流金礦", "appleTree": "搖蘋果樹", "avocadoTree": "搖酪梨樹", "chest": "開箱" },
     "giftTagShowAll": "查看全部",
     "giftTagWiki": "{{count}} 件 · 資料 BWIKI，可能不全",
     "giftTagInferred": "同色的花 {{count}} 種，可能不全",

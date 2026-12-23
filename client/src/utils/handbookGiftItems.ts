@@ -2,25 +2,20 @@
  * 友邻喜欢的东西里，不是料理、家具和服饰的那些：材料、果子和生物。点开小卡要写的内容从这里取。
  *
  * 材料的售价用材料价格表，怎么获得对照 gameta.gg 的材料页和树木页；生物用生物图鉴。没有资料的返回 null，不做假链接。
+ * 迎客松种子没有售价资料，来源是玩家在沐雪季星区开箱得到的（不知道是哪几座星屿，所以只写到星区）。
  */
 import { creatures, type Creature } from './handbookCreatures';
-import { islets, type Islet } from './handbookStarsea';
+import type { HandbookNames } from './handbook';
+import { islets, regions } from './handbookStarsea';
 import { getMaterialById } from './materialPrices';
 
-interface MaterialSource {
-  /** `handbook.giftWays` 下的键 */
-  way: string;
-  /** 玩家的格连商店里有卖，能在聚合站搜到 */
-  market?: boolean;
-}
-
-/** 键是游戏物品 id。「竹子」有两样，友邻要的是砍下来的材料，不是种在地里的植株（50270） */
-const MATERIALS: Readonly<Record<number, MaterialSource>> = {
-  30109: { way: 'bamboo', market: true },
-  30131: { way: 'goldflux', market: true },
-  30161: { way: 'appleTree' },
-  30265: { way: 'avocadoTree' },
-  50000: { way: 'gather', market: true },
+/** 材料怎么获得：游戏物品 id → `handbook.giftWays` 下的键。「竹子」有两样，友邻要的是砍下来的材料，不是种在地里的植株（50270） */
+const MATERIAL_WAYS: Readonly<Record<number, string>> = {
+  30109: 'bamboo',
+  30131: 'goldflux',
+  30161: 'appleTree',
+  30265: 'avocadoTree',
+  50000: 'gather',
 };
 
 export interface GiftItem {
@@ -30,7 +25,8 @@ export interface GiftItem {
   name: string;
   /** 售价，资料里没有时是 null */
   price: number | null;
-  material?: MaterialSource & { islets: readonly Islet[] };
+  /** `places` 是能找到它的星屿或星区 */
+  material?: { way: string; places: readonly HandbookNames[] };
   creature?: Creature;
 }
 
@@ -39,11 +35,15 @@ for (const creature of creatures) {
   const name = creature.names['zh-CN'];
   items.set(name, { id: creature.id, name, price: creature.price, creature });
 }
-for (const [id, source] of Object.entries(MATERIALS)) {
+for (const [id, way] of Object.entries(MATERIAL_WAYS)) {
   const entry = getMaterialById(Number(id));
   if (!entry) continue;
-  const found = islets.filter((islet) => islet.specialties.some(({ itemId }) => itemId === entry.id));
-  items.set(entry.name, { id, name: entry.name, price: entry.sellPrices[0], material: { ...source, islets: found } });
+  const places = islets.filter((islet) => islet.specialties.some(({ itemId }) => itemId === entry.id)).map(({ names }) => names);
+  items.set(entry.name, { id, name: entry.name, price: entry.sellPrices[0], material: { way, places } });
 }
+items.set('迎客松种子', {
+  id: '50367', name: '迎客松种子', price: null,
+  material: { way: 'chest', places: regions.filter(({ id }) => id === 'hexia-h84').map(({ names }) => names) },
+});
 
 export const giftItem = (name: string): GiftItem | null => items.get(name) ?? null;

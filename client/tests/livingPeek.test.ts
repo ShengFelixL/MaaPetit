@@ -59,7 +59,7 @@ describe('the furniture and clothing card on the friends page', () => {
     await render(React.createElement(LivingPeekCard, { entry: entry('布艺小方凳'), onClose: vi.fn(), onSearchAggregator }));
     expect(peek()!.textContent).toContain('220 碎钱');
     await click(button('聚合站')!);
-    expect(onSearchAggregator).toHaveBeenCalledWith('布艺小方凳');
+    expect(onSearchAggregator).toHaveBeenCalledWith('布艺小方凳', 'shop');
   });
 
   it('marks the item in the same place as the furniture page', async () => {

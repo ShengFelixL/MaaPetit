@@ -229,7 +229,7 @@ export default {
     "itemCount": "{{count}} vật phẩm",
     "giftsOpen": "Mục có dấu › có thể mở.",
     "giftTagMarket": "Tìm được trong Chợ cộng đồng",
-    "giftWays": { "gather": "Hái lượm", "bamboo": "Chặt tre", "goldflux": "Khai thác mạch Goldflux", "appleTree": "Rung cây táo", "avocadoTree": "Rung cây bơ" },
+    "giftWays": { "gather": "Hái lượm", "bamboo": "Chặt tre", "goldflux": "Khai thác mạch Goldflux", "appleTree": "Rung cây táo", "avocadoTree": "Rung cây bơ", "chest": "Mở rương" },
     "giftTagShowAll": "Xem tất cả",
     "giftTagWiki": "{{count}} vật phẩm · nguồn BWIKI, có thể thiếu",
     "giftTagInferred": "{{count}} loài hoa cùng màu, có thể thiếu",

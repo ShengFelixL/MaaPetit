@@ -111,7 +111,7 @@ describe('the detail of an item', () => {
     const calls = await detail(furnitureCatalog, '布艺小方凳');
     expect(dom.document.body.textContent).toContain('handbook.coinsAmount(price=220)');
     await click(button('aggregator.tabTitle'));
-    expect(calls.onSearchAggregator).toHaveBeenCalledWith('布艺小方凳');
+    expect(calls.onSearchAggregator).toHaveBeenCalledWith('布艺小方凳', 'shop');
   });
 
   it('shows a price in its own currency and opens a neighbor', async () => {

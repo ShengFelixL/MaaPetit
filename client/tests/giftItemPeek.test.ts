@@ -1,7 +1,6 @@
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import shopCatalog from '@/data/aggregator/shopCatalog.json';
 import i18n, { setLanguage } from '@/i18n';
 import { cuisineByName } from '@/utils/handbookCooking';
 import { giftItem } from '@/utils/handbookGiftItems';
@@ -48,32 +47,25 @@ const show = async (initialNeighborId: string, onSearchAggregator?: (query: stri
 };
 
 describe('gifts that are neither dishes nor furniture nor clothes', () => {
-  it('leaves only the pine seed without a card', async () => {
+  it('can all be opened', async () => {
     const living = await loadLivingEntries();
     const named = neighbors.flatMap((neighbor) => Object.values(neighbor.gifts).flat())
       .filter((gift) => gift.kind !== 'tag').map((gift) => gift.name);
-    expect([...new Set(named)].filter((name) => !cuisineByName.has(name) && !living.has(name) && !giftItem(name)))
-      .toEqual(['迎客松种子']); // no source says where it comes from
-  });
-
-  it('offers the market for exactly the materials that are sold there', () => {
-    for (const name of ['杂草', '竹子', '流金石', '苹果', '牛油果']) {
-      expect(Boolean(giftItem(name)!.material!.market), name).toBe(name in shopCatalog);
-    }
+    expect(named.filter((name) => !cuisineByName.has(name) && !living.has(name) && !giftItem(name))).toEqual([]);
   });
 
   it('means the cut bamboo, not the plant of the same name', () => {
     expect(giftItem('竹子')).toMatchObject({ id: '30109', price: 5 });
   });
 
-  it('says how to get a material and opens the market', async () => {
+  it('says how to get a material and looks for it among the consignments', async () => {
     const onSearchAggregator = vi.fn();
     await show('medowlyn', onSearchAggregator);
     await click(button('杂草')!);
     expect(marked('data-gift-item-peek')!.textContent).toContain('采集');
     expect(marked('data-gift-item-peek')!.textContent).toContain('售价 1 碎钱');
     await click(marked('data-shop-search')!);
-    expect(onSearchAggregator).toHaveBeenCalledWith('杂草');
+    expect(onSearchAggregator).toHaveBeenCalledWith('杂草', 'consignment'); // what players sell on, not what the shop has
     expect(marked('data-gift-item-peek')).toBeUndefined();
   });
 

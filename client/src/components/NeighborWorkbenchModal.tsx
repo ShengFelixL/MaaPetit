@@ -15,6 +15,7 @@ import { GiftItemPeek } from './handbook/GiftItemPeek';
 import { GiftTagPeek } from './handbook/GiftTagPeek';
 import { LivingPeekCard } from './living/LivingPeekCard';
 import { marketItemName } from './aggregator/aggregatorLocale';
+import type { SearchMarket } from './aggregator/ShopSearchButton';
 import { giftTagCount, giftTagItems, giftTagSamples } from '@/utils/handbookGiftTags';
 import { giftItem } from '@/utils/handbookGiftItems';
 import { useLivingEntries } from '@/utils/livingLookup';
@@ -214,7 +215,7 @@ interface Props {
   jumpSeq?: number;
   onJumpToRecipe?: (recipeId: string) => void;
   onJumpToStarsea?: (isletId: string) => void;
-  onSearchAggregator?: (query: string) => void;
+  onSearchAggregator?: SearchMarket;
 }
 
 export function NeighborWorkbenchModal({
@@ -293,7 +294,7 @@ export function NeighborWorkbenchModal({
     setPeekItem(null);
     go();
   };
-  const searchMarket = onSearchAggregator && ((query: string) => leave(() => onSearchAggregator(query)));
+  const searchMarket: SearchMarket | undefined = onSearchAggregator && ((query, channel) => leave(() => onSearchAggregator(query, channel)));
   const isZh = language.toLowerCase().startsWith('zh');
   // Player nicknames have no official non-Chinese source; show only translated ones for non-zh locales.
   const playerNicknames = neighbor ? (isZh ? neighbor.playerNicknames : neighbor.playerNicknames.filter((nick) => hasNeighborText(nick, language))).map(nt) : [];

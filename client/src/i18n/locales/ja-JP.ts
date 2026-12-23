@@ -353,7 +353,7 @@ export default {
     "itemCount": "{{count}} 点",
     "giftsOpen": "› の付いた項目は開けます。",
     "giftTagMarket": "コミュニティ市場で検索可能",
-    "giftWays": { "gather": "採集", "bamboo": "竹を切る", "goldflux": "流金石の鉱脈を掘る", "appleTree": "リンゴの木を揺らす", "avocadoTree": "アボカドの木を揺らす" },
+    "giftWays": { "gather": "採集", "bamboo": "竹を切る", "goldflux": "流金石の鉱脈を掘る", "appleTree": "リンゴの木を揺らす", "avocadoTree": "アボカドの木を揺らす", "chest": "箱を開ける" },
     "giftTagShowAll": "すべて表示",
     "giftTagWiki": "{{count}} 点 · BWIKI の資料、漏れあり",
     "giftTagInferred": "同じ色の花 {{count}} 種（漏れあり）",

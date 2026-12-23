@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { loadBagShelves } from '@/services/bagService';
 import { handbookName } from '@/utils/handbook';
 import type { GiftItem } from '@/utils/handbookGiftItems';
-import { ShopSearchButton } from '../aggregator/ShopSearchButton';
+import { ShopSearchButton, type SearchMarket } from '../aggregator/ShopSearchButton';
 import { BagBadge, useBagEntry } from '../living/BagControls';
 import { creatureCardInfo } from './creatureCardInfo';
 import { HandbookItemIcon } from './HandbookItemIcon';
@@ -16,7 +16,7 @@ interface Props {
   /** 把中文名转成当前界面语言 */
   label: (zhText: string) => string;
   onClose: () => void;
-  onSearchAggregator?: (query: string) => void;
+  onSearchAggregator?: SearchMarket;
 }
 
 export function GiftItemPeek({ item, ...props }: Props) {
@@ -30,6 +30,8 @@ function PeekCard({ item, label, onClose, onSearchAggregator }: Props & { item: 
   useEffect(() => { void loadBagShelves(); }, []);
   const { creature, material } = item;
   const info = creature && creatureCardInfo(creature, language, t);
+  const places = info ? [info.locText, info.seasonPart, info.timePart]
+    : (material?.places ?? []).map((names) => handbookName(names, language));
   return (
     <PeekDialog
       name={label(item.name)}
@@ -40,22 +42,11 @@ function PeekCard({ item, label, onClose, onSearchAggregator }: Props & { item: 
     >
       <div className="space-y-1.5">
         <p className="text-xs font-semibold text-text-secondary">{t('handbook.living.howToGet')}</p>
-        {info && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[info.locText, info.seasonPart, info.timePart].map((fact) => (
-              <span key={fact} className="mp-badge mp-badge-neutral">{fact}</span>
-            ))}
-          </div>
-        )}
-        {material && (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-semibold">{t(`handbook.giftWays.${material.way}`)}</span>
-            {material.islets.map((islet) => (
-              <span key={islet.id} className="mp-badge mp-badge-neutral">{handbookName(islet.names, language)}</span>
-            ))}
-            {material.market && onSearchAggregator && <ShopSearchButton name={item.name} onSearch={onSearchAggregator} />}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5 text-sm">
+          {material && <span className="font-semibold">{t(`handbook.giftWays.${material.way}`)}</span>}
+          {places.map((place) => <span key={place} className="mp-badge mp-badge-neutral">{place}</span>)}
+          {onSearchAggregator && <ShopSearchButton name={item.name} onSearch={onSearchAggregator} channel="consignment" />}
+        </div>
       </div>
     </PeekDialog>
   );
