@@ -28,7 +28,7 @@ from maapetit.agent.glenn_sell_vision import is_glenn_sell_screen
 from maapetit.agent.img_types import Frame
 from maapetit.agent.registration import agent_action
 from maapetit.agent.runtime_paths import data_directory
-from maapetit.agent.stats_accounts import UID_OCR_MIN_SCORE, extract_uid_from_texts, uncovered_uid_frame
+from maapetit.agent.stats_accounts import UID_OCR_MIN_SCORE, extract_uid_from_texts, uncovered_frame
 from maapetit.agent.task_control import TaskStopped
 from maapetit.paths import app_root
 
@@ -89,8 +89,8 @@ def shop_uid(rt: ShopView) -> str:
     for _ in range(3):
         frame = rt.capture()
         uid = _strip_uid(rt, frame)
-        if uid is None and (uncovered := uncovered_uid_frame(rt.runtime, frame)) is not None:
-            uid = _strip_uid(rt, uncovered)
+        if uid is None and (uncovered := uncovered_frame(rt.runtime)) is not None:
+            uid = _strip_uid(rt, rt.arrange(uncovered))
         if uid and uid == previous:
             return uid
         previous = uid

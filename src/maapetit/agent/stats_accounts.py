@@ -8,13 +8,14 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 import re
-from typing import Any, Protocol
+from typing import Protocol
 
 import cv2
 
 from maapetit.agent.file_io import read_json
+from maapetit.agent.game_view import GameFrameSizeError, parse_game_frame
 from maapetit.agent.img_types import Frame, OCRHit
-from maapetit.agent.navigation.controller import is_win32_controller_info
+from maapetit.agent.navigation.controller import desktop_captured_window
 from maapetit.agent.runtime_paths import data_directory
 from maapetit.agent.uid_cover import cover_shown, window_picture
 from maapetit.paths import app_root
@@ -101,32 +102,27 @@ def compute_uid_ocr_roi(frame_shape: tuple[int, ...]) -> tuple[int, int, int, in
     return (max(0, width - sw), max(0, height - sh), sw, sh)
 
 
-def uncovered_uid_frame(runtime: object, frame: Frame) -> Frame | None:
-    """`frame` with its UID strip taken from behind the app's UID cover.
+def uncovered_frame(runtime: object) -> Frame | None:
+    """The picture `Runtime.capture` would give if the app's UID cover were not on the screen.
 
-    Only needed after a failed read: capture methods that copy the desktop show the cover instead
-    of the UID. Returns `None` when no cover is shown or the game window gives no usable picture.
+    For a second read after a failed one. `None` when the screenshots do not show the cover, no
+    cover is on the screen, or the game window gives no usable picture.
     """
-    if not cover_shown():
+    try:
+        info = getattr(getattr(runtime, "controller", None), "info", None)
+        hwnd = desktop_captured_window(info)
+        if hwnd is None or not cover_shown():
+            return None
+        picture = window_picture(hwnd)
+        if picture is None:
+            return None
+        viewport, content = parse_game_frame(picture)
+        frame = viewport.normalize(content)
+    except (OSError, RuntimeError, cv2.error, GameFrameSizeError):
         return None
-    info: Any = getattr(getattr(runtime, "controller", None), "info", None)
-    if not is_win32_controller_info(info):
-        return None
-    picture = window_picture(int(info["hwnd"]))
-    if picture is None:
-        return None
-    height, width = frame.shape[:2]
-    # A frame cut out of a letterboxed window has its corner somewhere else.
-    if abs(picture.shape[1] * height - picture.shape[0] * width) > 0.02 * picture.shape[0] * width:
-        return None
-    x, y, w, h = compute_uid_ocr_roi(picture.shape)
-    strip = picture[y:y + h, x:x + w]
-    if strip.min() == strip.max():
-        return None  # The window was not drawn.
     x, y, w, h = compute_uid_ocr_roi(frame.shape)
-    uncovered = frame.copy()
-    uncovered[y:y + h, x:x + w] = cv2.resize(strip, (w, h), interpolation=cv2.INTER_AREA)
-    return uncovered
+    strip = frame[y:y + h, x:x + w]
+    return None if strip.min() == strip.max() else frame  # One flat colour: the window was not drawn.
 
 
 def extract_uid_from_texts(
@@ -239,7 +235,7 @@ def detect_account_key(
         if h < 40 or w < 120:
             return None
         uid = _read_uid(runtime, img, min_score=min_score, root=root)
-        if uid is None and (uncovered := uncovered_uid_frame(runtime, img)) is not None:
+        if uid is None and (uncovered := uncovered_frame(runtime)) is not None:
             uid = _read_uid(runtime, uncovered, min_score=min_score, root=root)
         if uid:
             return normalize_account_key(f"CN:{uid}")

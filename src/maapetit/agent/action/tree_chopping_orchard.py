@@ -24,7 +24,7 @@ from maapetit.agent.stats_accounts import (
     UID_OCR_MIN_SCORE,
     compute_uid_ocr_roi,
     extract_uid_from_texts,
-    uncovered_uid_frame,
+    uncovered_frame,
 )
 from maapetit.agent.stamina import EatFailure, FoodVision
 from maapetit.agent.game_view import (
@@ -219,7 +219,7 @@ class Controller:
 
     def read_uid(self, frame: Frame) -> str | None:
         uid = self._labelled_uid(frame)
-        if uid is None and (uncovered := uncovered_uid_frame(self.rt, frame)) is not None:
+        if uid is None and (uncovered := uncovered_frame(self.rt)) is not None:
             uid = self._labelled_uid(uncovered)
         return uid
 
