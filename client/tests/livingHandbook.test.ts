@@ -288,4 +288,33 @@ describe('the backpack on the creature page', () => {
       ['bag.tabClothing', 'false'], ['bag.tabFurniture', 'false'], ['bag.tabOthers', 'false'],
     ]);
   });
+
+  it('explains and sums up only the chosen tabs, and shows the log once there is one', async () => {
+    useBag.setState({ shelves: {
+      ingredients: shelf({ 41001: 115 }), creatures: shelf({ 44062: 3 }),
+      furniture: { at: 0, unknown: 1, counts: { 1101: 2, 1102: null }, carried: { at: 0, counts: { 1104: 1 } } },
+    } });
+    await render(React.createElement(BagControls, { section: 'furniture' }));
+    await click(elements().find((element) => element.getAttribute('data-testid') === 'bag-scan-trigger')!);
+    const found = () => elements().filter((element) => element.getAttribute('data-bag-summary') !== null);
+    const notes = () => elements().filter((element) => element.localName === 'li').map((element) => element.textContent);
+    const log = () => elements().find((element) => element.getAttribute('data-bag-log') !== null);
+    expect(notes()).toEqual(['bag.iconNote', 'bag.collectNote']);
+    expect(found().map((element) => element.getAttribute('data-bag-summary'))).toEqual(['furniture']);
+    for (const part of ['count=2', 'bag.unknown(count=1)', 'bag.unread(count=1)', 'bag.carried(count=1)']) expect(found()[0].textContent).toContain(part);
+    expect(log()).toBeUndefined();
+
+    // Creatures hold ingredients, consumables neither those nor anything a handbook collects.
+    await click(buttons().find((element) => element.textContent === 'bag.tabCreatures')!);
+    await click(buttons().find((element) => element.textContent === 'bag.tabFurniture')!);
+    expect(notes()).toEqual(['bag.iconNote', 'bag.collectNote', 'bag.ingredientNote']);
+    expect(found().map((element) => element.getAttribute('data-bag-summary'))).toEqual(['ingredients', 'creatures']);
+    await click(buttons().find((element) => element.textContent === 'bag.tabConsumables')!);
+    await click(buttons().find((element) => element.textContent === 'bag.tabCreatures')!);
+    expect(notes()).toEqual(['bag.iconNote']);
+    expect(found()).toEqual([]);
+    await React.act(async () => useBag.setState({ lines: ['one', 'two'] }));
+    expect(log()!.textContent).toBe('two\none');
+    useBag.setState({ lines: [] });
+  });
 });
