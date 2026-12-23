@@ -49,8 +49,8 @@ import {
   type CuisineRecipe,
   type DishCategoryId,
   type DishQuality,
-  type RecipeSortMode,
 } from '@/utils/cuisineRecipes';
+import { sortRecipes, type RecipeSortMode } from '@/utils/recipeValue';
 import {
   CookingAccountBar,
   CookingCollectionPanel,
@@ -243,9 +243,8 @@ export function CookingWorkbenchModal({
       buffFamily,
       quality,
       zeroRareOnly,
-      sortBy,
     });
-    return base.filter(
+    return sortRecipes(base.filter(
       (recipe) =>
         matchesStatusFilters(
           statusFilters,
@@ -258,7 +257,7 @@ export function CookingWorkbenchModal({
         matchesNeighborGift(neighborGift, recipe) &&
         (!exploreOnly || explorable(statusById.get(recipe.id), recipe, collectedOrUnknown(recipe.id))) &&
         (!itemId || recipeUsesItem(recipe, itemId)),
-    );
+    ), sortBy);
   }, [
     query,
     exploreOnly,
@@ -596,6 +595,8 @@ export function CookingWorkbenchModal({
                     options={[
                       { value: 'default', label: t('cookingWorkbench.sortDefault') },
                       { value: 'stamina_desc', label: t('cookingWorkbench.sortStamina') },
+                      { value: 'efficiency_desc', label: t('cookingWorkbench.sortEfficiency') },
+                      { value: 'profit_desc', label: t('cookingWorkbench.sortProfit') },
                     ]}
                   />
 
