@@ -3,7 +3,7 @@
  *
  * 和 RecipePeekCard 一样原地弹出，不销毁友邻手册上下文。清单来自 giftTagItems：
  * 本地图鉴能归类的直接列出；用到 BWIKI 玩家整理的，浮层里写明出处和「可能不全」。
- * 颜色标签按花色推测的花单独成组，标注「推测」。扫描过背包时，标出每样有几件，有的排在前面；服饰不标。
+ * 颜色标签按花色推测的花单独成组，标注「推测」。扫描过背包时，标出每样有几件，有的排在前面；服饰数的是友邻版。
  */
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +14,7 @@ import { loadBagItemIds, type BagItemIds } from '@/utils/bagItemIds';
 import { findInBag, type BagEntry } from '@/utils/bagLiving';
 import { giftTagCount, giftTagItems } from '@/utils/handbookGiftTags';
 import type { LivingEntries } from '@/utils/livingLookup';
+import { neighborVersionId } from '@/utils/neighborVersion';
 import { loggers } from '@/utils/logger';
 import { BagCount } from '../living/BagControls';
 import { ModalPortal, useModalFocusTrap } from '../ui/Modal';
@@ -56,9 +57,10 @@ export function GiftTagPeek({ tag, label, onClose, living, opener, market = fals
   if (!tag || !list) return null;
   const inBag = new Map<string, BagEntry>();
   for (const name of [...list.items, ...list.inferred]) {
-    // 背包里的服饰是普通款，不能送
-    const id = living.get(name)?.catalog.id === 'clothing' ? undefined : ids?.get(name);
-    const entry = id === undefined ? null : findInBag(shelves, id);
+    const id = ids?.get(name);
+    if (id === undefined) continue;
+    // 服饰能送的是友邻版，和背包里自己穿的分开数
+    const entry = findInBag(shelves, living.get(name)?.catalog.id === 'clothing' ? neighborVersionId(id) : id);
     if (entry) inBag.set(name, entry);
   }
   // 格连商店有售的家具，点开后能去聚合站搜

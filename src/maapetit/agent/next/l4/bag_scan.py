@@ -73,7 +73,8 @@ def opened_path(tab: str) -> Path:
 class BagReport(ScanReport):
     """What the backpack scan reports: the ``account`` it belongs to, and per tab how many cells, how
     many not recognised, and the items in the order of the list. ``count`` is null when the number
-    was not certain. Goods also have the game's ``id``, and creatures their ``stars``."""
+    was not certain. Goods also have the game's ``id``, creatures their ``stars``, and outfits ``neighbor``
+    when it is the version neighbors wear."""
 
     def __init__(self, plan: BagPlan, path: Path | None = None):
         super().__init__(LABEL, plan.session, path or report_path())
@@ -90,6 +91,8 @@ class BagReport(ScanReport):
             entry["id"] = item.id
         if tab.stars:
             entry["stars"] = item.stars
+        if item.neighbor:
+            entry["neighbor"] = True
         return entry
 
     def read(self, tab: BagTab, reading: BagReading, text: str) -> None:

@@ -2,12 +2,16 @@
  * 家具、服饰的轻量卡：友邻手册里看到喜欢的家具或衣服时原地弹出，和 RecipePeekCard 一样不销毁友邻手册。
  * 只答最常问的三件事：怎么获得、哪里买、收集了没有；完整资料在家具、服饰页面。
  */
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { loadBagShelves } from '@/services/bagService';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { livingItemName, livingLabel } from '@/utils/livingCatalog';
 import type { LivingEntry } from '@/utils/livingLookup';
+import { neighborVersionId } from '@/utils/neighborVersion';
 import { HandbookItemIcon } from '../handbook/HandbookItemIcon';
 import { PeekDialog } from '../handbook/PeekDialog';
+import { BagBadge, useBagEntry } from './BagControls';
 import { neighborWay } from './livingCardInfo';
 import { LivingThumb } from './LivingThumb';
 import { LivingWays } from './LivingWays';
@@ -40,12 +44,16 @@ function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift 
   ];
 
   const neighborVersion = gift && catalog.id === 'clothing';
+  const inBag = useBagEntry(neighborVersion ? neighborVersionId(id) : null);
+  useEffect(() => {
+    if (neighborVersion) void loadBagShelves();
+  }, [neighborVersion]);
 
   return (
     <PeekDialog
       name={name}
       icon={neighborVersion
-        ? <HandbookItemIcon name={item.name} size={56} />
+        ? <BagBadge entry={inBag}><HandbookItemIcon name={item.name} size={56} /></BagBadge>
         : <LivingThumb item={item} size={56} checked={owned.has(id)} onToggle={() => toggle(id)} />}
       note={t(neighborVersion ? 'handbook.living.neighborOutfits' : owned.has(id) ? 'handbook.labels.owned' : 'handbook.labels.missing')}
       onClose={onClose}

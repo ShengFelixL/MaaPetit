@@ -4,7 +4,8 @@ closed-loop actions. The grid of items is in ``bag_grid``, the number on a cell 
 The panel slides in from the right: the open tab's name at the top, tab icons down the right edge,
 and four columns of discs that follow a shallow curve. Items have no names there. A stack shows its
 number at the lower right of the disc, one item shows none, and 服装 never stacks. In 生物 one to
-three small stars at the upper left are the creature's own.
+three small stars at the upper left are the creature's own. In 服装 a disc with two ears is the version
+of an outfit for neighbors.
 
 A click on a cell only selects it: a bright ring goes round it, and a card left of the grid shows
 its name. Nothing is worn, placed or used by that, only by the buttons further down the card, which
@@ -29,7 +30,17 @@ from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.zh_text import normalize_zh_ocr
 
 from .album import uniform_picture
-from .bag_grid import PANEL, ROW_PITCH, SAME_CELL, BagRow, bag_rows, cell_difference, rest_at_end, stands_still
+from .bag_grid import (
+    PANEL,
+    ROW_PITCH,
+    SAME_CELL,
+    BagRow,
+    bag_rows,
+    cell_difference,
+    for_neighbor,
+    rest_at_end,
+    stands_still,
+)
 from .bag_numbers import read_number
 from .cooking_ingredients import star_mask
 from .cooking_inventory import DetectionFailed, StaleBudget
@@ -43,13 +54,14 @@ class BagTab:
     y: int        # its icon on a 720 px high picture
     stacks: bool  # an item takes one cell and a number, not a cell for every piece
     stars: bool = False  # its items have stars
+    versions: bool = False  # it can hold the version of an item that neighbors wear
 
 
 BAG_TABS = (  # from the top
     BagTab("consumables", "消耗品", 215, True),
     BagTab("planting", "种植及材料", 273, True),
     BagTab("creatures", "生物", 331, True, stars=True),
-    BagTab("clothing", "服装", 389, False),
+    BagTab("clothing", "服装", 389, False, versions=True),
     BagTab("furniture", "家具", 447, True),
     BagTab("others", "其他", 505, True),
 )
@@ -169,6 +181,11 @@ class BagVision:
     def quality(cell: Frame) -> int:
         """The quality the disc of the cell shows, 1 to 5."""
         return cell_disc(cell)[0]
+
+    @staticmethod
+    def for_neighbor(cell: Frame) -> bool:
+        """Whether the cell shows the version of an outfit for neighbors."""
+        return for_neighbor(cell)
 
     @staticmethod
     def stars(cell: Frame) -> int:

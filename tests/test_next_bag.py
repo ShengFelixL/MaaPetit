@@ -74,13 +74,26 @@ def shimmering(size: int, moment: int) -> np.ndarray:
     return left + (right - left) * np.linspace(0, 1, size, dtype=np.float32)[None, :, None]
 
 
-def draw_cell(seed: int, count: int = 1, moment: int = 0, stars: int = 0,
+NEIGHBOR = (1, 0, 0, True)  # after a seed: the version of an outfit for neighbors
+
+
+def draw_cell(seed: int, count: int = 1, moment: int = 0, stars: int = 0, eared: bool = False,
               colours=((50, 60, 75), (215, 232, 236))) -> np.ndarray:
-    """An item on its disc and the panel, with its number, in ``colours``, and stars."""
+    """An item on its disc and the panel, with its number, in ``colours``, and stars. ``eared``: on the
+    disc of clothing for neighbors."""
     quality = quality_of(seed)
     disc = shimmering(64, moment) if quality == item_pictures.SHIMMER else DISC_COLOURS[quality - 1]
     cell = icon_picture(icon(seed)).on(disc)
-    cell[FAR > 29.4] = backpack.PANEL
+    around = FAR > 29.4
+    if eared:
+        ears = np.zeros((64, 64), np.uint8)
+        for side in (-1, 1):
+            cv2.fillConvexPoly(ears, np.array(((30, -6), (24, -27), (18, -30), (9, -24), (0, 0))) * (side, 1) + 32, 1)
+        between = np.zeros((64, 64), bool)
+        between[:7, 22:43] = True  # the disc is lower there
+        around = (around | between) & (ears == 0)
+        cell = np.where(ears[:, :, None] & (FAR > 29.4)[:, :, None], disc, cell)
+    cell[around] = backpack.PANEL
     if count > 1:
         digits = str(count)
         for digit, x in zip(digits, (19.5,) if len(digits) == 1 else (14.5, 21.8)):
@@ -154,7 +167,7 @@ class Bag:
                     continue
                 x = round(bag_grid.column_x(index % 4, y, (height, width)))
                 area = image[round(y) - 32:round(y) + 32, x - 32:x + 32]
-                shown = FAR < 31
+                shown = (FAR < 31) | (np.array(pair[4:5]).any() & (np.mgrid[-32:32, -32:32][0] < 0))
                 area[shown] = self._cells[pair][shown]
                 if index == self.selected:
                     cv2.circle(image, (x, round(y)), 32, backpack.RING_COLOUR, 4)
@@ -416,6 +429,36 @@ def test_clothing_is_one_a_cell_whatever_the_picture_looks_like(kept, monkeypatc
     assert scan(Bag({"服装": [(seed, 7) for seed in range(100, 110)]}), ["clothing"]) is True
     assert [item["count"] for item in kept.report()["results"]["clothing"]["items"]] == [1] * 10
     assert not read
+
+
+def test_the_version_of_an_outfit_for_neighbors_is_reported_apart(kept):
+    # The list has them after the others of their quality. What stands around them keeps its name.
+    order = [(seed, 1) for seed in (100, 105, 110, 115)] + [(105, *NEIGHBOR), (115, *NEIGHBOR)]
+    order += [(seed, 1) for seed in (101, 106, 111, 116)] + [(111, *NEIGHBOR)] + [(seed, 1) for seed in (102, 107)]
+    items = {"clothing": living(sorted(range(100, 120), key=lambda seed: (seed % 5, seed)))}
+    game = Bag({"服装": order})
+    assert scan(game, ["clothing"], items) is True
+    result = kept.report()["results"]["clothing"]
+    assert [(item["name"], item.get("neighbor", False)) for item in result["items"]] == [
+        (name(pair[0]), len(pair) > 2) for pair in order]
+    assert result["unknown"] == 0 and game.opened == []
+
+
+@pytest.mark.parametrize("quality", range(1, 5))
+@pytest.mark.parametrize("blur", (0, 1.0))
+def test_only_a_disc_with_ears_is_for_a_neighbor(quality, blur):
+    def seen(eared: bool, ring: bool = False) -> bool:
+        cell = draw_cell(100 + quality - 1, eared=eared)
+        if ring:
+            cv2.circle(cell, (32, 32), 32, backpack.RING_COLOUR, 3)
+        return bag_grid.for_neighbor(cv2.GaussianBlur(cell, (0, 0), blur) if blur else cell)
+
+    assert seen(True) and not seen(False) and not seen(False, ring=True)
+
+
+def test_a_shimmering_disc_has_no_ears():
+    assert not any(bag_grid.for_neighbor(draw_cell(104, moment=moment, eared=eared))
+                   for moment in range(3) for eared in (False, True))
 
 
 def test_a_scan_counts_even_when_its_pictures_cannot_be_kept(kept, monkeypatch):

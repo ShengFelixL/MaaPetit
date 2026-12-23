@@ -23,6 +23,7 @@ import type { BagShelves } from '@/utils/bagLiving';
 import { giftTagItems } from '@/utils/handbookGiftTags';
 import { neighbors } from '@/utils/handbookNeighbors';
 import { loadLivingEntries, type LivingEntries } from '@/utils/livingLookup';
+import { neighborVersionId } from '@/utils/neighborVersion';
 
 let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;
@@ -71,15 +72,15 @@ describe('the item list of a gift tag', () => {
 
   it('puts what is in the backpack first, whichever tab it is in', async () => {
     const ids = await loadBagItemIds();
-    const [white, bench, top] = ['白百合', '布艺小方凳', '粉白波点吊带'].map((name) => ids.get(name)!);
+    const [white, bench, top, shirt] = ['白百合', '布艺小方凳', '粉白波点吊带', '学院白衬衣'].map((name) => ids.get(name)!);
     const before = giftTagItems('白色', living)!;
-    // Clothes in the backpack are the player's own, which no neighbor can wear.
+    // An outfit of the player's own is no gift; the version for neighbors is.
     expect(before.items).toContain('粉白波点吊带');
-    await open('白色', { furniture: shelf({ [bench]: 26 }), clothing: shelf({ [top]: 1 }), ingredients: shelf({ [white]: 51 }) });
-    expect(rows()[0]).toBe('布艺小方凳×26');
+    await open('白色', { furniture: shelf({ [bench]: 26 }), clothing: shelf({ [top]: 1, [neighborVersionId(shirt)]: 2 }), ingredients: shelf({ [white]: 51 }) });
+    expect(rows().slice(0, 2)).toEqual(['布艺小方凳×26', '学院白衬衣×2']);
     expect(rows()[before.items.length]).toBe('白百合×51'); // the first of the flowers guessed by colour
     expect(rows()).toHaveLength(before.items.length + before.inferred.length);
-    expect(rows().filter((row) => row.includes('×'))).toHaveLength(2);
+    expect(rows().filter((row) => row.includes('×'))).toHaveLength(3);
   });
 
   it('says when a number was not read or is an earlier one', async () => {

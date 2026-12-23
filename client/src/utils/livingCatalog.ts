@@ -12,6 +12,7 @@ import { localizedPackName, matchesHandbookQuery, matchesProgress } from './hand
 import { hasGiftTag, isGiftable } from './handbookGiftTags';
 import { neighborById } from './handbookNeighbors';
 import { getMaterialById } from './materialPrices';
+import { neighborVersionId } from './neighborVersion';
 import { GIFT_REACTIONS, matchesGiftFilter, type GiftReaction, type NeighborGiftFilter } from './neighborGifts';
 
 export type LivingCatalogId = 'furniture' | 'clothing';
@@ -182,6 +183,8 @@ export function filterLiving(
 ): LivingItem[] {
   const kinds = filters.group === ANY ? null : new Set(catalog.groups.find((group) => group.id === filters.group)?.kinds);
   const query = filters.query.trim();
+  const neighborVersion = showsNeighborVersion(catalog, filters, gifts);
+  const inBag = ({ id }: LivingItem) => (neighborVersion ? neighborVersionId(id) : String(id)) in bag;
   const found = catalog.items.filter((item) =>
     (!kinds || kinds.has(item.kind))
     && (filters.kind === ANY || item.kind === filters.kind)
@@ -190,7 +193,7 @@ export function filterLiving(
     && (filters.color === ANY || (item.colors?.includes(filters.color) ?? false))
     && (filters.style === ANY || (item.styles?.includes(filters.style) ?? false))
     && (filters.quality === ANY || item.quality === Number(filters.quality))
-    && (filters.progress === 'bag' ? String(item.id) in bag : matchesProgress(filters.progress, owned.has(String(item.id))))
+    && (filters.progress === 'bag' ? inBag(item) : matchesProgress(filters.progress, owned.has(String(item.id))))
     && (!filters.neighborOnly || item.neighbor)
     && matchesGiftFilter(gifts, (neighborId) => livingGiftReactions(catalog, item, neighborId))
     && (!query || matchesHandbookQuery(
@@ -198,7 +201,7 @@ export function filterLiving(
       item.sub && livingLabel(item.sub, language),
     )));
   // 各处的货币不一样，比不了；只按格连商店的价格排，不在那里卖的放最后
-  const price = showsNeighborVersion(catalog, filters, gifts) ? 'neighborPrice' : 'glenn';
+  const price = neighborVersion ? 'neighborPrice' : 'glenn';
   const coins = (item: LivingItem) => item[price] ?? Number.POSITIVE_INFINITY;
   switch (filters.sortBy) {
     case 'missingFirst':

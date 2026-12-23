@@ -9,6 +9,7 @@ import type { BackpackScan, BackpackScans, BackpackSections, ScannedIngredients 
 import { livingIdResolver, type BagCollection } from './albumProgress';
 import { stockLevels, starSlots, unresolvedStacks } from './cuisineInventory';
 import { getMaterialById, MATERIAL_PRICES } from './materialPrices';
+import { neighborVersionId } from './neighborVersion';
 
 /** 游戏背包的六个页签，按游戏里的顺序；名字和 agent 的 next/l2/backpack.py 一致 */
 export const BAG_SECTIONS = ['consumables', 'planting', 'creatures', 'clothing', 'furniture', 'others'] as const;
@@ -17,12 +18,12 @@ export type BagSectionId = (typeof BAG_SECTIONS)[number];
 /**
  * agent 报告里的一个页签（cache/bag-scan.json，next/l4/bag_scan.py）；`count` 为 null：认出了物品，没看清数量。
  * 家具和服装只有图鉴名，其他页签带游戏的物品 `id`；没有 `id` 的是说明上读到了名字、但我们的名单里没有的物品。
- * 生物另有星级 `stars`，0 是没看清。
+ * 生物另有星级 `stars`，0 是没看清；服装里 `neighbor` 是友邻版，没有这一项的是玩家自己穿的。
  */
 export interface BagTabResult {
   cells: number;
   unknown: number;
-  items: { id?: number | null; name: string; count: number | null; stars?: number }[];
+  items: { id?: number | null; name: string; count: number | null; stars?: number; neighbor?: boolean }[];
 }
 export type BagResults = Partial<Record<BagSectionId, BagTabResult>>;
 
@@ -63,6 +64,7 @@ function validTab(value: unknown): value is BagTabResult {
   return typeof tab === 'object' && tab !== null && isCells(tab.cells) && isCells(tab.unknown) && Array.isArray(tab.items)
     && tab.cells === tab.items.length + tab.unknown  // 每一格要么认出来了，要么没认准
     && tab.items.every((item) => typeof item?.name === 'string' && isId(item.id) && isStars(item.stars)
+      && (item.neighbor === undefined || typeof item.neighbor === 'boolean')
       && (item.count === null || isCount(item.count)));
 }
 
@@ -132,9 +134,10 @@ export function countBag(results: BagResults | null | undefined): { sections: Ba
     const items: BackpackScan['items'] = {};
     const ingredients = new Map<string, Stock>();
     let unknown = tab.unknown;
-    for (const { id: gameId, name, count, stars = 0 } of tab.items) {
+    for (const { id: gameId, name, count, stars = 0, neighbor } of tab.items) {
       if (!nameId && !gameId) continue;
-      const id = nameId ? nameId(name) : String(gameId);
+      const own = nameId ? nameId(name) : String(gameId);
+      const id = own !== null && neighbor ? neighborVersionId(own) : own;
       if (id === null) unknown++;
       else if (INGREDIENT_TABS.has(id)) addStack(ingredients, id, count, stars);
       // 同一件占了几格时加起来；有一格没看清，总数就不知道
@@ -147,7 +150,7 @@ export function countBag(results: BagResults | null | undefined): { sections: Ba
   return stocks.size ? { sections, ingredients: mergeIngredients(stocks, sections) } : null;
 }
 
-/** 背包里有、图鉴里记收集的物品 id，按图鉴分；没看清件数的也算有。能做菜的鱼和海岸生物在食材那一份里 */
+/** 背包里有、图鉴里记收集的物品 id，按图鉴分；没看清件数的也算有。友邻版的编号图鉴里没有，不会把普通款标成已收集。能做菜的鱼和海岸生物在食材那一份里 */
 export function collectedInBag({ sections, ingredients }: { sections: BackpackScans; ingredients: ScannedIngredients }): [BagCollection, string[]][] {
   const idsOf = (section: BagSectionId) => Object.keys(sections[section]?.items ?? {});
   const eaten = [...Object.keys(ingredients.items), ...ingredients.unresolved.map(({ material }) => material)];

@@ -8,8 +8,10 @@ import {
   type LivingCatalog,
   type LivingItem,
 } from '@/utils/livingCatalog';
+import { neighborVersionId } from '@/utils/neighborVersion';
 import { ShopSearchButton } from '../aggregator/ShopSearchButton';
 import { HandbookLink } from '../handbook/HandbookUI';
+import { BagCount, useBagEntry } from './BagControls';
 import { livingWayLabel, neighborWay } from './livingCardInfo';
 
 /** 一件家具或服饰的全部来源：自己做的列出材料，格连商店的可以去聚合站找谁在卖；有友邻版的，最后写友邻版在哪买 */
@@ -20,6 +22,7 @@ export function LivingWays({ catalog, item, onSearchAggregator }: {
 }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
+  const neighborVersion = useBagEntry(item.neighbor ? neighborVersionId(item.id) : null);
   return (
     <ul className="space-y-2">
       {livingWays(item).map((way) => (
@@ -48,6 +51,7 @@ export function LivingWays({ catalog, item, onSearchAggregator }: {
         <li className="flex flex-wrap items-center gap-2 text-sm" data-living-way="neighbor">
           <span className="font-semibold text-text-primary">{t('handbook.living.neighborOutfits')}</span>
           <span className="tabular-nums text-text-secondary">{neighborWay(item, t)}</span>
+          <BagCount entry={neighborVersion} compact />
         </li>
       )}
     </ul>

@@ -2,6 +2,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { bagEntry, type BagShelf } from '@/utils/bagLiving';
 import { livingItemName, livingLabel, type LivingCatalog, type LivingItem } from '@/utils/livingCatalog';
+import { neighborVersionId } from '@/utils/neighborVersion';
 import { ShopSearchButton } from '../aggregator/ShopSearchButton';
 import type { HandbookLayout } from '../handbook/HandbookUI';
 import { CraftButton } from './CraftButton';
@@ -23,7 +24,7 @@ export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onTogg
   onOpen: (id: string) => void;
   onToggle: (id: string) => void;
   onSearchAggregator?: (query: string) => void;
-  /** 在挑送友邻的：写友邻版在哪买。背包件数、「想要」和「聚合站」都是普通款的，不显示 */
+  /** 在挑送友邻的：写友邻版在哪买、背包里有几件。「想要」和「聚合站」是普通款的，不显示 */
   neighborVersion: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -32,7 +33,7 @@ export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onTogg
   const name = livingItemName(item, language);
   const place = livingPlace(catalog, item, language);
   const icon = (size: 48 | 72) => (
-    <LivingThumb item={item} size={size} checked={checked} onToggle={() => onToggle(id)} bag={neighborVersion ? null : bagEntry(bag, id)} />
+    <LivingThumb item={item} size={size} checked={checked} onToggle={() => onToggle(id)} bag={bagEntry(bag, neighborVersion ? neighborVersionId(id) : id)} />
   );
   const title = (
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
