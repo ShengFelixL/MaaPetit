@@ -1029,7 +1029,7 @@ class StoveMacros:
                         "phase": "记录用掉的食材", "rounds": run.rounds, "slot": seen.index + 1,
                         "slots": [other.record() for other in shown],
                     })
-                    self._stove.log(f"第 {seen.index + 1} 格的食材认不准，这一格用掉的没有记进库存记录（已保存这一轮开火前的画面）。")
+                    self._stove.log(f"第 {seen.index + 1} 格的食材认不准，这一格用掉的没有记进库存记录（已尝试保存这一轮开火前的画面）。")
                 continue
             plan = chosen.get(seen.index)
             stars = plan.stack[0] if plan is not None and plan.stack is not None and plan.choice.name == name else None
