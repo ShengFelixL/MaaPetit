@@ -153,16 +153,18 @@ export function bagCountText({ count, old }: Pick<BagEntry, 'count' | 'old'>, t:
   return t(old ? 'bag.countOld' : 'bag.count', { count });
 }
 
-/** 卡片上的件数；不在背包里什么都不显示 */
-export function BagCount({ entry }: { entry: BagEntry | null }) {
+/** 卡片上的件数；不在背包里什么都不显示。`compact` 用在窄的清单里，只写「×2」，整句放在提示里 */
+export function BagCount({ entry, compact = false }: { entry: BagEntry | null; compact?: boolean }) {
   const { t } = useTranslation();
   if (!entry) return null;
+  const text = bagCountText(entry, t);
   return (
     <span
       data-bag-count={entry.count ?? ''}
-      className={clsx('mp-pill mp-pill-sm tabular-nums', entry.old ? 'mp-pill-neutral' : 'mp-pill-accent')}
+      className={clsx('mp-pill mp-pill-sm shrink-0 tabular-nums', entry.old ? 'mp-pill-neutral' : 'mp-pill-accent')}
+      {...(compact ? { 'data-mp-tooltip': text, 'aria-label': text } : {})}
     >
-      {bagCountText(entry, t)}
+      {compact ? `×${entry.count ?? '?'}` : text}
     </span>
   );
 }
