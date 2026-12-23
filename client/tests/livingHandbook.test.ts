@@ -114,13 +114,37 @@ describe('the detail of an item', () => {
     expect(calls.onSearchAggregator).toHaveBeenCalledWith('布艺小方凳', 'shop');
   });
 
-  it('shows a price in its own currency and opens a neighbor', async () => {
-    const calls = await detail(clothingCatalog, '露草农服');
+  it('shows a price in its own currency, and no reactions of neighbors to what they cannot wear', async () => {
+    await detail(clothingCatalog, '露草农服');
     expect(dom.document.body.textContent).toContain('络米电视购1500 络米足迹');
+    expect(dom.document.body.textContent).not.toContain('handbook.living.neighbors');
+  });
+
+  it('says where the version for neighbors is sold and opens a neighbor who likes it', async () => {
+    const calls = await detail(clothingCatalog, '眠月睡袍');
+    expect(dom.document.body.textContent).toContain(`handbook.living.wardrobe · handbook.living.neighborCoins(price=${byName(clothingCatalog, '眠月睡袍').neighborPrice})`);
     const neighbors = elements().filter((element) => element.tagName.toLowerCase() === 'dd').at(-1)!;
     await click(neighbors.elements('button')[0]);
     expect(calls.onJumpToNeighbor).toHaveBeenCalledTimes(1);
   });
+});
+
+it('shows the version for neighbors, not the player\'s own, while choosing a gift', async () => {
+  await render(React.createElement(LivingHandbook, {
+    catalog: clothingCatalog, title: '服饰', browseLabel: '图鉴', pillLabel: '服饰', open: true, variant: 'page', onSearchAggregator: vi.fn(),
+  }));
+  const cards = () => elements().filter((element) => element.getAttribute('data-living-card') !== null);
+  const shops = () => elements().filter((element) => element.getAttribute('data-shop-search') !== null);
+  expect(shops().length).toBeGreaterThan(0);
+  await click(elements().find((element) => element.getAttribute('data-neighbor-version-filter') !== null)!);
+  expect(cards().length).toBeGreaterThan(0);
+  expect(cards().every((card) => /neighborCoins|unknown/.test(card.textContent))).toBe(true);
+  expect(shops()).toEqual([]);
+  await click(button('handbook.resetFilters'));
+  expect(shops().length).toBeGreaterThan(0);
+  await click(elements().find((element) => element.getAttribute('data-living-filters-toggle') !== null)!);
+  await click(elements().find((element) => element.getAttribute('data-neighbor-option') === 'manna')!);
+  expect(cards().every((card) => /neighborCoins|unknown/.test(card.textContent))).toBe(true);
 });
 
 it('marks nothing in bulk while the list has not caught up with the search box', async () => {

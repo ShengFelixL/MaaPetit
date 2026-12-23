@@ -5,7 +5,7 @@ import { livingItemName, livingLabel, type LivingCatalog, type LivingItem } from
 import { ShopSearchButton } from '../aggregator/ShopSearchButton';
 import type { HandbookLayout } from '../handbook/HandbookUI';
 import { CraftButton } from './CraftButton';
-import { livingPlace, livingWaySummary } from './livingCardInfo';
+import { livingPlace, livingWaySummary, neighborWay } from './livingCardInfo';
 import { LivingThumb } from './LivingThumb';
 import { WishButton } from './WishButton';
 
@@ -14,7 +14,7 @@ const CARD = 'relative min-w-0 rounded-panel border border-border bg-bg-elevated
 const LIST_ROW = 'flex flex-wrap items-center gap-x-3 gap-y-1 @min-[760px]:grid @min-[760px]:grid-cols-[minmax(0,1.4fr)_150px_minmax(0,1.1fr)_minmax(0,1.2fr)]';
 
 /** 家具和服饰图鉴共用的卡片：图标、名称、怎么获得，最后是「想要」「自动制作」和「聚合站」。分类和套组在详情里 */
-export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onToggle, onSearchAggregator }: {
+export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onToggle, onSearchAggregator, neighborVersion }: {
   catalog: LivingCatalog;
   item: LivingItem;
   checked: boolean;
@@ -23,6 +23,8 @@ export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onTogg
   onOpen: (id: string) => void;
   onToggle: (id: string) => void;
   onSearchAggregator?: (query: string) => void;
+  /** 在挑送友邻的：写友邻版在哪买。背包件数、「想要」和「聚合站」都是普通款的，不显示 */
+  neighborVersion: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
@@ -30,7 +32,7 @@ export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onTogg
   const name = livingItemName(item, language);
   const place = livingPlace(catalog, item, language);
   const icon = (size: 48 | 72) => (
-    <LivingThumb item={item} size={size} checked={checked} onToggle={() => onToggle(id)} bag={bagEntry(bag, id)} />
+    <LivingThumb item={item} size={size} checked={checked} onToggle={() => onToggle(id)} bag={neighborVersion ? null : bagEntry(bag, id)} />
   );
   const title = (
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
@@ -44,8 +46,10 @@ export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onTogg
       {place && <span className="text-caption text-text-secondary" data-living-place>{place}</span>}
     </span>
   );
-  const way = <span className="text-caption text-text-secondary" data-living-way>{livingWaySummary(item, language, t)}</span>;
-  const actions = (
+  const way = <span className="text-caption text-text-secondary" data-living-way>
+      {neighborVersion ? neighborWay(item, t) : livingWaySummary(item, language, t)}
+    </span>;
+  const actions = !neighborVersion && (
     <span className="flex flex-wrap items-center gap-1.5">
       <WishButton id={id} name={name} />
       <CraftButton item={item} name={name} />

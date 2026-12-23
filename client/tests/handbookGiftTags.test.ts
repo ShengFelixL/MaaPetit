@@ -1,19 +1,23 @@
-import { describe, expect, it } from 'vitest';
-import { giftTagItems, giftTagWikiSource } from '@/utils/handbookGiftTags';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { giftTagItems, giftTagSamples, giftTagWikiSource } from '@/utils/handbookGiftTags';
 import { neighbors } from '@/utils/handbookNeighbors';
-import { loadLivingEntries } from '@/utils/livingLookup';
+import { loadLivingEntries, type LivingEntries } from '@/utils/livingLookup';
 
 const tagGifts = neighbors.flatMap((neighbor) =>
   Object.values(neighbor.gifts).flatMap((gifts) => gifts.filter((gift) => gift.kind === 'tag')));
 
+let living: LivingEntries;
+beforeAll(async () => { living = await loadLivingEntries(); });
+
 describe('neighbor gift tag lists', () => {
-  it('lists every preview item of a tag that has a list', () => {
+  it('lists every preview item that can be given', () => {
     for (const gift of tagGifts) {
-      const list = giftTagItems(gift.name);
-      if (!list) continue;
-      for (const item of gift.preview ?? []) {
-        expect(list.items, `${gift.name} → ${item}`).toContain(item);
-      }
+      const list = giftTagItems(gift.name, living);
+      expect(list, gift.name).not.toBeNull();
+      // An outfit without a version for neighbors cannot be given, though the previews show some.
+      const givable = (gift.preview ?? []).filter((name) => living.get(name)?.catalog.id !== 'clothing' || living.get(name)!.item.neighbor);
+      expect(list!.items, gift.name).toEqual(expect.arrayContaining(givable));
+      expect(giftTagSamples(gift.preview, list).slice(0, givable.length), gift.name).toEqual(givable);
     }
   });
 
@@ -23,31 +27,33 @@ describe('neighbor gift tag lists', () => {
     expect(giftTagItems('花')).toMatchObject({ source: 'local' });
     expect(giftTagItems('#烧烤')?.items).toHaveLength(16);
     expect(giftTagItems('神秘菜肴')?.items).toHaveLength(4);
-    expect(giftTagItems('竹制')).toMatchObject({ source: 'wiki' });
-    expect(giftTagItems('竹制')?.items).toHaveLength(10);
+    expect(giftTagItems('竹制', living)).toMatchObject({ source: 'wiki' });
+    expect(giftTagItems('竹制', living)?.items).toHaveLength(10);
     expect(giftTagItems('甲虫')).toMatchObject({ source: 'wiki' });
-    expect(giftTagItems('眼镜')?.items).toContain('灰色暖绒眼罩');
-    expect(giftTagItems('头戴物')?.items).toContain('露草斗笠');
+    expect(giftTagItems('甲虫')?.items).toContain('独角仙');
+    expect(giftTagItems('冰箱', living)).toMatchObject({ source: 'local', items: expect.arrayContaining(['超市冰柜']) });
+    expect(giftTagItems('没有这个标签', living)).toBeNull();
     expect(giftTagWikiSource.license).toBe('CC BY-SA 4.0');
   });
 
-  it('guesses same-colored flowers for color tags only', () => {
-    expect(giftTagItems('白色')?.inferred).toContain('白百合');
-    expect(giftTagItems('白色')?.items).not.toContain('白百合');
-    expect(giftTagItems('木制')?.inferred).toEqual([]);
-    expect(giftTagItems('花')?.inferred).toEqual([]);
+  it('lists only outfits with a version for neighbors', () => {
+    const clothes = new Set(tagGifts.flatMap((gift) => giftTagItems(gift.name, living)!.items)
+      .filter((name) => living.get(name)?.catalog.id === 'clothing'));
+    expect(clothes.size).toBeGreaterThan(100);
+    expect([...clothes].filter((name) => !living.get(name)!.item.neighbor)).toEqual([]);
+    expect(giftTagItems('头部饰品', living)?.items).toContain('露草斗笠');
+    expect(giftTagItems('眼镜', living)?.items).toHaveLength(9);
   });
 
-  it('has a list for every tag of every neighbor once the furniture is loaded', async () => {
-    const living = await loadLivingEntries();
-    for (const gift of tagGifts) {
-      const list = giftTagItems(gift.name, living);
-      expect(list, gift.name).not.toBeNull();
-      expect(list!.items, gift.name).toEqual(expect.arrayContaining(gift.preview ?? []));
-    }
-    expect(giftTagItems('冰箱', living)).toMatchObject({ source: 'local', items: expect.arrayContaining(['超市冰柜']) });
-    expect(giftTagItems('冰箱')).toBeNull(); // the furniture is not loaded yet
-    expect(giftTagItems('没有这个标签', living)).toBeNull();
+  it('has no list before the furniture and clothes are loaded, instead of one with what cannot be given', () => {
+    for (const tag of ['白色', '拖鞋', '冰箱']) expect(giftTagItems(tag), tag).toBeNull();
+  });
+
+  it('guesses same-colored flowers for color tags only', () => {
+    expect(giftTagItems('白色', living)?.inferred).toContain('白百合');
+    expect(giftTagItems('白色', living)?.items).not.toContain('白百合');
+    expect(giftTagItems('木制', living)?.inferred).toEqual([]);
+    expect(giftTagItems('花')?.inferred).toEqual([]);
   });
 
   it('counts a dish only when its recipe names that kind of ingredient', () => {
@@ -65,7 +71,7 @@ describe('neighbor gift tag lists', () => {
 
   it('has no duplicate items within a tag', () => {
     for (const gift of tagGifts) {
-      const items = giftTagItems(gift.name)?.items ?? [];
+      const items = giftTagItems(gift.name, living)?.items ?? [];
       expect(new Set(items).size, gift.name).toBe(items.length);
     }
   });

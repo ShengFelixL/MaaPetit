@@ -239,7 +239,7 @@ export function NeighborWorkbenchModal({
   const [layout, setLayout] = useState<HandbookLayout>('grid');
   const [peekRecipeId, setPeekRecipeId] = useState<string | null>(null);
   const [peekTag, setPeekTag] = useState<{ name: string } | null>(null);
-  const [peekLiving, setPeekLiving] = useState<string | null>(null);
+  const [peekLiving, setPeekLiving] = useState<{ name: string; gift: boolean } | null>(null);
   const [peekItem, setPeekItem] = useState<string | null>(null);
   const { owned, saveFailed, toggle, mark } = useHandbookProgress(
     'maapetit-neighbor-met-v1',
@@ -283,7 +283,7 @@ export function NeighborWorkbenchModal({
   const openGift = (gift: string): (() => void) | undefined => {
     const dish = cuisineByName.get(gift);
     if (dish) return () => setPeekRecipeId(dish.id);
-    if (living.has(gift)) return () => setPeekLiving(gift);
+    if (living.has(gift)) return () => setPeekLiving({ name: gift, gift: true });
     return giftItem(gift) ? () => setPeekItem(gift) : undefined;
   };
   /** 去聚合站或料理页面前，把弹出来的都关掉 */
@@ -341,9 +341,9 @@ export function NeighborWorkbenchModal({
               {neighbor.gifts[kind]?.map((gift) =>
                 gift.kind === 'tag' ? (
                   (() => {
-                    // 有清单的标签整张卡可点，弹出全部物品；没有的保持纯展示。件数按清单写，没有清单时用资料里的。
+                    // 有清单的标签整张卡可点，弹出全部物品；没有的（家具和服饰的资料还没加载完）只写名字
                     const list = giftTagItems(gift.name, living);
-                    const count = list ? giftTagCount(list) : gift.itemCount;
+                    const count = list && giftTagCount(list);
                     const content = (
                       <>
                         <span className="block">
@@ -420,7 +420,7 @@ export function NeighborWorkbenchModal({
         {neighbor.bestieOutfit && (
           <HandbookLink
             icon={neighbor.bestieOutfit.names['zh-CN']}
-            onClick={outfit && living.has(outfit) ? () => setPeekLiving(outfit) : undefined}
+            onClick={outfit && living.has(outfit) ? () => setPeekLiving({ name: outfit, gift: false }) : undefined}
           >
             {handbookName(neighbor.bestieOutfit.names, language)}
             {isZh ? ` · ${neighbor.bestieOutfit.names.en}` : ''}
@@ -605,7 +605,8 @@ export function NeighborWorkbenchModal({
         market={Boolean(onSearchAggregator)}
       />
       <LivingPeekCard
-        entry={(peekLiving && living.get(peekLiving)) || null}
+        entry={(peekLiving && living.get(peekLiving.name)) || null}
+        gift={peekLiving?.gift}
         onClose={() => setPeekLiving(null)}
         onSearchAggregator={searchMarket}
       />

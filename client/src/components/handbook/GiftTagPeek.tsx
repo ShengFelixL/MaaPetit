@@ -2,8 +2,8 @@
  * 友邻礼物 #标签的物品清单浮层。
  *
  * 和 RecipePeekCard 一样原地弹出，不销毁友邻手册上下文。清单来自 giftTagItems：
- * 本地图鉴能归类的直接列出；家具/服饰类来自 BWIKI 玩家整理，浮层里写明出处和「可能不全」。
- * 颜色标签按花色推测的花单独成组，标注「推测」。扫描过背包时，标出每样有几件，有的排在前面。
+ * 本地图鉴能归类的直接列出；用到 BWIKI 玩家整理的，浮层里写明出处和「可能不全」。
+ * 颜色标签按花色推测的花单独成组，标注「推测」。扫描过背包时，标出每样有几件，有的排在前面；服饰不标。
  */
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -56,7 +56,8 @@ export function GiftTagPeek({ tag, label, onClose, living, opener, market = fals
   if (!tag || !list) return null;
   const inBag = new Map<string, BagEntry>();
   for (const name of [...list.items, ...list.inferred]) {
-    const id = ids?.get(name);
+    // 背包里的服饰是普通款，不能送
+    const id = living.get(name)?.catalog.id === 'clothing' ? undefined : ids?.get(name);
     const entry = id === undefined ? null : findInBag(shelves, id);
     if (entry) inBag.set(name, entry);
   }

@@ -1119,12 +1119,12 @@ describe('neighbor gift tags', () => {
     // Every card has examples, also where the neighbor data gives few or none; the row hides what does not fit.
     const samples = (entry: WorkbenchElement) => entry.elements('span').filter((span) => span.getAttribute('data-gift-tag-samples') !== null)
       .flatMap((row) => row.elements('span')).filter((span) => span.getAttribute('data-mp-tooltip') !== null).length;
-    expect(tagButtons.map(samples)).toEqual([40, 40, 36, 12, 9]);
+    expect(tagButtons.map(samples)).toEqual([40, 40, 36, 7, 9]);
 
     await click(tagButtons[3]);
     const peek = dom.document.body.elements('div').find((entry) => entry.getAttribute('data-gift-tag-peek') === '拖鞋');
     expect(peek).toBeDefined();
-    expect(text(peek!)).toContain('简单人字拖');
+    expect(text(peek!)).toContain('眠月拖鞋');
     const source = peek!.elements('p').find((entry) => entry.getAttribute('data-gift-tag-source'));
     expect(source?.getAttribute('data-gift-tag-source')).toBe('wiki');
     // The card and the list it opens give the same number.

@@ -84,6 +84,16 @@ describe('the furniture and clothing card on the friends page', () => {
       await click(peek()!.elements('button').find((element) => element.getAttribute('aria-label') === '关闭')!);
       expect(peek()).toBeUndefined();
     }
+    // An outfit given as a gift is the version for neighbors, not the one shops sell to players.
+    await click(elements().find((element) => element.getAttribute('data-gift-tag') === '拖鞋')!);
+    await click(button('眠月拖鞋')!);
+    expect(peek()!.textContent).toContain(`友邻衣橱 · ${entry('眠月拖鞋').item.neighborPrice} 友邻服饰币`);
+    expect(peek()!.elements('button').some((element) => element.getAttribute('data-shop-search') !== null)).toBe(false);
+    expect(button('简单人字拖')).toBeUndefined();
+    for (const mark of ['data-living-peek', 'data-gift-tag-peek']) {
+      await click(elements().find((element) => element.getAttribute(mark) !== null)!.elements('button')
+        .find((element) => element.getAttribute('aria-label') === '关闭')!);
+    }
     await click(elements().find((element) => element.getAttribute('data-gift-tag') === '黑色')!);
     expect(button('公园长凳')!.textContent).toContain('›');
     await click(button('公园长凳')!);

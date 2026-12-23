@@ -6,7 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { livingItemName, livingLabel } from '@/utils/livingCatalog';
 import type { LivingEntry } from '@/utils/livingLookup';
+import { HandbookItemIcon } from '../handbook/HandbookItemIcon';
 import { PeekDialog } from '../handbook/PeekDialog';
+import { neighborWay } from './livingCardInfo';
 import { LivingThumb } from './LivingThumb';
 import { LivingWays } from './LivingWays';
 
@@ -15,13 +17,15 @@ interface Props {
   entry: LivingEntry | null;
   onClose: () => void;
   onSearchAggregator?: (query: string) => void;
+  /** 当作送友邻的礼物来看：服饰写友邻版的，不写普通款的 */
+  gift?: boolean;
 }
 
 export function LivingPeekCard({ entry, ...props }: Props) {
   return entry && <PeekCard key={entry.item.id} entry={entry} {...props} />;
 }
 
-function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator }: Props & { entry: LivingEntry }) {
+function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift = false }: Props & { entry: LivingEntry }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const { owned, saveFailed, toggle } = useHandbookProgress(catalog.progressKey, catalog.ids, true);
@@ -35,11 +39,15 @@ function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator }: Pro
     ...(item.dye ? [t('handbook.living.dye')] : []),
   ];
 
+  const neighborVersion = gift && catalog.id === 'clothing';
+
   return (
     <PeekDialog
       name={name}
-      icon={<LivingThumb item={item} size={56} checked={owned.has(id)} onToggle={() => toggle(id)} />}
-      note={t(owned.has(id) ? 'handbook.labels.owned' : 'handbook.labels.missing')}
+      icon={neighborVersion
+        ? <HandbookItemIcon name={item.name} size={56} />
+        : <LivingThumb item={item} size={56} checked={owned.has(id)} onToggle={() => toggle(id)} />}
+      note={t(neighborVersion ? 'handbook.living.neighborOutfits' : owned.has(id) ? 'handbook.labels.owned' : 'handbook.labels.missing')}
       onClose={onClose}
       data-living-peek={id}
     >
@@ -51,10 +59,12 @@ function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator }: Pro
 
       <div className="space-y-1.5">
         <p className="text-xs font-semibold text-text-secondary">{t('handbook.living.howToGet')}</p>
-        <LivingWays catalog={catalog} item={item} onSearchAggregator={onSearchAggregator} />
+        {neighborVersion ? (
+          <p className="text-sm font-semibold tabular-nums" data-living-way="neighbor">{neighborWay(item, t)}</p>
+        ) : <LivingWays catalog={catalog} item={item} onSearchAggregator={onSearchAggregator} />}
       </div>
 
-      {item.set && members.length > 1 && (
+      {!neighborVersion && item.set && members.length > 1 && (
         <p className="text-sm text-text-secondary">
           {t('handbook.living.set')} · {text(item.set)} · {t('handbook.collectedCount', {
             count: members.filter((member) => owned.has(String(member.id))).length,

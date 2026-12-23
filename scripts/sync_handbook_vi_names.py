@@ -219,7 +219,7 @@ NEIGHBOR_TEXT_OVERRIDES = {
     "鱼": "Cá",
     "花": "Hoa",
     "拖鞋": "Dép",
-    "头戴物": "Đồ đội đầu",
+    "头部饰品": "Phụ Kiện Đầu",
     "肥料袋": "Túi phân bón",
     "神秘菜肴": "Món ăn bí ẩn",
     "赶海生物": "Sinh vật bờ biển",

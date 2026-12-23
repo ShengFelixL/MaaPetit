@@ -7,8 +7,8 @@ import { WorkbenchModalShell } from './ui/WorkbenchModalShell';
 import { DialogFrame } from './ui/DialogFrame';
 import { SortControl } from '@/components/ui/SortControl';
 import { CookingHandbookDetail } from './handbook/CookingHandbookDetail';
-import { NeighborGiftFilterRow } from './CookingNeighborFilter';
-import { matchesNeighborGift } from '@/utils/cookingNeighborGifts';
+import { NeighborGiftFilterRow } from './handbook/NeighborGiftFilterRow';
+import { cookingGiftCounts, matchesNeighborGift } from '@/utils/cookingNeighborGifts';
 import { EMPTY_NEIGHBOR_GIFT_FILTER, type NeighborGiftFilter } from '@/utils/neighborGifts';
 import { HandbookBack, HandbookFilterRow, HandbookFilterToggle, HandbookTabLabel, HandbookLayoutToggle, HandbookProgressPill, WorkbenchNavigationBack, handbookSelected, type HandbookLayout } from './handbook/HandbookUI';
 import { CookingCatalogGridCard, CookingCatalogList } from './CookingCatalogCards';
@@ -787,7 +787,7 @@ export function CookingWorkbenchModal({
 
                     {/* 友邻（单选）+ 送礼反应（多选）：看某位友邻最喜爱、喜欢或不喜欢哪些菜 */}
                     <HandbookFilterRow className="border-t border-border pt-2 text-xs">
-                      <NeighborGiftFilterRow value={neighborGift} onChange={setNeighborGift} />
+                      <NeighborGiftFilterRow value={neighborGift} counts={cookingGiftCounts()} onChange={setNeighborGift} />
                     </HandbookFilterRow>
 
                     <HandbookFilterRow className="border-t border-border pt-2 text-xs">

@@ -125,7 +125,6 @@ export function LivingDetail({ catalog, item, named, owned, bag, onToggle, onOpe
               </Fragment>
             ))}
           </dl>
-          <p className="text-xs text-text-secondary">{t('handbook.living.neighborsHint')}</p>
         </HandbookSection>
       )}
     </div>

@@ -10,9 +10,9 @@ import {
 } from '@/utils/livingCatalog';
 import { ShopSearchButton } from '../aggregator/ShopSearchButton';
 import { HandbookLink } from '../handbook/HandbookUI';
-import { livingWayLabel } from './livingCardInfo';
+import { livingWayLabel, neighborWay } from './livingCardInfo';
 
-/** 一件家具或服饰的全部来源：自己做的列出材料，格连商店的可以去聚合站找谁在卖 */
+/** 一件家具或服饰的全部来源：自己做的列出材料，格连商店的可以去聚合站找谁在卖；有友邻版的，最后写友邻版在哪买 */
 export function LivingWays({ catalog, item, onSearchAggregator }: {
   catalog: LivingCatalog;
   item: LivingItem;
@@ -44,6 +44,12 @@ export function LivingWays({ catalog, item, onSearchAggregator }: {
           )}
         </li>
       ))}
+      {item.neighbor && (
+        <li className="flex flex-wrap items-center gap-2 text-sm" data-living-way="neighbor">
+          <span className="font-semibold text-text-primary">{t('handbook.living.neighborOutfits')}</span>
+          <span className="tabular-nums text-text-secondary">{neighborWay(item, t)}</span>
+        </li>
+      )}
     </ul>
   );
 }
