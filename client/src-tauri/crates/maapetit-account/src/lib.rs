@@ -9,6 +9,7 @@ mod fishing_stats;
 mod harvest_stats;
 mod ingredient_groups;
 mod ledger;
+mod lock;
 mod redeem_codes;
 mod report_stats;
 mod sessions;

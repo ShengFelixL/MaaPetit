@@ -112,6 +112,16 @@ describe('saving the wishlist', () => {
     await store().change({ 1: null });
     expect(store()).toMatchObject({ wishes: { 1: { count: 4 } }, failed: true });
   });
+
+  it('forgets the failure as soon as a later write is saved', async () => {
+    await store().load();
+    disk.fail = true;
+    await store().change({ 1: { count: 1 } });
+    expect(store().failed).toBe(true);
+    disk.fail = false;
+    await store().change({ 1: { count: 2 } }); // no wishlist-changed event arrives here
+    expect(store()).toMatchObject({ wishes: { 1: { count: 2 } }, failed: false });
+  });
 });
 
 describe('the furniture and clothing pages', () => {

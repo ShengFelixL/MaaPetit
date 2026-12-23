@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use super::account_rules::valid_account_key;
-use super::cuisine::{active_key, lock_store, now};
+use super::cuisine::{active_key, now};
+use super::lock::lock_file;
 use maapetit_storage::{get_app_data_dir, read_json, write_atomic};
 
 const SCHEMA_VERSION: u64 = 1;
@@ -71,7 +72,7 @@ fn read_file(path: &Path) -> Result<Option<Map<String, Value>>, String> {
 
 /// The account's wishes. An account without a list of its own takes over the one made before any
 /// account was known: the file is moved in one step, so no other account can have it as well, and
-/// when that fails nothing has changed. The caller holds the store lock.
+/// when that fails nothing has changed. The caller holds the lock.
 fn load(root: &Path, key: &str) -> Result<Map<String, Value>, String> {
     let path = wishes_path(root, key);
     if let Some(own) = read_file(&path)? {
@@ -96,12 +97,19 @@ fn create_dir(path: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|_| "无法创建愿望单目录。".to_string())
 }
 
+/// Hold `config/wishlist/store.lock` (creating the folder) until the returned file is dropped.
+fn lock(root: &Path) -> Result<std::fs::File, String> {
+    let path = root.join("config/wishlist/store.lock");
+    create_dir(&path)?;
+    lock_file(&path, "愿望单")
+}
+
 fn response(key: &str, wishes: Map<String, Value>) -> Value {
     json!({ "account_key": key, "wishes": wishes })
 }
 
 fn read_wishlist_in(root: &Path) -> Result<Value, String> {
-    let _lock = lock_store(root)?;
+    let _lock = lock(root)?;
     let key = active_key(root).unwrap_or_else(|| DEFAULT_KEY.to_string());
     let wishes = load(root, &key)?;
     Ok(response(&key, wishes))
@@ -118,7 +126,7 @@ fn update_wishlist_in(
     if key != DEFAULT_KEY && !valid_account_key(key) {
         return Err("账号 UID 无效。".into());
     }
-    let _lock = lock_store(root)?;
+    let _lock = lock(root)?;
     let active = active_key(root).filter(|_| key == DEFAULT_KEY);
     let key = active.as_deref().unwrap_or(key);
     let mut wishes = load(root, key)?;
@@ -207,6 +215,19 @@ mod tests {
         assert_eq!(read_wishlist_in(root).unwrap()["wishes"], wishes);
         let saved = update(root, ACCOUNT, json!({ "1001": null })).unwrap();
         assert_eq!(saved["wishes"], json!({ "1002": { "count": 1, "way": "glenn" } }));
+    }
+
+    #[test]
+    fn the_list_is_locked_apart_from_the_cooking_records() {
+        let temp = TempRoot(crate::make_temp_root("wishes-lock"));
+        let root = &temp.0;
+        update(root, ACCOUNT, json!({ "1001": { "count": 1 } })).unwrap();
+        read_wishlist_in(root).unwrap();
+        assert!(root.join("config/wishlist/store.lock").exists());
+        assert!(!root.join("config/cuisine").exists());
+        std::fs::remove_dir_all(root.join("config/wishlist")).unwrap();
+        std::fs::create_dir_all(root.join("config/wishlist/store.lock")).unwrap();
+        assert_eq!(read_wishlist_in(root).unwrap_err(), "无法打开愿望单锁文件。");
     }
 
     #[test]

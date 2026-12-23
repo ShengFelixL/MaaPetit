@@ -55,6 +55,8 @@ export const useWishlistStore = create<WishlistState>((set, get) => ({
     queue = saved.catch(() => {});
     try {
       await saved;
+      // 不等 wishlist-changed 再读一次：局域网页面的推送可能晚到或断开
+      if (pending === 0) set({ failed: false });
     } catch (error) {
       loggers.app.warn('保存愿望单失败:', error);
       await get().load();
