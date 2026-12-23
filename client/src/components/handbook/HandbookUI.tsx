@@ -2,9 +2,10 @@ import { useTabEntry } from '@/components/ui/useTabEntry';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { SegmentedButton } from '../ui/Segmented';
+import { SelectDropdown } from '../ui/SelectDropdown';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
-import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react';
-import { ArrowLeft, Grid2X2, List, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { ArrowLeft, Grid2X2, List, SlidersHorizontal, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { ModalPortal, useModalFocusTrap } from '../ui/Modal';
@@ -275,11 +276,13 @@ export function HandbookSearch({
   );
 }
 
+/** 一排分段按钮；`collapse` 时，上一层放不下整排就换成下拉，不撑宽页面 */
 export function HandbookChoice<T extends string>({
   value,
   options,
   onChange,
   label,
+  collapse = false,
   ref,
 }: {
   ref?: Ref<HTMLDivElement>;
@@ -287,8 +290,27 @@ export function HandbookChoice<T extends string>({
   options: ReadonlyArray<{ id: T; label: string }>;
   onChange: (value: T) => void;
   label: string;
+  collapse?: boolean;
 }) {
-  return (
+  const box = useRef<HTMLDivElement>(null);
+  const labels = options.map((option) => option.label).join('|');
+  /** 整排有多宽。换成下拉后量不到，用换之前量的；换了语言要重新量 */
+  const full = useRef({ labels: '', width: 0 });
+  const [collapsed, setCollapsed] = useState(false);
+  useLayoutEffect(() => {
+    const parent = box.current?.parentElement;
+    if (!collapse || !parent || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => {
+      if (!collapsed) full.current = { labels, width: box.current!.scrollWidth };
+      setCollapsed(full.current.labels === labels && full.current.width > parent.clientWidth);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, [collapse, collapsed, labels]);
+
+  const row = (
     <div ref={ref} role="group" aria-label={label} className="mp-segmented">
       {options.map((option) => (
         <SegmentedButton
@@ -300,6 +322,38 @@ export function HandbookChoice<T extends string>({
         </SegmentedButton>
       ))}
     </div>
+  );
+  if (!collapse) return row;
+  return (
+    <div ref={box}>
+      {collapsed ? (
+        <SelectDropdown
+          ariaLabel={label}
+          value={value}
+          onChange={(next) => onChange(next as T)}
+          align="start"
+          minMenuWidth={132}
+          triggerClassName="mp-control-sm"
+          options={options.map((option) => ({ value: option.id, label: option.label }))}
+        />
+      ) : row}
+    </div>
+  );
+}
+
+/** 「高级筛选」：开关下面一行不常用的筛选，收起时显示有几项生效 */
+export function HandbookFilterToggle({ open, count, onToggle, ...props }: {
+  open: boolean;
+  count: number;
+  onToggle: () => void;
+} & Record<`data-${string}`, boolean>) {
+  const { t } = useTranslation();
+  return (
+    <button {...props} type="button" className="mp-btn mp-btn-sm" aria-expanded={open} onClick={onToggle}>
+      <SlidersHorizontal className="size-3.5" />
+      {t('handbook.filters')}
+      {count > 0 && <span className="text-accent">{count}</span>}
+    </button>
   );
 }
 

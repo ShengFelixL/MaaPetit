@@ -10,7 +10,7 @@ import { CookingHandbookDetail } from './handbook/CookingHandbookDetail';
 import { NeighborGiftFilterRow } from './CookingNeighborFilter';
 import { matchesNeighborGift } from '@/utils/cookingNeighborGifts';
 import { EMPTY_NEIGHBOR_GIFT_FILTER, type NeighborGiftFilter } from '@/utils/neighborGifts';
-import { HandbookBack, HandbookFilterRow, HandbookLayoutToggle, HandbookProgressPill, WorkbenchNavigationBack, handbookSelected, type HandbookLayout } from './handbook/HandbookUI';
+import { HandbookBack, HandbookFilterRow, HandbookFilterToggle, HandbookLayoutToggle, HandbookProgressPill, WorkbenchNavigationBack, handbookSelected, type HandbookLayout } from './handbook/HandbookUI';
 import { CookingCatalogGridCard, CookingCatalogList } from './CookingCatalogCards';
 import { cookingMaterialName } from '@/utils/cookingMaterialName';
 import { cookingItems, cuisineById, recipeUsesItem } from '@/utils/handbookCooking';
@@ -24,7 +24,6 @@ import {
   Plus,
   ChefHat,
   RotateCcw,
-  SlidersHorizontal,
   Sparkles,
   UtensilsCrossed,
   X,
@@ -601,17 +600,14 @@ export function CookingWorkbenchModal({
                     ]}
                   />
 
-                  <button
-                    type="button"
-                    className="mp-btn mp-btn-sm ml-auto"
-                    aria-expanded={filtersOpen}
-                    onClick={() => setFiltersOpen((open) => !open)}
-                    data-cooking-filters-toggle
-                  >
-                    <SlidersHorizontal className="size-3.5" />
-                    {t('handbook.filters')}
-                    {advancedFilterCount > 0 && <span className="text-accent">{advancedFilterCount}</span>}
-                  </button>
+                  <span className="ml-auto">
+                    <HandbookFilterToggle
+                      open={filtersOpen}
+                      count={advancedFilterCount}
+                      onToggle={() => setFiltersOpen((open) => !open)}
+                      data-cooking-filters-toggle
+                    />
+                  </span>
                   {hasActiveCatalogFilter && (
                     <button
                       type="button"

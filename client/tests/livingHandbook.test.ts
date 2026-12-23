@@ -151,6 +151,28 @@ it('shows everything again when the account open now has no scanned backpack', a
   expect(dropdowns.get('handbook.progress')!.value).toBe('all');
 });
 
+it('keeps the search, the filters and the view while another tab is open', async () => {
+  await render(React.createElement(LivingHandbook, { catalog: furnitureCatalog, title: '家具', browseLabel: '图鉴', pillLabel: '家具', open: true, variant: 'page' }));
+  const at = (name: string) => elements().find((element) => element.getAttribute(name) !== null);
+  const cards = () => elements().filter((element) => element.getAttribute('data-living-card') !== null).length;
+  const tab = (name: string) => click(elements().find((element) => element.getAttribute('role') === 'tab' && element.textContent.includes(name))!);
+  const all = furnitureCatalog.items.length;
+  expect(at('data-living-found')).toBeUndefined(); // nothing is filtered
+  expect(elements().find((element) => element.getAttribute('data-testid') === 'handbook-batch-mark-btn')!.textContent).toContain(`count=${all}`);
+
+  await React.act(async () => elements().find((element) => element.localName === 'input')!.input('花野栖居'));
+  await click(at('data-living-filters-toggle')!);
+  await React.act(async () => dropdowns.get('handbook.living.quality')!.onChange('5'));
+  await click(elements().find((element) => element.getAttribute('aria-label') === 'handbook.list')!);
+  const shown = () => [cards(), at('data-living-found')?.textContent, at('data-living-filters-toggle')?.textContent, at('data-living-list-head') !== undefined];
+  const before = shown();
+  expect(before).toEqual([3, expect.stringContaining('total=3'), 'handbook.filters1', true]);
+  await tab('handbook.living.wishTab');
+  expect(cards()).toBe(0);
+  await tab('图鉴');
+  expect(shown()).toEqual(before);
+});
+
 it('a card toggles by its icon and opens by its name', async () => {
   const item = byName(clothingCatalog, '露草农服');
   const calls = { onOpen: vi.fn(), onToggle: vi.fn() };
