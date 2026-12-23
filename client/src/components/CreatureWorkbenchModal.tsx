@@ -422,7 +422,6 @@ export function CreatureWorkbenchModal({
           />
         )}
         tone={creature.kind === 'fish' ? 'accent' : creature.kind === 'shore' ? 'warning' : 'success'}
-        caption={language.toLowerCase().startsWith('zh') ? `${creature.names.en} · ${creature.names['zh-TW']}` : undefined}
       >
         <p className="text-sm">
           {label(creature.kind)}

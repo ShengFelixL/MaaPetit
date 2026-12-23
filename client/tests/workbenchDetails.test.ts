@@ -8,9 +8,14 @@ import { FlowerWorkbenchModal } from '@/components/FlowerWorkbenchModal';
 import { CreatureWorkbenchModal } from '@/components/CreatureWorkbenchModal';
 import { NeighborWorkbenchModal } from '@/components/NeighborWorkbenchModal';
 import { StarseaWorkbenchModal } from '@/components/StarseaWorkbenchModal';
-import { islets } from '@/utils/handbookStarsea';
+import { isletById, islets } from '@/utils/handbookStarsea';
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
 import { MAX_FERTILIZER_INPUT_ITEMS } from '@/utils/cropPlanting';
+import { neighborById } from '@/utils/handbookNeighbors';
+import { cookingDetails } from '@/utils/handbookCooking';
+import { cropDetails } from '@/utils/handbookCrops';
+import { RecipePeekCard } from '@/components/handbook/RecipePeekCard';
+import { CropHandbookDetail } from '@/components/handbook/CropHandbookDetail';
 import { giftReactions } from '@/utils/cookingNeighborGifts';
 import { creatureById, creatures } from '@/utils/handbookCreatures';
 import { CROP_CATALOG } from '@/utils/cropPlantingData';
@@ -333,6 +338,30 @@ describe('workbench detail navigation', () => {
     await escape();
     expectBackCount(0);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('names things only in the language of the interface', async () => {
+    const [neighbor, creature, islet] = [neighborById.get('medowlyn')!, creatureById.get('41009')!, isletById.get('insect-chorus')!];
+    const recipe = CUISINE_RECIPES.find(({ name }) => name === '云朵小饼干')!;
+    const crop = CROP_CATALOG[0];
+    const foreign = (names: { 'zh-CN': string; 'zh-TW'?: string; en?: string }) =>
+      [names.en, names['zh-TW']].filter((name) => name && name !== names['zh-CN']);
+    const pages: [React.ReactElement, (string | undefined)[]][] = [
+      [React.createElement(NeighborWorkbenchModal, { open: true, onClose, initialNeighborId: neighbor.id }),
+        [neighbor.names, neighbor.recipe.names, neighbor.bestieOutfit!.names].flatMap(foreign)],
+      [React.createElement(CreatureWorkbenchModal, { open: true, onClose, initialCreatureId: creature.id }), foreign(creature.names)],
+      [React.createElement(StarseaWorkbenchModal, { open: true, onClose, initialIsletId: islet.id }), foreign(islet.names)],
+      [React.createElement(CookingWorkbenchModal, { open: true, onClose, initialRecipeId: recipe.id }), [cookingDetails[recipe.name].enName]],
+      [React.createElement(RecipePeekCard, { recipeId: recipe.id, onClose }), [cookingDetails[recipe.name].enName]],
+      [React.createElement(CropHandbookDetail, { crop, owned: new Set<string>(), onToggle: vi.fn() } as never),
+        [cropDetails[crop.seedId].enName, cropDetails[crop.seedId].seedEnName]],
+    ];
+    for (const [page, names] of pages) {
+      await render(page);
+      const shown = dom.document.body.textContent;
+      expect(names.length).toBeGreaterThan(0);
+      expect(names.filter((name) => shown.includes(name!))).toEqual([]);
+    }
   });
 });
 

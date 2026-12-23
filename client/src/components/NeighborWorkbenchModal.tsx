@@ -307,11 +307,7 @@ export function NeighborWorkbenchModal({
       <HandbookHero
         name={name}
         icon={neighbor.names['zh-CN']}
-        caption={
-          isZh
-            ? `${neighbor.names.en} · ${neighbor.names['zh-TW']} · ${nt(neighbor.nickname)}`
-            : nt(neighbor.nickname)
-        }
+        caption={nt(neighbor.nickname)}
       >
         <p className="text-sm">
           {neighbor.hobbies
@@ -397,7 +393,6 @@ export function NeighborWorkbenchModal({
           onClick={recipe ? () => setPeekRecipeId(recipe.id) : undefined}
         >
           {handbookName(neighbor.recipe.names, language)}
-          {isZh ? ` · ${neighbor.recipe.names.en}` : ''}
           {recipe ? ' ›' : ''}
         </HandbookLink>
       </HandbookSection>
@@ -423,7 +418,6 @@ export function NeighborWorkbenchModal({
             onClick={outfit && living.has(outfit) ? () => setPeekLiving({ name: outfit, gift: false }) : undefined}
           >
             {handbookName(neighbor.bestieOutfit.names, language)}
-            {isZh ? ` · ${neighbor.bestieOutfit.names.en}` : ''}
             {outfit && living.has(outfit) ? ' ›' : ''}
           </HandbookLink>
         )}
