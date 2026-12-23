@@ -362,6 +362,7 @@ export default {
     "giftTagInferred": "꽃 색으로 추정한 꽃 {{count}}종 (게임 분류와 대조하지 않음)",
     "giftTagInBag": "그중 {{count}}종이 가방에 있습니다.",
     "giftTagNoBag": "가방을 스캔하면 여기에 가진 개수가 표시됩니다.",
+    "giftTagRecipe": "레시피에 이 종류의 재료가 적힌 요리 {{count}}개. 바닷가재나 딸기처럼 특정 재료는 게임에서 다른 태그이므로 포함하지 않습니다.",
     "neighborFilter": "이웃",
     "neighborReaction": "선물 반응",
     "neighborBeetles": "딱정벌레 목록은 BWIKI 플레이어가 정리한 비공식 자료라 빠진 항목이 있을 수 있습니다.",
