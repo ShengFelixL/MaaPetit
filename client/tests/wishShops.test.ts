@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Wish, WishChanges } from '@/services/wishlistService';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), updateWishlist: vi.fn(), toast: { success: vi.fn(), error: vi.fn() }, tauri: false }));
+const mocks = vi.hoisted(() => ({ fetch: vi.fn(), updateWishlist: vi.fn(), toast: { success: vi.fn(), error: vi.fn() }, visit: vi.fn(), tauri: false }));
+vi.mock('@/services/starVisitService', async (original) => ({ ...await original<object>(), startOneClickStarVisit: mocks.visit }));
 vi.mock('@/services/aggregatorService', async (original) => ({ ...await original<object>(), aggregatorFetch: mocks.fetch }));
 vi.mock('@/services/hostClient', async (original) => ({ ...await original<object>(), watchJournal: () => () => {} }));
 vi.mock('@/services/wishlistService', () => ({ fetchWishlist: vi.fn(), updateWishlist: mocks.updateWishlist }));
@@ -169,7 +170,22 @@ describe('the list of shops', () => {
     expect(shops()).toEqual([ONE, TWO]);
     expect(at('data-wish-shops-summary')!.textContent).toBe('handbook.living.shops.summary(pieces=4,shops=2)');
     expect(at('data-wish-shop')!.textContent).toContain(`${LAMP.name} ×2`);
-    expect(at('data-wish-shop-visit')).toBeUndefined(); // the web page cannot visit
+  });
+
+  it('has the visit button beside every star code, for the desktop client only', async () => {
+    await click('data-wish-shops-find');
+    const visits = () => elements().filter((element) => element.getAttribute('data-wish-shop-visit') !== null);
+    expect(visits().map((element) => element.getAttribute('data-wish-shop-visit'))).toEqual([ONE, TWO]);
+    expect(visits()[0].getAttribute('disabled')).not.toBeNull();
+    expect(visits()[0].getAttribute('data-mp-tooltip')).toBe('aggregator.starVisit.unavailableDesktopOnly');
+    mocks.tauri = true;
+    await React.act(async () => useAppStore.setState({
+      backendOS: 'windows', instances: [],
+      projectInterface: { task: [{ name: 'star_visit' }], controller: [{ name: 'Win32', type: 'Win32' }], resource: [{ name: 'r' }] } as never,
+    }));
+    expect(visits()[0].getAttribute('disabled')).toBeNull();
+    await click('data-wish-shop-visit');
+    expect(mocks.visit).toHaveBeenCalledWith(ONE);
   });
 
   it('chooses again without a shop that was skipped, asking nobody', async () => {

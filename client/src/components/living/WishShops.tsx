@@ -146,7 +146,7 @@ function Stop({ stop: { star, items }, search, language }: { stop: ShopStop; sea
   );
 }
 
-/** 和聚合站卡片上的「一键前往」相同；网页端没有 */
+/** 和聚合站卡片上的「一键前往」相同：用不了时变灰，悬停说明原因（例如网页端） */
 function VisitButton({ star }: { star: string }) {
   const { t } = useTranslation();
   const visit = useStarVisitStore();
@@ -157,16 +157,16 @@ function VisitButton({ star }: { star: string }) {
     const active = state.instances.find((instance) => instance.id === state.activeInstanceId);
     return (state.activeInstanceId ? state.selectedController[state.activeInstanceId] : undefined) || active?.controllerName;
   });
-  if (!isTauri()) return null;
   const here = visit.phase !== 'idle' && visit.targetCode === star;
   const availability = getStarVisitAvailability({
-    isDesktopRuntime: true, backendOS, projectInterface, preferredControllerName, hasRunningInstance, visitPhase: visit.phase,
+    isDesktopRuntime: isTauri(), backendOS, projectInterface, preferredControllerName, hasRunningInstance, visitPhase: visit.phase,
   });
   const hint = here ? t('aggregator.starVisit.cancelAction')
     : availability.available ? t('aggregator.starVisit.buttonTitle', { code: star })
       : t(getStarVisitUnavailableHintKey(availability.reason));
   return (
-    <button type="button" className={CODE_CLASS} data-wish-shop-visit={star} data-mp-tooltip={hint}
+    <button type="button" className={`${CODE_CLASS} border border-[var(--mp-selected-border)]`} data-wish-shop-visit={star}
+      data-mp-tooltip={hint} aria-label={`${t('aggregator.starVisit.action')} ${star}`}
       disabled={here ? visit.phase === 'stopping' : !availability.available}
       onClick={() => (here ? stopStarVisit() : void startOneClickStarVisit(star))}>
       {here ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : <Navigation className="h-3 w-3 shrink-0" />}
