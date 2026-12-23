@@ -91,6 +91,7 @@ export default {
       neighborOutfits: "Trang phục Hàng Xóm",
       wardrobe: "Tủ Quần Áo Hàng Xóm",
       neighborCoins: "{{price}} Xu Trang Phục Hàng Xóm",
+      neighborSizes: "Cỡ {{sizes}}",
       summary: "Tìm thấy {{total}} món, còn thiếu {{missing}}",
       dataNote: "Dữ liệu: gameta.gg (không chính thức)",
     },

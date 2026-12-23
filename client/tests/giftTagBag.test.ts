@@ -49,7 +49,7 @@ const rows = () => elements().filter((element) => element.tagName.toLowerCase() 
 const open = async (name: string, shelves: BagShelves) => {
   useBag.setState({ shelves });
   await React.act(async () => {
-    root.render(React.createElement(GiftTagPeek, { tag: { name }, label: (text: string) => text, living, opener: () => undefined, onClose: vi.fn() }));
+    root.render(React.createElement(GiftTagPeek, { tag: { name }, neighborId: 'manna', label: (text: string) => text, living, opener: () => undefined, onClose: vi.fn() }));
     await loadBagItemIds();
   });
 };
@@ -62,7 +62,7 @@ describe('the item list of a gift tag', () => {
     const names = new Set(neighbors.flatMap((neighbor) => Object.values(neighbor.gifts).flat())
       .filter((gift) => gift.kind === 'tag')
       .flatMap((gift) => {
-        const list = giftTagItems(gift.name, living);
+        const list = giftTagItems(gift.name, living, 'manna');
         return list ? [...list.items, ...list.inferred] : [];
       }));
     expect(names.size).toBeGreaterThan(1500);
@@ -72,7 +72,7 @@ describe('the item list of a gift tag', () => {
   it('puts what is in the backpack first, whichever tab it is in', async () => {
     const ids = await loadBagItemIds();
     const [white, bench, top] = ['白百合', '布艺小方凳', '粉白波点吊带'].map((name) => ids.get(name)!);
-    const before = giftTagItems('白色', living)!;
+    const before = giftTagItems('白色', living, 'manna')!;
     // Clothes in the backpack are the player's own, which no neighbor can wear.
     expect(before.items).toContain('粉白波点吊带');
     await open('白色', { furniture: shelf({ [bench]: 26 }), clothing: shelf({ [top]: 1 }), ingredients: shelf({ [white]: 51 }) });

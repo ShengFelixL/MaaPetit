@@ -8,6 +8,7 @@ import {
   type LivingCatalog,
   type LivingItem,
 } from '@/utils/livingCatalog';
+import { limitedSizes } from '@/utils/handbookGiftTags';
 import { ShopSearchButton } from '../aggregator/ShopSearchButton';
 import { HandbookLink } from '../handbook/HandbookUI';
 import { livingWayLabel, neighborWay } from './livingCardInfo';
@@ -20,6 +21,7 @@ export function LivingWays({ catalog, item, onSearchAggregator }: {
 }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
+  const sizes = limitedSizes(item);
   return (
     <ul className="space-y-2">
       {livingWays(item).map((way) => (
@@ -48,6 +50,7 @@ export function LivingWays({ catalog, item, onSearchAggregator }: {
         <li className="flex flex-wrap items-center gap-2 text-sm" data-living-way="neighbor">
           <span className="font-semibold text-text-primary">{t('handbook.living.neighborOutfits')}</span>
           <span className="tabular-nums text-text-secondary">{neighborWay(item, t)}</span>
+          {sizes && <span className="text-text-secondary">{t('handbook.living.neighborSizes', { sizes })}</span>}
         </li>
       )}
     </ul>

@@ -215,6 +215,7 @@ export default {
       neighborOutfits: "友邻服饰",
       wardrobe: "友邻衣橱",
       neighborCoins: "{{price}} 友邻服饰币",
+      neighborSizes: "尺码 {{sizes}}",
       summary: "符合 {{total}} 件，还差 {{missing}} 件",
       dataNote: "资料：gameta.gg（非官方）",
     },

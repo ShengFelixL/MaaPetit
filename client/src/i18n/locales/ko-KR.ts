@@ -215,6 +215,7 @@ export default {
       neighborOutfits: "이웃 의상",
       wardrobe: "이웃 옷장",
       neighborCoins: "{{price}} 이웃 의상 코인",
+      neighborSizes: "사이즈 {{sizes}}",
       summary: "{{total}}개 찾음, 미수집 {{missing}}개",
       dataNote: "자료: gameta.gg (비공식)",
     },

@@ -215,6 +215,7 @@ export default {
       neighborOutfits: "Neighbor outfits",
       wardrobe: "Neighbor outfit shop",
       neighborCoins: "{{price}} Neighbor Outfit Tokens",
+      neighborSizes: "Sizes {{sizes}}",
       summary: "{{total}} found, {{missing}} not collected",
       dataNote: "Data: gameta.gg (unofficial)",
     },

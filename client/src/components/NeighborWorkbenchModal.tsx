@@ -342,7 +342,7 @@ export function NeighborWorkbenchModal({
                 gift.kind === 'tag' ? (
                   (() => {
                     // 有清单的标签整张卡可点，弹出全部物品；没有的（家具和服饰的资料还没加载完）只写名字
-                    const list = giftTagItems(gift.name, living);
+                    const list = giftTagItems(gift.name, living, neighbor.id);
                     const count = list && giftTagCount(list);
                     const content = (
                       <>
@@ -598,6 +598,7 @@ export function NeighborWorkbenchModal({
       />
       <GiftTagPeek
         tag={peekTag}
+        neighborId={id ?? ''}
         label={itemLabel}
         onClose={() => setPeekTag(null)}
         living={living}

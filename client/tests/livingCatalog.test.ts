@@ -177,6 +177,8 @@ describe('neighbor reactions', () => {
     for (const { id } of neighbors) {
       const found = filterLiving(clothingCatalog, DEFAULT_LIVING_FILTERS, new Set(), 'zh-CN', { neighbor: id, reactions: [] });
       expect(found.filter((item) => !item.neighbor), id).toEqual([]);
+      const wide = found.filter(({ kind }) => kind === 'bottoms' || kind === 'footwear'); // these have no large size
+      if (neighborById.get(id)!.size === 'large') expect(wide, id).toEqual([]);
     }
   });
 
@@ -185,7 +187,7 @@ describe('neighbor reactions', () => {
     for (const neighbor of neighbors) {
       for (const reaction of GIFT_REACTIONS) {
         const listed = new Set(neighbor.gifts[reaction].flatMap((gift) =>
-          (gift.kind === 'tag' ? giftTagItems(gift.name, living)?.items ?? [] : [gift.name]).filter((name) => living.has(name))));
+          (gift.kind === 'tag' ? giftTagItems(gift.name, living, neighbor.id)?.items ?? [] : [gift.name]).filter((name) => living.has(name))));
         const filtered = [furnitureCatalog, clothingCatalog].flatMap((catalog) =>
           filterLiving(catalog, DEFAULT_LIVING_FILTERS, new Set(), 'zh-CN', { neighbor: neighbor.id, reactions: [reaction] }));
         expect(new Set(filtered.map((item) => item.name)), `${neighbor.id} ${reaction}`).toEqual(listed);
