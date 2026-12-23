@@ -177,8 +177,6 @@ export function CraftQueuePanel({ catalog, onOpen }: {
             <p className="flex flex-wrap gap-x-2 text-caption text-text-secondary" data-craft-notes>
               {scanned && <span>{t('craftQueue.scanned', { time: bagTime(scanned.at, language) })}</span>}
               {!known && <span>{t('craftQueue.notScanned')}</span>}
-              {known && estimate.materials.some(({ have }) => have === null) && <span data-mp-tooltip={t('craftQueue.unsureNote')}>{t('craftQueue.unsure')}</span>}
-              {earnings.total?.starred && <span>{t('craftQueue.earningsStars')}</span>}
               {earnings.unpriced > 0 && <span>{t('craftQueue.earningsUnpriced', { count: earnings.unpriced })}</span>}
             </p>
           </HandbookSection>
@@ -235,7 +233,8 @@ function CraftTotal({ materials, scanned, total, language }: {
                 short ? 'border-warning/50' : 'border-border')}>
               <HandbookItemIcon name={name} size={22} />
               <span className="text-text-primary">{livingMaterialName(name, language)}</span>
-              <span className={clsx('tabular-nums', short ? 'font-semibold text-warning' : 'text-text-secondary')}>
+              <span className={clsx('tabular-nums', short ? 'font-semibold text-warning' : 'text-text-secondary')}
+                data-mp-tooltip={have === null && scanned ? t('craftQueue.unsureNote') : undefined}>
                 {have === null && !scanned ? `×${need}` : `${have ?? '?'} / ${need}`}
               </span>
             </li>
@@ -244,7 +243,10 @@ function CraftTotal({ materials, scanned, total, language }: {
       </ul>
       {total && profit !== null && (
         <span className={clsx(PROFIT_CLASS, 'text-sm font-bold', profitClass(profit))} data-craft-earnings={profit}
-          data-mp-tooltip={t('handbook.living.profitValue', { profit: signed(profit), sell: total.sell, materials: total.materials })}>
+          data-mp-tooltip={[
+            t('handbook.living.profitValue', { profit: signed(profit), sell: total.sell, materials: total.materials }),
+            ...(total.starred ? [t('craftQueue.earningsStars')] : []),
+          ].join('\n')}>
           {t('craftQueue.profitTotal', { profit: signed(profit) })}
         </span>
       )}

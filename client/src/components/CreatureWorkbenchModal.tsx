@@ -507,7 +507,6 @@ export function CreatureWorkbenchModal({
           ))}
         </dl>
         <p className="text-sm">{creature.sources.map((source) => label(SOURCE_LABEL_KEYS[source] ?? source)).join(' · ')}</p>
-        <p className="text-xs text-text-secondary">{t('handbook.conditionsHint')}</p>
       </HandbookSection>
 
       {set && (
@@ -859,10 +858,7 @@ export function CreatureWorkbenchModal({
                       ]}
                     />
                   )}
-                  <p className="flex flex-wrap gap-x-3 text-text-secondary">
-                    <span>{t(inAlbum ? 'handbook.creatureAlbumHint' : 'handbook.sharedPlanets')}</span>
-                    <span data-collect-icon-hint>{t('handbook.collectIconHint', { state: label('owned') })}</span>
-                  </p>
+                  <p className="text-text-secondary" data-collect-icon-hint>{t('handbook.collectIconHint', { state: label('owned') })}</p>
                 </div>
               </div>
 

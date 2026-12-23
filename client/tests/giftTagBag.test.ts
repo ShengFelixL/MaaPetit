@@ -71,7 +71,6 @@ describe('the item list of a gift tag', () => {
     const [white, bench] = ['白百合', '布艺小方凳'].map((name) => ids.get(name)!);
     const before = giftTagItems('白色')!;
     await open('白色', { furniture: shelf({ [bench]: 26 }), ingredients: shelf({ [white]: 51 }) });
-    expect(attribute('data-gift-tag-bag')?.textContent).toBe('handbook.giftTagInBag(count=2)');
     expect(rows()[0]).toBe('布艺小方凳×26');
     expect(rows()[before.items.length]).toBe('白百合×51'); // the first of the flowers guessed by colour
     expect(rows()).toHaveLength(before.items.length + before.inferred.length);
@@ -88,9 +87,8 @@ describe('the item list of a gift tag', () => {
     expect(tips).toEqual(['bag.inBag', 'bag.countOld(count=4)']);
   });
 
-  it('tells how to get the counts before the first scan', async () => {
+  it('lists them without any count before the first scan', async () => {
     await open('鱼', {});
-    expect(attribute('data-gift-tag-bag')?.textContent).toBe('handbook.giftTagNoBag(count=0)');
     expect(rows()).toEqual([...giftTagItems('鱼')!.items]);
   });
 });

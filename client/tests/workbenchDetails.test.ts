@@ -1005,7 +1005,10 @@ describe('creature album layout', () => {
     expect(button(i18n.t('handbook.albumDetailed')).getAttribute('aria-pressed')).toBe('true');
     const card = (id: string) => dom.document.body.elements('article').find((entry) => entry.getAttribute('data-creature-card') === id)!;
     expect(text(card('43070'))).toContain(`${i18n.t('handbook.labels.winter')} · ${i18n.t('handbook.labels.day')} · ${i18n.t('handbook.labels.snow')}`);
-    expect(text(card('41009'))).toContain(`${i18n.t('handbook.whereShort.home')} · ${i18n.t('handbook.labels.lowlake')}`);
+    // One that lives on both planets says only what waters it is in.
+    expect(text(card('41009'))).toContain(i18n.t('handbook.labels.lowlake'));
+    expect(text(card('41009'))).not.toContain(i18n.t('handbook.whereShort.home'));
+    expect(text(card('41104'))).toContain(i18n.t('handbook.whereShort.starsea'));
     // The background tells the quality, as in the game, and the icon names it; common ones are grey.
     const icon = (id: string) => card(id).elements('button').find((entry) => entry.getAttribute('data-collect-icon') !== null)!;
     const common = creatures.find((creature) => creature.rank === 1)!.id;
@@ -1111,8 +1114,7 @@ describe('neighbor gift tags', () => {
     await render(React.createElement(NeighborWorkbenchModal, { open: true, onClose, initialNeighborId: 'manna' }));
     const tagButtons = buttons().filter((entry) => entry.getAttribute('data-gift-tag'));
     expect(tagButtons.map((entry) => entry.getAttribute('data-gift-tag'))).toEqual(['黑色', '白色', '含水果', '拖鞋', '辣椒']);
-    // The data gives no count for this one, and that is not zero.
-    expect(tagButtons[2].textContent).not.toMatch(/\d/);
+    expect(tagButtons[2].textContent).toContain(i18n.t('handbook.giftTagRecipe', { count: 36 }));
 
     await click(tagButtons[3]);
     const peek = dom.document.body.elements('div').find((entry) => entry.getAttribute('data-gift-tag-peek') === '拖鞋');
@@ -1120,7 +1122,10 @@ describe('neighbor gift tags', () => {
     expect(text(peek!)).toContain('简单人字拖');
     const source = peek!.elements('p').find((entry) => entry.getAttribute('data-gift-tag-source'));
     expect(source?.getAttribute('data-gift-tag-source')).toBe('wiki');
-    expect(text(source!)).toContain('15');
+    // The card and the list it opens give the same number.
+    const shown = String(peek!.elements('li').length);
+    expect(text(source!)).toContain(shown);
+    expect(tagButtons[3].textContent).toContain(i18n.t('handbook.itemCount', { count: Number(shown) }));
 
     await escape();
     expect(dom.document.body.elements('div').some((entry) => entry.getAttribute('data-gift-tag-peek'))).toBe(false);

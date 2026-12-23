@@ -304,19 +304,19 @@ describe('the tab', () => {
     useCraftQueueStore.getState().add([{ id: chair, count: 1 }]);
     await show();
     expect(text()).toContain(`×${ORE_EACH}`);
-    expect(text()).not.toContain('craftQueue.unsure');
+    const why = () => elements().filter((element) => element.getAttribute('data-mp-tooltip') === 'craftQueue.unsureNote').map((element) => element.textContent);
+    expect(why()).toEqual([]);
     await React.act(async () => useBag.setState({ shelves: { planting: { at: 1, unknown: 1, counts: {} } } }));
-    expect(text()).toContain(`? / ${ORE_EACH}`);
-    expect(text()).toContain('craftQueue.unsure');
+    expect(why()).toEqual([`? / ${ORE_EACH}`]);
     expect(at('data-craft-possible')).toBeUndefined();
     await React.act(async () => useBag.setState({ shelves: planting({}) }));
     expect(text()).toContain(`0 / ${ORE_EACH}`);
-    expect(text()).not.toContain('craftQueue.unsure');
+    expect(why()).toEqual([]);
     // Some other material entered by hand is no scan.
     await React.act(async () => useBag.setState({ shelves: { planting: { at: 1, unknown: 0, counts: { 1: 2 }, manual: true } } }));
     expect(text()).toContain(`×${ORE_EACH}`);
     expect(text()).toContain('craftQueue.notScanned');
-    expect(text()).not.toContain('craftQueue.unsure');
+    expect(why()).toEqual([]);
   });
 
   it('adds a piece from the search, and only pieces one can craft', async () => {

@@ -7,8 +7,11 @@ export function creatureCardInfo(item: Creature, language: string, t: TFunction)
   const rankText = label(item.rank === 3 ? 'gold' : item.rank === 2 ? 'purple' : 'common');
   const area = item.where === 'hexia' || item.where === 'tafa' ? item.where
     : item.where.startsWith('starsea') ? 'starsea' : 'home';
-  const whereText = t(`handbook.whereShort.${area}`);
-  const locText = item.habitat ? `${whereText} · ${label(item.habitat)}` : whereText;
+  // 两颗星球都有的不写在哪颗，只写栖息地
+  const locText = [
+    ...(area === 'home' && item.habitat ? [] : [t(`handbook.whereShort.${area}`)]),
+    ...(item.habitat ? [label(item.habitat)] : []),
+  ].join(' · ');
   const seasonPart = item.seasons.length === 0 || item.seasons.length >= 4
     ? label('yearRound')
     : item.seasons.map(label).join(language.toLowerCase().startsWith('zh') ? '' : '/');

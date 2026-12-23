@@ -71,7 +71,6 @@ export function WishShops() {
           <NumberInput value={left} min={0} max={DAILY_PURCHASES} onChange={setPurchasesLeft}
             className="!w-12 !px-1 text-center tabular-nums" />
         </label>
-        <p className="text-caption text-text-secondary">{t('handbook.living.shops.rule', { max: DAILY_PURCHASES })}</p>
       </div>
       {search && !today && !progress && (
         <p role="note" className="text-sm text-text-secondary" data-wish-shops-expired>{t('handbook.living.shops.expired')}</p>
@@ -89,7 +88,7 @@ export function WishShops() {
             </ol>
           )}
           <p className="text-caption text-text-secondary">
-            {t('handbook.living.shops.checked', { time: new Date(today.at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' }), kinds: today.items.size })}
+            {t('handbook.living.shops.checked', { time: new Date(today.at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' }) })}
             {unsold.length > 0 && ` ${t('handbook.living.shops.unsold', { names: names(unsold) })}`}
             {failed.length > 0 && ` ${t('handbook.living.shops.failed', { names: names(failed) })}`}
           </p>
