@@ -169,7 +169,7 @@ Click a card for its details:
 - **Set**: the other items of the set with your progress. Click one to switch to it.
 - **Neighbor reactions**: the Neighbors who love, like, or dislike it. Click one to open their profile.
 
-The second tab of both pages, **Wishlist**, shows the furniture or outfits you want and how many of each:
+Both pages have a **Wishlist** tab with the furniture or outfits you want and how many of each:
 
 - It has three parts by how to get the pieces: crafting at the DIY Bench, Glenn's Goods, and other sources. A few pieces can be both crafted and bought; choose which for each, with crafting as the default.
 - What has to be bought is added up, each currency on its own; items the data has no price for are left out. At the bottom are all the materials needed for the pieces to craft, with counts. The list only shows what is needed; it does not compare that with what you have.
@@ -180,9 +180,17 @@ The second tab of both pages, **Wishlist**, shows the furniture or outfits you w
   - Shops do not run out, but they change every day at 06:00 (UTC+8), and you have to search again after that. Up to 50 shops are checked for each piece, and up to 30 kinds at a time. Only the mainland China server is supported for now.
 - The wishlist is saved per game account and shared by the desktop client and the LAN web page. Until a game account is known it is kept on its own, and the first account that is known takes it over.
 
-The furniture page has one more tab, **Auto-Craft**: queue up furniture and have it made at the DIY Bench in the game, from top to bottom.
+The second tab of the furniture page, **Materials**, is like the cooking inventory, but lists only the materials that furniture is crafted from:
 
-- Click **+ Auto-Craft** on a card, in the details, or in the wishlist, search for craftable furniture on this tab, or use **Add from wishlist** to add every wishlist piece you plan to craft, then change the counts and the order. After a scan of Planting & Materials in the backpack, the tab shows how many the materials are enough for and what is short; pieces that take insects or fish also need a scan of Creatures. This is an estimate; the run goes by what the game shows. When only an earlier count is known, or a slot that was not recognized may be the material, nothing is estimated and the count shows as **?**.
+- On this tab, **Scan Backpack** at the top right starts with Planting & Materials and Creatures selected; all of these materials are in those two tabs. You can scan just one of them, and the numbers of the other stay. The page shows when each of the two was scanned.
+- Materials are grouped by kind, and normally only those you have are shown. Sort them by quality or by count, or search. **×?** marks a number that could not be read. A number in italics was read earlier: the last scan did not see the material but could not rule it out either.
+- **Edit stock** lists every material so that you can type in the numbers. Each one is saved as you enter it; 0 or the trash button takes the material out. This works without a scan too. The next scan replaces the numbers with what it finds.
+- Flowers, crops, and fish are ingredients too and share one number with the cooking inventory, so it does not matter where you change it.
+- Auto-Craft does not subtract the materials it uses. Scan again for exact numbers.
+
+The furniture page also has the **Auto-Craft** tab: queue up furniture and have it made at the DIY Bench in the game, from top to bottom.
+
+- Click **+ Auto-Craft** on a card, in the details, or in the wishlist, search for craftable furniture on this tab, or use **Add from wishlist** to add every wishlist piece you plan to craft, then change the counts and the order. Once **Materials** has numbers, the tab shows how many the materials are enough for and what is short. This is an estimate; the run goes by what the game shows. When only an earlier count is known, or a slot that was not recognized may be the material, nothing is estimated and the count shows as **?**.
 - Before you start, walk to the DIY Bench in the game and open its furniture list. The task does not walk there itself. Do not touch the mouse or keyboard during the run.
 - Each piece is found in the list by its name and opened, its name and materials are checked, and the minus and plus buttons beside the quantity bar set the count. When materials run short, it makes as many as it can and goes on with the next piece. The game makes at most 99 at once; more are split into rounds.
 - Only what the result page names and counts is taken as made. That much leaves the queue, and the wishlist stays as it is. Pieces not in the list (not learned yet, or hidden by a filter) are skipped and reported.

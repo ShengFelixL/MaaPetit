@@ -257,6 +257,11 @@ describe('the tab', () => {
     await React.act(async () => useBag.setState({ shelves: planting({}) }));
     expect(text()).toContain(`0 / ${ORE_EACH}`);
     expect(text()).not.toContain('craftQueue.unsure');
+    // Some other material entered by hand is no scan.
+    await React.act(async () => useBag.setState({ shelves: { planting: { at: 1, unknown: 0, counts: { 1: 2 }, manual: true } } }));
+    expect(text()).toContain(`×${ORE_EACH}`);
+    expect(text()).toContain('craftQueue.notScanned');
+    expect(text()).not.toContain('craftQueue.unsure');
   });
 
   it('adds a piece from the search, and only pieces one can craft', async () => {

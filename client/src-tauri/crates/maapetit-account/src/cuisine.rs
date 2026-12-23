@@ -518,6 +518,24 @@ pub(crate) fn save_scanned_ingredients(
     Ok(())
 }
 
+/// Hand edits of single ingredients from another page than the cooking workbench, as for
+/// `edit_inventory_items`. The caller holds the store lock.
+pub(crate) fn edit_ingredients(
+    root: &Path,
+    selected: &str,
+    changes: &Value,
+    stamp: &str,
+) -> Result<(), String> {
+    let (mut record, moving) = load_record(root, selected)?;
+    edit_inventory_items(&mut record, changes, stamp)?;
+    write_section(root, selected, INGREDIENTS, &record["inventory"], stamp)?;
+    if moving {
+        record["updated_at"] = json!(stamp);
+        write_own_record(root, selected, &record)?;
+    }
+    Ok(())
+}
+
 /// The ingredients of one account, or null when none were recorded.
 pub(crate) fn read_ingredients(root: &Path, key: &str) -> Result<Value, String> {
     Ok(load_record(root, key)?.0["inventory"].take())

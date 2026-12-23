@@ -1,5 +1,5 @@
 /**
- * 按账号的背包：「扫描背包」数出来的物品，每个页签一份。
+ * 按账号的背包：「扫描背包」数出来的物品，每个页签一份；件数也可以手动改。
  *
  * 存储在应用数据目录 `config/backpack/CN/<uid>.json`，还没有识别到游戏账号时用 `config/backpack/default.json`，
  * 桌面端和局域网 Web 读写同一份。食材不在这几份里，只记在同一个文件的食材库存（料理「库存」，
@@ -35,8 +35,11 @@ export interface ScannedIngredients {
 }
 
 export interface BackpackSection extends BackpackScan {
-  source: 'scan';
+  /** manual：从没扫描过这个页签，只有手动填的物品，没写到的不代表没有 */
+  source: 'scan' | 'manual';
   updated_at: string;
+  /** 扫描后手动改过的物品是什么时候改的；在 items 里没有件数的是手动拿掉的 */
+  edited?: Record<string, string>;
   /** 这次没看到、因为有格子没认准而沿用的旧件数；没有这个字段表示没有 */
   carried?: BackpackItems;
   /** carried 里最早的件数是什么时候读到的 */
@@ -55,6 +58,14 @@ export interface BackpackView {
 /** 当前游戏账号的背包 */
 export function fetchBackpack(): Promise<BackpackView> {
   return query<BackpackView>('get_backpack', '/backpack');
+}
+
+/** 手动改的件数，按页签；null 是拿掉。食材按星级分开，记在料理「库存」用的那一份 */
+export type BackpackChanges = Partial<Record<BagSectionId, BackpackItems>> & { ingredients?: Record<string, number[] | null> };
+
+/** 只改写到的物品，另外的保持不变。`accountKey` 是页面上显示的那个账号 */
+export function editBackpack(accountKey: string, changes: BackpackChanges): Promise<BackpackView> {
+  return command<BackpackView>('edit_backpack', '/backpack/edit', { accountKey, changes });
 }
 
 /** 存下扫到的几类和食材，另外的保持不变。`accountKey` 是扫描时登录的账号，不是现在客户端打开的账号 */

@@ -34,6 +34,7 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         core_bridge::stop_living_icons,
         core_bridge::get_backpack,
         core_bridge::save_backpack_scan,
+        core_bridge::edit_backpack,
         core_bridge::get_redeem_codes_state,
         core_bridge::set_redeem_code_status,
         core_bridge::get_cuisine_record,

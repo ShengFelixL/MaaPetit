@@ -51,6 +51,10 @@ export function CraftQueuePanel({ catalog, onOpen }: {
   const shelves = useBag((state) => state.shelves);
   const wanted = useMemo(() => craftWishes(catalog, wishes, entries), [catalog, wishes, entries]);
   const estimate = useMemo(() => estimateCrafts(catalog, entries, shelves), [catalog, entries, shelves]);
+  /** 扫描过「种植及材料」；只手动填过几种的不算 */
+  const scanned = shelves.planting?.manual ? undefined : shelves.planting;
+  /** 手头有几件至少知道一种：扫描过，或者手动填过、在料理「库存」里有 */
+  const known = Boolean(scanned) || estimate.materials.some(({ have }) => have !== null);
   const nameOf = (id: string, fallback = id) => {
     const item = catalog.byId.get(id);
     return item ? livingItemName(item, language) : fallback;
@@ -163,17 +167,16 @@ export function CraftQueuePanel({ catalog, onOpen }: {
                     <HandbookItemIcon name={name} size={22} />
                     <span className="text-text-primary">{livingMaterialName(name, language)}</span>
                     <span className={clsx('tabular-nums', short ? 'font-semibold text-warning' : 'text-text-secondary')}>
-                      {have === null && !shelves.planting ? `×${need}` : `${have ?? '?'} / ${need}`}
+                      {have === null && !known ? `×${need}` : `${have ?? '?'} / ${need}`}
                     </span>
                   </li>
                 );
               })}
             </ul>
             <p className="text-caption text-text-secondary">
-              {shelves.planting
-                ? t('craftQueue.scanned', { time: bagTime(shelves.planting.at, language) })
-                : t('craftQueue.notScanned')}
-              {shelves.planting && estimate.materials.some(({ have }) => have === null) && ` ${t('craftQueue.unsure')}`}
+              {scanned && t('craftQueue.scanned', { time: bagTime(scanned.at, language) })}
+              {!known && t('craftQueue.notScanned')}
+              {known && estimate.materials.some(({ have }) => have === null) && ` ${t('craftQueue.unsure')}`}
             </p>
           </HandbookSection>
           <HandbookSection title={t('craftQueue.queue')}>

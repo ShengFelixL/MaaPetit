@@ -4,11 +4,13 @@ import { invoke } from '@tauri-apps/api/core';
 import i18n from '@/i18n';
 import { loadLivingCatalogs, markCollected } from '@/utils/albumProgress';
 import { apiGet } from '@/utils/backendApi';
-import { BAG_SECTIONS, bagShelves, collectedInBag, countBag, type BagResults, type BagSectionId, type BagShelves } from '@/utils/bagLiving';
+import { BAG_SECTIONS, bagShelves, collectedInBag, countBag, materialShelf, type BagResults, type BagSectionId, type BagShelves } from '@/utils/bagLiving';
+import { starSlots } from '@/utils/cuisineInventory';
 import { loggers } from '@/utils/logger';
 import { isTauri } from '@/utils/paths';
 import { randomUUID } from '@/utils/randomUUID';
-import { fetchBackpack, saveBackpackScan, type BackpackView } from './backpackService';
+import { editBackpack, fetchBackpack, saveBackpackScan, type BackpackView } from './backpackService';
+import type { CuisineInventory } from './cuisineRecordService';
 import { watchJournal } from './hostClient';
 
 const INSTANCE_ID = 'maapetit-bag-scan';
@@ -26,7 +28,11 @@ interface BagState {
   stopping: boolean;
   sections: BagSectionId[];
   lines: string[];
+  /** shelves 和 ingredients 是哪个账号的；还没读到时为 null */
+  account: string | null;
   shelves: BagShelves;
+  /** 其中的食材，按星级分开的数量 */
+  ingredients: CuisineInventory | null;
   /** 存过的件数读不出来 */
   loadFailed: boolean;
 }
@@ -36,7 +42,9 @@ export const useBag = create<BagState>(() => ({
   stopping: false,
   sections: ['furniture'],
   lines: [],
+  account: null,
   shelves: {},
+  ingredients: null,
   loadFailed: false,
 }));
 
@@ -45,8 +53,8 @@ let unwatch: (() => void) | null = null;
 /** 读和存按发出的先后编号，只用最后发出的那次的结果 */
 let requests = 0;
 
-function show(request: number, { sections, ingredients }: BackpackView): void {
-  if (request === requests) useBag.setState({ shelves: bagShelves(sections, ingredients), loadFailed: false });
+function show(request: number, { selected_key: account, sections, ingredients }: BackpackView): void {
+  if (request === requests) useBag.setState({ account, shelves: bagShelves(sections, ingredients), ingredients, loadFailed: false });
 }
 
 /** 读出当前账号存过的件数；之后别处存了新的会自动重读 */
@@ -79,9 +87,27 @@ function readBagReport(session: string): Promise<BagReport | null> {
     : apiGet<BagReport | null>(`/bag-scan?session=${encodeURIComponent(session)}`);
 }
 
-/** 打开窗口时只选当前页面的那一类 */
-export function presetBagSection(section: BagSectionId): void {
-  if (!cancellation) useBag.setState({ sections: [section] });
+/** 手动改一种材料的数量，按星级分开，没有星级的只有一项；null 是拿掉，和全填 0 一样。记给页面上显示的那个账号。没有存下时提示并返回 false */
+export async function setMaterialCount(id: string, counts: number[] | null): Promise<boolean> {
+  const { account } = useBag.getState();
+  const request = ++requests;
+  const shelf = materialShelf(id);
+  // 食材的记录里没有「拿掉」，删了就分不清是没有还是没看过，所以写成 0
+  const change = shelf === 'ingredients' ? (counts ?? Array<number>(starSlots(id)).fill(0)) : counts?.[0] || null;
+  try {
+    if (account === null) throw new Error('还没有读到背包记录');
+    show(request, await editBackpack(account, { [shelf]: { [id]: change } }));
+    return true;
+  } catch (error) {
+    loggers.app.warn('保存手动改的件数失败:', error);
+    notifyToast('error', i18n.t('bag.saveFailed'));
+    return false;
+  }
+}
+
+/** 打开窗口时只选当前页面的那几类 */
+export function presetBagSection(section: BagSectionId | readonly BagSectionId[]): void {
+  if (!cancellation) useBag.setState({ sections: typeof section === 'string' ? [section] : [...section] });
 }
 
 export function toggleBagSection(section: BagSectionId): void {

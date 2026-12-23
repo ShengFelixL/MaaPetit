@@ -10,7 +10,7 @@ import { DialogFrame } from '../ui/DialogFrame';
 import { LivingIconDownloads } from './LivingIconDownloads';
 
 /** 按游戏背包的页签叫：那里是「服装」，图鉴和万象收藏里是「服饰」 */
-const SECTION_LABELS: Readonly<Record<keyof BagShelves, string>> = {
+export const SECTION_LABELS: Readonly<Record<keyof BagShelves, string>> = {
   ingredients: 'bag.ingredients',
   consumables: 'bag.tabConsumables',
   planting: 'bag.tabPlanting',
@@ -20,8 +20,8 @@ const SECTION_LABELS: Readonly<Record<keyof BagShelves, string>> = {
   others: 'bag.tabOthers',
 };
 
-/** 「扫描背包」按钮和窗口；`section` 是所在的页面，默认只扫那一类 */
-export function BagControls({ section }: { section: BagSectionId }) {
+/** 「扫描背包」按钮和窗口；`section` 是所在的页面要看的页签，默认只扫这些 */
+export function BagControls({ section }: { section: BagSectionId | readonly BagSectionId[] }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const { busy, stopping, sections, lines, shelves, loadFailed } = useBag();
@@ -45,7 +45,7 @@ export function BagControls({ section }: { section: BagSectionId }) {
       </div>
     );
   };
-  const scanned = BAG_SECTIONS.flatMap((key) => (shelves[key] ? [summary(key, shelves[key])] : []));
+  const scanned = BAG_SECTIONS.flatMap((key) => (shelves[key] && !shelves[key].manual ? [summary(key, shelves[key])] : []));
   // 食材也可能是扫描库存读到的；扫过背包才列在这里
   if (scanned.length && shelves.ingredients) scanned.unshift(summary('ingredients', shelves.ingredients));
 
@@ -173,7 +173,7 @@ export function BagLine({ entry }: { entry: BagEntry | null }) {
   if (!entry) return null;
   return (
     <p className="text-xs text-text-secondary" data-living-bag>
-      {`${bagCountText(entry, t)} · ${t('bag.scannedAt', { time: bagTime(entry.at, i18n.resolvedLanguage ?? i18n.language) })}`}
+      {`${bagCountText(entry, t)} · ${t(entry.edited ? 'bag.editedAt' : 'bag.scannedAt', { time: bagTime(entry.at, i18n.resolvedLanguage ?? i18n.language) })}`}
       {entry.old && <span className="block">{t('bag.oldNote')}</span>}
     </p>
   );

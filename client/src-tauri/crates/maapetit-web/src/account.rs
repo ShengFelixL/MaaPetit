@@ -113,6 +113,31 @@ pub(super) struct BackpackScanPayload {
     ingredients: Option<serde_json::Value>,
 }
 
+#[derive(serde::Deserialize)]
+pub(super) struct BackpackEditPayload {
+    #[serde(rename = "accountKey")]
+    account_key: String,
+    changes: serde_json::Map<String, serde_json::Value>,
+}
+
+pub(super) async fn edit_backpack(
+    State(state): State<WebState>,
+    Json(payload): Json<BackpackEditPayload>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    maapetit_account::edit_backpack(
+        || {
+            state
+                .events
+                .emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
+        },
+        payload.account_key,
+        payload.changes,
+    )
+    .await
+    .map(Json)
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
 pub(super) async fn save_backpack_scan(
     State(state): State<WebState>,
     Json(payload): Json<BackpackScanPayload>,

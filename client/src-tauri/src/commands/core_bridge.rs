@@ -211,6 +211,22 @@ pub async fn save_backpack_scan(
 }
 
 #[tauri::command]
+pub async fn edit_backpack(
+    events: State<'_, Arc<EventBus>>,
+    account_key: String,
+    changes: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
+    maapetit_account::edit_backpack(
+        || {
+            events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
+        },
+        account_key,
+        changes,
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn get_ingredient_groups() -> Result<Value, String> {
     maapetit_account::get_ingredient_groups().await
 }

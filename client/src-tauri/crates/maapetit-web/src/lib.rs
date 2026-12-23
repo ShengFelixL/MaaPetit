@@ -717,6 +717,7 @@ protected_routes! {
     post "/living-icons/stop" => living_icons::cancel,
     get "/backpack" => account::get_backpack,
     post "/backpack/scan" => account::save_backpack_scan,
+    post "/backpack/edit" => account::edit_backpack,
     get "/redeem-codes" => account::get_redeem_codes_state,
     post "/redeem-codes/status" => account::set_redeem_code_status,
     get "/cuisine-record" => account::get_cuisine_record,
