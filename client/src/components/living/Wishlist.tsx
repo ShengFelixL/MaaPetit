@@ -20,6 +20,7 @@ import { HandbookItemIcon } from '../handbook/HandbookItemIcon';
 import { HandbookLink, HandbookSection } from '../handbook/HandbookUI';
 import { SelectDropdown } from '../ui/SelectDropdown';
 import { livingWaySummary } from './livingCardInfo';
+import { WishShops } from './WishShops';
 
 const SECTIONS: readonly WishSection[] = ['craft', 'glenn', 'other'];
 const STEP_CLASS =
@@ -147,6 +148,7 @@ export function Wishlist({ catalog, browseLabel, owned, onOpen, onSearchAggregat
               {t('handbook.living.wishTotal', { amount: total(section) })}
             </p>
           )}
+          {section === 'glenn' && <WishShops />}
         </HandbookSection>
       ))}
       {materials.length > 0 && (

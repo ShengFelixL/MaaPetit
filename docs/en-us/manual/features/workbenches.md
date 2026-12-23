@@ -171,6 +171,10 @@ The second tab of both pages, **Wishlist**, shows the furniture or outfits you w
 - It has three parts by how to get the pieces: crafting at the DIY Bench, Glenn's Goods, and other sources. A few pieces can be both crafted and bought; choose which for each, with crafting as the default.
 - What has to be bought is added up, each currency on its own; items the data has no price for are left out. At the bottom are all the materials needed for the pieces to craft, with counts. The list only shows what is needed; it does not compare that with what you have.
 - Pieces marked as collected stay on the list, since you may want a second one. **Remove collected** takes them all off at once.
+- You can buy at most 5 items a day from other players' Glenn's Goods, counted over all shops. **Find shops to visit** below the Glenn's Goods section picks the fewest shops for them: it looks up in the aggregator who sells each piece, takes furniture and outfits together, and lists the star code of each shop with what to buy there. The more the wishlist holds, the more pieces one shop can cover.
+  - Click a star code to copy it; the desktop client can also visit the planet for you. If you cannot get into a shop, **Another shop** chooses again without a new search.
+  - After buying, click **Bought** to take the pieces off the wishlist and off **Can still buy today**. If you already bought something elsewhere today, lower that number first.
+  - Shops do not run out, but they change every day at 06:00 (UTC+8), and you have to search again after that. Up to 50 shops are checked for each piece, and up to 30 kinds at a time. Only the mainland China server is supported for now.
 - The wishlist is saved per game account and shared by the desktop client and the LAN web page. Until a game account is known it is kept on its own, and the first account that is known takes it over.
 
 Collection status can be read from the game: open the Omnidex home page in the game, then click **Sync Album** at the top right of the page. Opened from the furniture or outfit page, it selects only that category; you can add others.
