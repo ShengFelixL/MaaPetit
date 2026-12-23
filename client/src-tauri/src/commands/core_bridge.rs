@@ -172,6 +172,27 @@ pub async fn update_ingredient_groups(
 }
 
 #[tauri::command]
+pub async fn get_wishlist() -> Result<Value, String> {
+    maapetit_account::get_wishlist().await
+}
+
+#[tauri::command]
+pub async fn update_wishlist(
+    events: State<'_, Arc<EventBus>>,
+    account_key: String,
+    changes: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
+    maapetit_account::update_wishlist(
+        || {
+            events.emit(maapetit_maa::CoreEvent::WishlistChanged);
+        },
+        account_key,
+        changes,
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn get_fishing_stats(account_key: Option<String>) -> Result<Value, String> {
     maapetit_account::get_fishing_stats(account_key).await
 }

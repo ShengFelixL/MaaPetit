@@ -9,10 +9,12 @@ mod fishing_stats;
 mod harvest_stats;
 mod ingredient_groups;
 mod ledger;
+mod lock;
 mod redeem_codes;
 mod report_stats;
 mod sessions;
 mod stats_query;
+mod wishlist;
 
 pub use account_state::{AlbumSyncError, get_account_state, read_album_sync};
 pub use bot_stats::{resolve_bot_stats_account, BotStatsAccount};
@@ -31,6 +33,7 @@ pub use redeem_codes::{get_redeem_codes_state, set_redeem_code_status};
 pub use report_stats::{FishingMetric, FishingReportStats, FishingStop};
 pub use sessions::{FishingRun, track_fishing_run};
 pub use stats_query::delete_stats_account;
+pub use wishlist::{get_wishlist, update_wishlist};
 
 /// Reserve a new directory atomically even when tests share a process or a PID is reused.
 #[cfg(test)]

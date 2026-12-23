@@ -19,12 +19,14 @@ export function livingWayLabel(way: string, language: string, t: TFunction): str
   return livingLabel(way, language);
 }
 
-/** 来源后面跟的钱：自己做的写收益，买的写价格；没有就是空 */
-function wayMoney(way: string, item: LivingItem, language: string, t: TFunction): string {
-  const crafted = way === CRAFT_WAY ? craftProfit(item) : null;
-  if (crafted) return t('handbook.living.profitShort', { profit: signed(crafted.sell - crafted.materials) });
-  if (way === GLENN_WAY) return t('handbook.coinsAmount', { price: item.glenn });
-  return item.price !== undefined && item.currency ? `${item.price} ${livingLabel(item.currency, language)}` : '';
+/** 来源后面跟的钱：自己做的写收益，买的写价格（pieces 件一共多少）；没有就是空 */
+function wayMoney(way: string, item: LivingItem, language: string, t: TFunction, pieces = 1): string {
+  if (way === CRAFT_WAY) {
+    const crafted = craftProfit(item);
+    return crafted ? t('handbook.living.profitShort', { profit: signed((crafted.sell - crafted.materials) * pieces) }) : '';
+  }
+  if (way === GLENN_WAY) return t('handbook.coinsAmount', { price: (item.glenn ?? 0) * pieces });
+  return item.price !== undefined && item.currency ? `${item.price * pieces} ${livingLabel(item.currency, language)}` : '';
 }
 
 /** 详情里的「制作收益」；不能自己做的没有这一项 */
@@ -36,10 +38,10 @@ export function craftProfitText(item: LivingItem, t: TFunction): string | null {
   return t(starred ? 'handbook.living.profitValueStars' : 'handbook.living.profitValue', { profit: signed(sell - materials), sell, materials });
 }
 
-/** 卡片上的一行「怎么获得」：第一种来源和钱；还有别的来源时加「等 N 种」 */
-export function livingWaySummary(item: LivingItem, language: string, t: TFunction): string {
+/** 卡片上的一行「怎么获得」：第一种来源和钱（pieces 件一共多少）；还有别的来源时加「等 N 种」 */
+export function livingWaySummary(item: LivingItem, language: string, t: TFunction, pieces = 1): string {
   const [way, ...rest] = livingWays(item);
-  const price = wayMoney(way, item, language, t);
+  const price = wayMoney(way, item, language, t, pieces);
   const text = [livingWayLabel(way, language, t), price].filter(Boolean).join(' · ');
   return rest.length ? t('handbook.living.moreWays', { way: text, count: rest.length }) : text;
 }

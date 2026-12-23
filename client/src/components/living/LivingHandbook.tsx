@@ -1,5 +1,5 @@
 /**
- * 家具和服饰两个页面共用的骨架：页头、图鉴页签（搜索、筛选、卡片、详情）。
+ * 家具和服饰两个页面共用的骨架：页头、图鉴页签（搜索、筛选、卡片、详情）和愿望单页签。
  *
  * 两边只传自己的资料和名字（FurnitureWorkbenchModal、ClothingWorkbenchModal）。以后某一边单独加的页签
  * 通过 `extraTabs` 传进来，不影响另一边。
@@ -9,6 +9,7 @@ import clsx from 'clsx';
 import { RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
+import { useWishlistStore } from '@/stores/wishlistStore';
 import { neighbors } from '@/utils/handbookNeighbors';
 import { countGifts, EMPTY_NEIGHBOR_GIFT_FILTER, type NeighborGiftFilter } from '@/utils/neighborGifts';
 import {
@@ -44,6 +45,7 @@ import {
 import { LivingCard } from './LivingCard';
 import { LivingDetail } from './LivingDetail';
 import { livingWayLabel } from './livingCardInfo';
+import { Wishlist } from './Wishlist';
 
 const PAGE_SIZE = 48;
 const SELECT_CLASS =
@@ -73,6 +75,7 @@ export interface LivingTab {
 }
 
 const BROWSE = 'browse';
+const WISHLIST = 'wishlist';
 
 export function LivingHandbook({
   catalog, title, browseLabel, pillLabel, extraTabs = [],
@@ -92,7 +95,17 @@ export function LivingHandbook({
   const [tab, setTab] = useState<string>(BROWSE);
   const [itemId, setItemId] = useState<string | null>(null);
   const item = itemId ? catalog.byId.get(itemId) ?? null : null;
-  const tabs = [{ id: BROWSE, label: browseLabel }, ...extraTabs];
+  const { wishes, failed: wishesFailed, load: loadWishes } = useWishlistStore();
+  useEffect(() => {
+    if (open) void loadWishes();
+  }, [open, loadWishes]);
+  const wanted = Object.keys(wishes).filter((id) => catalog.ids.has(id)).length;
+  const wishlistLabel = t('handbook.living.wishTab');
+  const tabs = [
+    { id: BROWSE, label: browseLabel },
+    { id: WISHLIST, label: wanted ? `${wishlistLabel} · ${wanted}` : wishlistLabel },
+    ...extraTabs,
+  ];
   const detail = item && (
     <LivingDetail
       catalog={catalog}
@@ -116,7 +129,7 @@ export function LivingHandbook({
       navigationBack={navigationBack}
       onBack={!isPage && item ? () => setItemId(null) : undefined}
       title={title}
-      saveFailed={saveFailed}
+      saveFailed={saveFailed || wishesFailed}
       tabKey={tab}
       navigation={isPage ? (
         <PageHeaderTabs
@@ -133,9 +146,25 @@ export function LivingHandbook({
       ) : undefined}
       actions={isPage ? <AlbumControls section={catalog.id} /> : undefined}
     >
-      {!isPage && detail ? detail : (
-        extraTabs.find(({ id }) => id === tab)?.content
-          ?? <LivingBrowser catalog={catalog} owned={owned} onToggle={toggle} onMark={mark} onOpen={setItemId} />
+      {!isPage && detail ? detail : tab === WISHLIST ? (
+        <Wishlist
+          catalog={catalog}
+          browseLabel={browseLabel}
+          owned={owned}
+          onOpen={setItemId}
+          onSearchAggregator={onSearchAggregator}
+        />
+      ) : (
+        extraTabs.find(({ id }) => id === tab)?.content ?? (
+          <LivingBrowser
+            catalog={catalog}
+            owned={owned}
+            onToggle={toggle}
+            onMark={mark}
+            onOpen={setItemId}
+            onSearchAggregator={onSearchAggregator}
+          />
+        )
       )}
       {isPage && item && (
         <DialogFrame open onClose={() => setItemId(null)} title={livingItemName(item, language)} width={760} closeLabel={t('common.close')}>
@@ -147,12 +176,13 @@ export function LivingHandbook({
 }
 
 /** 图鉴页签：搜索和筛选、卡片、翻页 */
-function LivingBrowser({ catalog, owned, onToggle, onMark, onOpen }: {
+function LivingBrowser({ catalog, owned, onToggle, onMark, onOpen, onSearchAggregator }: {
   catalog: LivingCatalog;
   owned: ReadonlySet<string>;
   onToggle: (id: string) => void;
   onMark: (ids: readonly string[], checked: boolean) => void;
   onOpen: (id: string) => void;
+  onSearchAggregator?: (query: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
@@ -332,6 +362,7 @@ function LivingBrowser({ catalog, owned, onToggle, onMark, onOpen }: {
               layout={layout}
               onOpen={onOpen}
               onToggle={onToggle}
+              onSearchAggregator={onSearchAggregator}
             />
           ))}
         </div>
