@@ -40,6 +40,7 @@ from .cooking_resources import (
     living_items,
 )
 from .cooking_stove import Batch, CookingStoveVision, Quantity
+from .crafting import CraftDetail, CraftingVision, CraftList, CraftMaterial, CraftResult
 from .item_matching import ItemMatcher, Look, Match
 from .item_pictures import (
     ItemPicture,
@@ -56,9 +57,10 @@ __all__ = [
     "ALBUM_SECTIONS", "BAG_TABS", "CATALOG_TABS", "GROUPED_PACES", "PENDING", "PLAIN_PACES", "AlbumSection",
     "AlbumStrip", "AlbumTab", "AlbumTitle", "AlbumVision", "BagList", "BagNames", "BagRow", "BagTab", "BagVision",
     "Batch", "CatalogCard", "CatalogPage", "Cell", "CookingCatalogVision", "CookingInventoryVision",
-    "CookingStoveVision", "DetectionFailed", "FreeCookingVision", "IngredientPicker", "IngredientPictures",
-    "ItemMatcher", "ItemPicture", "LivingItems", "Look", "Match", "Observation", "PageCells", "Place", "Quantity",
-    "RankMatcher", "ResultPage", "SeenCells", "StaleBudget", "TrayNotEmpty", "TraySlot", "album_items",
-    "album_picture", "bag_goods", "cell_picture", "dish_icons", "ingredient_pictures", "living_items",
-    "load_pictures", "newest", "pictures_for", "same_place", "save_pictures",
+    "CookingStoveVision", "CraftDetail", "CraftList", "CraftMaterial", "CraftResult", "CraftingVision",
+    "DetectionFailed", "FreeCookingVision", "IngredientPicker", "IngredientPictures", "ItemMatcher", "ItemPicture",
+    "LivingItems", "Look", "Match", "Observation", "PageCells", "Place", "Quantity", "RankMatcher", "ResultPage",
+    "SeenCells", "StaleBudget", "TrayNotEmpty", "TraySlot", "album_items", "album_picture", "bag_goods",
+    "cell_picture", "dish_icons", "ingredient_pictures", "living_items", "load_pictures", "newest", "pictures_for",
+    "same_place", "save_pictures",
 ]

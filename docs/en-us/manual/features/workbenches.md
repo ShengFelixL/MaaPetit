@@ -159,7 +159,7 @@ Search by name or set, filter by type, set, source, color, quality, Neighbor, an
 
 To fill the gaps in your collection, click **Uncollected only** in the filter bar of the aggregator's Glenn's Goods channel. Only furniture and outfits on sale that are not yet marked as collected in the handbooks stay listed. Like the other filters, it covers only the most recent listings, and you can add a keyword to narrow them down. Seeds, groceries, and items that are in neither handbook are hidden.
 
-Cards have their own buttons. **Want** adds the item to the wishlist; click it again to remove the item. **Community market**, on items Glenn's Goods sells, searches for whose shop has the item.
+Cards have their own buttons. **Want** adds the item to the wishlist; click it again to remove the item. **Community market**, on items Glenn's Goods sells, searches for whose shop has the item. Furniture you can craft also has **+ Auto-Craft**, which adds it to the crafting queue described below; click it again to take it out. It adds as many as the wishlist asks for, or one.
 
 Click a card for its details:
 
@@ -179,6 +179,15 @@ The second tab of both pages, **Wishlist**, shows the furniture or outfits you w
   - After buying, click **Bought** to take the pieces off the wishlist and off **Can still buy today**. If you already bought something elsewhere today, lower that number first.
   - Shops do not run out, but they change every day at 06:00 (UTC+8), and you have to search again after that. Up to 50 shops are checked for each piece, and up to 30 kinds at a time. Only the mainland China server is supported for now.
 - The wishlist is saved per game account and shared by the desktop client and the LAN web page. Until a game account is known it is kept on its own, and the first account that is known takes it over.
+
+The furniture page has one more tab, **Auto-Craft**: queue up furniture and have it made at the DIY Bench in the game, from top to bottom.
+
+- Click **+ Auto-Craft** on a card, in the details, or in the wishlist, search for craftable furniture on this tab, or use **Add from wishlist** to add every wishlist piece you plan to craft, then change the counts and the order. After a scan of Planting & Materials in the backpack, the tab shows how many the materials are enough for and what is short; pieces that take insects or fish also need a scan of Creatures. This is an estimate; the run goes by what the game shows. When only an earlier count is known, or a slot that was not recognized may be the material, nothing is estimated and the count shows as **?**.
+- Before you start, walk to the DIY Bench in the game and open its furniture list. The task does not walk there itself. Do not touch the mouse or keyboard during the run.
+- Each piece is found in the list by its name and opened, its name and materials are checked, and the minus and plus buttons beside the quantity bar set the count. When materials run short, it makes as many as it can and goes on with the next piece. The game makes at most 99 at once; more are split into rounds.
+- Only what the result page names and counts is taken as made. That much leaves the queue, and the wishlist stays as it is. Pieces not in the list (not learned yet, or hidden by a filter) are skipped and reported.
+- Marks at the lower left of a card in the crafting list tell that a piece was crafted before and that some are in the backpack. Pieces seen with a mark, and those just made, are marked as owned in the handbook. Nothing is unmarked, and cards that never came into view are left as they are.
+- If crafting was confirmed but no result shows, or the result page gives another count than the one chosen, the run stops at once, marks the piece as unclear, takes nothing of that round off the queue, and never confirms twice. Check in the game before you keep it in the queue.
 
 Collection status can be read from the game: open the Omnidex home page in the game, then click **Sync Album** at the top right of the page. Opened from the furniture or outfit page, it selects only that category; you can add others.
 
@@ -231,6 +240,7 @@ The current client or browser stores collection marks, flower stock, the simulat
 | `maapetit-neighbor-met-v1` | Met Neighbors |
 | `maapetit-creature-owned-v1` | Collected creatures |
 | `maapetit-furniture-owned-v1` | Collected furniture |
+| `maapetit-craft-queue-v1` | Furniture **Auto-Craft** queue |
 | `maapetit-clothing-owned-v1` | Collected outfits |
 | `maapetit-starsea-visited-v1` | Visited islets |
 | `maapetit-starsea-chest-v1` | Islets whose bountiful chest was opened |

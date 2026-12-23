@@ -3,7 +3,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clothingCatalog } from '@/utils/clothingCatalog';
 import { furnitureCatalog } from '@/utils/furnitureCatalog';
-import type { LivingCatalog } from '@/utils/livingCatalog';
+import type { LivingCatalog, LivingItem } from '@/utils/livingCatalog';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 /** What useDeferredValue still gives, when set. */
@@ -45,6 +45,9 @@ import { LivingDetail } from '@/components/living/LivingDetail';
 import { BagControls } from '@/components/living/BagControls';
 import { CreatureCard } from '@/components/handbook/CreatureCard';
 import { useBag } from '@/services/bagService';
+import { useCraftRun } from '@/services/craftQueueService';
+import { useCraftQueueStore } from '@/stores/craftQueueStore';
+import { useWishlistStore } from '@/stores/wishlistStore';
 import { creatures } from '@/utils/handbookCreatures';
 
 const byName = (catalog: LivingCatalog, name: string) => catalog.items.find((item) => item.name === name)!;
@@ -156,6 +159,27 @@ it('a card toggles by its icon and opens by its name', async () => {
   expect(calls.onOpen).not.toHaveBeenCalled();
   await click(button('露草农服'));
   expect(calls.onOpen).toHaveBeenCalledWith(String(item.id));
+});
+
+it('puts a piece one can craft into the crafting queue and takes it out again', async () => {
+  const chair = byName(furnitureCatalog, '灿烂月亮椅');
+  const id = String(chair.id);
+  const card = (item: LivingItem) => render(React.createElement(LivingCard, { catalog: furnitureCatalog, item, checked: false, bag: undefined, layout: 'grid', onOpen: vi.fn(), onToggle: vi.fn() }));
+  const toggle = () => elements().find((element) => element.getAttribute('data-craft-toggle') !== null);
+  useCraftQueueStore.setState({ entries: [] });
+  useWishlistStore.setState({ wishes: { [id]: { count: 3 } } });
+  await card(chair);
+  await click(toggle()!);
+  expect(useCraftQueueStore.getState().entries).toEqual([{ id, count: 3 }]); // as many as the wishlist asks for
+  expect(toggle()!.getAttribute('aria-pressed')).toBe('true');
+  await React.act(async () => useCraftRun.setState({ busy: true }));
+  expect(toggle()!.getAttribute('disabled')).not.toBeNull();
+  await React.act(async () => useCraftRun.setState({ busy: false }));
+  await click(toggle()!);
+  expect(useCraftQueueStore.getState().entries).toEqual([]);
+  await card(byName(furnitureCatalog, '布艺小方凳')); // only from a shop
+  expect(toggle()).toBeUndefined();
+  useWishlistStore.setState({ wishes: {} });
 });
 
 it('says on the card and in the detail how many are in the backpack', async () => {

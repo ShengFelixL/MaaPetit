@@ -319,6 +319,15 @@ pub(super) async fn read_bag_scan(Query(query): Query<ScanReportQuery>) -> ScanR
         .map_err(scan_report_error)
 }
 
+pub(super) async fn read_craft_queue(
+    Query(query): Query<ScanReportQuery>,
+) -> ScanReportResponse {
+    maapetit_account::read_craft_queue(query.session)
+        .await
+        .map(Json)
+        .map_err(scan_report_error)
+}
+
 pub(super) async fn clear_harvest_stats(
     State(state): State<WebState>,
     Query(query): Query<HarvestStatsQuery>,

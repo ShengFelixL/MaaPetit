@@ -92,6 +92,13 @@ pub async fn read_bag_scan(session: String) -> Result<Option<Value>, String> {
 }
 
 #[tauri::command]
+pub async fn read_craft_queue(session: String) -> Result<Option<Value>, String> {
+    maapetit_account::read_craft_queue(session)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn living_icons_status(
     aggregator: State<'_, Arc<AggregatorState>>,
 ) -> Result<maapetit_web::living_icons::LivingIcons, String> {

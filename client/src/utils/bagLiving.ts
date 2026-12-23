@@ -60,12 +60,14 @@ function validTab(value: unknown): value is BagTabResult {
       && (item.count === null || isCount(item.count)));
 }
 
-/** 能看全这种食材的页签：鱼和海岸生物在「生物」，其余都在「种植及材料」（一部分在「消耗品」里又显示一遍） */
-type IngredientTab = 'creatures' | 'planting';
-const INGREDIENT_TABS: ReadonlyMap<string, IngredientTab> = new Map(
-  MATERIAL_PRICES.filter(({ cookingTags }) => cookingTags?.length).map(({ id, category }) => [
-    String(id), category === 'aquatic' || category === 'coastal' ? 'creatures' : 'planting',
-  ]),
+/** 能看全这种材料的页签：鱼、海岸生物和虫在「生物」，其余都在「种植及材料」（一部分在「消耗品」里又显示一遍） */
+type MaterialTab = 'creatures' | 'planting';
+const CREATURE_CATEGORIES: ReadonlySet<string | undefined> = new Set(['aquatic', 'coastal', 'terrestrial']);
+const materialTab = (category: string | undefined): MaterialTab => (CREATURE_CATEGORIES.has(category) ? 'creatures' : 'planting');
+
+/** 能做菜的材料，它们的数量在料理「库存」里 */
+const INGREDIENT_TABS: ReadonlyMap<string, MaterialTab> = new Map(
+  MATERIAL_PRICES.filter(({ cookingTags }) => cookingTags?.length).map(({ id, category }) => [String(id), materialTab(category)]),
 );
 
 /** 一种食材在一个页签里的格子：读到的各星级数量，和没读全的格子 */
@@ -89,7 +91,7 @@ function addStack(stocks: Map<string, Stock>, id: string, count: number | null, 
 
 function mergeIngredients(tabs: ReadonlyMap<BagSectionId, Map<string, Stock>>, sections: BackpackScans): ScannedIngredients {
   const found: ScannedIngredients = { items: {}, unresolved: [], gone: [], doubtful: [], full: false };
-  const complete = (tab: IngredientTab) => sections[tab]?.unknown === 0;
+  const complete = (tab: MaterialTab) => sections[tab]?.unknown === 0;
   for (const [id, tab] of INGREDIENT_TABS) {
     // 同一份库存可能在两个页签里都有，只算一次：先看能看全的那一页，那里没读全就看另一页
     const seen = [tabs.get(tab)?.get(id), ...[...tabs.values()].map((stocks) => stocks.get(id))].filter((stock) => stock !== undefined);
@@ -197,4 +199,14 @@ export function bagEntry(shelf: BagShelf | undefined, id: string): BagEntry | nu
 export function findInBag(shelves: BagShelves, id: string): BagEntry | null {
   const entries = Object.values(shelves).map((shelf) => bagEntry(shelf, id)).filter((entry) => entry !== null);
   return entries.sort((a, b) => Number(a.old) - Number(b.old) || b.at - a.at)[0] ?? null;
+}
+
+/**
+ * 背包里现在有几件这种材料。null 是不知道：没扫描过能看到它的页签，没看清，只有以前的旧数，
+ * 或者那个页签有格子没认准、可能就是它
+ */
+export function heldInBag(shelves: BagShelves, id: string): number | null {
+  const entry = findInBag(shelves, id);
+  if (entry) return entry.old ? null : entry.count;
+  return shelves[materialTab(getMaterialById(Number(id))?.category)]?.unknown === 0 ? 0 : null;
 }

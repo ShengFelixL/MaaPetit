@@ -13,6 +13,7 @@ import { neighbors } from '@/utils/handbookNeighbors';
 import { GIFT_REACTIONS } from '@/utils/neighborGifts';
 import { HandbookHero, HandbookLink, HandbookSection } from '../handbook/HandbookUI';
 import { BagLine } from './BagControls';
+import { CraftButton } from './CraftButton';
 import { craftProfitText } from './livingCardInfo';
 import { LivingWays } from './LivingWays';
 import { WishButton } from './WishButton';
@@ -65,7 +66,10 @@ export function LivingDetail({ catalog, item, owned, bag, onToggle, onOpen, onSe
 
       <HandbookSection title={t('handbook.living.howToGet')}>
         <LivingWays catalog={catalog} item={item} onSearchAggregator={onSearchAggregator} />
-        <WishButton id={id} name={livingItemName(item, language)} />
+        <div className="flex flex-wrap items-center gap-1.5">
+          <WishButton id={id} name={livingItemName(item, language)} />
+          <CraftButton item={item} name={livingItemName(item, language)} />
+        </div>
       </HandbookSection>
 
       <HandbookSection title={t('handbook.living.facts')}>
