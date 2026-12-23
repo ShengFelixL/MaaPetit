@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { giftTagItems, giftTagWikiSource } from '@/utils/handbookGiftTags';
 import { neighbors } from '@/utils/handbookNeighbors';
+import { loadLivingEntries } from '@/utils/livingLookup';
 
 const tagGifts = neighbors.flatMap((neighbor) =>
   Object.values(neighbor.gifts).flatMap((gifts) => gifts.filter((gift) => gift.kind === 'tag')));
@@ -37,9 +38,28 @@ describe('neighbor gift tag lists', () => {
     expect(giftTagItems('花')?.inferred).toEqual([]);
   });
 
-  it('keeps tags without a trustworthy list unclickable', () => {
-    for (const tag of ['玩偶', '浴缸', '冰箱', '肥料袋', '含水果']) {
-      expect(giftTagItems(tag), tag).toBeNull();
+  it('has a list for every tag of every neighbor once the furniture is loaded', async () => {
+    const living = await loadLivingEntries();
+    for (const gift of tagGifts) {
+      const list = giftTagItems(gift.name, living);
+      expect(list, gift.name).not.toBeNull();
+      expect(list!.items, gift.name).toEqual(expect.arrayContaining(gift.preview ?? []));
+    }
+    expect(giftTagItems('冰箱', living)).toMatchObject({ source: 'local', items: expect.arrayContaining(['超市冰柜']) });
+    expect(giftTagItems('冰箱')).toBeNull(); // the furniture is not loaded yet
+    expect(giftTagItems('没有这个标签', living)).toBeNull();
+  });
+
+  it('tells dishes that always contain an ingredient from those that only may', () => {
+    const fruit = giftTagItems('含水果')!;
+    expect(fruit.source).toBe('recipe');
+    expect(fruit.items).toContain('竹香苹果冰');
+    expect(fruit.optional).toContain('和煦花果茶'); // fruit or flowers
+    expect(giftTagItems('含番茄')!.items).toContain('番茄龙虾汤');
+    expect(giftTagItems('含番茄')!.optional).toContain('炒鲜蔬'); // any vegetable
+    expect(giftTagItems('含海鲜')!.items).toContain('海鲜粥');
+    for (const { items, optional } of [fruit, giftTagItems('含番茄')!, giftTagItems('含海鲜')!]) {
+      expect(items.filter((item) => optional.includes(item))).toEqual([]);
     }
   });
 

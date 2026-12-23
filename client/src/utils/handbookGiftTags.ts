@@ -2,8 +2,10 @@
  * 友邻礼物 #标签 → 物品清单。
  *
  * 友邻资料（neighbors.json，第三方整理）里的礼物标签只带件数和几件预览（itemCount / preview），没有完整清单。
- * - 鱼、赶海生物、花、料理类标签：直接用本地图鉴数据归类。
- * - 家具/服饰的颜色、材质、风格、细分，以及甲虫：来自 BWIKI 玩家整理的筛选表
+ * - 鱼、赶海生物、花、料理类、作物（辣椒）标签：直接用本地图鉴数据归类。
+ * - 冰箱、浴缸、玩偶这类家具种类：用家具图鉴的细分类，那份资料比较大，由调用方加载好了传进来。
+ * - 「含水果」「含番茄」「含海鲜」：按菜谱的食材归类，不是游戏给的清单。
+ * - 家具/服饰的颜色、材质、风格、细分，以及甲虫、水果、肥料袋：来自 BWIKI 玩家整理的分类
  *   （neighborGiftTags.json 的 source 字段记录出处），不是官方数据，可能不全。
  * BWIKI 清单再并上友邻资料里的预览物品（同一标签在所有友邻处的 preview）。
  * 颜色标签另外按花色推测出一组花（只认白、黄、红、青、橙、蓝、绿这几种和标签同名的花色），
@@ -11,12 +13,15 @@
  * 两边都查不到的标签返回 null，卡片保持纯展示。
  */
 import wiki from '@/data/handbook/neighborGiftTags.json';
-import { CUISINE_RECIPES } from './cuisineRecipes';
+import { CROP_CATALOG } from './cropPlantingData';
+import { CUISINE_RECIPES, PANTRY_OPTIONS, expandPantrySelection, type IngredientId } from './cuisineRecipes';
 import { creatures } from './handbookCreatures';
 import { flowerDetails } from './handbookFlowers';
 import { neighbors } from './handbookNeighbors';
+import type { LivingEntries } from './livingLookup';
 
-export type GiftTagSource = 'local' | 'wiki';
+/** `recipe` 是按菜谱的食材归类 */
+export type GiftTagSource = 'local' | 'wiki' | 'recipe';
 
 export interface GiftTagItems {
   source: GiftTagSource;
@@ -24,6 +29,8 @@ export interface GiftTagItems {
   items: readonly string[];
   /** 按花色推测属于这个标签的花（不在 items 里） */
   inferred: readonly string[];
+  /** 食材可以换、放了对应食材才算的菜（不在 items 里） */
+  optional: readonly string[];
 }
 
 export const giftTagWikiSource = wiki.source;
@@ -53,6 +60,26 @@ const FLOWER_COLOR_TAGS: Readonly<Record<string, string>> = {
 
 const RECIPE_TAGS = new Set(['素菜', '荤菜', '甜点', '饮品', '烧烤', '炖菜']);
 
+/** 「含…」标签对应的食材 */
+const INGREDIENT_TAGS: Readonly<Record<string, IngredientId>> = {
+  含水果: 'any_fruit',
+  含番茄: 'tomato',
+  含海鲜: 'any_seafood',
+};
+
+/** 菜谱里有一格只能放这种食材的，和有一格可以放、也可以不放的 */
+function recipesWith(ingredient: IngredientId): { always: string[]; optional: string[] } {
+  const kinds = PANTRY_OPTIONS.map(({ id }) => id).filter((id) => expandPantrySelection([id]).has(ingredient));
+  const fits = expandPantrySelection(kinds);
+  const always: string[] = [];
+  const optional: string[] = [];
+  for (const { name, ingredients } of CUISINE_RECIPES) {
+    if (ingredients.some(({ accepts }) => accepts.every((id) => kinds.includes(id)))) always.push(name);
+    else if (ingredients.some(({ accepts }) => accepts.some((id) => fits.has(id)))) optional.push(name);
+  }
+  return { always, optional };
+}
+
 function localItems(tag: string): string[] {
   switch (tag) {
     case '鱼':
@@ -63,6 +90,8 @@ function localItems(tag: string): string[] {
       return Object.keys(flowerDetails);
     case '神秘菜肴':
       return CUISINE_RECIPES.filter((recipe) => recipe.category === 'mysterious').map((recipe) => recipe.name);
+    case '辣椒':
+      return CROP_CATALOG.find((crop) => crop.name === tag)?.fruits.map((fruit) => fruit.name) ?? [];
     default:
       return RECIPE_TAGS.has(tag)
         ? CUISINE_RECIPES.filter((recipe) => recipe.tags.includes(tag)).map((recipe) => recipe.name)
@@ -72,9 +101,24 @@ function localItems(tag: string): string[] {
 
 const cache = new Map<string, GiftTagItems | null>();
 
-export function giftTagItems(tag: string): GiftTagItems | null {
+/** `living` 是家具和服饰的资料；没传或还没加载完时，家具种类的标签当作没有清单 */
+export function giftTagItems(tag: string, living?: LivingEntries): GiftTagItems | null {
   const key = tag.replace(/^#/, '');
+  const known = knownItems(key);
+  if (known || !living) return known;
+  const items = [...living.values()].filter(({ item }) => item.sub === key).map(({ item }) => item.name);
+  return items.length ? { source: 'local', items, inferred: [], optional: [] } : null;
+}
+
+function knownItems(key: string): GiftTagItems | null {
   if (cache.has(key)) return cache.get(key) ?? null;
+  const ingredient = INGREDIENT_TAGS[key];
+  if (ingredient) {
+    const { always, optional } = recipesWith(ingredient);
+    const found: GiftTagItems = { source: 'recipe', items: always, inferred: [], optional };
+    cache.set(key, found);
+    return found;
+  }
   const local = localItems(key);
   const listed = wikiTags[key];
   const items = local.length ? local : listed?.length ? [...new Set([...listed, ...(previews.get(key) ?? [])])] : [];
@@ -83,7 +127,7 @@ export function giftTagItems(tag: string): GiftTagItems | null {
     .filter(([name, detail]) => FLOWER_COLOR_TAGS[detail.color] === key && !known.has(name))
     .map(([name]) => name);
   const result: GiftTagItems | null = items.length
-    ? { source: local.length ? 'local' : 'wiki', items, inferred }
+    ? { source: local.length ? 'local' : 'wiki', items, inferred, optional: [] }
     : null;
   cache.set(key, result);
   return result;

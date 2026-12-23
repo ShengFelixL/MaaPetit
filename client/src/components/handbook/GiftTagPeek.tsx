@@ -3,7 +3,7 @@
  *
  * 和 RecipePeekCard 一样原地弹出，不销毁友邻手册上下文。清单来自 giftTagItems：
  * 本地图鉴能归类的直接列出；家具/服饰类来自 BWIKI 玩家整理，浮层里写明出处和「可能不全」。
- * 颜色标签按花色推测的花单独成组，标注「推测」。
+ * 颜色标签按花色推测的花、「含…」标签里食材可以换的菜，都单独成组并写明。
  */
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +14,12 @@ import type { LivingEntries } from '@/utils/livingLookup';
 import { marketItemName } from '../aggregator/aggregatorLocale';
 import { ModalPortal, useModalFocusTrap } from '../ui/Modal';
 import { HandbookItemIcon } from './HandbookItemIcon';
+
+const SOURCE_NOTES = {
+  local: 'handbook.giftTagLocal',
+  wiki: 'handbook.giftTagWiki',
+  recipe: 'handbook.giftTagRecipe',
+} as const;
 
 interface Props {
   /** 要展开的标签；传 null 表示不显示 */
@@ -30,7 +36,7 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
   const { t, i18n } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
   // 没有清单的标签不弹浮层，焦点也不该被困住
-  const list = tag ? giftTagItems(tag.name) : null;
+  const list = tag ? giftTagItems(tag.name, living) : null;
   useModalFocusTrap({ active: Boolean(list), containerRef: dialog, onEscape: onClose });
   if (!tag || !list) return null;
   // 友邻资料的译名只覆盖一部分物品；没有的用聚合站的物品译名
@@ -63,7 +69,7 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
             <div className="min-w-0">
               <p className="truncate font-bold">{title}</p>
               <p className="text-xs text-text-secondary" data-gift-tag-source={list.source}>
-                {t(list.source === 'wiki' ? 'handbook.giftTagWiki' : 'handbook.giftTagLocal', {
+                {t(SOURCE_NOTES[list.source], {
                   count: list.items.length,
                   total,
                 })}
@@ -89,6 +95,14 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
                   {t('handbook.giftTagInferred', { count: list.inferred.length })}
                 </p>
                 <ItemGrid items={list.inferred} label={itemName} living={living} onOpenLiving={onOpenLiving} />
+              </>
+            )}
+            {list.optional.length > 0 && (
+              <>
+                <p className="text-xs font-semibold text-text-secondary" data-gift-tag-optional>
+                  {t('handbook.giftTagOptional', { count: list.optional.length })}
+                </p>
+                <ItemGrid items={list.optional} label={itemName} living={living} onOpenLiving={onOpenLiving} />
               </>
             )}
           </div>

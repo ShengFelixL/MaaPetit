@@ -359,6 +359,8 @@ export default {
     "giftTagWiki": "BWIKI 玩家整理和友鄰資料預覽共 {{count}} 件，友鄰資料記 {{total}} 件；非官方資料，可能不全。",
     "giftTagLocal": "圖鑑收錄 {{count}} 件，友鄰資料記 {{total}} 件。",
     "giftTagInferred": "依花色推測 {{count}} 種花（遊戲是否這樣歸類未經核實）",
+    "giftTagRecipe": "{{count}} 道菜一定會用到，依菜譜的食材歸類，不是官方清單。",
+    "giftTagOptional": "另外 {{count}} 道的食材可以換，放了才算",
     "neighborFilter": "友鄰",
     "neighborReaction": "送禮反應",
     "neighborBeetles": "甲蟲的清單來自 BWIKI 玩家整理，非官方資料，可能不全。",
