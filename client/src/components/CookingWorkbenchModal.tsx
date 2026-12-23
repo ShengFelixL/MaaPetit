@@ -12,6 +12,7 @@ import { matchesNeighborGift } from '@/utils/cookingNeighborGifts';
 import { EMPTY_NEIGHBOR_GIFT_FILTER, type NeighborGiftFilter } from '@/utils/neighborGifts';
 import { HandbookBack, HandbookFilterRow, HandbookLayoutToggle, HandbookProgressPill, WorkbenchNavigationBack, handbookSelected, type HandbookLayout } from './handbook/HandbookUI';
 import { CookingCatalogGridCard, CookingCatalogList } from './CookingCatalogCards';
+import { cookingMaterialName } from '@/utils/cookingMaterialName';
 import { cookingItems, cuisineById, recipeUsesItem } from '@/utils/handbookCooking';
 import { useTranslation } from 'react-i18next';
 import { AlbumControls } from './handbook/AlbumControls';
@@ -126,7 +127,7 @@ export function CookingWorkbenchModal({
   jumpSeq,
   onJumpToNeighbor,
 }: CookingWorkbenchModalProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isPage = variant === 'page';
   const [tab, setTab] = useState<'recipes' | 'inventory' | 'autoCook' | 'explore'>('recipes');
   const body = useTabEntry(isPage ? tab : undefined);
@@ -842,7 +843,7 @@ export function CookingWorkbenchModal({
               {itemId && (
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={() => setItemId(null)} className="mp-dex-chip active">
-                    <span>{cookingItems[itemId]?.name} ×</span>
+                    <span>{cookingMaterialName(itemId, cookingItems[itemId]?.name ?? itemId, i18n.language)} ×</span>
                   </button>
                 </div>
               )}

@@ -24,6 +24,7 @@ from .cooking_inventory import (
     PageCells,
     RankMatcher,
     StaleBudget,
+    TrayNotEmpty,
 )
 from .cooking_free import FreeCookingVision, ResultPage, TraySlot
 from .cooking_picker import IngredientPicker
@@ -35,5 +36,5 @@ __all__ = [
     "AlbumTab", "AlbumTitle", "AlbumVision", "Batch", "CatalogCard", "CatalogPage", "Cell", "CookingCatalogVision",
     "CookingInventoryVision", "CookingStoveVision", "DetectionFailed", "FreeCookingVision", "IngredientPicker",
     "IngredientPictures", "Observation", "PageCells", "Quantity", "RankMatcher", "ResultPage", "StaleBudget",
-    "TraySlot", "album_items", "dish_icons", "ingredient_pictures",
+    "TrayNotEmpty", "TraySlot", "album_items", "dish_icons", "ingredient_pictures",
 ]

@@ -1,5 +1,15 @@
-// Browser-independent sampling and matching. Tile IDs follow tiles.js. -1 leaves grass.
-const Beads = (() => {
+export type Mode = 'tile' | 'stamp' | 'both'
+export type StampType = 'line' | 'tee' | 'cross' | 'corner' | 'arc'
+export type Material = number | StampType
+export type Settings = { w: number; h: number; mode: Mode; ids: number[]; base: number }
+export type Cell = { tile: number; stamp: number }
+type Sample = Cell & { l: number; inside: boolean }
+type Palette = { name: string }[]
+type Candidate = { tile: number; color: number[]; strokes: number[]; cost: number }
+export type Model = ReturnType<typeof Beads.build>
+
+// Browser-independent sampling and matching. Tile IDs follow tiles.ts. -1 leaves grass.
+export const Beads = (() => {
   const colors = [
     'c69657',
     'f1a34e',
@@ -30,50 +40,50 @@ const Beads = (() => {
     '514646',
     'd67658',
     '378373',
-  ].map((hex) => hex.match(/../g).map((part) => parseInt(part, 16)))
+  ].map((hex) => hex.match(/../g)!.map((part) => parseInt(part, 16)))
   const grass = [150, 202, 104]
   const ink = [255, 255, 241]
   // Connections are N E S W. Rotation is represented by choosing an oriented pattern.
-  const stamps = [
-    ['直线', '│', 5],
-    ['直线', '─', 10],
-    ['连接', '├', 7],
-    ['连接', '┬', 14],
-    ['连接', '┤', 13],
-    ['连接', '┴', 11],
-    ['交叉', '┼', 15],
-    ['倒角', '┌', 6],
-    ['倒角', '┐', 12],
-    ['倒角', '┘', 9],
-    ['倒角', '└', 3],
-    ['弧线', '╭', 6],
-    ['弧线', '╮', 12],
-    ['弧线', '╯', 9],
-    ['弧线', '╰', 3],
-  ].map(([type, symbol, mask]) => ({ type, symbol, mask, name: '绿茵' + type + '印花' }))
+  const stamps = ([
+    ['line', '│', 5],
+    ['line', '─', 10],
+    ['tee', '├', 7],
+    ['tee', '┬', 14],
+    ['tee', '┤', 13],
+    ['tee', '┴', 11],
+    ['cross', '┼', 15],
+    ['corner', '┌', 6],
+    ['corner', '┐', 12],
+    ['corner', '┘', 9],
+    ['corner', '└', 3],
+    ['arc', '╭', 6],
+    ['arc', '╮', 12],
+    ['arc', '╯', 9],
+    ['arc', '╰', 3],
+  ] as const).map(([type, symbol, mask]) => ({ type, symbol, mask }))
 
-  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v))
-  function proportionalSize(fixed, sourceFixed, sourceOther) {
+  const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v))
+  function proportionalSize(fixed: number, sourceFixed: number, sourceOther: number) {
     return Math.max(1, Math.round(fixed * sourceOther / sourceFixed))
   }
-  function fit(w, h, width, height) {
+  function fit(w: number, h: number, width: number, height: number) {
     const scale = Math.min(width / w, height / h)
     const cols = clamp(Math.round(w * scale), 1, width)
     const rows = clamp(Math.round(h * scale), 1, height)
     return { cols, rows, x: Math.floor((width - cols) / 2), y: Math.floor((height - rows) / 2) }
   }
-  function light([r, g, b]) {
+  function light([r, g, b]: number[]) {
     return (0.26 * r + 0.65 * g + 0.09 * b) / 255
   }
-  function distance([r, g, b], other) {
+  function distance([r, g, b]: number[], other: number[]) {
     const dr = r - other[0],
       dg = g - other[1],
       db = b - other[2]
     const dl = 0.26 * dr + 0.65 * dg + 0.09 * db
     return 2 * dr * dr + 3 * dg * dg + db * db + dl * dl
   }
-  function candidates(ids, mixed) {
-    const options = ids.map((tile) => ({ tile, color: colors[tile], strokes: [], cost: 0 }))
+  function candidates(ids: number[], mixed: boolean) {
+    const options: Candidate[] = ids.map((tile) => ({ tile, color: colors[tile], strokes: [], cost: 0 }))
     if (!mixed) return options
     // A straight line is 0.19 cells wide. Count intersections only once.
     for (const tile of ids) {
@@ -82,7 +92,7 @@ const Beads = (() => {
         [0.267, [2, 3, 4, 5]],
         [0.344, [6]],
         [0.149, [11, 12, 13, 14]],
-      ]) {
+      ] as [number, number[]][]) {
         const color = colors[tile].map((v, j) => v + (ink[j] - v) * coverage)
         options.push({ tile, color, strokes, cost: 65 })
       }
@@ -94,16 +104,16 @@ const Beads = (() => {
   const arms = [1, 3, 5, 7]
   const bits = [1, 8, 2, 4]
   const masks = stamps.map(({ type, mask }) => {
-    const m = new Array(9).fill(0)
-    m[4] = type === '弧线' ? 0.12 : 0.68
+    const m = new Array<number>(9).fill(0)
+    m[4] = type === 'arc' ? 0.12 : 0.68
     arms.forEach((p, i) => {
-      if (mask & bits[i]) m[p] = type === '弧线' ? 0.29 : 0.53
+      if (mask & bits[i]) m[p] = type === 'arc' ? 0.29 : 0.53
     })
     return m
   })
-  function match(cell, rgb, samples, options) {
+  function match(cell: Sample, rgb: number[], samples: number[], options: Candidate[]) {
     let best = Infinity,
-      strokes
+      strokes: number[] = []
     for (const option of options) {
       const loss = distance(rgb, option.color) + option.cost
       if (loss < best) {
@@ -124,7 +134,7 @@ const Beads = (() => {
   }
 
   // Halftone mode uses neighbouring brightness to direct strokes along contours.
-  function hatch(cells, i, w) {
+  function hatch(cells: Sample[], i: number, w: number) {
     const l = cells[i].l
     if (l < 0.18) return -1
     if (l >= 0.83) return 6
@@ -141,7 +151,7 @@ const Beads = (() => {
   }
 
   // Stretch the middle 94% of the tones, ignoring transparent margins.
-  function halftone(cells, w) {
+  function halftone(cells: Sample[], w: number) {
     const levels = cells
       .filter((c) => c.inside)
       .map((c) => c.l)
@@ -158,7 +168,7 @@ const Beads = (() => {
   }
 
   // rgba is a 3x supersampled image, without the free margins.
-  function build(rgba, bounds, settings) {
+  function build(rgba: Uint8ClampedArray, bounds: ReturnType<typeof fit>, settings: Settings) {
     const { w, h, mode, ids, base } = settings
     if (![w, h].every((v) => Number.isInteger(v) && v >= 1 && v <= 160))
       throw Error('宽高需为 1 到 160 的整数')
@@ -193,11 +203,11 @@ const Beads = (() => {
     if (mode === 'stamp') halftone(cells, w)
     return summarize(cells, w, h, mode)
   }
-  function summarize(cells, w, h, mode) {
-    const counts = new Map()
+  function summarize(cells: Cell[], w: number, h: number, mode: Mode | 'csv') {
+    const counts = new Map<Material, number>()
     let roads = 0,
       prints = 0
-    function add(key) {
+    function add(key: Material) {
       counts.set(key, (counts.get(key) || 0) + 1)
     }
     for (const c of cells) {
@@ -207,19 +217,23 @@ const Beads = (() => {
       }
       if (c.stamp >= 0) {
         prints++
-        add(stamps[c.stamp].name)
+        add(stamps[c.stamp].type)
       }
     }
     return { w, h, mode, cells, counts, roads, prints }
   }
-  function direction(p) {
+  // Fixed legacy CSV vocabulary. Display labels are translated independently.
+  const csvStampNames: Record<StampType, string> = {
+    line: '绿茵直线印花', tee: '绿茵连接印花', cross: '绿茵交叉印花', corner: '绿茵倒角印花', arc: '绿茵弧线印花',
+  }
+  function direction(p: { mask: number }) {
     return p ? [...'上右下左'].filter((_, j) => p.mask & (1 << j)).join('') : ''
   }
   const csvHeader = '行,列,地砖编号,地砖名称,印花,朝向（上右下左）'
-  function code(id) {
+  function code(id: number) {
     return id < 0 ? '' : (id >= 26 ? 'A' : '') + String.fromCharCode(65 + (id % 26))
   }
-  function writeCSV(model, tiles) {
+  function writeCSV(model: { w: number; cells: Cell[] }, tiles: Palette) {
     const rows = [csvHeader]
     model.cells.forEach(({ tile, stamp }, i) => {
       const p = stamps[stamp]
@@ -229,7 +243,7 @@ const Beads = (() => {
           (i % model.w) + 1,
           code(tile),
           tiles[tile]?.name || '草地',
-          p?.name || '',
+          p ? csvStampNames[p.type] : '',
           direction(p),
         ].join(','),
       )
@@ -237,13 +251,13 @@ const Beads = (() => {
     return '\ufeff' + rows.join('\r\n')
   }
   // Only accept the complete, fixed-vocabulary grid exported by PetitBeads.
-  function readCSV(text, tiles, code) {
+  function readCSV(text: string, tiles: Palette, code: (id: number) => string) {
     const lines = text.trim().split(/\r?\n/)
     const invalid = () => {
       throw Error('请导入完整的逐格清单 CSV')
     }
     if (lines.shift() !== csvHeader || !lines.length || lines.length > 160 * 160) invalid()
-    const grid = new Map()
+    const grid = new Map<number, Cell>()
     let w = 0,
       h = 0
     for (const line of lines) {
@@ -252,10 +266,10 @@ const Beads = (() => {
       const [r, c, letter, name, print, arms] = fields
       if (![r, c].every((v) => /^[1-9]\d{0,2}$/.test(v) && +v <= 160)) invalid()
       const tile = tiles.findIndex((t) => t.name === name)
-      const stamp = stamps.findIndex((s) => s.name === print && direction(s) === arms)
+      const stamp = stamps.findIndex((s) => csvStampNames[s.type] === print && direction(s) === arms)
       if ((tile < 0 && name !== '草地') || code(tile) !== letter || (stamp < 0 && (print || arms)))
         invalid()
-      const key = (r - 1) * 160 + (c - 1)
+      const key = (+r - 1) * 160 + (+c - 1)
       if (grid.has(key)) invalid()
       grid.set(key, { tile, stamp })
       w = Math.max(w, +c)
@@ -263,7 +277,7 @@ const Beads = (() => {
     }
     if (grid.size !== w * h) invalid()
     return summarize(
-      Array.from({ length: w * h }, (_, i) => grid.get(Math.floor(i / w) * 160 + (i % w))),
+      Array.from({ length: w * h }, (_, i) => grid.get(Math.floor(i / w) * 160 + (i % w))!),
       w,
       h,
       'csv',
@@ -271,4 +285,3 @@ const Beads = (() => {
   }
   return { colors, grass, ink, stamps, fit, proportionalSize, build, light, clamp, direction, code, csvHeader, readCSV, writeCSV }
 })()
-if (typeof module !== 'undefined') module.exports = Beads
