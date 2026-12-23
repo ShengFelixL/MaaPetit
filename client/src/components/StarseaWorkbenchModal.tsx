@@ -4,6 +4,7 @@ import { uiLanguage } from '@/i18n';
 import { Check, ChevronRight, Map as MapIcon, MapPin, X } from 'lucide-react';
 import { HandbookBatchMarkButton } from './handbook/HandbookBatchMarkButton';
 import { CollectIcon, CollectIconHint } from './handbook/CollectIcon';
+import { IsletChestBadge, IsletChestFilter, IsletChestRow, type ChestMark } from './handbook/IsletChest';
 import clsx from 'clsx';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { handbookName, isVietnameseLanguage, localizedItemName, neighborText } from '@/utils/handbook';
@@ -14,6 +15,7 @@ import { getCompanions, neighborById } from '@/utils/handbookNeighbors';
 import { flowerTargets } from '@/utils/handbookFlowers';
 import type { FlowerFamilyId, FlowerColorId } from '@/utils/flowerHybrid';
 import {
+  chestIsletIds,
   filterIslets,
   galaxies,
   getIsletCreatureCount,
@@ -229,6 +231,8 @@ type DetailProps = Pick<Props, 'onJumpToCreature' | 'onJumpToFlower' | 'onJumpTo
   onCloseDrawer?: () => void;
   /** 生物图鉴里已收集的生物，岛上生物的图标按它亮或灰 */
   caught: ReadonlySet<string>;
+  /** 这座岛的丰饶宝箱；没有宝箱的岛不传 */
+  chest?: ChestMark;
 };
 
 function IsletDetails({
@@ -245,6 +249,7 @@ function IsletDetails({
   onJumpToFlower,
   onJumpToNeighbor,
   caught,
+  chest,
 }: DetailProps) {
   const { t, i18n } = useTranslation();
   const locale = uiLanguage(i18n.resolvedLanguage ?? i18n.language);
@@ -332,6 +337,7 @@ function IsletDetails({
               {t('handbook.unlockVisits', { count: islet.unlockVisits })}
             </p>
           )}
+          {chest && <IsletChestRow {...chest} />}
           {/* 能遇到的生物 */}
           <section id={sectionId + 'creatures'} className="space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -566,6 +572,7 @@ function IsletDetails({
             {t('handbook.unlockVisits', { count: islet.unlockVisits })}
           </p>
         )}
+        {chest && <IsletChestRow {...chest} />}
         <div className={compact ? 'flex flex-wrap gap-1.5' : 'grid grid-cols-1 gap-2 sm:grid-cols-3'}>
           {summaries.map((entry) => (
             <button
@@ -769,6 +776,10 @@ export function StarseaWorkbenchModal({
   // 只记星屿去没去过；批量标记也只改这一份，不会把岛上的生物记成已收集
   const { owned, saveFailed, toggle, mark } = useHandbookProgress('maapetit-starsea-visited-v1', IDS, open);
   const caught = useHandbookRecord(CREATURE_RECORD_KEY, CREATURE_IDS, open);
+  const chests = useHandbookProgress('maapetit-starsea-chest-v1', chestIsletIds, open);
+  const [unopenedOnly, setUnopenedOnly] = useState(false);
+  const chestOf = (id: string): ChestMark | undefined =>
+    chestIsletIds.has(id) ? { opened: chests.owned.has(id), onToggle: () => chests.toggle(id) } : undefined;
   /** 卡片上岛上生物收集了几种（按生物图鉴的记录，同一种只算一次） */
   const caughtLabel = (item: Islet) => {
     const progress = caughtProgress(getIsletCreatureIds(item), caught);
@@ -831,9 +842,16 @@ export function StarseaWorkbenchModal({
 
   const map = starMaps[region];
   const effectiveView = !map && view === 'map' ? 'grid' : view;
-  const visible = filterIslets(region, query);
   const islet = selected ? isletById.get(selected) : undefined;
   const fullRegion = filterIslets(region, '');
+  // 友邻偶遇的星屿都没有宝箱，那一页不显示这个筛选，也不受它影响
+  const hasChests = fullRegion.some((item) => chestIsletIds.has(item.id));
+  const visible = filterIslets(region, query).filter(
+    (item) => !hasChests || !unopenedOnly || chestOf(item.id)?.opened === false,
+  );
+  const chestFilter = hasChests && (
+    <IsletChestFilter active={unopenedOnly} onToggle={() => setUnopenedOnly((only) => !only)} />
+  );
   const highlightCreature = highlight ? creatureById.get(highlight) : undefined;
   const highlighted = new Set(
     highlightCreature ? isletsForCreature(highlightCreature.id).map((item) => item.id) : [],
@@ -889,7 +907,7 @@ export function StarseaWorkbenchModal({
         backBanner={backBanner}
         noBodyPadding
         title={t('handbook.starsea')}
-        saveFailed={saveFailed}
+        saveFailed={saveFailed || chests.saveFailed}
         navigation={
           <PageHeaderTabs
             overflowLabel={t('common.more')}
@@ -929,6 +947,7 @@ export function StarseaWorkbenchModal({
                     total: fullRegion.length,
                   })}
                 </span>
+                {chestFilter}
                 <HandbookBatchMarkButton ids={visible.map((item) => item.id)} owned={owned} onApply={mark} />
                 <StarViewToggle
                   value={effectiveView}
@@ -1047,6 +1066,7 @@ export function StarseaWorkbenchModal({
                                     {t('handbook.advancedIslet')}
                                   </span>
                                 )}
+                                {chests.owned.has(item.id) && <IsletChestBadge />}
                               </div>
                               <div className="flex items-center gap-1 min-h-[18px] whitespace-nowrap overflow-hidden">
                                 {specialtyNames.length > 0 ? (
@@ -1171,6 +1191,7 @@ export function StarseaWorkbenchModal({
                                     {t('handbook.advancedIslet')}
                                   </span>
                                 )}
+                                {chests.owned.has(item.id) && <IsletChestBadge />}
                               </div>
                               {specialtyNames.length > 0 && (
                                 <div
@@ -1271,6 +1292,7 @@ export function StarseaWorkbenchModal({
                 onHighlight={showHighlight}
                 onCloseDrawer={() => setSelected(null)}
                 caught={caught}
+                chest={chestOf(islet.id)}
                 {...links}
               />
             </aside>
@@ -1319,6 +1341,7 @@ export function StarseaWorkbenchModal({
               onSelect={selectIslet}
               onHighlight={showHighlight}
               caught={caught}
+              chest={chestOf(islet.id)}
               {...links}
             />
           </MobileSheet>
@@ -1342,6 +1365,7 @@ export function StarseaWorkbenchModal({
               onSelect={selectIslet}
               onHighlight={showHighlight}
               caught={caught}
+              chest={chestOf(islet.id)}
               {...links}
             />
           </DialogFrame>
@@ -1358,7 +1382,7 @@ export function StarseaWorkbenchModal({
       navigationBack={navigationBack}
       onBack={selected ? () => setSelected(null) : undefined}
       title={t('handbook.starsea')}
-      saveFailed={saveFailed}
+      saveFailed={saveFailed || chests.saveFailed}
     >
       <div className="space-y-4">
         {!detailMode && (
@@ -1396,7 +1420,10 @@ export function StarseaWorkbenchModal({
                   total: fullRegion.length,
                 })}
               </p>
-              <HandbookBatchMarkButton ids={visible.map((item) => item.id)} owned={owned} onApply={mark} />
+              <div className="flex flex-wrap items-center gap-2">
+                {chestFilter}
+                <HandbookBatchMarkButton ids={visible.map((item) => item.id)} owned={owned} onApply={mark} />
+              </div>
             </div>
           </>
         )}
@@ -1478,6 +1505,7 @@ export function StarseaWorkbenchModal({
               onSelect={selectIslet}
               onHighlight={showHighlight}
               caught={caught}
+              chest={chestOf(islet.id)}
               {...links}
             />
           </div>

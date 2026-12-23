@@ -226,6 +226,12 @@ export default {
     "next": "下一页",
     "visited": "已去过",
     "markVisited": "标记去过",
+    chest: {
+      name: "丰饶宝箱",
+      opened: "开过箱",
+      mark: "标记开过箱",
+      unopenedOnly: "没开过箱的",
+    },
     "collectIconHint": "图标亮着表示{{state}}，灰色表示还没有，点图标切换。",
     "visitedCount": "去过 {{count}}/{{total}}",
     "unlockVisits": "累计访问 {{count}} 次后解锁",

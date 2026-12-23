@@ -226,6 +226,12 @@ export default {
     "next": "Next",
     "visited": "Visited",
     "markVisited": "Mark as visited",
+    chest: {
+      name: "Bountiful chest",
+      opened: "Chest opened",
+      mark: "Mark chest opened",
+      unopenedOnly: "Chest not opened",
+    },
     "collectIconHint": "Bright icon: {{state}}. Grey icon: not yet. Click the icon to switch.",
     "visitedCount": "Visited {{count}}/{{total}}",
     "unlockVisits": "Unlocks after {{count}} visits",

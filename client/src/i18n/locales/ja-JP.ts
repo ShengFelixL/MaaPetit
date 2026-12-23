@@ -226,6 +226,12 @@ export default {
     "next": "次へ",
     "visited": "訪問済み",
     "markVisited": "訪問済みにする",
+    chest: {
+      name: "豊穣の宝箱",
+      opened: "開封済み",
+      mark: "開封済みにする",
+      unopenedOnly: "宝箱が未開封",
+    },
     "collectIconHint": "アイコンが明るいと「{{state}}」、灰色だとまだです。アイコンをクリックで切り替えます。",
     "visitedCount": "訪問済み {{count}}/{{total}}",
     "unlockVisits": "累計{{count}}回の訪問で解放",

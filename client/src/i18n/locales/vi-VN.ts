@@ -229,6 +229,12 @@ export default {
     "next": "Sau",
     "visited": "Đã ghé thăm",
     "markVisited": "Đánh dấu đã ghé thăm",
+    chest: {
+      name: "Rương trù phú",
+      opened: "Đã mở rương",
+      mark: "Đánh dấu đã mở",
+      unopenedOnly: "Chưa mở rương",
+    },
     "collectIconHint": "Biểu tượng sáng: {{state}}; màu xám: chưa. Bấm biểu tượng để đổi.",
     "visitedCount": "Đã ghé {{count}}/{{total}}",
     "unlockVisits": "Mở khóa sau {{count}} lần ghé thăm",

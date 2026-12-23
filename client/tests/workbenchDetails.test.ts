@@ -962,6 +962,54 @@ describe('starsea creature progress', () => {
   });
 });
 
+describe('starsea bountiful chests', () => {
+  const KEY = 'maapetit-starsea-chest-v1';
+  let values: Map<string, string>;
+  beforeEach(() => {
+    values = new Map();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+  });
+  const chestRow = () => dom.document.body.elements('div').find((entry) => entry.getAttribute('data-islet-chest'));
+  const filter = () => buttons().find((entry) => entry.getAttribute('data-islet-chest-filter') !== null);
+  const cards = () => dom.document.body.elements('article').map((entry) => entry.getAttribute('data-starsea-card')).filter(Boolean);
+  const page = (props = {}) => React.createElement(StarseaWorkbenchModal, { open: true, onClose, variant: 'page', ...props });
+
+  it('are kept apart from visits', async () => {
+    await render(page({ initialIsletId: 'heartsea' }));
+    expect(chestRow()!.getAttribute('data-islet-chest')).toBe('unopened');
+    await click(chestRow()!.elements('button')[0]);
+    expect(chestRow()!.getAttribute('data-islet-chest')).toBe('opened');
+    expect(JSON.parse(values.get(KEY)!)).toEqual(['heartsea']);
+    expect(JSON.parse(values.get('maapetit-starsea-visited-v1') ?? '[]')).toEqual([]);
+  });
+
+  it('are not offered on islets without one', async () => {
+    const { chestIsletIds } = await import('@/utils/handbookStarsea');
+    expect(chestIsletIds.size).toBe(35);
+    for (const id of ['boardwalk-maze-luca', 'insect-chorus']) {
+      await render(page({ key: id, initialIsletId: id }));
+      expect(chestRow(), id).toBeUndefined();
+    }
+    expect(filter()).toBeUndefined();
+  });
+
+  it('filter the islets to those not opened yet', async () => {
+    const { filterIslets } = await import('@/utils/handbookStarsea');
+    values.set(KEY, JSON.stringify(['lakeheart']));
+    await render(page({ initialIsletId: 'lakeheart' }));
+    await click(buttons().find((entry) => text(entry) === '网格' || entry.getAttribute('aria-label') === '网格')!);
+    expect(cards()).toHaveLength(filterIslets('hexia-h84', '').length);
+    await click(filter()!);
+    expect(cards()).toHaveLength(filterIslets('hexia-h84', '').length - 2);
+    expect(cards()).not.toContain('lakeheart');
+    expect(cards()).not.toContain('boardwalk-maze-luca');
+  });
+});
+
 describe('neighbor gift tags', () => {
   it('opens the full item list from a tag card and keeps plain cards for tags without a list', async () => {
     await render(React.createElement(NeighborWorkbenchModal, { open: true, onClose, initialNeighborId: 'manna' }));
