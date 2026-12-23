@@ -171,6 +171,7 @@ DETAIL_NAME_AREA = (422, 193, 655, 231)  # panel corners of the name on the sele
 CARD_LOOKS = 10  # at a stack just clicked, for its badge and its card
 TAKE_OUT_TRIES = 3
 SAME_STACK = 12  # mean change up to which a spot still shows the stack it showed before
+SAME_CENTRE = 20  # px between a stack's centre and the one its badge tells; the next stack is 68 away
 # Rare characters of ingredient names, as OCR reads them on the card (女神鸟尾蛤, 彩石鳑鲏, 玫瑰鿕).
 MISREAD = str.maketrans("乌螃皱", "鸟鳑鲏", "鿕θ")
 
@@ -858,9 +859,10 @@ class CookingInventoryVision:
 
         Gives the name when two looks running read the same one of ``names``, what was read last
         (``card_name``), and a picture with nothing selected to go on from. The card is this
-        stack's when a minus shows in the list. A stack the tool does not take gets none; its card
-        counts only when it says something else than before the click. Raises ``DetectionFailed``
-        when the stack may still be in the tray."""
+        stack's when the only minus in the list is the one on it; with a minus anywhere else the
+        click went to another stack, and nothing is told about this one. A stack the tool does not
+        take gets no minus; its card counts only when it says something else than before the click.
+        Raises ``DetectionFailed`` when the stack may still be in the tray."""
         x, y = cell.center
         around = slice(y - RING_RADIUS, y + RING_RADIUS), slice(x - RING_RADIUS, x + RING_RADIUS)
         picture = observation.panel()[around]
@@ -873,12 +875,16 @@ class CookingInventoryVision:
                 return None, "", observation
             self._check()
         known = {text_key(name).translate(MISREAD): name for name in names}
-        selected, name, last = False, None, ""
+        selected, astray, name, last = False, False, None, ""
         for _ in range(CARD_LOOKS):
             self._check()
             observation = self._ops.observe()
             text = self.card_name(observation)
-            selected = selected or bool(badges(observation.panel(), self.layout))
+            used = [centre for _, centre in badges(observation.panel(), self.layout)]
+            selected = selected or bool(used)
+            astray = len(used) > 1 or any(max(abs(a - x), abs(b - y)) > SAME_CENTRE for a, b in used)
+            if astray:
+                break
             name = known.get(text.translate(MISREAD)) if text == last else None
             last = text
             if selected and name is not None:
@@ -886,7 +892,10 @@ class CookingInventoryVision:
             self._ops.wait(0.12)
         if selected:
             observation = self._empty_tray(observation)
-        elif last == before:
+        if astray:
+            self._ops.log("点开时选中的是别的格子，已取出来，这一格不记名字。")
+            return None, "", observation
+        if not selected and last == before:
             name = None
         return name, last, observation
 

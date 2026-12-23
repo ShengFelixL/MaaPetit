@@ -845,6 +845,7 @@ class StoveOps:
         self.minus_after, self.sticks, self.refused, self.stale = minus_after, sticks, refused, stale
         self.lands = wrong or self.STACK
         self.selected, self.cursor, self.clicks, self.looks = None, None, [], 0
+        self.logs = []
         self.stopped = False
 
     def minus(self):
@@ -890,6 +891,9 @@ class StoveOps:
 
     def wait(self, seconds):
         pass
+
+    def log(self, text):
+        self.logs.append(text)
 
 
 class ReadCardTest(unittest.TestCase):
@@ -939,9 +943,12 @@ class ReadCardTest(unittest.TestCase):
             self.read(StoveOps(sticks=9))
 
     def test_a_minus_on_another_stack_is_clicked_too(self):
-        ops = StoveOps(wrong=StoveOps.OTHER)
-        self.read(ops)
-        self.assertEqual(ops.clicks[-1], (StoveOps.OTHER[0] + 13, StoveOps.OTHER[1] - 24))
+        for late in (0, 3):
+            ops = StoveOps(wrong=StoveOps.OTHER, minus_after=late)
+            # The card is that of the other stack: it says nothing about the one that was meant.
+            self.assertEqual(self.read(ops), (None, ""))
+            self.assertEqual(ops.clicks, [ops.STACK, (StoveOps.OTHER[0] + 13, StoveOps.OTHER[1] - 24)])
+            self.assertTrue(any("别的格子" in text for text in ops.logs))
 
     def test_a_stale_click_is_aimed_again_and_never_at_another_stack(self):
         self.assertEqual(self.read(StoveOps(stale=2))[0], "草鱼")
