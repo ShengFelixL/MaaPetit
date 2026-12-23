@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
@@ -31,6 +31,7 @@ from maapetit.agent.game_view import hud_x
 from maapetit.agent.next.l1 import STALE, Command, Observation, Sent, TextHit
 from maapetit.agent.next.l1.overlay import MAX_PICTURES, _thumbnails, guarded
 from maapetit.agent.next.l2 import Cell, CookingInventoryVision, DetectionFailed, PageCells, RankMatcher
+from maapetit.agent.next.l2.cooking_ingredients import stack_stars
 from maapetit.agent.next.l2.cooking_inventory import (
     COLUMN_X,
     CROP,
@@ -51,7 +52,7 @@ from maapetit.agent.next.l2.cooking_inventory import (
 )
 from maapetit.agent.next.l2.cooking_ingredients import SWATCHES
 from maapetit.agent.next.l3 import CookingMacros, MacroFailed, PageReading
-from maapetit.agent.next.l3.cooking import PageGrid, ShiftEstimate, place, row_offsets
+from maapetit.agent.next.l3.cooking import PageGrid, ShiftEstimate, describe_clash, place, row_offsets
 from maapetit.agent.next.l4.cooking_inventory_scan import (
     FailurePictures,
     InventoryScan,
@@ -488,7 +489,7 @@ class FakeList:
     THUMB = 63
 
     def __init__(self, rows, *, step=PAGE_SHIFT, thumbless=False, fits=True, modes=("free",), selected=0,
-                 thumb_scale=1.0, stop_at_page=None, stuck_at=0.0):
+                 thumb_scale=1.0, stop_at_page=None, stuck_at=0.0, short_of_end=0.0, pushes=True):
         self.rows = rows
         self.step = step
         self.thumbless = thumbless
@@ -507,6 +508,8 @@ class FakeList:
         self.logs = []
         last = 171 + (len(rows) - 1) * ROW_PITCH + RING_RADIUS + 12 if rows else 0
         self.end = max(0.0, last - VIEW_BOTTOM)
+        self.thumb_end = self.end - short_of_end  # where the thumb already looks to be at the bottom
+        self.pushes = pushes
 
     def observe(self):
         self.looks += 1
@@ -561,9 +564,15 @@ class FakeList:
                 return observation
             self.offset = 0.0
             return self.observe()
-        if self.thumbless or offset >= self.end:
+        if self.thumbless or offset >= self.thumb_end:
             return None
-        self.offset = min(self.end, offset + self.step)
+        self.offset = min(self.thumb_end, offset + self.step)
+        return self.observe()
+
+    def push_down(self, observation):
+        if not self.pushes:
+            return None
+        self.offset = self.end
         return self.observe()
 
     def cells(self, observation):
@@ -613,6 +622,33 @@ class MacroTest(unittest.TestCase):
         _, readings = walk(vision)
         self.assertTrue(all(not c.clipped for reading in readings[:-1] for c in reading.cells))
         self.assertEqual(readings[0].slots[-1], (5, 3))  # row 6 is cut on the first page
+
+    def test_a_last_row_cut_at_the_end_is_pushed_into_view(self):
+        for short in (20.0, 45.0):  # less than a row, whichever row the page starts with
+            for count in (9, 17, 20):
+                vision = FakeList(distinct_rows(count), short_of_end=short)
+                pages, readings = walk(vision)
+                self.assertTrue(pages.complete)
+                stacks = {slot: c for reading in readings for c, slot in zip(reading.cells, reading.slots)}
+                self.assertEqual(sorted(stacks), [(row, column) for row in range(count) for column in range(4)])
+                self.assertEqual([stacks[count - 1, column].count for column in range(4)],
+                                 [count + column for column in range(4)])
+                self.assertEqual([reading.page for reading in readings], list(range(1, len(readings) + 1)))
+
+    def test_a_last_row_that_stays_cut_is_still_reported(self):
+        pages, readings = walk(FakeList(distinct_rows(9), short_of_end=20.0, pushes=False))
+        self.assertTrue(pages.complete)
+        self.assertEqual([(slot, c.count) for c, slot in zip(readings[-1].cells, readings[-1].slots)][-4:],
+                         [((8, column), None) for column in range(4)])
+
+    def test_a_push_that_moves_nothing_does_not_show_the_page_twice(self):
+        vision = FakeList(distinct_rows(9), short_of_end=20.0)
+        vision.push_down = lambda observation: vision.observe()
+        pages, readings = walk(vision)
+        self.assertTrue(pages.complete)
+        self.assertEqual(len(readings), len(walk(FakeList(distinct_rows(9), short_of_end=20.0, pushes=False))[1]))
+        self.assertEqual([(slot, c.count) for c, slot in zip(readings[-1].cells, readings[-1].slots)][-4:],
+                         [((8, column), None) for column in range(4)])
 
     def test_repeated_rows_are_placed_by_the_thumb(self):
         # Every row alike: the stacks fit any offset, only the thumb singles one out.
@@ -722,6 +758,39 @@ class MacroTest(unittest.TestCase):
         self.assertIsNone(write_refusal(scan))
 
 
+class PushDownTest(unittest.TestCase):
+    """``CookingInventoryVision.push_down`` on drawn pictures of the end of a long list."""
+
+    def push(self, pictures, sent):
+        shown = iter(pictures)
+        commands, looks = iter(sent), []
+
+        def observe():
+            looks.append(1)
+            return Observation(next(shown))
+        drag = Mock(side_effect=lambda *_, **__: next(commands))
+        ops = SimpleNamespace(stopped=False, observe=observe, drag=drag, wait=lambda _: None, log=lambda _: None)
+        first = observe()
+        return CookingInventoryVision(ops, SimpleNamespace()).push_down(first), drag, len(looks)  # type: ignore[arg-type]
+
+    def test_it_waits_until_the_list_stands_still(self):
+        cut, passing, whole = (ExploreListLayoutTest.frame(rows, (586, 614)) for rows in ([520, 590], [495, 565], [500, 570]))
+        lower, drag, looks = self.push([cut, cut, passing, whole, whole, cut], [Command(Sent.SENT)])
+        self.assertEqual(looks, 5)
+        np.testing.assert_array_equal(lower.frame, whole)
+        (_, start), (_, end) = drag.call_args.args
+        self.assertGreater(end, start)
+
+    def test_a_stale_picture_is_replaced_and_an_input_not_sent_gives_up(self):
+        cut = ExploreListLayoutTest.frame([520, 590], (586, 614))
+        lower, drag, _ = self.push([cut] * 5, [STALE, Command(Sent.SENT)])
+        self.assertIsNotNone(lower)
+        self.assertEqual(drag.call_count, 2)
+        self.assertIsNone(self.push([cut] * 5, [Command(Sent.NOT_SENT)])[0])
+        blank = np.full((720, 1280, 3), LIST_BACKGROUND, np.uint8)
+        self.assertIsNone(self.push([blank], [])[0])
+
+
 class ExploreListLayoutTest(unittest.TestCase):
     """The 探索菜肴 page draws the list 70 px lower, its band ending 46 px lower and its track
     39 px lower (screenshots of 2026-12-20)."""
@@ -828,6 +897,30 @@ class AlignmentTest(unittest.TestCase):
         after = self.grid([(1, None), (1, "鲫鱼")])
         self.assertEqual(row_offsets(before, after), [0])
         self.assertEqual(row_offsets(before, self.grid([(1, "鲫鱼"), (1, None)])), [])
+
+    def test_one_misread_stack_does_not_end_the_walk(self):
+        names = [[(0, f"{row}{column}") for column in "abcd"] for row in range(5)]
+        before = self.grid(*names)
+        rows = [list(row) for row in names[2:]]
+        rows[1][2] = (0, "别的")
+        after = self.grid(*rows)
+        self.assertEqual(row_offsets(before, after), [])
+        self.assertEqual(place(before, after, 2 * ROW_PITCH, ShiftEstimate([1.0])), 2)
+        self.assertIsNone(place(before, after, 2 * ROW_PITCH, ShiftEstimate()))  # the thumb is not calibrated yet
+        self.assertIsNone(place(before, after, ROW_PITCH, ShiftEstimate([1.0])))  # the thumb says otherwise
+        rows[2][0] = (0, "再一个")
+        self.assertIsNone(place(before, self.grid(*rows), 2 * ROW_PITCH, ShiftEstimate([1.0])))  # two of them
+        few = self.grid(rows[1])
+        self.assertIsNone(place(before, few, 3 * ROW_PITCH, ShiftEstimate([1.0])))  # too little in common
+
+    def test_the_log_names_the_stack_that_does_not_fit(self):
+        before = self.grid([(0, "甲"), (0, "乙")], [(0, "丙"), (0, "丁")])
+        after = self.grid([(0, "丙"), (0, "戊")])
+        self.assertEqual(describe_clash(before, after),
+                         "这一屏第 1 行第 2 格，上一屏读到丁 1 星，这一屏读到戊 1 星")
+        self.assertEqual(describe_clash(before, self.grid([(0, "丙"), (2, "丁")])),
+                         "这一屏第 1 行第 2 格，上一屏读到丁 1 星（白底），这一屏读到丁 1 星（紫底）")
+        self.assertIsNone(describe_clash(before, self.grid([(0, "丙"), (0, "丁")])))
 
     def test_calibration_narrows_the_window_to_half_a_row(self):
         estimate = ShiftEstimate()
@@ -938,6 +1031,83 @@ class VisionTest(unittest.TestCase):
         found = {center[1] // 10: clipped for _, center, clipped in cell_centers(frame)}
         self.assertEqual(found.pop(30), None)
         self.assertEqual(list(found.values()), ["bottom"])
+
+    @staticmethod
+    def crab(frame, center, legs=5, width=6):
+        """An icon like a crab's: a body with legs that reach over the edge of the disc."""
+        cv2.circle(frame, center, 17, (60, 110, 190), -1)
+        for turn in range(legs):
+            angle = 2 * np.pi * (turn + 0.5) / legs
+            tip = (round(center[0] + 33 * np.cos(angle)), round(center[1] + 33 * np.sin(angle)))
+            cv2.line(frame, center, tip, (60, 110, 190), width)
+
+    def test_a_stack_whose_icon_cuts_its_ring_is_found_from_the_grid(self):
+        for dx in (0, 2):
+            for rank in range(len(SWATCHES)):
+                frame, cells = short_list(5, columns=2, dx=dx)
+                spots = [cells[index].center for index in (0, 6, 13, 17)]  # corners, the middle, the last stack
+                for spot in spots:
+                    cv2.circle(frame, spot, RING_RADIUS, SWATCHES[rank], -1)
+                    self.crab(frame, spot)
+                with patch("maapetit.agent.next.l2.cooking_inventory._covered_rings", return_value=[]):
+                    self.assertEqual(len(cell_centers(frame)), len(cells) - len(spots))  # no ring of their own
+                found = cell_centers(frame)
+                self.assertEqual(len(found), len(cells))  # and nothing at the two free spots of the last row
+                for spot in spots:
+                    near = [item for item in found if abs(item[1][0] - spot[0]) <= 2 and abs(item[1][1] - spot[1]) <= 2]
+                    self.assertEqual([(item[0], item[2]) for item in near], [(rank, None)])
+
+    def test_a_cut_ring_gives_the_grid_centre_so_its_stars_are_read(self):
+        for dx in (0, 2):
+            frame, cells = short_list(5, columns=2, dx=dx)
+            spot = cells[6].center
+            cv2.circle(frame, spot, RING_RADIUS, SWATCHES[0], -1)
+            self.crab(frame, spot)
+            frame[spot[1] - 6:spot[1] + 6, spot[0] + 21:spot[0] + 34] = (60, 110, 190)  # cut more on one side
+            for x, y in ((-17, -23), (-23, -17), (-10, -26)):
+                cv2.rectangle(frame, (spot[0] + x - 2, spot[1] + y - 2), (spot[0] + x + 2, spot[1] + y + 2),
+                              (215, 250, 250), -1)
+            found = [center for _, center, _ in cell_centers(frame) if abs(center[0] - spot[0]) < 9
+                     and abs(center[1] - spot[1]) < 9]
+            self.assertEqual(found, [spot])
+            self.assertEqual(stack_stars(frame, found[0]), 3)
+
+    def test_a_leg_beside_a_single_digit_is_not_its_tens(self):
+        center = (204, 300)
+
+        def count(right, *texts):
+            frame = list_frame(None)
+            cv2.circle(frame, center, RING_RADIUS, SWATCHES[0], -1)
+            cv2.rectangle(frame, (center[0] + right - 6, center[1] + 11), (center[0] + right, center[1] + 22),
+                          (40, 60, 80), -1)
+            vision = CookingInventoryVision(FakeOps([frame], texts), pictures=None)  # type: ignore[arg-type]
+            return vision._count(frame, center, 1.0)
+        self.assertEqual(count(21, "52", "2"), (2, True, False))  # the ink ends where one digit does
+        self.assertEqual(count(21, "52", "52"), (None, True, False))  # the narrow look does not settle it
+        self.assertEqual(count(24, "52"), (52, True, True))
+        self.assertEqual(count(22, "21"), (21, True, True))  # a final 1 is narrow
+        self.assertEqual(count(21, "2"), (2, True, True))
+        # Ink that ends before a single digit does: one digit is all there can be.
+        self.assertEqual(count(19, "2"), (2, True, True))
+        self.assertEqual(count(19, "52", "2"), (2, True, False))
+        # Realtest 2026-12-22, 37 read as 3 on one page: the ink goes on to where two digits end.
+        self.assertEqual(count(24, "3", "3"), (None, True, False))
+        self.assertEqual(count(24, "3", "37", "37"), (37, True, False))
+
+    def test_free_spots_that_hold_no_whole_stack_stay_empty(self):
+        frame, cells = short_list(4, columns=1)
+        free = [(COLUMN_X[column], round(171 + 3 * ROW_PITCH)) for column in (1, 2, 3)]
+        cv2.circle(frame, free[0], RING_RADIUS, SWATCHES[0], -1)
+        cv2.rectangle(frame, (free[0][0] - 40, free[0][1] - 40), (free[0][0] + 40, free[0][1] + 4), (60, 110, 190), -1)
+        cv2.rectangle(frame, (free[2][0] - 36, free[2][1] - 36), (free[2][0] + 36, free[2][1] + 36), SWATCHES[0], -1)
+        self.assertEqual(len(cell_centers(frame)), len(cells))
+
+    def test_one_ring_alone_does_not_say_where_the_rows_are(self):
+        frame = list_frame(None)
+        cv2.circle(frame, (COLUMN_X[0], 171), RING_RADIUS, SWATCHES[1], -1)
+        cv2.circle(frame, (COLUMN_X[1], 171), RING_RADIUS, SWATCHES[1], -1)
+        self.crab(frame, (COLUMN_X[1], 171))
+        self.assertEqual(len(cell_centers(frame)), 1)
 
     def test_rank_matcher_names_an_outlined_icon_and_refuses_a_tie(self):
         icons = np.zeros((3, 64, 64, 4), np.uint8)
@@ -1210,8 +1380,8 @@ class VisionTest(unittest.TestCase):
         center = (COLUMN_X[1], 241)
         cv2.circle(panel, center, RING_RADIUS, SWATCHES[0], -1)
         x, y = center
-        panel[y - CROP:y + CROP, x - CROP:x + CROP] = count_crop("7")  # ink where the count goes
         for read, expected in (("7", 7), ("46", 46), ("1", None), ("0", None), ("05", None), ("120", None)):
+            panel[y - CROP:y + CROP, x - CROP:x + CROP] = count_crop("46" if expected == 46 else "7")
             with self.subTest(read=read):
                 vision = CookingInventoryVision(FakeOps([panel], [read] * 3), pictures=None)  # type: ignore[arg-type]
                 self.assertEqual(vision.count_at(panel, center, 1.0), expected)

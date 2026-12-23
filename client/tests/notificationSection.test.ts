@@ -192,7 +192,7 @@ it('finds the special catch preview independently of the general preview', () =>
 function activeDetailLabel(markup: string): string | undefined {
   for (const key of ['notificationReport.detailCompact', 'notificationReport.detailDetailed'] as const) {
     const label = i18n.t(key);
-    if (new RegExp(`aria-pressed="true"[^>]*>(?:<span>)?${label}(?:</span>)?</button>`).test(markup)) return label;
+    if (new RegExp(`aria-pressed="true"[^>]*>(?:<span[^>]*>)?${label}(?:</span>)?</button>`).test(markup)) return label;
   }
   return undefined;
 }

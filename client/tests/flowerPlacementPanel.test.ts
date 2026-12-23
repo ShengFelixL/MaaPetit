@@ -16,7 +16,11 @@ const host = vi.hoisted(() => ({
   invoke: vi.fn(),
 }));
 vi.mock('@/services/workbenchTask', () => ({ runWorkbenchTask: host.run }));
-vi.mock(import('@tauri-apps/api/core'), async original => ({ ...await original(), invoke: host.invoke }));
+vi.mock(import('@tauri-apps/api/core'), async original => ({
+  ...await original(),
+  invoke: host.invoke,
+  convertFileSrc: (path, scheme = 'asset') => scheme + '://localhost/' + path,
+}));
 vi.mock('@/components/FlowerBreedingChart', () => ({ FlowerBreedingChart: () => null }));
 
 let root: Root;

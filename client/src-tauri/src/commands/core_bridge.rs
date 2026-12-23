@@ -53,31 +53,6 @@ pub fn aggregator_prepare(legacy: maapetit_web::publication::Snapshot) -> Result
     maapetit_web::publication::prepare("desktop",legacy)
 }
 
-/// JSON representation of an icon for the desktop IPC transport.
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AggregatorIconResponse {
-    /// Media type reported by the icon provider.
-    mime_type: &'static str,
-    /// Raw bytes encoded for the WebView.
-    data_base64: Box<str>,
-}
-
-#[tauri::command]
-pub async fn aggregator_get_icon(
-    state: State<'_, Arc<AggregatorState>>,
-    name: String,
-) -> Result<AggregatorIconResponse, String> {
-    use base64::Engine;
-    let icon = state.get_icon(&name).await.map_err(|error| error.message)?;
-    Ok(AggregatorIconResponse {
-        mime_type: icon.mime_type,
-        data_base64: base64::engine::general_purpose::STANDARD
-            .encode(&icon.bytes)
-            .into_boxed_str(),
-    })
-}
-
 #[tauri::command]
 pub async fn aggregator_cache_status(
     state: State<'_, Arc<AggregatorState>>,
@@ -1474,7 +1449,6 @@ pub fn save_config(
     degraded: Option<bool>,
 ) -> Result<maapetit_config::CommitReceipt, maapetit_config::CommitError> {
     let next = state.save_desktop(revision, config, degraded.unwrap_or(false))?;
-    maapetit_telemetry::reconcile_from_config(&state);
     maapetit_maa::emit_config_changed(&events, next.revision, change);
     Ok(next)
 }
@@ -1494,13 +1468,6 @@ pub async fn telemetry_init(config: TelemetryInitConfig) {
 #[tauri::command]
 pub async fn telemetry_set_enabled(enabled: bool, route_telemetry_enabled: Option<bool>) {
     maapetit_telemetry::telemetry_set_enabled(enabled, route_telemetry_enabled).await;
-}
-
-#[tauri::command]
-pub fn get_telemetry_identifiers(
-    state: State<'_, Arc<AppConfigState>>,
-) -> maapetit_telemetry::TelemetryIdentifiers {
-    maapetit_telemetry::get_telemetry_identifiers(state.data())
 }
 
 /// Copy a desktop file into the managed background store.
@@ -1561,8 +1528,7 @@ pub fn config_import(
     events: State<'_, Arc<EventBus>>,
     payload: maapetit_config::ConfigChange,
 ) -> Result<u64, maapetit_config::CommitError> {
-    let revision = state.import_web(payload)?.revision;
-    maapetit_telemetry::reconcile_from_config(&state);
+    let revision = state.apply_web(payload)?.revision;
     maapetit_maa::emit_config_changed(&events, revision, None);
     Ok(revision)
 }
