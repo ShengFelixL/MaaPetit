@@ -13,7 +13,8 @@ import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { RecipePeekCard } from './handbook/RecipePeekCard';
 import { GiftTagPeek } from './handbook/GiftTagPeek';
 import { LivingPeekCard } from './living/LivingPeekCard';
-import { giftTagCount, giftTagItems } from '@/utils/handbookGiftTags';
+import { marketItemName } from './aggregator/aggregatorLocale';
+import { giftTagCount, giftTagItems, giftTagSamples } from '@/utils/handbookGiftTags';
 import { useLivingEntries } from '@/utils/livingLookup';
 import {
   HandbookChoice,
@@ -269,6 +270,11 @@ export function NeighborWorkbenchModal({
   const visible = filterNeighbors(query, mode, owned);
   const name = neighbor && handbookName(neighbor.names, language);
   const nt = (text: string) => neighborText(text, language);
+  /** 物品的名字：友邻资料的译名只覆盖一部分，没有的用聚合站的物品译名 */
+  const itemLabel = (text: string) => {
+    const own = nt(text);
+    return own !== text ? own : marketItemName(text, language);
+  };
   const isZh = language.toLowerCase().startsWith('zh');
   // Player nicknames have no official non-Chinese source; show only translated ones for non-zh locales.
   const playerNicknames = neighbor ? (isZh ? neighbor.playerNicknames : neighbor.playerNicknames.filter((nick) => hasNeighborText(nick, language))).map(nt) : [];
@@ -309,9 +315,9 @@ export function NeighborWorkbenchModal({
           {(['love', 'like', 'dislike'] as const).map((kind) => (
             <div
               key={kind}
-              className="min-w-0 space-y-2 rounded-md border border-border bg-bg-canvas p-3"
+              className="flex min-w-0 flex-wrap content-start gap-2 rounded-md border border-border bg-bg-canvas p-3"
             >
-              <h4 className="text-sm font-semibold">{t(`handbook.${kind}`)}</h4>
+              <h4 className="w-full text-sm font-semibold">{t(`handbook.${kind}`)}</h4>
               {neighbor.gifts[kind]?.map((gift) =>
                 gift.kind === 'tag' ? (
                   (() => {
@@ -325,9 +331,10 @@ export function NeighborWorkbenchModal({
                           {count ? ` · ${t(list?.source === 'recipe' ? 'handbook.giftTagRecipe' : 'handbook.itemCount', { count })}` : ''}
                           {list && <span className="text-text-secondary"> ›</span>}
                         </span>
-                        <span className="mt-1 flex flex-wrap gap-1">
-                          {gift.preview?.map((itemName, index) => (
-                            <span key={`${itemName}-${index}`} data-mp-tooltip={nt(itemName)}>
+                        {/* 只露出一行：这一栏放得下几个就显示几个，放不下的换到下一行，被裁掉 */}
+                        <span className="mt-1 flex h-6 flex-wrap gap-1 overflow-hidden" data-gift-tag-samples>
+                          {giftTagSamples(gift.preview, list).map((itemName) => (
+                            <span key={itemName} data-mp-tooltip={itemLabel(itemName)}>
                               <HandbookItemIcon name={itemName} size={24} />
                             </span>
                           ))}
@@ -593,7 +600,7 @@ export function NeighborWorkbenchModal({
       />
       <GiftTagPeek
         tag={peekTag}
-        label={nt}
+        label={itemLabel}
         onClose={() => setPeekTag(null)}
         living={living}
         onOpenLiving={setPeekLiving}

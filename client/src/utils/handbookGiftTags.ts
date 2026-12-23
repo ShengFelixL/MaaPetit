@@ -37,6 +37,13 @@ export const giftTagWikiSource = wiki.source;
 /** 清单一共几件；标签卡片和点开的清单都写这个数，两边一致 */
 export const giftTagCount = ({ items, inferred }: GiftTagItems) => items.length + inferred.length;
 
+/** 标签卡片上的示例最多取这么多，已经比最宽的一栏放得下的多 */
+const MAX_SAMPLES = 40;
+
+/** 标签卡片上的示例：资料里挑好的几件在前，后面接清单里的；没有清单时只有资料里的 */
+export const giftTagSamples = (preview: readonly string[] | undefined, list: GiftTagItems | null): string[] =>
+  [...new Set([...(preview ?? []), ...(list ? [...list.items, ...list.inferred] : [])])].slice(0, MAX_SAMPLES);
+
 const wikiTags: Readonly<Record<string, readonly string[]>> = wiki.tags;
 
 const previews = new Map<string, Set<string>>();

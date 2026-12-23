@@ -15,7 +15,6 @@ import { findInBag, type BagEntry } from '@/utils/bagLiving';
 import { giftTagCount, giftTagItems } from '@/utils/handbookGiftTags';
 import type { LivingEntries } from '@/utils/livingLookup';
 import { loggers } from '@/utils/logger';
-import { marketItemName } from '../aggregator/aggregatorLocale';
 import { BagCount } from '../living/BagControls';
 import { ModalPortal, useModalFocusTrap } from '../ui/Modal';
 import { HandbookItemIcon } from './HandbookItemIcon';
@@ -38,7 +37,7 @@ interface Props {
 }
 
 export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
   // 没有清单的标签不弹浮层，焦点也不该被困住
   const list = tag ? giftTagItems(tag.name, living) : null;
@@ -58,11 +57,6 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
     const entry = id === undefined ? null : findInBag(shelves, id);
     if (entry) inBag.set(name, entry);
   }
-  // 友邻资料的译名只覆盖一部分物品；没有的用聚合站的物品译名
-  const itemName = (zhText: string) => {
-    const text = label(zhText);
-    return text !== zhText ? text : marketItemName(zhText, i18n.resolvedLanguage ?? i18n.language);
-  };
   const title = `#${label(tag.name.replace(/^#/, ''))}`;
 
   return (
@@ -100,13 +94,13 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
             </button>
           </div>
           <div className="min-h-0 space-y-2 overflow-y-auto pr-1">
-            <ItemGrid items={list.items} label={itemName} living={living} onOpenLiving={onOpenLiving} inBag={inBag} />
+            <ItemGrid items={list.items} label={label} living={living} onOpenLiving={onOpenLiving} inBag={inBag} />
             {list.inferred.length > 0 && (
               <>
                 <p className="text-xs font-semibold text-text-secondary" data-gift-tag-inferred>
                   {t('handbook.giftTagInferred', { count: list.inferred.length })}
                 </p>
-                <ItemGrid items={list.inferred} label={itemName} living={living} onOpenLiving={onOpenLiving} inBag={inBag} />
+                <ItemGrid items={list.inferred} label={label} living={living} onOpenLiving={onOpenLiving} inBag={inBag} />
               </>
             )}
           </div>
