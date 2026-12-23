@@ -359,7 +359,7 @@ export default {
     "giftTagWiki": "BWIKI 플레이어 정리와 이웃 자료 미리보기 합계 {{count}}개 (이웃 자료 기준 {{total}}개). 비공식 자료라 빠진 물품이 있을 수 있습니다.",
     "giftTagLocal": "도감 수록 {{count}}개 (이웃 자료 기준 {{total}}개).",
     "giftTagInferred": "꽃 색으로 추정한 꽃 {{count}}종 (게임 분류와 대조하지 않음)",
-    "giftTagRecipe": "반드시 사용하는 요리 {{count}}개. 레시피 재료로 분류한 것으로 공식 목록이 아닙니다.",
+    "giftTagRecipe": "사용하는 요리 {{count}}개. 레시피 재료로 분류했습니다 (게임 분류와 대조하지 않음).",
     "giftTagOptional": "그 외 {{count}}개는 재료를 바꿀 수 있어 넣었을 때만 해당",
     "neighborFilter": "이웃",
     "neighborReaction": "선물 반응",

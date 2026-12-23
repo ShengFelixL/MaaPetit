@@ -359,7 +359,7 @@ export default {
     "giftTagWiki": "BWIKI 玩家整理和友邻资料预览共 {{count}} 件，友邻资料记 {{total}} 件；非官方数据，可能不全。",
     "giftTagLocal": "图鉴收录 {{count}} 件，友邻资料记 {{total}} 件。",
     "giftTagInferred": "按花色推测 {{count}} 种花（游戏是否这样归类未经核实）",
-    "giftTagRecipe": "{{count}} 道菜一定会用到，按菜谱的食材归类，不是官方清单。",
+    "giftTagRecipe": "{{count}} 道菜会用到，按菜谱的食材归类（游戏是否这样归类未经核实）。",
     "giftTagOptional": "另外 {{count}} 道的食材可以换，放了才算",
     "neighborFilter": "友邻",
     "neighborReaction": "送礼反应",
