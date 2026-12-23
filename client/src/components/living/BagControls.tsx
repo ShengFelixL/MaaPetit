@@ -172,11 +172,20 @@ function readAt({ at, edited }: BagEntry, language: string, t: TFunction): strin
   return t(edited ? 'bag.editedAt' : 'bag.scannedAt', { time: bagTime(at, language) });
 }
 
-/** 小图标旁边的件数，写成文字；不在背包里什么都不显示 */
-export function BagCount({ entry }: { entry: BagEntry | null }) {
+/** 卡片上的件数；不在背包里什么都不显示。`compact` 用在窄的清单里，只写「×2」，整句放在提示里 */
+export function BagCount({ entry, compact = false }: { entry: BagEntry | null; compact?: boolean }) {
   const { t } = useTranslation();
   if (!entry) return null;
-  return <span data-bag-count={entry.count ?? ''} className="mp-pill mp-pill-sm mp-pill-neutral tabular-nums">{bagCountText(entry, t)}</span>;
+  const text = bagCountText(entry, t);
+  return (
+    <span
+      data-bag-count={entry.count ?? ''}
+      className={clsx('mp-pill mp-pill-sm shrink-0 tabular-nums', entry.old ? 'mp-pill-neutral' : 'mp-pill-accent')}
+      {...(compact ? { 'data-mp-tooltip': text, 'aria-label': text } : {})}
+    >
+      {compact ? `×${entry.count ?? '?'}` : text}
+    </span>
+  );
 }
 
 /** 图标右下角标上背包里的件数；没看清数量写「×?」，沿用的旧数用虚线框。不在背包里只显示图标 */
