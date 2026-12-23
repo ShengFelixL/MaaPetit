@@ -123,10 +123,20 @@ describe('the detail of an item', () => {
   it('says where the version for neighbors is sold and opens a neighbor who likes it', async () => {
     const calls = await detail(clothingCatalog, '眠月睡袍');
     expect(dom.document.body.textContent).toContain(`handbook.living.wardrobe · handbook.living.neighborCoins(price=${byName(clothingCatalog, '眠月睡袍').neighborPrice})`);
+    expect(dom.document.body.textContent).not.toContain('handbook.living.neighborSizes'); // all three
     const neighbors = elements().filter((element) => element.tagName.toLowerCase() === 'dd').at(-1)!;
     await click(neighbors.elements('button')[0]);
     expect(calls.onJumpToNeighbor).toHaveBeenCalledTimes(1);
   });
+});
+
+it('says when an outfit comes in no large size, and names no neighbor who cannot wear it', async () => {
+  await render(React.createElement(LivingDetail, { catalog: clothingCatalog, item: byName(clothingCatalog, '星礼巡乐裤'), named: false,
+    owned: new Set<string>(), onToggle: vi.fn(), onOpen: vi.fn(), onJumpToNeighbor: vi.fn() }));
+  const text = dom.document.body.textContent;
+  expect(text).toContain('handbook.living.neighborSizes(sizes=M/S)');
+  expect(text).toContain('云果'); // both like red
+  expect(text).not.toContain('多杰朗');
 });
 
 it('shows the version for neighbors, not the player\'s own, while choosing a gift', async () => {

@@ -29,6 +29,8 @@ const SOURCE_NOTES = {
 interface Props {
   /** 要展开的标签；传 null 表示不显示 */
   tag: { name: string } | null;
+  /** 是哪位友邻的标签 */
+  neighborId: string;
   /** 把中文名转成当前界面语言 */
   label: (zhText: string) => string;
   onClose: () => void;
@@ -40,11 +42,11 @@ interface Props {
   market?: boolean;
 }
 
-export function GiftTagPeek({ tag, label, onClose, living, opener, market = false }: Props) {
+export function GiftTagPeek({ tag, neighborId, label, onClose, living, opener, market = false }: Props) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
   // 没有清单的标签不弹浮层，焦点也不该被困住
-  const list = tag ? giftTagItems(tag.name, living) : null;
+  const list = tag ? giftTagItems(tag.name, living, neighborId) : null;
   const open = Boolean(list);
   useModalFocusTrap({ active: open, containerRef: dialog, onEscape: onClose });
   const shelves = useBag((state) => state.shelves);

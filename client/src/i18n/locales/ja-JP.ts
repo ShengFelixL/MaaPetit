@@ -215,6 +215,7 @@ export default {
       neighborOutfits: "ご近所コーデ",
       wardrobe: "ご近所クローゼット",
       neighborCoins: "{{price}} ご近所コーデコイン",
+      neighborSizes: "サイズ {{sizes}}",
       summary: "{{total}} 点が該当、未収集 {{missing}} 点",
       dataNote: "データ：gameta.gg（非公式）",
     },

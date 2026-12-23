@@ -7,7 +7,7 @@
  *   「含龙虾」「含草莓」，「水果类/鲜花」二选一的格子和什锦类都不标。结果和 BWIKI 菜肴页的标签一致。
  * - 甲虫、水果、肥料袋：来自 BWIKI 玩家整理的分类（neighborGiftTags.json 的 source 字段记录出处），可能不全。
  * - 家具和服饰的颜色、材质、风格、种类：见 hasGiftTag。两份图鉴比较大，由调用方加载好了传进来。
- *   服饰只列有友邻版的：普通款不能送。
+ *   服饰只列有友邻版、而且这位友邻穿得上的：普通款不能送。
  * 颜色标签另外按花色推测出一组花（只认白、黄、红、青、橙、蓝、绿这几种和标签同名的花色），
  * 游戏是否这样归类未经核实，所以单独放在 inferred 里，界面上分组标注「推测」。
  * 查不到的标签返回 null，卡片保持纯展示。
@@ -17,7 +17,8 @@ import { CROP_CATALOG } from './cropPlantingData';
 import { CUISINE_RECIPES, type IngredientId } from './cuisineRecipes';
 import { creatures } from './handbookCreatures';
 import { flowerDetails } from './handbookFlowers';
-import { neighbors } from './handbookNeighbors';
+import { neighborById, neighbors } from './handbookNeighbors';
+import type { LivingItem } from './livingCatalog';
 import type { LivingEntries, LivingEntry } from './livingLookup';
 
 /** `wiki` 用到了玩家整理的清单，可能不全；`recipe` 是菜，按料理资料归类 */
@@ -63,17 +64,32 @@ const NONE: ReadonlySet<string> = new Set();
 /** 每个标签在 BWIKI 清单和友邻资料的预览里列到的物品，服饰里混有不能送的普通款 */
 const listed = new Map(Object.entries(wikiTags).map(([tag, names]) => [tag, new Set([...names, ...(previews.get(tag) ?? [])])]));
 
-/** 能不能送给友邻：服饰只有友邻衣橱卖的友邻版能送 */
-export const isGiftable = ({ catalog, item }: LivingEntry): boolean =>
-  catalog.id !== 'clothing' || Boolean(item.neighbor);
+/** 友邻的体型，从大到小；友邻服饰的尺码也是这三种，写法和游戏里一样 */
+export const NEIGHBOR_SIZES = { large: 'L', medium: 'M', small: 'S' } as const;
+const ALL_SIZES: readonly string[] = Object.keys(NEIGHBOR_SIZES);
+/** 尺码不全的部位：下装和鞋子没有大号 */
+const SIZES_BY_KIND: Readonly<Record<string, readonly string[]>> = { bottoms: ['medium', 'small'], footwear: ['medium', 'small'] };
+
+const sizesOf = (item: Pick<LivingItem, 'kind'>): readonly string[] => SIZES_BY_KIND[item.kind] ?? ALL_SIZES;
+const sizeOf = (neighborId: string): string => neighborById.get(neighborId)?.size ?? '';
+
+/** 这件友邻服饰有的尺码，例如「M/S」；三种都有时是空，不用写 */
+export function limitedSizes(item: Pick<LivingItem, 'kind'>): string {
+  const sizes = sizesOf(item);
+  return sizes === ALL_SIZES ? '' : Object.entries(NEIGHBOR_SIZES).filter(([size]) => sizes.includes(size)).map(([, letter]) => letter).join('/');
+}
+
+/** 能不能送给这位友邻：服饰只有友邻衣橱卖的友邻版能送，还要有对方穿的尺码 */
+export const isGiftable = ({ catalog, item }: LivingEntry, neighborId: string): boolean =>
+  catalog.id !== 'clothing' || (Boolean(item.neighbor) && sizesOf(item).includes(sizeOf(neighborId)));
 
 /**
- * 这件家具或服饰能不能凭这个标签送给友邻：颜色、材质、风格或种类和标签同名，或者在玩家整理的清单里
+ * 这件家具或服饰能不能凭这个标签送给这位友邻：颜色、材质、风格或种类和标签同名，或者在玩家整理的清单里
  * （「连衣裙」「眼镜」这样资料里没有对应属性的）。友邻手册的清单和图鉴的友邻筛选都用这一个判断，两边一致。
  */
-export function hasGiftTag(entry: LivingEntry, tag: string): boolean {
+export function hasGiftTag(entry: LivingEntry, tag: string, neighborId: string): boolean {
   const { catalog, item } = entry;
-  return isGiftable(entry) && (
+  return isGiftable(entry, neighborId) && (
     item.sub === tag || catalog.kindName(item.kind) === tag
     || [item.colors, item.materials, item.styles].some((values) => values?.includes(tag))
     || (listed.get(tag) ?? NONE).has(item.name)
@@ -138,13 +154,18 @@ function cached(lists: Map<string, GiftTagItems | null>, tag: string, make: (tag
   return lists.get(tag) ?? null;
 }
 
-/** `living` 是家具和服饰的资料；没传或还没加载完时，用得到它们的标签当作没有清单 */
-export function giftTagItems(tag: string, living?: LivingEntries): GiftTagItems | null {
+/**
+ * `living` 是家具和服饰的资料；没传或还没加载完时，用得到它们的标签当作没有清单。
+ * 传了就要说是哪位友邻：同一个标签，对方穿不上的服饰不在里面
+ */
+export function giftTagItems(tag: string): GiftTagItems | null;
+export function giftTagItems(tag: string, living: LivingEntries, neighborId: string): GiftTagItems | null;
+export function giftTagItems(tag: string, living?: LivingEntries, neighborId = ''): GiftTagItems | null {
   const key = tag.replace(/^#/, '');
   const own = cached(known, key, knownItems);
   if (own || !living?.size) return own;
   if (!byLiving.has(living)) byLiving.set(living, new Map());
-  return cached(byLiving.get(living)!, key, (name) => livingItems(name, living));
+  return cached(byLiving.get(living)!, `${sizeOf(neighborId)} ${key}`, () => livingItems(key, living, neighborId));
 }
 
 function knownItems(key: string): GiftTagItems | null {
@@ -155,8 +176,8 @@ function knownItems(key: string): GiftTagItems | null {
   return items.length ? { source: DISH_TAGS.has(key) ? 'recipe' : 'local', items, inferred: [] } : null;
 }
 
-function livingItems(key: string, living: LivingEntries): GiftTagItems | null {
-  const items = [...living].filter(([, entry]) => hasGiftTag(entry, key)).map(([name]) => name);
+function livingItems(key: string, living: LivingEntries, neighborId: string): GiftTagItems | null {
+  const items = [...living].filter(([, entry]) => hasGiftTag(entry, key, neighborId)).map(([name]) => name);
   if (!items.length) return null;
   const inferred = Object.entries(flowerDetails).filter(([, detail]) => FLOWER_COLOR_TAGS[detail.color] === key).map(([name]) => name);
   return { source: listed.has(key) ? 'wiki' : 'local', items, inferred };

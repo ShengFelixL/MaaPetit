@@ -154,13 +154,13 @@ export const DEFAULT_LIVING_FILTERS: LivingFilters = {
   query: '', group: ANY, kind: ANY, set: ANY, way: ANY, color: ANY, style: ANY, quality: ANY, progress: 'all', neighborOnly: false, sortBy: 'default',
 };
 
-/** 这位友邻收到这件物品的反应：有对方的礼物标签，或者直接点了名。没有友邻版的服饰不能送，没有反应 */
+/** 这位友邻收到这件物品的反应：有对方的礼物标签，或者直接点了名。没有友邻版、或者没有对方型号的服饰不能送，没有反应 */
 export function livingGiftReactions(catalog: LivingCatalog, item: LivingItem, neighborId: string): GiftReaction[] {
   const entry = { catalog, item };
-  if (!isGiftable(entry)) return [];
+  if (!isGiftable(entry, neighborId)) return [];
   const gifts = neighborById.get(neighborId)?.gifts;
   return GIFT_REACTIONS.filter((reaction) => gifts?.[reaction].some(({ kind, name }) =>
-    (kind === 'tag' ? hasGiftTag(entry, name.replace(/^#/, '')) : name === item.name)));
+    (kind === 'tag' ? hasGiftTag(entry, name.replace(/^#/, ''), neighborId) : name === item.name)));
 }
 
 /** 正在挑送友邻的服饰：选了「友邻服饰」或某位友邻。这时价格、按钮都是友邻版的，不是普通款的 */
