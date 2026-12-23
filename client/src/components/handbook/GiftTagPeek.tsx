@@ -31,12 +31,15 @@ interface Props {
   /** 把中文名转成当前界面语言 */
   label: (zhText: string) => string;
   onClose: () => void;
-  /** 能点开小卡的家具和服饰，按中文名 */
+  /** 家具和服饰的资料，按中文名 */
   living: LivingEntries;
-  onOpenLiving: (name: string) => void;
+  /** 点开一样东西；没有资料可看的返回 undefined */
+  opener: (name: string) => (() => void) | undefined;
+  /** 能跳转聚合站 */
+  market?: boolean;
 }
 
-export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props) {
+export function GiftTagPeek({ tag, label, onClose, living, opener, market = false }: Props) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
   // 没有清单的标签不弹浮层，焦点也不该被困住
@@ -57,11 +60,16 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
     const entry = id === undefined ? null : findInBag(shelves, id);
     if (entry) inBag.set(name, entry);
   }
+  // 格连商店有售的家具，点开后能去聚合站搜
+  const sold = list.items.some((name) => {
+    const entry = living.get(name);
+    return entry?.catalog.id === 'furniture' && entry.item.glenn !== undefined;
+  });
   const title = `#${label(tag.name.replace(/^#/, ''))}`;
 
   return (
     <ModalPortal>
-      {/* z-[160]：与 RecipePeekCard 一样压在 HandbookModal(130) 与 DialogFrame(150) 之上。 */}
+      {/* z-[160]：压在 HandbookModal(130) 与 DialogFrame(150) 之上。 */}
       <div
         className="fixed inset-0 z-[160] grid place-items-center bg-black/50 p-4"
         onMouseDown={(event) => {
@@ -82,6 +90,7 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
               <p className="truncate font-bold">{title}</p>
               <p className="text-xs text-text-secondary" data-gift-tag-source={list.source}>
                 {t(SOURCE_NOTES[list.source], { count: giftTagCount(list) })}
+                {market && sold && <span data-gift-tag-market> · {t('handbook.giftTagMarket')}</span>}
               </p>
             </div>
             <button
@@ -94,13 +103,13 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
             </button>
           </div>
           <div className="min-h-0 space-y-2 overflow-y-auto pr-1">
-            <ItemGrid items={list.items} label={label} living={living} onOpenLiving={onOpenLiving} inBag={inBag} />
+            <ItemGrid items={list.items} label={label} opener={opener} inBag={inBag} />
             {list.inferred.length > 0 && (
               <>
                 <p className="text-xs font-semibold text-text-secondary" data-gift-tag-inferred>
                   {t('handbook.giftTagInferred', { count: list.inferred.length })}
                 </p>
-                <ItemGrid items={list.inferred} label={label} living={living} onOpenLiving={onOpenLiving} inBag={inBag} />
+                <ItemGrid items={list.inferred} label={label} opener={opener} inBag={inBag} />
               </>
             )}
           </div>
@@ -110,7 +119,7 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
   );
 }
 
-function ItemGrid({ items, label, living, onOpenLiving, inBag }: Pick<Props, 'label' | 'living' | 'onOpenLiving'> & {
+function ItemGrid({ items, label, opener, inBag }: Pick<Props, 'label' | 'opener'> & {
   items: readonly string[];
   inBag: ReadonlyMap<string, BagEntry>;
 }) {
@@ -126,10 +135,11 @@ function ItemGrid({ items, label, living, onOpenLiving, inBag }: Pick<Props, 'la
             <BagCount entry={inBag.get(item) ?? null} compact />
           </>
         );
+        const open = opener(item);
         return (
           <li key={item} className="min-w-0">
-            {living.has(item) ? (
-              <button type="button" onClick={() => onOpenLiving(item)} className={`${box} transition-colors hover:border-accent/60`}>
+            {open ? (
+              <button type="button" onClick={open} className={`${box} transition-colors hover:border-accent/60`}>
                 {content}
                 <span aria-hidden="true" className="ml-auto shrink-0 text-text-secondary">›</span>
               </button>

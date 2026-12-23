@@ -46,7 +46,7 @@ const rows = () => elements().filter((element) => element.tagName.toLowerCase() 
 const open = async (name: string, shelves: BagShelves) => {
   useBag.setState({ shelves });
   await React.act(async () => {
-    root.render(React.createElement(GiftTagPeek, { tag: { name }, label: (text: string) => text, living: new Map(), onOpenLiving: vi.fn(), onClose: vi.fn() }));
+    root.render(React.createElement(GiftTagPeek, { tag: { name }, label: (text: string) => text, living: new Map(), opener: () => undefined, onClose: vi.fn() }));
     await loadBagItemIds();
   });
 };

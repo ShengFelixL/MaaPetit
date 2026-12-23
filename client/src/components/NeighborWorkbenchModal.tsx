@@ -11,10 +11,12 @@ import { isletById } from '@/utils/handbookStarsea';
 import { DialogFrame } from './ui/DialogFrame';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { RecipePeekCard } from './handbook/RecipePeekCard';
+import { GiftItemPeek } from './handbook/GiftItemPeek';
 import { GiftTagPeek } from './handbook/GiftTagPeek';
 import { LivingPeekCard } from './living/LivingPeekCard';
 import { marketItemName } from './aggregator/aggregatorLocale';
 import { giftTagCount, giftTagItems, giftTagSamples } from '@/utils/handbookGiftTags';
+import { giftItem } from '@/utils/handbookGiftItems';
 import { useLivingEntries } from '@/utils/livingLookup';
 import {
   HandbookChoice,
@@ -237,6 +239,7 @@ export function NeighborWorkbenchModal({
   const [peekRecipeId, setPeekRecipeId] = useState<string | null>(null);
   const [peekTag, setPeekTag] = useState<{ name: string } | null>(null);
   const [peekLiving, setPeekLiving] = useState<string | null>(null);
+  const [peekItem, setPeekItem] = useState<string | null>(null);
   const { owned, saveFailed, toggle, mark } = useHandbookProgress(
     'maapetit-neighbor-met-v1',
     neighborIds,
@@ -275,6 +278,22 @@ export function NeighborWorkbenchModal({
     const own = nt(text);
     return own !== text ? own : marketItemName(text, language);
   };
+  /** 点开一样礼物：料理弹食谱，家具和服饰、材料和生物弹各自的小卡，不销毁友邻手册；没有资料的返回 undefined，不做假链接 */
+  const openGift = (gift: string): (() => void) | undefined => {
+    const dish = cuisineByName.get(gift);
+    if (dish) return () => setPeekRecipeId(dish.id);
+    if (living.has(gift)) return () => setPeekLiving(gift);
+    return giftItem(gift) ? () => setPeekItem(gift) : undefined;
+  };
+  /** 去聚合站或料理页面前，把弹出来的都关掉 */
+  const leave = (go: () => void) => {
+    setPeekRecipeId(null);
+    setPeekTag(null);
+    setPeekLiving(null);
+    setPeekItem(null);
+    go();
+  };
+  const searchMarket = onSearchAggregator && ((query: string) => leave(() => onSearchAggregator(query)));
   const isZh = language.toLowerCase().startsWith('zh');
   // Player nicknames have no official non-Chinese source; show only translated ones for non-zh locales.
   const playerNicknames = neighbor ? (isZh ? neighbor.playerNicknames : neighbor.playerNicknames.filter((nick) => hasNeighborText(nick, language))).map(nt) : [];
@@ -315,9 +334,9 @@ export function NeighborWorkbenchModal({
           {(['love', 'like', 'dislike'] as const).map((kind) => (
             <div
               key={kind}
-              className="flex min-w-0 flex-wrap content-start gap-2 rounded-md border border-border bg-bg-canvas p-3"
+              className="grid min-w-0 grid-cols-1 content-start justify-items-start gap-2 rounded-md border border-border bg-bg-canvas p-3"
             >
-              <h4 className="w-full text-sm font-semibold">{t(`handbook.${kind}`)}</h4>
+              <h4 className="text-sm font-semibold">{t(`handbook.${kind}`)}</h4>
               {neighbor.gifts[kind]?.map((gift) =>
                 gift.kind === 'tag' ? (
                   (() => {
@@ -360,25 +379,10 @@ export function NeighborWorkbenchModal({
                     );
                   })()
                 ) : (
-                  (() => {
-                    // 礼物里本身就可能是可烹饪的料理（如外婆菜饭、竹香苹果冰），
-                    // 命中料理库时点一下弹「轻量食谱浮层」，不销毁友邻手册上下文；
-                    // 家具和服饰同样弹小卡；查不到的材料（苹果、竹子）保持纯展示，不制造假链接。
-                    const giftRecipe = cuisineByName.get(gift.name);
-                    const openGift = giftRecipe
-                      ? () => setPeekRecipeId(giftRecipe.id)
-                      : living.has(gift.name) ? () => setPeekLiving(gift.name) : undefined;
-                    return (
-                      <HandbookLink
-                        key={gift.name}
-                        icon={gift.name}
-                        onClick={openGift}
-                      >
-                        {nt(gift.name.replace(/^#/, ''))}
-                        {openGift ? ' ›' : ''}
-                      </HandbookLink>
-                    );
-                  })()
+                  <HandbookLink key={gift.name} icon={gift.name} onClick={openGift(gift.name)}>
+                    {itemLabel(gift.name)}
+                    {openGift(gift.name) ? ' ›' : ''}
+                  </HandbookLink>
                 ),
               )}
             </div>
@@ -589,34 +593,26 @@ export function NeighborWorkbenchModal({
       <RecipePeekCard
         recipeId={peekRecipeId}
         onClose={() => setPeekRecipeId(null)}
-        onOpenWorkbench={
-          onJumpToRecipe
-            ? (recipeId) => {
-                setPeekRecipeId(null);
-                onJumpToRecipe(recipeId);
-              }
-            : undefined
-        }
+        onOpenWorkbench={onJumpToRecipe && ((recipeId) => leave(() => onJumpToRecipe(recipeId)))}
       />
       <GiftTagPeek
         tag={peekTag}
         label={itemLabel}
         onClose={() => setPeekTag(null)}
         living={living}
-        onOpenLiving={setPeekLiving}
+        opener={openGift}
+        market={Boolean(onSearchAggregator)}
       />
       <LivingPeekCard
         entry={(peekLiving && living.get(peekLiving)) || null}
         onClose={() => setPeekLiving(null)}
-        onSearchAggregator={
-          onSearchAggregator
-            ? (query) => {
-                setPeekLiving(null);
-                setPeekTag(null);
-                onSearchAggregator(query);
-              }
-            : undefined
-        }
+        onSearchAggregator={searchMarket}
+      />
+      <GiftItemPeek
+        item={peekItem === null ? null : giftItem(peekItem)}
+        label={itemLabel}
+        onClose={() => setPeekItem(null)}
+        onSearchAggregator={searchMarket}
       />
     </HandbookModal>
   );

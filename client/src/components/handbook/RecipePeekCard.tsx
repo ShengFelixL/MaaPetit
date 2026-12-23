@@ -58,10 +58,10 @@ export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench }: Props) {
 
   return (
     <ModalPortal>
-      {/* z-[160]：必须压在 HandbookModal(130) 与其上的 DialogFrame(150) 之上，
+      {/* z-[165]：必须压在 HandbookModal(130) 与其上的 DialogFrame(150) 之上，
           否则整页模式下的友邻详情会把浮层盖住，用户得先关掉详情才看得见卡片。 */}
       <div
-        className="fixed inset-0 z-[160] grid place-items-center bg-black/50 p-4"
+        className="fixed inset-0 z-[165] grid place-items-center bg-black/50 p-4"
         onMouseDown={(event) => {
           if (event.target === event.currentTarget) onClose();
         }}

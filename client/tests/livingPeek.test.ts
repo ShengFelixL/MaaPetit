@@ -72,12 +72,6 @@ describe('the furniture and clothing card on the friends page', () => {
     expect(JSON.parse(store.get(OWNED)!)).toEqual(['1101', String(item.id)]);
   });
 
-  it('tells players that gifts can be opened and lead to the market', async () => {
-    await render(React.createElement(NeighborWorkbenchModal, { open: true, onClose: vi.fn(), initialNeighborId: 'manna' }));
-    await React.act(async () => { await loadLivingEntries(); });
-    expect(elements().find((element) => element.getAttribute('data-gifts-hint') !== null)!.textContent).toContain('聚合站');
-  });
-
   it('opens from a named gift, an outfit and a tag list, and goes back to where it was', async () => {
     const onSearchAggregator = vi.fn();
     await render(React.createElement(NeighborWorkbenchModal, {
