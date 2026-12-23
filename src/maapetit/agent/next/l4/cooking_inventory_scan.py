@@ -1,7 +1,8 @@
 """扫描料理库存（重构版）: read every ingredient stack in free cooking into the account record.
 
 Plan: free cooking → 全部 → read the list top to bottom → write the inventory.
-The game is only looked at and scrolled; no ingredient is selected or used.
+The game is looked at and scrolled. A stack whose icon is not recognised is selected to read its
+name and taken out of the tray again; no ingredient is used.
 """
 
 from __future__ import annotations
@@ -277,7 +278,7 @@ def scan_inventory(macros: CookingMacros, show: Callable[..., None], materials: 
     show("扫描料理库存 · 切换到「全部」")
     macros.open_all_category()
     tally = InventoryTally()
-    walk = macros.inventory_pages()
+    walk = macros.inventory_pages(materials.candidates())
     spans: dict[int, tuple[int, int]] = {}  # page → first and last row of the stacks it showed
     for reading in walk:
         rows = [row for row, _ in reading.slots]

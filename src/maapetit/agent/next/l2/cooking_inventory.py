@@ -166,6 +166,13 @@ SCROLL_METHODS = ("拖动滑块", "滚轮", "前台滚轮", "拖动列表")
 # Fresh pictures one action may take after L1 refused its input as stale (``Command.stale``).
 STALE_LOOKS = 2
 STILL_DELTA = 0.4  # mean change between two pictures of a list that stands still
+BADGE_TO_CELL = (-13, 24)  # a stack's centre from its minus badge
+DETAIL_NAME_AREA = (422, 193, 655, 231)  # panel corners of the name on the selected stack's card
+CARD_LOOKS = 10  # at a stack just clicked, for its badge and its card
+TAKE_OUT_TRIES = 3
+SAME_STACK = 12  # mean change up to which a spot still shows the stack it showed before
+# Rare characters of ingredient names, as OCR reads them on the card (女神鸟尾蛤, 彩石鳑鲏, 玫瑰鿕).
+MISREAD = str.maketrans("乌螃皱", "鸟鳑鲏", "鿕θ")
 
 
 def shown_count(text: str) -> int | None:
@@ -270,6 +277,13 @@ def blank(panel: Frame, left: int, top: int, right: int, bottom: int) -> bool:
         return False
     plain = np.max(np.abs(box - LIST_BACKGROUND), axis=2) <= 12
     return float(plain.mean()) >= 0.98
+
+
+def badges(panel: Frame, layout: ListLayout = FREE_LIST) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+    """(minus button, its stack's centre) for every stack in use, in panel coordinates."""
+    left, top, right, bottom = layout.list_area
+    return [((left + 20 + x, top + y), (left + 20 + x + BADGE_TO_CELL[0], top + y + BADGE_TO_CELL[1]))
+            for x, y in minus_centers(panel[top:bottom, left + 20:right + 1])]
 
 
 def grid_column(x: float) -> int | None:
@@ -803,8 +817,7 @@ class CookingInventoryVision:
 
     def cells(self, observation: Observation) -> PageCells:
         panel = observation.panel()
-        left, top, right, bottom = self.layout.list_area
-        selected = len(list(minus_centers(panel[top:bottom, left + 20:right + 1])))
+        selected = len(badges(panel, self.layout))
         cells = []
         for rank, center, clipped in cell_centers(panel, self.layout):
             if self._ops.stopped:
@@ -824,7 +837,87 @@ class CookingInventoryVision:
             cells.append(Cell(rank, name, stars, count, center, clipped, image))
         return PageCells(tuple(cells), selected)
 
+    def card_name(self, observation: Observation) -> str:
+        """The name on the card of the stack just selected, as ``text_key`` gives it; "" without one."""
+        (left, top), (right, bottom) = (observation.panel_point(*DETAIL_NAME_AREA[i:i + 2]) for i in (0, 2))
+        sx, sy = observation.scales
+        hits = self._ops.read(observation.frame, (left, top, right - left, bottom - top), zoom=2.0,
+                              width_scale=sy / sx, min_score=0.3)
+        return next((key for hit in hits if (key := text_key(hit.text))), "")
+
     # ── commands and closed-loop actions ───────────────────────────────
+    def _check(self) -> None:
+        if self._ops.stopped:
+            raise TaskStopped("任务已停止")
+
+    def read_card(self, observation: Observation, cell: Cell,
+                  names: Collection[str]) -> tuple[str | None, str, Observation]:
+        """Select the whole stack ``cell`` of ``observation``, read its name on the card that opens,
+        and take it out of the tray again with the minus on it: nothing is used. Nothing may be in
+        the tray before.
+
+        Gives the name when two looks running read the same one of ``names``, what was read last
+        (``card_name``), and a picture with nothing selected to go on from. The card is this
+        stack's when a minus shows in the list. A stack the tool does not take gets none; its card
+        counts only when it says something else than before the click. Raises ``DetectionFailed``
+        when the stack may still be in the tray."""
+        x, y = cell.center
+        around = slice(y - RING_RADIUS, y + RING_RADIUS), slice(x - RING_RADIUS, x + RING_RADIUS)
+        picture = observation.panel()[around]
+        before = self.card_name(observation)
+        looks = StaleBudget(self._ops, "点开食材")
+        self._check()
+        while self._ops.click(*observation.panel_point(x, y), post_delay=0.2, basis=observation).stale:
+            observation = looks.look_again()
+            if cv2.absdiff(observation.panel()[around], picture).mean() > SAME_STACK:
+                return None, "", observation
+            self._check()
+        known = {text_key(name).translate(MISREAD): name for name in names}
+        selected, name, last = False, None, ""
+        for _ in range(CARD_LOOKS):
+            self._check()
+            observation = self._ops.observe()
+            text = self.card_name(observation)
+            selected = selected or bool(badges(observation.panel(), self.layout))
+            name = known.get(text.translate(MISREAD)) if text == last else None
+            last = text
+            if selected and name is not None:
+                break
+            self._ops.wait(0.12)
+        if selected:
+            observation = self._empty_tray(observation)
+        elif last == before:
+            name = None
+        return name, last, observation
+
+    def _empty_tray(self, observation: Observation) -> Observation:
+        """Click the minus on the list's stacks until two looks running show none."""
+        looks = StaleBudget(self._ops, "取出托盘里的食材")
+        for _ in range(TAKE_OUT_TRIES):
+            found = badges(observation.panel(), self.layout)
+            if found:
+                self._check()
+                while self._ops.click(*observation.panel_point(*found[0][0]), post_delay=0.2, basis=observation).stale:
+                    observation = looks.look_again()
+                    found = badges(observation.panel(), self.layout) or found
+                    self._check()
+                self._uncover()
+            clear = 0
+            for _ in range(6):
+                self._check()
+                observation = self._ops.observe()
+                clear = 0 if badges(observation.panel(), self.layout) else clear + 1
+                if clear == 2:
+                    return observation
+                self._ops.wait(0.12)
+        raise DetectionFailed("点开的食材没能从托盘里取出来，请手动清空托盘。")
+
+    def _uncover(self) -> None:
+        """Move the cursor from a minus it hides, and off the stacks, to the list's header."""
+        if self._ops.can_move:
+            observation = self._ops.observe()
+            self._ops.move(*observation.panel_point(*CATEGORY_ROI[:2]), basis=observation)
+
     def toggle_mode(self, observation: Observation) -> Command:
         """Click the bottom-left mode button seen on ``observation``; ``stale`` when that picture
         no longer holds (nothing sent: look again before deciding)."""

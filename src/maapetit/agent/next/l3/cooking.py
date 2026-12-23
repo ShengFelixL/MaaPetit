@@ -2,13 +2,14 @@
 
 Each macro checks for a stop request before every input and re-observes after
 it. A macro either finishes or raises ``MacroFailed`` with a user-facing reason;
-it never guesses. Nothing here consumes ingredients.
+it never guesses. Nothing here consumes ingredients: a stack selected to read its name is taken
+out of the tray again.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from statistics import median
 
@@ -28,6 +29,7 @@ MAX_PAGES = 64
 MOVED = 4  # px a page has to move up before it counts as another page
 STALE_FAILURE = "切换烹饪模式时画面一再过期（游戏窗口失焦后恢复，或有别的操作），没有按旧画面继续操作。请保持游戏在前台后重试。"
 LIST_COLUMNS = len(COLUMN_X)
+MAX_UNREAD = 4  # cards in a row without a known name: the card is not where it is expected
 
 
 class MacroFailed(RuntimeError):
@@ -193,10 +195,16 @@ class InventoryWalk:
     scroll track and ``fits_one_screen``. When a page cannot be placed against the one before,
     the walk ends early. Either way ``reason`` says what is missing; the pages given stay valid,
     their slots counted from the first row the walk saw.
+
+    With ``names`` (background rank → the names a stack of it can have), a stack whose icon was not
+    recognised is selected and named by its card, once.
     """
 
-    def __init__(self, vision: CookingInventoryVision):
+    def __init__(self, vision: CookingInventoryVision, names: Mapping[int, Collection[str]] | None = None):
         self._vision = vision
+        self._names = names
+        self._cards: dict[tuple[int, int], str | None] = {}  # slot → what its card said
+        self._unread = 0  # cards in a row without a known name
         self.complete = False
         self.reason: str | None = None
 
@@ -226,6 +234,40 @@ class InventoryWalk:
             raise MacroFailed("托盘里有已选的食材，数量会少算。请先清空托盘再扫描。")
         return reading.cells
 
+    def _name(self, observation: Observation, grid: PageGrid, top: int) -> Observation:
+        """Name the whole stacks of ``grid`` no picture named. Gives the picture to go on from."""
+        for row, stacks in sorted(grid.whole.items()):
+            for column, cell in sorted(stacks.items()):
+                slot = top + row, column
+                if cell.name is None and slot not in self._cards and self._names is not None:
+                    observation = self._read_card(observation, cell, slot, self._names.get(cell.rank, ()))
+                if cell.name is None and (name := self._cards.get(slot)) is not None:
+                    stacks[column] = replace(cell, name=name)
+        return observation
+
+    def _read_card(self, observation: Observation, cell: Cell, slot: tuple[int, int],
+                   names: Collection[str]) -> Observation:
+        where = f"第 {slot[0] + 1} 行第 {slot[1] + 1} 格"
+        self._cards[slot] = None
+        try:
+            name, text, observation = self._vision.read_card(observation, cell, names)
+        except DetectionFailed as error:
+            self._vision.log(f"{where}：{error}后面认不出的格子不再点开。")
+            self._names = None
+            return self._vision.observe()
+        self._cards[slot] = name
+        self._unread = 0 if name is not None else self._unread + 1
+        if name is not None:
+            self._vision.log(f"{where}的图标没认出，点开读到「{name}」。")
+        elif text:
+            self._vision.log(f"{where}的图标没认出，点开读到「{text}」，不是这种品质里已知的食材。")
+        else:
+            self._vision.log(f"{where}的图标没认出，点开后也没读到名字。")
+        if self._unread == MAX_UNREAD:
+            self._vision.log(f"连续 {MAX_UNREAD} 格点开后没读到名字，后面认不出的格子不再点开。")
+            self._names = None
+        return observation
+
     @staticmethod
     def _reading(page: int, grid: PageGrid, top: int, last: bool) -> PageReading:
         # A stack cut by the list edge shows whole on the next page, so read it there. The
@@ -237,20 +279,21 @@ class InventoryWalk:
         return PageReading(page, tuple(cell for _, _, cell in placed),
                            tuple((row, column) for row, column, _ in placed))
 
-    def _last_rows(self, observation: Observation, grid: PageGrid) -> tuple[PageGrid, int] | None:
-        """The page at the very end and how many rows it is further down, when the list's edge cuts
-        the last row of ``grid`` although the thumb is at the bottom. None when nothing better shows."""
+    def _last_rows(self, observation: Observation, grid: PageGrid) -> tuple[Observation, PageGrid, int] | None:
+        """The page at the very end, its stacks and how many rows it is further down, when the list's
+        edge cuts the last row of ``grid`` although the thumb is at the bottom. None when nothing
+        better shows."""
         if not any(cell.clipped == "bottom" for _, _, cell in grid.clipped):
             return None
         lower = self._vision.push_down(observation)
         page = None if lower is None else PageGrid.of(self._read(lower))
-        if page is None:
+        if lower is None or page is None:
             return None
         # The rest of a cut row is less than a row, so only one offset can be right. A list that
         # did not move shows nothing new.
         fits = [overlap.offset for overlap in overlaps(grid, page) if overlap.pairs and not overlap.clashes
                 and MOVED <= grid.reference + overlap.offset * ROW_PITCH - page.reference < ROW_PITCH * 3 / 4]
-        return (page, fits[0]) if len(fits) == 1 else None
+        return (lower, page, fits[0]) if len(fits) == 1 else None
 
     def _walk(self) -> Iterator[PageReading]:
         vision = self._vision
@@ -261,6 +304,7 @@ class InventoryWalk:
         if thumb is None:
             # No scroll thumb: a short list, or a track we failed to see. Only the screen can tell.
             if grid is not None:
+                self._name(observation, grid, 0)
                 yield self._reading(1, grid, 0, last=False)
             if vision.fits_one_screen(observation, cells):
                 self.complete = True
@@ -275,12 +319,15 @@ class InventoryWalk:
         top = 0
         seen = False
         for page in range(1, MAX_PAGES + 1):
+            if grid is not None:
+                observation = self._name(observation, grid, top)
             following = vision.scroll(observation)
             last = following is None
             if last and grid is not None and (lower := self._last_rows(observation, grid)) is not None:
                 yield self._reading(page, grid, top, last=False)
                 seen, page = seen or bool(grid.whole), page + 1
-                grid, top = lower[0], top + lower[1]
+                grid, top = lower[1], top + lower[2]
+                self._name(lower[0], grid, top)
             if grid is not None:
                 reading = self._reading(page, grid, top, last)
                 seen = seen or bool(reading.cells)
@@ -372,9 +419,10 @@ class CookingMacros:
         except DetectionFailed as error:
             raise MacroFailed(str(error)) from error
 
-    def inventory_pages(self) -> InventoryWalk:
-        """Rewind the 全部 list to the top, then read it one page at a time down to the end.
+    def inventory_pages(self, names: Mapping[int, Collection[str]] | None = None) -> InventoryWalk:
+        """Rewind the 全部 list to the top, then read it one page at a time down to the end. With
+        ``names`` (background rank → names), stacks no picture named are named by their cards.
 
         Iterate the result for the pages; then its ``complete`` and ``reason`` say whether the
         pages cover the whole list."""
-        return InventoryWalk(self._vision)
+        return InventoryWalk(self._vision, names)

@@ -3546,7 +3546,7 @@ export default {
     inventorySortQuality: "품질순",
     inventorySortCount: "수량순",
     inventoryScan: "재고 스캔",
-    inventoryScanHint: "먼저 게임의 조리대에서 레시피 목록이나 자유 요리를 열고, 스캔하는 동안 게임을 앞에 두세요. 목록을 보고 스크롤만 하며 재료를 고르거나 요리하지 않습니다.",
+    inventoryScanHint: "먼저 게임의 조리대에서 레시피 목록이나 자유 요리를 열고, 스캔하는 동안 게임을 앞에 두세요. 아이콘을 알아보지 못한 재료는 선택해 이름을 읽은 뒤 쟁반에서 다시 뺍니다. 재료를 쓰거나 요리하지 않습니다.",
     inventoryScanRunning: "재고 스캔 중…",
     inventoryScanDone: "재고 스캔 완료",
     inventoryScanStop: "스캔 중지",

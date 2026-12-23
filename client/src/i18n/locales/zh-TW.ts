@@ -3516,7 +3516,7 @@ export default {
     inventorySortQuality: "按品質",
     inventorySortCount: "按數量",
     inventoryScan: "掃描庫存",
-    inventoryScanHint: "先在遊戲灶台開啟食譜列表或自由烹飪，掃描期間保持遊戲在前景。只查看和捲動列表，不會選料或做菜。",
+    inventoryScanHint: "先在遊戲灶台開啟食譜列表或自由烹飪，掃描期間保持遊戲在前景。圖示認不出的格子會點開讀名稱，再從托盤裡取出來，不會用掉食材，也不會做菜。",
     inventoryScanRunning: "正在掃描庫存…",
     inventoryScanDone: "庫存掃描完成",
     inventoryScanStop: "停止掃描",

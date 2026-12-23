@@ -36,6 +36,7 @@ from tests.cooking_stove_screens import FakeStoveRuntime, StoveScreens, cook_loo
 
 ROOT = Path(__file__).resolve().parents[1]
 SENT = Command(Sent.SENT)
+BADGES = "maapetit.agent.next.l2.cooking_inventory.minus_centers"
 NORMAL = tuple(int(c) for c in SLOT_SWATCH_NORMAL_BGR)
 
 
@@ -2772,7 +2773,7 @@ class PickerDetectorsTest(unittest.TestCase):
         observation = Observation(frame)
         picker = self.picker()
         with patch(base + "cell_centers", return_value=[(0, (340, 171), None)]), \
-                patch(base + "minus_centers", return_value=[(135 + 13 - 79 - 20, 172 - 24 - 136)]), \
+                patch(BADGES, return_value=[(135 + 13 - 79 - 20, 172 - 24 - 136)]), \
                 patch(base + "identify", side_effect=lambda panel, atlas, center, rank:
                       "苹果" if center == (135, 172) else None), \
                 patch(base + "stack_stars", return_value=0), \
@@ -2789,7 +2790,7 @@ class PickerDetectorsTest(unittest.TestCase):
         picker = self.picker()
         badge = lambda x, y: (x + 13 - 79 - 20, y - 24 - 136)  # noqa: E731 - the badge over a stack at (x, y)
         with patch(base + "cell_centers", return_value=[(0, (135, 590), "bottom")]), \
-                patch(base + "minus_centers", return_value=[badge(135, 590), badge(204, 595)]), \
+                patch(BADGES, return_value=[badge(135, 590), badge(204, 595)]), \
                 patch(base + "identify", return_value="苹果"), patch(base + "stack_stars", return_value=0):
             cells = picker.cells(observation, {"苹果"}, ())
         self.assertEqual(cells, [])  # its cut ring was found; the other one crosses the edge

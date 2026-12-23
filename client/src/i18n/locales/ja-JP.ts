@@ -3558,7 +3558,7 @@ export default {
     inventorySortQuality: "品質順",
     inventorySortCount: "数量順",
     inventoryScan: "在庫をスキャン",
-    inventoryScanHint: "先にゲームの調理台でレシピ一覧か自由調理を開き、スキャン中はゲームを前面に保ってください。一覧を見てスクロールするだけで、食材を選んだり調理したりしません。",
+    inventoryScanHint: "先にゲームの調理台でレシピ一覧か自由調理を開き、スキャン中はゲームを前面に保ってください。アイコンを判別できない食材は選んで名前を読み取り、トレイから戻します。食材を使ったり調理したりはしません。",
     inventoryScanRunning: "在庫をスキャン中…",
     inventoryScanDone: "在庫のスキャンが完了しました",
     inventoryScanStop: "スキャンを停止",

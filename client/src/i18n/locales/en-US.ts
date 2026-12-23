@@ -3590,7 +3590,7 @@ export default {
     inventorySortQuality: "By quality",
     inventorySortCount: "By count",
     inventoryScan: "Scan inventory",
-    inventoryScanHint: "Open the recipe list or Free Cook at the stove first, and keep the game in the foreground while scanning. It only looks at and scrolls the list; it never selects ingredients or cooks.",
+    inventoryScanHint: "Open the recipe list or Free Cook at the stove first, and keep the game in the foreground while scanning. A stack whose icon it does not recognize is selected to read its name, then taken out of the tray again. It never uses ingredients or cooks.",
     inventoryScanRunning: "Scanning inventory…",
     inventoryScanDone: "Inventory scan finished",
     inventoryScanStop: "Stop scan",
