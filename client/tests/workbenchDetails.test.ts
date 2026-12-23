@@ -286,12 +286,14 @@ describe('workbench detail navigation', () => {
     expect([icon().getAttribute('aria-pressed'), icon().getAttribute('data-collect-icon')]).toEqual(['true', 'yes']);
     // The icon is the only toggle on the card, and a line above the cards says how it works.
     expect(buttons().filter((entry) => entry.getAttribute('aria-label') === icon().getAttribute('aria-label'))).toHaveLength(1);
-    const hint = dom.document.body.elements('p').find((entry) => entry.getAttribute('data-collect-icon-hint') !== null);
+    const hint = ['p', 'span'].flatMap((tag) => dom.document.body.elements(tag)).find((entry) => entry.getAttribute('data-collect-icon-hint') !== null);
     expect(hint).toBeDefined();
     // The line sits above the cards, not in the first cell of their grid: what holds the card
-    // next to it holds every card.
+    // beside it holds every card.
+    const around = new Set<unknown>();
+    for (let node = hint!.parentNode; node; node = node.parentNode) around.add(node);
     let holder: WorkbenchElement = icon();
-    while (holder.parentNode !== hint!.parentNode) holder = holder.parentNode as WorkbenchElement;
+    while (!around.has(holder.parentNode)) holder = holder.parentNode as WorkbenchElement;
     expect(holder.elements('button').filter((entry) => entry.getAttribute('data-collect-icon') !== null).length).toBeGreaterThan(1);
   });
 

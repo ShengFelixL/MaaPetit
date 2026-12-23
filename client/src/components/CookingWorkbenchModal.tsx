@@ -152,6 +152,7 @@ export function CookingWorkbenchModal({
   const [levelFilter, setLevelFilter] = useState<UnlockLevelKey[]>([]);
   const [showCollection, setShowCollection] = useState(false);
   const [sortBy, setSortBy] = useState<RecipeSortMode>('default');
+  const highlight = sortBy === 'efficiency_desc' ? 'efficiency' : sortBy === 'profit_desc' ? 'profit' : null;
 
   // 按账号的料理记录：烹饪等级、每道菜的状态、库存和图鉴收集（切换账号时跟着换）
   const cuisineRecord = useCuisineRecordStore((state) => state.view?.record ?? null);
@@ -855,7 +856,7 @@ export function CookingWorkbenchModal({
                 layout === 'grid' ? (
                   <div
                     data-cooking-grid="true"
-                    className="grid grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pt-2 pr-2 items-stretch"
+                    className="grid grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-3 items-stretch"
                   >
                     {filteredRecipes.map((recipe) => {
                       return (
@@ -874,6 +875,7 @@ export function CookingWorkbenchModal({
                             />
                           }
                           actionSlot={planButton(recipe)}
+                          highlight={highlight}
                         />
                       );
                     })}
@@ -881,6 +883,7 @@ export function CookingWorkbenchModal({
                 ) : (
                   <CookingCatalogList
                     recipes={filteredRecipes}
+                    highlight={highlight}
                     onOpen={(recipeId) => setDetailId(recipeId)}
                     isLocked={isLocked}
                     renderStatus={(recipeId) => (

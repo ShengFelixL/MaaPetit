@@ -1108,16 +1108,12 @@ table.mp-table.mp-table-compact td {
   background: var(--mp-accent-soft);
   color: var(--mp-tint-text);
 }
-.mp-cook-thumb-normal {
-  background: var(--color-bg-tertiary);
-  border-color: var(--color-border);
-}
 .mp-chip-blue {
   background: var(--mp-chip-blue-bg);
   border-color: var(--mp-chip-blue-border);
   color: var(--mp-chip-blue-text);
 }
-.mp-chip-gold, .mp-cook-thumb-gold, .mp-cook-tag.is-gold {
+.mp-chip-gold, .mp-cook-tag.is-gold {
   background: var(--mp-chip-gold-bg);
   border-color: var(--mp-chip-gold-border);
   color: var(--mp-chip-gold-text);
@@ -1149,7 +1145,7 @@ html.dark .mp-chip-miracle {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.mp-chip-purple, .mp-cook-thumb-purple, .mp-cook-tag.is-purple {
+.mp-chip-purple, .mp-cook-tag.is-purple {
   background: var(--mp-chip-purple-bg);
   border-color: var(--mp-chip-purple-border);
   color: var(--mp-chip-purple-text);
@@ -2408,10 +2404,6 @@ html.dark .mp-scale-rail[popover]::before {
   animation: mpHeartPop 340ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Recipe quality uses the same swatches as the handbook. */
-.mp-cook-thumb-normal, .mp-cook-thumb-purple, .mp-cook-thumb-gold {
-  border-width: 1px;
-}
 .mp-cook-tag {
   white-space: nowrap;
   flex-shrink: 0;

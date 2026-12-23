@@ -1,5 +1,4 @@
 import { SortControl } from '@/components/ui/SortControl';
-import { CollectIconHint } from './handbook/CollectIcon';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
@@ -50,12 +49,14 @@ import { CreaturePlannerPanel } from './handbook/CreaturePlannerPanel';
 import { NeighborGiftSelect } from './handbook/NeighborGiftSelect';
 import {
   HandbookChoice,
+  HandbookFilterToggle,
   HandbookHero,
   HandbookLayoutToggle,
   HandbookLink,
   HandbookModal,
   HandbookProgressPill,
   HandbookSearch,
+  HandbookTabLabel,
   HandbookSection,
   HandbookViewButton,
   handbookControl,
@@ -130,6 +131,9 @@ const FILTER_OPTIONS = {
   rank: ['any', '1', '2', '3'],
 } as const;
 
+/** 收进「高级筛选」的几项，另外还有友邻和情景池子 */
+const MORE_FILTERS = ['time', 'weather', 'rank'] as const;
+
 const MATCH_MODE_OPTIONS: readonly CreatureMatchMode[] = ['pool', 'exclusive'];
 const SORT_OPTIONS: readonly CreatureSortMode[] = ['default', 'missingFirst', 'rankDesc', 'priceDesc'];
 
@@ -169,6 +173,7 @@ export function CreatureWorkbenchModal({
   const inAlbum = layout === 'album';
   const [page, setPage] = useState(0);
   const [selectedIsletId, setSelectedIsletId] = useState<string>('any');
+  const [moreOpen, setMoreOpen] = useState(false);
   const [neighborGift, setNeighborGift] = useState(EMPTY_NEIGHBOR_GIFT_FILTER);
   const [plannerArea, setPlannerArea] = useState<CreatureAreaFilter>('all');
   const [targetIds, setTargetIds] = useState<string[]>([]);
@@ -379,6 +384,28 @@ export function CreatureWorkbenchModal({
   }
 
   const plannerBadgeCount = targetIds.length + pinnedPlans.length;
+  const moreCount = MORE_FILTERS.filter((key) => filters[key] !== 'any').length
+    + Number(neighborGift.neighbor !== null) + Number((filters.matchMode ?? 'pool') !== 'pool');
+  const optionFilter = (key: keyof typeof FILTER_OPTIONS) => (
+    <SelectDropdown
+      key={key}
+      ariaLabel={key === 'progress' ? t('handbook.progress') : label(key)}
+      value={filters[key]}
+      onChange={(val) => change(key, val as CreatureFilters[typeof key])}
+      align="start"
+      minMenuWidth={132}
+      triggerClassName={SELECT_CLASS}
+      options={FILTER_OPTIONS[key].map((value) => ({
+        value,
+        label:
+          key === 'progress' && value === 'all'
+            ? `${t('handbook.progress')}：${label(value)}`
+            : value === 'any'
+              ? `${label(key)}：${label(value)}`
+              : label(value),
+      }))}
+    />
+  );
   const areaLabel = (area: CreatureAreaFilter) => (area === 'all' ? label('allAreas') : label(area));
 
   const detailContent = creature && (
@@ -518,14 +545,12 @@ export function CreatureWorkbenchModal({
     </div>
   );
 
-  const modeOptions: ReadonlyArray<{ id: WorkbenchMode; label: string }> = [
+  const modeOptions: ReadonlyArray<{ id: WorkbenchMode; label: string; count?: number }> = [
     { id: 'browse', label: t('handbook.creatureBrowseTab') },
     {
       id: 'planner',
-      label:
-        plannerBadgeCount > 0
-          ? `${t('handbook.creaturePlannerTab')} (${plannerBadgeCount})`
-          : t('handbook.creaturePlannerTab'),
+      label: t('handbook.creaturePlannerTab'),
+      count: plannerBadgeCount,
     },
   ];
 
@@ -534,7 +559,7 @@ export function CreatureWorkbenchModal({
       value={mode}
       onChange={setMode}
       label={t('handbook.creatures')}
-      options={modeOptions}
+      options={modeOptions.map(({ id: mode, label: name, count }) => ({ id: mode, label: count ? `${name} (${count})` : name }))}
     />
   );
   const modeNavigation = (
@@ -542,8 +567,8 @@ export function CreatureWorkbenchModal({
       overflowLabel={t('common.more')}
       ariaLabel={t('handbook.creatures')}
       activeId={mode}
-      items={modeOptions.map((option) => ({ id: option.id, content: option.label }))}
-      layoutKey={modeOptions.map((option) => option.label).join('|')}
+      items={modeOptions.map((option) => ({ id: option.id, content: <HandbookTabLabel label={option.label} count={option.count} /> }))}
+      layoutKey={modeOptions.map((option) => `${option.label}${option.count ?? ''}`).join('|')}
       onSelect={setMode}
     />
   );
@@ -675,7 +700,7 @@ export function CreatureWorkbenchModal({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5">
                   {!isPage && (
                     <HandbookChoice
                       value={filters.kind}
@@ -752,49 +777,8 @@ export function CreatureWorkbenchModal({
                     </>
                   )}
 
-                  {(Object.keys(FILTER_OPTIONS) as (keyof typeof FILTER_OPTIONS)[]).map((key) => (
-                    <SelectDropdown
-                      key={key}
-                      ariaLabel={key === 'progress' ? t('handbook.progress') : label(key)}
-                      value={filters[key]}
-                      onChange={(val) => change(key, val as CreatureFilters[typeof key])}
-                      align="start"
-                      minMenuWidth={132}
-                      triggerClassName={SELECT_CLASS}
-                      options={FILTER_OPTIONS[key].map((value) => ({
-                        value,
-                        label:
-                          key === 'progress' && value === 'all'
-                            ? `${t('handbook.progress')}：${label(value)}`
-                            : value === 'any'
-                              ? `${label(key)}：${label(value)}`
-                              : label(value),
-                      }))}
-                    />
-                  ))}
-
-                  <NeighborGiftSelect
-                    value={neighborGift}
-                    counts={giftCounts}
-                    triggerClassName={SELECT_CLASS}
-                    onChange={(next) => {
-                      setNeighborGift(next);
-                      setPage(0);
-                    }}
-                  />
-
-                  <SelectDropdown
-                    ariaLabel={t('handbook.matchMode')}
-                    value={filters.matchMode ?? 'pool'}
-                    onChange={(val) => change('matchMode', val as CreatureMatchMode)}
-                    align="start"
-                    minMenuWidth={140}
-                    triggerClassName={SELECT_CLASS}
-                    options={MATCH_MODE_OPTIONS.map((value) => ({
-                      value,
-                      label: t(value === 'pool' ? 'handbook.matchPool' : 'handbook.matchExclusive'),
-                    }))}
-                  />
+                  {(['progress', 'season'] as const).map(optionFilter)}
+                  <HandbookFilterToggle open={moreOpen} count={moreCount} onToggle={() => setMoreOpen((open) => !open)} data-creature-filters-toggle />
 
                   {!inAlbum && (
                     <SortControl
@@ -828,6 +812,33 @@ export function CreatureWorkbenchModal({
                   )}
                 </div>
 
+                {moreOpen && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5">
+                    {MORE_FILTERS.map(optionFilter)}
+                    <NeighborGiftSelect
+                      value={neighborGift}
+                      counts={giftCounts}
+                      triggerClassName={SELECT_CLASS}
+                      onChange={(next) => {
+                        setNeighborGift(next);
+                        setPage(0);
+                      }}
+                    />
+                    <SelectDropdown
+                      ariaLabel={t('handbook.matchMode')}
+                      value={filters.matchMode ?? 'pool'}
+                      onChange={(val) => change('matchMode', val as CreatureMatchMode)}
+                      align="start"
+                      minMenuWidth={140}
+                      triggerClassName={SELECT_CLASS}
+                      options={MATCH_MODE_OPTIONS.map((value) => ({
+                        value,
+                        label: t(value === 'pool' ? 'handbook.matchPool' : 'handbook.matchExclusive'),
+                      }))}
+                    />
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <p className="text-text-secondary tabular-nums">
                     {t('handbook.poolSummary', {
@@ -848,11 +859,13 @@ export function CreatureWorkbenchModal({
                       ]}
                     />
                   )}
-                  <p className="text-text-muted">{t(inAlbum ? 'handbook.creatureAlbumHint' : 'handbook.sharedPlanets')}</p>
+                  <p className="flex flex-wrap gap-x-3 text-text-secondary">
+                    <span>{t(inAlbum ? 'handbook.creatureAlbumHint' : 'handbook.sharedPlanets')}</span>
+                    <span data-collect-icon-hint>{t('handbook.collectIconHint', { state: label('owned') })}</span>
+                  </p>
                 </div>
               </div>
 
-              <CollectIconHint>{t('handbook.collectIconHint', { state: label('owned') })}</CollectIconHint>
               {neighborGift.neighbor && usesWikiCreatures(neighborGift.neighbor) && (
                 <p className="text-caption text-text-muted" data-neighbor-beetles>{t('handbook.neighborBeetles')}</p>
               )}
