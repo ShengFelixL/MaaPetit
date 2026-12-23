@@ -1,5 +1,4 @@
 //! Trusted task planning shared by both host processes.
-pub mod market_region;
 mod pi;
 use maapetit_config::AppConfigState;
 use maapetit_maa::{AgentConfig, TaskStart};

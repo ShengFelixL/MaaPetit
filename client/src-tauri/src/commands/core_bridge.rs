@@ -53,31 +53,6 @@ pub fn aggregator_prepare(legacy: maapetit_web::publication::Snapshot) -> Result
     maapetit_web::publication::prepare("desktop",legacy)
 }
 
-/// JSON representation of an icon for the desktop IPC transport.
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AggregatorIconResponse {
-    /// Media type reported by the icon provider.
-    mime_type: &'static str,
-    /// Raw bytes encoded for the WebView.
-    data_base64: Box<str>,
-}
-
-#[tauri::command]
-pub async fn aggregator_get_icon(
-    state: State<'_, Arc<AggregatorState>>,
-    name: String,
-) -> Result<AggregatorIconResponse, String> {
-    use base64::Engine;
-    let icon = state.get_icon(&name).await.map_err(|error| error.message)?;
-    Ok(AggregatorIconResponse {
-        mime_type: icon.mime_type,
-        data_base64: base64::engine::general_purpose::STANDARD
-            .encode(&icon.bytes)
-            .into_boxed_str(),
-    })
-}
-
 #[tauri::command]
 pub async fn aggregator_cache_status(
     state: State<'_, Arc<AggregatorState>>,
@@ -192,6 +167,27 @@ pub async fn update_ingredient_groups(
             events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
         },
         groups,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn get_wishlist() -> Result<Value, String> {
+    maapetit_account::get_wishlist().await
+}
+
+#[tauri::command]
+pub async fn update_wishlist(
+    events: State<'_, Arc<EventBus>>,
+    account_key: String,
+    changes: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
+    maapetit_account::update_wishlist(
+        || {
+            events.emit(maapetit_maa::CoreEvent::WishlistChanged);
+        },
+        account_key,
+        changes,
     )
     .await
 }

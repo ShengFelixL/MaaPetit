@@ -12,6 +12,7 @@ import { neighbors } from '@/utils/handbookNeighbors';
 import { GIFT_REACTIONS } from '@/utils/neighborGifts';
 import { HandbookHero, HandbookLink, HandbookSection } from '../handbook/HandbookUI';
 import { LivingWays } from './LivingWays';
+import { WishButton } from './WishButton';
 
 /** 一件家具或服饰的详情：基本信息、怎么获得、同套组的物品、友邻的反应 */
 export function LivingDetail({ catalog, item, owned, onToggle, onOpen, onSearchAggregator, onJumpToNeighbor }: {
@@ -57,6 +58,7 @@ export function LivingDetail({ catalog, item, owned, onToggle, onOpen, onSearchA
 
       <HandbookSection title={t('handbook.living.howToGet')}>
         <LivingWays catalog={catalog} item={item} onSearchAggregator={onSearchAggregator} />
+        <WishButton id={id} name={livingItemName(item, language)} />
       </HandbookSection>
 
       <HandbookSection title={t('handbook.living.facts')}>

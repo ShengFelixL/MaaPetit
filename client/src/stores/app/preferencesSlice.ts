@@ -10,8 +10,6 @@ import {
 } from '@/themes';
 import {
   DEFAULT_MAX_LOGS_PER_INSTANCE,
-  fallbackRecommendation,
-  resolveMarketSettings,
 } from '@/types/config';
 import { loggers } from '@/utils/logger';
 import { normalizeExplorationSettings } from '@/types/exploration';
@@ -37,7 +35,7 @@ export function createPreferencesSlice(set: AppStore['setState'], get: AppStore[
     backgroundBlur: DEFAULT_BACKGROUND_BLUR,
     confirmBeforeDelete: false,
     interfaceMotionEnabled: true,
-    ...resolveMarketSettings('auto', undefined, fallbackRecommendation),
+    gameServer: 'cn',
     maxLogsPerInstance: DEFAULT_MAX_LOGS_PER_INSTANCE,
     autoClearLogsOnLaunch: true,
     logRetentionDays: DEFAULT_LOG_RETENTION_DAYS,
@@ -93,10 +91,7 @@ export function createPreferencesSlice(set: AppStore['setState'], get: AppStore[
     },
     setConfirmBeforeDelete: (enabled) => set({ confirmBeforeDelete: enabled }),
     setInterfaceMotionEnabled: (enabled) => set({ interfaceMotionEnabled: enabled }),
-    setAggregatorSource: (source) => set((state) =>
-      resolveMarketSettings(source, state.gameServer, state.aggregatorRecommendation)),
-    setGameServer: (gameServer) => set((state) =>
-      resolveMarketSettings(state.aggregatorSourcePreference, gameServer, state.aggregatorRecommendation)),
+    setGameServer: (gameServer) => set({ gameServer }),
     setMaxLogsPerInstance: (value) => {
       set({
         maxLogsPerInstance: Math.max(100, Math.min(10000, Math.floor(value))),

@@ -107,59 +107,35 @@ export interface RecentlyClosedInstance {
 // MirrorChyan 更新频道
 export type UpdateChannel = 'stable' | 'beta';
 
-// The game clock can guide the market. Market choices never change the clock.
+// Shared by the game clock, task statistics and community market.
 export const GAME_SERVERS = ['cn', 'asia', 'us', 'eu', 'cht'] as const;
 export type GameServer = typeof GAME_SERVERS[number];
+
+// Fixed UTC offsets from the in-game Weather Clock, independent of host DST.
+export const SERVER_UTC_HOURS: Record<GameServer, number> = {
+  cn: 8, asia: 8, us: -5, eu: 1, cht: 8,
+};
+
+// Use UTC accessors on this shifted date to read the game's wall clock.
+export function toServerDate(ms: number, server: GameServer = 'cn'): Date {
+  return new Date(ms + SERVER_UTC_HOURS[server] * 3_600_000);
+}
 
 export function parseGameServer(value: unknown): GameServer | undefined {
   return GAME_SERVERS.find((server) => server === value);
 }
 
-// 社区市场（聚合站）数据源
-export type AggregatorSource = 'cn' | 'gameta_asia' | 'gameta_us' | 'gameta_eu' | 'gameta_cht';
+// Market providers are a consequence of the game server, never a second preference.
+export type AggregatorSource = 'cn' | `gameta_${Exclude<GameServer, 'cn'>}`;
 
-export const AGGREGATOR_SOURCES: readonly AggregatorSource[] = [
-  'cn',
-  'gameta_asia',
-  'gameta_us',
-  'gameta_eu',
-  'gameta_cht',
-];
-
-export type AggregatorSourcePreference = 'auto' | AggregatorSource;
-
-const recommendationReasons = ['timezone', 'region', 'language', 'fallback'] as const;
-
-export interface AggregatorRecommendation {
-  source: AggregatorSource;
-  reason: typeof recommendationReasons[number];
-}
-
-export const fallbackRecommendation: AggregatorRecommendation = { source: 'cn', reason: 'fallback' };
-
-export function normalizeAggregatorPreference(value: unknown): AggregatorSourcePreference {
-  return AGGREGATOR_SOURCES.find((source) => source === value) ?? 'auto';
-}
-
-export function marketSourceForServer(server: GameServer): AggregatorSource {
+export function marketSource(server: GameServer = 'cn'): AggregatorSource {
   return server === 'cn' ? 'cn' : `gameta_${server}`;
 }
 
-export function resolveMarketSettings(
-  preference: unknown,
-  gameServer: GameServer | undefined,
-  hint: AggregatorRecommendation | undefined,
-) {
-  const recommendation = hint && AGGREGATOR_SOURCES.includes(hint.source) && recommendationReasons.includes(hint.reason)
-    ? hint : fallbackRecommendation;
-  const aggregatorSourcePreference = normalizeAggregatorPreference(preference);
-  const automaticSource = gameServer ? marketSourceForServer(gameServer) : recommendation.source;
-  return {
-    gameServer,
-    aggregatorRecommendation: recommendation,
-    aggregatorSourcePreference,
-    aggregatorSource: aggregatorSourcePreference === 'auto' ? automaticSource : aggregatorSourcePreference,
-  };
+export const AGGREGATOR_SOURCES = GAME_SERVERS.map(marketSource);
+
+export function serverForSource(source: unknown): GameServer {
+  return GAME_SERVERS.find(server => marketSource(server) === source) ?? 'cn';
 }
 
 // 截图帧率类型
@@ -609,8 +585,8 @@ export interface AppSettings {
   helpImproveCoastalSamples?: boolean;
   /** 独立调试信息悬浮窗配置（默认关闭） */
   debugOverlay?: DebugOverlaySettings;
-  /** 持久化选区偏好，自动模式下由主机和游戏区服决定实际数据源。 */
-  aggregatorSource?: AggregatorSourcePreference;
+  /** Legacy import only. */
+  aggregatorSource?: AggregatorSource;
   gameServer?: GameServer;
 }
 
@@ -701,7 +677,7 @@ export const defaultConfig: MxuConfig = {
     lastCacheCleanupAt: 0,
     windowSize: defaultWindowSize,
     mirrorChyan: defaultMirrorChyanSettings,
-    aggregatorSource: 'auto',
+    gameServer: 'cn',
     helpImproveSoftware: true,
     helpImproveUsageTelemetry: true,
     helpImproveCoastalSamples: true,

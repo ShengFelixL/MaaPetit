@@ -156,12 +156,21 @@ Search by name or set, filter by type, set, source, color, quality, Neighbor, an
 
 To fill the gaps in your collection, click **Uncollected only** in the filter bar of the aggregator's Glenn's Goods channel. Only furniture and outfits on sale that are not yet marked as collected in the handbooks stay listed. Like the other filters, it covers only the most recent listings, and you can add a keyword to narrow them down. Seeds, groceries, and items that are in neither handbook are hidden.
 
+Cards have their own buttons. **Want** adds the item to the wishlist; click it again to remove the item. **Community market**, on items Glenn's Goods sells, searches for whose shop has the item.
+
 Click a card for its details:
 
-- **How to get it**: the materials and counts when it can be crafted; the price when Glenn's Goods sells it, with a **Community market** button to search for whose shop has it; and any other source. Items the data has no source for say **Source unknown**.
+- **How to get it**: the materials and counts when it can be crafted; the price when Glenn's Goods sells it, with the same **Community market** button; and any other source. Items the data has no source for say **Source unknown**.
 - **Details**: type, size, color, material, style, and what a shop pays for it. Sizes are known only for part of the furniture.
 - **Set**: the other items of the set with your progress. Click one to switch to it.
 - **Neighbor reactions**: the Neighbors who love, like, or dislike it. Click one to open their profile.
+
+The second tab of both pages, **Wishlist**, shows the furniture or outfits you want and how many of each:
+
+- It has three parts by how to get the pieces: crafting at the DIY Bench, Glenn's Goods, and other sources. A few pieces can be both crafted and bought; choose which for each, with crafting as the default.
+- What has to be bought is added up, each currency on its own; items the data has no price for are left out. At the bottom are all the materials needed for the pieces to craft, with counts. The list only shows what is needed; it does not compare that with what you have.
+- Pieces marked as collected stay on the list, since you may want a second one. **Remove collected** takes them all off at once.
+- The wishlist is saved per game account and shared by the desktop client and the LAN web page. Until a game account is known it is kept on its own, and the first account that is known takes it over.
 
 Collection status can be read from the game: open the Omnidex home page in the game, then click **Sync Album** at the top right of the page. Opened from the furniture or outfit page, it selects only that category; you can add others.
 

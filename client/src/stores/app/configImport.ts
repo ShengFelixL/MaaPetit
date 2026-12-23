@@ -13,8 +13,8 @@ import {
   normalizeDebugOverlaySettings,
   defaultWindowSize,
   normalizeAddTaskPanelHeight,
-  resolveMarketSettings,
   parseGameServer,
+  serverForSource,
 } from '@/types/config';
 import type { Instance, OptionValue, SelectedTask } from '@/types/interface';
 import { isMxuSpecialTask, MXU_SPECIAL_TASKS } from '@/types/specialTasks';
@@ -81,7 +81,6 @@ export function prepareConfigImport(
   options?: ImportConfigOptions,
 ) {
   const currentState = get();
-  const aggregatorRecommendation = options?.aggregatorRecommendation ?? currentState.aggregatorRecommendation;
   const preserveLocal = options?.preserveLocalState ?? false;
   const pi = currentState.projectInterface;
   const oldExploration = [...config.instances].sort((a, b) =>
@@ -403,11 +402,7 @@ export function prepareConfigImport(
     backgroundBlur: effectiveBgBlur,
     confirmBeforeDelete: config.settings.confirmBeforeDelete ?? false,
     interfaceMotionEnabled: config.settings.interfaceMotionEnabled ?? true,
-    ...resolveMarketSettings(
-      config.settings.aggregatorSource,
-      parseGameServer(config.settings.gameServer),
-      aggregatorRecommendation,
-    ),
+    gameServer: parseGameServer(config.settings.gameServer) ?? serverForSource(config.settings.aggregatorSource),
     maxLogsPerInstance: config.settings.maxLogsPerInstance ?? DEFAULT_MAX_LOGS_PER_INSTANCE,
     autoClearLogsOnLaunch: config.settings.autoClearLogsOnLaunch ?? true,
     ...resolveLogRetentionPolicy(

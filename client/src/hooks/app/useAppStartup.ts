@@ -37,8 +37,11 @@ import { isTauri, isValidWindowSize, setWindowSize, setWindowPosition, showWindo
 import { resolveRestoredWindowBounds } from '@/utils/windowBounds';
 import { loadLastPage } from '@/utils/pageMemory';
 import {
-  defaultConfig, defaultWindowSize, fallbackRecommendation,
-  isValidMxuConfig, parseGameServer, resolveMarketSettings,
+  defaultConfig,
+  defaultWindowSize,
+  isValidMxuConfig,
+  parseGameServer,
+  serverForSource,
 } from '@/types/config';
 import type { AppBindings } from './useAppBindings';
 import { SETUP_VERSION } from './useAppBindings';
@@ -152,15 +155,11 @@ export function useAppStartup(
         !!config.settings.exploration?.starOrderOptions ||
         (config.settings.externalNotification?.configs?.length ?? 0) > 0 ||
         Object.keys(config.globalOptionValues ?? {}).length > 0;
-      const aggregatorRecommendation = result.aggregatorRecommendation ?? fallbackRecommendation;
-      // Even an empty workspace can have a saved market preference and game clock.
-      const migratedFlows = shouldImport ? importConfig(config, { aggregatorRecommendation }) : [];
+      const migratedFlows = shouldImport ? importConfig(config) : [];
+      // First-run profiles have a host-selected server but no workflows yet.
       if (!shouldImport) {
-        useAppStore.setState(resolveMarketSettings(
-          config.settings.aggregatorSource,
-          parseGameServer(config.settings.gameServer),
-          aggregatorRecommendation,
-        ));
+        const gameServer = parseGameServer(config.settings.gameServer) ?? serverForSource(config.settings.aggregatorSource);
+        useAppStore.setState({ gameServer });
       }
 
       // 初始化匿名遥测（仅当 interface 声明了 telemetry.sentry.dsn 且非调试 / 开发版本）

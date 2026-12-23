@@ -17,12 +17,12 @@ export function livingWayLabel(way: string, language: string, t: TFunction): str
   return livingLabel(way, language);
 }
 
-/** 卡片上的一行「怎么获得」：第一种来源，带得出价格的写上价格；还有别的来源时加「等 N 种」 */
-export function livingWaySummary(item: LivingItem, language: string, t: TFunction): string {
+/** 卡片上的一行「怎么获得」：第一种来源，带得出价格的写上价格（pieces 件一共多少）；还有别的来源时加「等 N 种」 */
+export function livingWaySummary(item: LivingItem, language: string, t: TFunction, pieces = 1): string {
   const [way, ...rest] = livingWays(item);
   const price = way === GLENN_WAY
-    ? t('handbook.coinsAmount', { price: item.glenn })
-    : item.price !== undefined && item.currency ? `${item.price} ${livingLabel(item.currency, language)}` : '';
+    ? t('handbook.coinsAmount', { price: (item.glenn ?? 0) * pieces })
+    : item.price !== undefined && item.currency ? `${item.price * pieces} ${livingLabel(item.currency, language)}` : '';
   const text = [livingWayLabel(way, language, t), price].filter(Boolean).join(' · ');
   return rest.length ? t('handbook.living.moreWays', { way: text, count: rest.length }) : text;
 }
