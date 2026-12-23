@@ -1,7 +1,10 @@
+import { Beads, type Model } from './engine'
+import { Asphalt } from './asphalt'
+
 // Daylight ground appearance is separate from the fixed colour matching palette.
 // Centre samples, excluding grass seams, shoulder paint and overlaid ink.
-const Terrain = (() => {
-  const sunlight = {
+export const Terrain = (() => {
+  const sunlight: Record<number, number[]> = {
     2: [210, 150, 31],
     6: [224, 230, 192],
     10: [235, 197, 129],
@@ -9,7 +12,7 @@ const Terrain = (() => {
     14: [200, 149, 83],
     26: [157, 160, 119],
   }
-  const textures = []
+  const textures: HTMLCanvasElement[] = []
   const directions = [
     [0, -1],
     [1, 0],
@@ -19,10 +22,10 @@ const Terrain = (() => {
 
   // Icon alpha includes decorative holes around some roads. Bake an opaque
   // centre patch, then derive actual grass edges from the placed neighbours.
-  function prepare(id, image) {
+  function prepare(id: number, image: HTMLImageElement) {
     const patch = document.createElement('canvas')
     patch.width = patch.height = 64
-    const ctx = patch.getContext('2d')
+    const ctx = patch.getContext('2d')!
     const inset = [26, 14, 21, 24].includes(id) ? 9 : [2, 0].includes(id) ? 6 : 0
     ctx.drawImage(image, inset, inset, image.naturalWidth - 2 * inset, image.naturalHeight - 2 * inset, 0, 0, 64, 64)
     const samples = ctx.getImageData(0, 0, 64, 64)
@@ -46,8 +49,8 @@ const Terrain = (() => {
   }
 
   // Four straight segments and four possible re-entrant corner notches.
-  function boundary(model, x, y, id) {
-    const same = (a, b) =>
+  function boundary(model: Model, x: number, y: number, id: number) {
+    const same = (a: number, b: number) =>
       a >= 0 && b >= 0 && a < model.w && b < model.h && model.cells[b * model.w + a].tile === id
     const sides = directions.map(([dx, dy]) => !same(x + dx, y + dy))
     const notches = directions.map(([dx, dy], k) => {
@@ -57,7 +60,7 @@ const Terrain = (() => {
     })
     return { sides, notches }
   }
-  function edging(ctx, edges, width, color) {
+  function edging(ctx: CanvasRenderingContext2D, edges: ReturnType<typeof boundary>, width: number, color: string) {
     ctx.fillStyle = color
     for (let k = 0; k < 4; k++) {
       if (edges.sides[k]) ctx.fillRect(-0.5, -0.5, 1, width)
@@ -71,7 +74,7 @@ const Terrain = (() => {
       ctx.rotate(Math.PI / 2)
     }
   }
-  function flowers(ctx, edges, seed) {
+  function flowers(ctx: CanvasRenderingContext2D, edges: ReturnType<typeof boundary>, seed: number) {
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
     edging(ctx, edges, 0.238, '#83b853')
     const shades = ['#94be59', '#7ca769', '#a4c86c', '#619d83', '#74b796', '#8bb9aa']
@@ -89,7 +92,7 @@ const Terrain = (() => {
     }
   }
 
-  function draw(ctx, model, s) {
+  function draw(ctx: CanvasRenderingContext2D, model: Model, s: number) {
     for (let i = 0; i < model.cells.length; i++) {
       const id = model.cells[i].tile
       if (id < 0) continue
@@ -127,7 +130,7 @@ const Terrain = (() => {
     Asphalt.draw(ctx, model, s)
   }
 
-  function light(ctx, mode) {
+  function light(ctx: CanvasRenderingContext2D, mode: string) {
     // Spatial light is applied once to the entire scene, including the prints.
     const { width: w, height: h } = ctx.canvas
     ctx.save()
@@ -150,4 +153,3 @@ const Terrain = (() => {
   }
   return { prepare, draw, light, boundary }
 })()
-if (typeof module !== 'undefined') module.exports = Terrain

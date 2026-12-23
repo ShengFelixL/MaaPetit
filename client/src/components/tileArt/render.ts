@@ -1,8 +1,17 @@
-const Drawing = (() => {
+import { Beads, type Material, type Model } from './engine'
+import { Terrain } from './terrain'
+import { tiles } from './tiles'
+
+export type Layer = 'tile' | 'stamp' | 'all'
+export type Appearance = { lighting: 'sun' | 'soft'; prints: boolean; angle: boolean }
+type Point = [number, number]
+type DrawOptions = { mask?: HTMLCanvasElement | null; grid?: boolean; plan?: boolean; active?: number; exporting?: boolean; dark?: boolean }
+
+export const Drawing = (() => {
   const { colors, grass, stamps, light, ink } = Beads
   const pitch = 0.85
-  const css = (color) => 'rgb(' + color.join(',') + ')'
-  function canvas(w, h) {
+  const css = (color: number[]) => 'rgb(' + color.join(',') + ')'
+  function canvas(w: number, h: number) {
     const el = document.createElement('canvas')
     el.width = w
     el.height = h
@@ -19,7 +28,7 @@ const Drawing = (() => {
       }),
     )
   }
-  function stamp(ctx, id, x, y, size, tint = css(ink)) {
+  function stamp(ctx: CanvasRenderingContext2D, id: number, x: number, y: number, size: number, tint = css(ink)) {
     const { mask, type } = stamps[id]
     ctx.save()
     ctx.translate(x + size / 2, y + size / 2)
@@ -27,15 +36,15 @@ const Drawing = (() => {
     ctx.strokeStyle = tint
     ctx.lineWidth = 0.19
     ctx.beginPath()
-    const ends = [
+    const ends = ([
       [0, -0.505],
       [0.505, 0],
       [0, 0.505],
       [-0.505, 0],
-    ].filter((_, i) => mask & (1 << i))
-    if (type === '弧线') {
+    ] as Point[]).filter((_, i) => mask & (1 << i))
+    if (type === 'arc') {
       ctx.moveTo(...ends[0])
-      ctx.bezierCurveTo(...ends[0].map((v) => v * 0.45), ...ends[1].map((v) => v * 0.45), ...ends[1])
+      ctx.bezierCurveTo(...ends[0].map((v) => v * 0.45) as Point, ...ends[1].map((v) => v * 0.45) as Point, ...ends[1])
     } else {
       ends.forEach((point) => {
         ctx.moveTo(...point)
@@ -47,7 +56,7 @@ const Drawing = (() => {
     ctx.stroke()
     ctx.restore()
   }
-  function lawn(ctx, w, h, s) {
+  function lawn(ctx: CanvasRenderingContext2D, w: number, h: number, s: number) {
     ctx.fillStyle = css(grass)
     ctx.fillRect(0, 0, w * s, h * s)
     let seed = 55
@@ -77,11 +86,12 @@ const Drawing = (() => {
       }
     }
   }
-  function raster(model, plan, filters = null, layer = 'all', { lighting = 'sun', prints = true } = {}) {
+  function raster(model: Model, plan: boolean,
+    layer: Layer = 'all', { lighting = 'sun', prints = true }: Partial<Appearance> = {}) {
     const { w, h, cells } = model
     const s = Math.min(plan ? 56 : 40, Math.floor(4800 / Math.max(w, h)))
     const out = canvas(w * s, h * s),
-      ctx = out.getContext('2d')
+      ctx = out.getContext('2d')!
     if (!plan) {
       if (model.roads !== w * h) lawn(ctx, w, h, s)
       Terrain.draw(ctx, model, s)
@@ -120,24 +130,34 @@ const Drawing = (() => {
       }
     }
     if (!plan) Terrain.light(ctx, lighting)
-    if (filters?.size) {
-      // Layer switches temporarily hide selections without removing them.
-      const showTiles = !plan || layer !== 'stamp'
-      const showStamps = plan ? layer !== 'tile' : prints
-      const visible = new Set([...filters].filter((key) => typeof key === 'number' ? showTiles : showStamps))
-      if (visible.size) {
-        ctx.fillStyle = '#f2f7f2d9'
-        cells.forEach((c, i) => {
-          if (visible.has(c.tile) || visible.has(stamps[c.stamp]?.name)) return
-          ctx.fillRect((i % w) * s, Math.floor(i / w) * s, s, s)
-        })
-      }
-    }
+    return out
+  }
+
+  // One translucent pixel per cell. The projection places the mask over the cached raster.
+  function selectionMask(model: Pick<Model, 'w' | 'h' | 'cells'>, filters: ReadonlySet<Material>,
+    layer: Layer, prints: boolean) {
+    if (!filters.size) return null
+    const visible = new Set([...filters].filter(key =>
+      typeof key === 'number' ? layer !== 'stamp' : layer !== 'tile' && prints))
+    if (!visible.size) return null
+    const out = canvas(model.w, model.h)
+    const ctx = out.getContext('2d')!
+    const image = ctx.createImageData(model.w, model.h)
+    model.cells.forEach((c, i) => {
+      if (visible.has(c.tile) || (c.stamp >= 0 && visible.has(stamps[c.stamp].type))) return
+      const j = 4 * i
+      image.data[j] = 242
+      image.data[j + 1] = 247
+      image.data[j + 2] = 242
+      image.data[j + 3] = 217
+    })
+    ctx.putImageData(image, 0, 0)
     return out
   }
 
   // A planar projection and its inverse share the same origin, pitch and zoom.
-  function project(model, width, height, perspective, zoom, pan, format = 'screen') {
+  function project(model: Pick<Model, 'w' | 'h'>, width: number, height: number, perspective: boolean,
+    zoom: number, pan: { x: number; y: number }, format: 'screen' | 'image' | 'print' = 'screen') {
     const { w, h } = model
     const [side, top, bottom] =
       format === 'image'
@@ -152,21 +172,22 @@ const Drawing = (() => {
     const step = zoom * Math.min((width - 2 * side) / w, (height - top - bottom) / h / ratio)
     const cx = width / 2 + pan.x,
       y0 = top + (height - top - bottom - step * h * ratio) / 2 + pan.y
-    function point(x, y) {
+    function point(x: number, y: number): Point {
       const scale = (1 - depth) / (1 - (depth * y) / h)
       return [cx + (x - w / 2) * step * scale, y0 + y * step * ratio * scale]
     }
-    function inverse(x, y) {
+    function inverse(x: number, y: number): Point {
       const dy = (y - y0) / step / ratio
       const scale = 1 - depth + (depth * dy) / h
       return [(x - cx) / step / scale + w / 2, dy / scale]
     }
     return { point, inverse, step, depth }
   }
-  function draw(ctx, model, base, projection, { grid, plan, active = -1, exporting = false, dark = false }) {
+  function draw(ctx: CanvasRenderingContext2D, model: Model, base: HTMLCanvasElement, projection: ReturnType<typeof project>,
+    { grid, plan, mask, active = -1, exporting = false, dark = false }: DrawOptions) {
     const { w, h } = model,
       { point, step, depth } = projection
-    const outline = (x, y, w, h) => {
+    const outline = (x: number, y: number, w: number, h: number) => {
       ctx.beginPath()
       ctx.moveTo(...point(x, y))
       ctx.lineTo(...point(x + w, y))
@@ -187,27 +208,36 @@ const Drawing = (() => {
       ctx.shadowColor = 'transparent'
     }
     ctx.imageSmoothingEnabled = true
-    ctx.imageSmoothingQuality = 'medium'
-    if (!depth) ctx.drawImage(base, left, top, step * w, step * h)
-    else {
-      const dpr = ctx.getTransform().a
-      for (let y = Math.max(top, 0); y < Math.min(bottom, ctx.canvas.height / dpr); y += 1 / dpr) {
-        const r = projection.inverse(0, y)[1],
-          end = projection.inverse(0, y + 1 / dpr)[1]
-        const a = point(0, r)[0],
-          b = point(w, r)[0]
-        ctx.drawImage(
-          base,
-          0,
-          (r * base.height) / h,
-          base.width,
-          ((end - r) * base.height) / h,
-          a,
-          y,
-          b - a,
-          1.1 / dpr,
-        )
+    // Each perspective scanline samples the same canvas. Chromium can rebuild
+    // costly mipmaps per strip for >4K sources. Keep interpolation, skip mipmaps.
+    ctx.imageSmoothingQuality = depth && Math.max(base.width, base.height) > 4096 ? 'low' : 'medium'
+    function projectSurface(surface: HTMLCanvasElement) {
+      if (!depth) ctx.drawImage(surface, left, top, step * w, step * h)
+      else {
+        const dpr = ctx.getTransform().a
+        for (let y = Math.max(top, 0); y < Math.min(bottom, ctx.canvas.height / dpr); y += 1 / dpr) {
+          const r = projection.inverse(0, y)[1],
+            end = projection.inverse(0, y + 1 / dpr)[1]
+          const a = point(0, r)[0],
+            b = point(w, r)[0]
+          ctx.drawImage(
+            surface,
+            0,
+            (r * surface.height) / h,
+            surface.width,
+            ((end - r) * surface.height) / h,
+            a,
+            y,
+            b - a,
+            1.1 / dpr,
+          )
+        }
       }
+    }
+    projectSurface(base)
+    if (mask) {
+      ctx.imageSmoothingEnabled = false
+      projectSurface(mask)
     }
     if (grid) {
       const interval = step < 7 ? 5 : 1
@@ -241,7 +271,7 @@ const Drawing = (() => {
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       const every = step >= 26 || exporting ? 1 : step < 3 ? 20 : step < 6 ? 10 : 5
-      const show = (i, count) => i === 1 || i % every === 0 || (i === count && (i % every) * step >= 26)
+      const show = (i: number, count: number) => i === 1 || i % every === 0 || (i === count && (i % every) * step >= 26)
       for (let i = 1; i <= w; i++)
         if (show(i, w)) {
           const [x, y] = point(i - 0.5, 0)
@@ -250,7 +280,7 @@ const Drawing = (() => {
             ctx.fillRect(x - 12, 0, 24, 20)
             ctx.fillStyle = exporting ? '#36574b' : dim ? axisColor : '#333333'
           }
-          ctx.fillText(i, x, Math.max(10, y - 15))
+          ctx.fillText(String(i), x, Math.max(10, y - 15))
         }
       ctx.textAlign = 'right'
       for (let i = 1; i <= h; i++)
@@ -261,7 +291,7 @@ const Drawing = (() => {
             ctx.fillRect(0, y - 9, 24, 18)
             ctx.fillStyle = exporting ? '#36574b' : dim ? axisColor : '#333333'
           }
-          ctx.fillText(i, Math.max(21, x - 10), y)
+          ctx.fillText(String(i), Math.max(21, x - 10), y)
         }
     }
     outline(0, 0, w, h)
@@ -279,5 +309,5 @@ const Drawing = (() => {
     }
     ctx.restore()
   }
-  return { canvas, code, load, stamp, css, raster, project, draw, pitch }
+  return { canvas, code, load, stamp, css, raster, selectionMask, project, draw, pitch }
 })()

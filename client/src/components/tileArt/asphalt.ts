@@ -1,7 +1,9 @@
+import type { Model } from './engine'
+
 // The street markings sit half a tile inside a wide road. The shoulder also
 // runs along single-tile spurs where there isn't room for a painted line.
-const Asphalt = (() => {
-  const patches = new Map()
+export const Asphalt = (() => {
+  const patches = new Map<number, { shade: Path2D; rim: Path2D; line: Path2D }>()
   const directions = [
     [0, -1],
     [1, 0],
@@ -11,12 +13,12 @@ const Asphalt = (() => {
 
   // Local coordinates are centred on the current tile. Each direction points
   // outwards, with the tangent following its edge clockwise.
-  function point(edge, tangent, radius = 0.5) {
+  function point(edge: number, tangent: number, radius = 0.5): [number, number] {
     const [dx, dy] = directions[edge % 4]
     return [dx * radius - dy * tangent, dy * radius + dx * tangent]
   }
 
-  function shoulder(sides, corners, width) {
+  function shoulder(sides: boolean[], corners: boolean[], width: number) {
     const path = new Path2D()
     for (let k = 0; k < 4; k++) {
       const prev = sides[(k + 3) % 4]
@@ -40,7 +42,7 @@ const Asphalt = (() => {
     return path
   }
 
-  function stripe(sides, corners) {
+  function stripe(sides: boolean[], corners: boolean[]) {
     const path = new Path2D()
     const count = corners.filter(Boolean).length
     if (count === 1) {
@@ -69,9 +71,9 @@ const Asphalt = (() => {
     return path
   }
 
-  function draw(ctx, model, s) {
+  function draw(ctx: CanvasRenderingContext2D, model: Model, s: number) {
     const { w, h, cells } = model
-    const road = (x, y) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x].tile === 26
+    const road = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x].tile === 26
     ctx.save()
     ctx.scale(s, s)
     ctx.lineWidth = 0.095
@@ -98,7 +100,7 @@ const Asphalt = (() => {
           line: stripe(sides, corners),
         })
       }
-      const patch = patches.get(key)
+      const patch = patches.get(key)!
       ctx.save()
       ctx.translate(x + 0.5, y + 0.5)
       ctx.fillStyle = '#444d364d'
