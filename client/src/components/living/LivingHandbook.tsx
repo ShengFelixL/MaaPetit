@@ -41,6 +41,7 @@ import {
   HandbookModal,
   HandbookProgressPill,
   HandbookSearch,
+  HandbookTabLabel,
   handbookControl,
   type HandbookLayout,
 } from '../handbook/HandbookUI';
@@ -74,6 +75,8 @@ export interface LivingPageProps {
 export interface LivingTab {
   id: string;
   label: string;
+  /** 名字后面的小数字，0 不显示 */
+  count?: number;
   /** `onOpen` 打开一件物品的详情 */
   content: (onOpen: (id: string) => void) => ReactNode;
   /** 排在愿望单前面 */
@@ -113,11 +116,10 @@ export function LivingHandbook({
     if (open) void loadWishes();
   }, [open, loadWishes]);
   const wanted = Object.keys(wishes).filter((id) => catalog.ids.has(id)).length;
-  const wishlistLabel = t('handbook.living.wishTab');
-  const tabs = [
+  const tabs: readonly Pick<LivingTab, 'id' | 'label' | 'count'>[] = [
     { id: BROWSE, label: browseLabel },
     ...extraTabs.filter(({ beforeWishlist }) => beforeWishlist),
-    { id: WISHLIST, label: wanted ? `${wishlistLabel} · ${wanted}` : wishlistLabel },
+    { id: WISHLIST, label: t('handbook.living.wishTab'), count: wanted },
     ...extraTabs.filter(({ beforeWishlist }) => !beforeWishlist),
   ];
   const extraTab = extraTabs.find(({ id }) => id === tab);
@@ -153,8 +155,8 @@ export function LivingHandbook({
           overflowLabel={t('common.more')}
           ariaLabel={title}
           activeId={tab}
-          items={tabs.map(({ id, label }) => ({ id, content: label }))}
-          layoutKey={tabs.map(({ label }) => label).join('|')}
+          items={tabs.map(({ id, label, count }) => ({ id, content: <HandbookTabLabel label={label} count={count} /> }))}
+          layoutKey={tabs.map(({ label, count }) => `${label}${count ?? ''}`).join('|')}
           onSelect={setTab}
         />
       ) : undefined}

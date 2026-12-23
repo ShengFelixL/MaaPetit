@@ -1,4 +1,4 @@
-/** 愿望单「格连商店」一段下面的「去哪几家买」：点了才查，列出今天跑得最少的几家店 */
+/** 愿望单「格连商店」标题下面的「去哪几家买」：点了才查，列出今天跑得最少的几家店 */
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Loader2, Shuffle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -60,7 +60,7 @@ export function WishShops() {
   const pieces = stops.reduce((sum, { items }) => sum + items.reduce((count, item) => count + item.count, 0), 0);
 
   return (
-    <div className="mt-3 space-y-2 border-t border-border/60 pt-3" data-wish-shops>
+    <div className="space-y-2 border-b border-border/60 pb-3" data-wish-shops>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <button type="button" className="mp-btn mp-btn-sm" disabled={progress !== null} onClick={() => void findShops()} data-wish-shops-find>
           {progress && <Loader2 className="h-3.5 w-3.5 animate-spin" />}

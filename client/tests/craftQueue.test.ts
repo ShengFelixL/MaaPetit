@@ -252,6 +252,20 @@ describe('the tab', () => {
     expect(at('data-craft-run').getAttribute('disabled')).toBeNull();
   });
 
+  it('clears the queue at once and can take it back', async () => {
+    useCraftQueueStore.setState({ entries: [{ id: chair, count: 3 }] });
+    await show();
+    await React.act(async () => at('data-craft-clear').click());
+    expect(useCraftQueueStore.getState().entries).toEqual([]);
+    const tower = String(byName('人和家顺红包塔').id);
+    await React.act(async () => useCraftQueueStore.getState().add([{ id: tower, count: 1 }]));
+    await React.act(async () => mocks.toast.success.mock.lastCall![1].action.onClick());
+    expect(useCraftQueueStore.getState().entries).toEqual([{ id: chair, count: 3 }, { id: tower, count: 1 }]);
+    await React.act(async () => useCraftRun.setState({ busy: true }));
+    expect(at('data-craft-clear')).toBeUndefined();
+    await React.act(async () => useCraftRun.setState({ busy: false }));
+  });
+
   it('sums up the materials in one row above the entries, without a number nobody can place', async () => {
     useCraftQueueStore.getState().add([{ id: chair, count: 1 }]);
     useBag.setState({ shelves: { furniture: { at: 1, unknown: 0, counts: { [chair]: 2 } } } });
@@ -274,6 +288,8 @@ describe('the tab', () => {
     expect(total().textContent).toBe('craftQueue.profitTotal(profit=+240)');
     expect(total().getAttribute('data-mp-tooltip')).toBe('handbook.living.profitValue(profit=+240,sell=1440,materials=1200)');
     expect(at('data-craft-notes').textContent).toContain('craftQueue.earningsUnpriced(count=1)');
+    await React.act(async () => useCraftQueueStore.getState().setCount(bridge, 1));
+    expect(profits()[0]).toBe('craftQueue.profitAll(profit=+120)'); // each and all are the same
     await React.act(async () => useCraftQueueStore.getState().setCount(bridge, 3));
     expect(profits()[0]).toContain('profitAll(profit=+360)');
     expect(total().textContent).toContain('profit=+360');

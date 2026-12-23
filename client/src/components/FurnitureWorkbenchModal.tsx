@@ -10,7 +10,6 @@ import { MaterialStockPanel } from './living/MaterialStockPanel';
 export function FurnitureWorkbenchModal(props: LivingPageProps) {
   const { t } = useTranslation();
   const queued = useCraftQueueStore((state) => state.entries.length);
-  const craftLabel = t('craftQueue.tab');
   return (
     <LivingHandbook
       {...props}
@@ -26,7 +25,8 @@ export function FurnitureWorkbenchModal(props: LivingPageProps) {
         content: () => <MaterialStockPanel catalog={furnitureCatalog} />,
       }, {
         id: 'craft',
-        label: queued ? `${craftLabel} · ${queued}` : craftLabel,
+        label: t('craftQueue.tab'),
+        count: queued,
         content: (onOpen) => <CraftQueuePanel catalog={furnitureCatalog} onOpen={onOpen} />,
       }]}
     />

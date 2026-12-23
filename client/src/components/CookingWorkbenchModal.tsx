@@ -10,7 +10,7 @@ import { CookingHandbookDetail } from './handbook/CookingHandbookDetail';
 import { NeighborGiftFilterRow } from './CookingNeighborFilter';
 import { matchesNeighborGift } from '@/utils/cookingNeighborGifts';
 import { EMPTY_NEIGHBOR_GIFT_FILTER, type NeighborGiftFilter } from '@/utils/neighborGifts';
-import { HandbookBack, HandbookFilterRow, HandbookFilterToggle, HandbookLayoutToggle, HandbookProgressPill, WorkbenchNavigationBack, handbookSelected, type HandbookLayout } from './handbook/HandbookUI';
+import { HandbookBack, HandbookFilterRow, HandbookFilterToggle, HandbookTabLabel, HandbookLayoutToggle, HandbookProgressPill, WorkbenchNavigationBack, handbookSelected, type HandbookLayout } from './handbook/HandbookUI';
 import { CookingCatalogGridCard, CookingCatalogList } from './CookingCatalogCards';
 import { cookingMaterialName } from '@/utils/cookingMaterialName';
 import { cookingItems, cuisineById, recipeUsesItem } from '@/utils/handbookCooking';
@@ -450,14 +450,7 @@ export function CookingWorkbenchModal({
               activeId={tab}
               items={cookingTabs.map((item) => ({
                 id: item.id,
-                content: (
-                  <>
-                    <span>{item.label}</span>
-                    {'badge' in item && item.badge && (
-                      <span className="text-xs tabular-nums opacity-75">({item.badge})</span>
-                    )}
-                  </>
-                ),
+                content: <HandbookTabLabel label={item.label} count={'badge' in item ? Number(item.badge ?? 0) : 0} />,
               }))}
               layoutKey={cookingTabs.map((item) => `${item.label}${'badge' in item ? item.badge ?? '' : ''}`).join('|')}
               onSelect={(id) => {

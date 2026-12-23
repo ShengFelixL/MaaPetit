@@ -341,6 +341,16 @@ export function HandbookChoice<T extends string>({
   );
 }
 
+/** 页头页签的名字，后面可以带一个灰色的小数字 */
+export function HandbookTabLabel({ label, count = 0 }: { label: string; count?: number }) {
+  return (
+    <>
+      <span>{label}</span>
+      {count > 0 && <span className="text-xs tabular-nums opacity-75">({count})</span>}
+    </>
+  );
+}
+
 /** 「高级筛选」：开关下面一行不常用的筛选，收起时显示有几项生效 */
 export function HandbookFilterToggle({ open, count, onToggle, ...props }: {
   open: boolean;
@@ -469,17 +479,23 @@ export function HandbookSection({
   title,
   children,
   id,
+  actions,
 }: {
   title: string;
   children: ReactNode;
   id?: string;
+  /** 标题右边的按钮，只管这一块的内容 */
+  actions?: ReactNode;
 }) {
   return (
     <section
       id={id}
       className="min-w-0 space-y-3 mp-surface p-4"
     >
-      <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
+        {actions}
+      </div>
       {children}
     </section>
   );
