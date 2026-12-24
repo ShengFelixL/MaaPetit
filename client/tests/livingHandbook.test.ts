@@ -124,6 +124,7 @@ describe('the detail of an item', () => {
     const calls = await detail(clothingCatalog, '眠月睡袍');
     expect(dom.document.body.textContent).toContain(`handbook.living.wardrobe · handbook.living.neighborCoins(price=${byName(clothingCatalog, '眠月睡袍').neighborPrice})`);
     expect(dom.document.body.textContent).not.toContain('handbook.living.neighborSizes'); // all three
+    expect(dom.document.body.textContent).toMatch(/handbook\.living\.neighbor(Market|First)/);
     const neighbors = elements().filter((element) => element.tagName.toLowerCase() === 'dd').at(-1)!;
     await click(neighbors.elements('button')[0]);
     expect(calls.onJumpToNeighbor).toHaveBeenCalledTimes(1);
@@ -139,19 +140,22 @@ it('says when an outfit comes in no large size, and names no neighbor who cannot
   expect(text).not.toContain('多杰朗');
 });
 
-it('shows the version for neighbors, not the player\'s own, while choosing a gift', async () => {
+it('shows the version for neighbors while choosing a gift, and says what the shops sell', async () => {
   await render(React.createElement(LivingHandbook, {
     catalog: clothingCatalog, title: '服饰', browseLabel: '图鉴', pillLabel: '服饰', open: true, variant: 'page', onSearchAggregator: vi.fn(),
   }));
   const cards = () => elements().filter((element) => element.getAttribute('data-living-card') !== null);
   const shops = () => elements().filter((element) => element.getAttribute('data-shop-search') !== null);
+  const note = () => elements().find((element) => element.getAttribute('data-neighbor-note') !== null)?.textContent;
   expect(shops().length).toBeGreaterThan(0);
+  expect(note()).toBeUndefined();
   await click(elements().find((element) => element.getAttribute('data-neighbor-version-filter') !== null)!);
   expect(cards().length).toBeGreaterThan(0);
   expect(cards().every((card) => /neighborCoins|unknown/.test(card.textContent))).toBe(true);
-  expect(shops()).toEqual([]);
-  await click(button('handbook.resetFilters'));
   expect(shops().length).toBeGreaterThan(0);
+  expect(note()).toBe('handbook.living.neighborMarket');
+  await click(button('handbook.resetFilters'));
+  expect(note()).toBeUndefined();
   await click(elements().find((element) => element.getAttribute('data-living-filters-toggle') !== null)!);
   await click(elements().find((element) => element.getAttribute('data-neighbor-option') === 'manna')!);
   expect(cards().every((card) => /neighborCoins|unknown/.test(card.textContent))).toBe(true);

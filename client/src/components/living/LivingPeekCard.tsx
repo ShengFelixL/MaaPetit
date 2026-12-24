@@ -8,11 +8,8 @@ import { loadBagShelves } from '@/services/bagService';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { livingItemName, livingLabel } from '@/utils/livingCatalog';
 import type { LivingEntry } from '@/utils/livingLookup';
-import { neighborVersionId } from '@/utils/neighborVersion';
 import { HandbookItemIcon } from '../handbook/HandbookItemIcon';
 import { PeekDialog } from '../handbook/PeekDialog';
-import { BagBadge, useBagEntry } from './BagControls';
-import { neighborWay } from './livingCardInfo';
 import { LivingThumb } from './LivingThumb';
 import { LivingWays } from './LivingWays';
 
@@ -21,7 +18,7 @@ interface Props {
   entry: LivingEntry | null;
   onClose: () => void;
   onSearchAggregator?: (query: string) => void;
-  /** 当作送友邻的礼物来看：服饰写友邻版的，不写普通款的 */
+  /** 当作送友邻的礼物来看：能送的服饰是友邻版，另外写明普通款收集了没有（有了它，友邻衣橱才会刷出友邻版） */
   gift?: boolean;
 }
 
@@ -44,7 +41,6 @@ function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift 
   ];
 
   const neighborVersion = gift && catalog.id === 'clothing';
-  const inBag = useBagEntry(neighborVersion ? neighborVersionId(id) : null);
   useEffect(() => {
     if (neighborVersion) void loadBagShelves();
   }, [neighborVersion]);
@@ -53,9 +49,11 @@ function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift 
     <PeekDialog
       name={name}
       icon={neighborVersion
-        ? <BagBadge entry={inBag}><HandbookItemIcon name={item.name} size={56} /></BagBadge>
+        ? <HandbookItemIcon name={item.name} size={56} />
         : <LivingThumb item={item} size={56} checked={owned.has(id)} onToggle={() => toggle(id)} />}
-      note={t(neighborVersion ? 'handbook.living.neighborOutfits' : owned.has(id) ? 'handbook.labels.owned' : 'handbook.labels.missing')}
+      note={neighborVersion
+        ? `${t('handbook.living.neighborOutfits')} · ${t(owned.has(id) ? 'handbook.living.ownCollected' : 'handbook.living.ownMissing')}`
+        : t(owned.has(id) ? 'handbook.labels.owned' : 'handbook.labels.missing')}
       onClose={onClose}
       data-living-peek={id}
     >
@@ -67,9 +65,7 @@ function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift 
 
       <div className="space-y-1.5">
         <p className="text-xs font-semibold text-text-secondary">{t('handbook.living.howToGet')}</p>
-        {neighborVersion ? (
-          <p className="text-sm font-semibold tabular-nums" data-living-way="neighbor">{neighborWay(item, t)}</p>
-        ) : <LivingWays catalog={catalog} item={item} onSearchAggregator={onSearchAggregator} />}
+        <LivingWays catalog={catalog} item={item} onSearchAggregator={onSearchAggregator} />
       </div>
 
       {!neighborVersion && item.set && members.length > 1 && (

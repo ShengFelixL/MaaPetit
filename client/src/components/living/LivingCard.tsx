@@ -24,7 +24,7 @@ export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onTogg
   onOpen: (id: string) => void;
   onToggle: (id: string) => void;
   onSearchAggregator?: (query: string) => void;
-  /** 在挑送友邻的：写友邻版在哪买、背包里有几件。「想要」和「聚合站」是普通款的，不显示 */
+  /** 在挑送友邻的：写友邻版在哪买、背包里有几件。「想要」和「聚合站」是普通款的，要先有它，友邻衣橱才会刷出友邻版 */
   neighborVersion: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -50,7 +50,7 @@ export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onTogg
   const way = <span className="text-caption text-text-secondary" data-living-way>
       {neighborVersion ? neighborWay(item, t) : livingWaySummary(item, language, t)}
     </span>;
-  const actions = !neighborVersion && (
+  const actions = (
     <span className="flex flex-wrap items-center gap-1.5">
       <WishButton id={id} name={name} />
       <CraftButton item={item} name={name} />
