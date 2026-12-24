@@ -65,11 +65,8 @@ export function GiftTagPeek({ tag, neighborId, label, onClose, living, opener, m
     const entry = findInBag(shelves, living.get(name)?.catalog.id === 'clothing' ? neighborVersionId(id) : id);
     if (entry) inBag.set(name, entry);
   }
-  // 格连商店有售的家具，点开后能去聚合站搜
-  const sold = list.items.some((name) => {
-    const entry = living.get(name);
-    return entry?.catalog.id === 'furniture' && entry.item.glenn !== undefined;
-  });
+  // 格连商店有售的家具和服饰，点开后能去聚合站搜；服饰买到的是普通款，不能直接送，小卡里写明
+  const sold = list.items.some((name) => living.get(name)?.item.glenn !== undefined);
   const title = `#${label(tag.name.replace(/^#/, ''))}`;
 
   return (
