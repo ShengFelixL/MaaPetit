@@ -399,6 +399,12 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
         )}
       </div>
 
+      {neighborVersion && (
+        <p className="text-caption text-text-secondary" data-neighbor-note>
+          {t(onSearchAggregator ? 'handbook.living.neighborMarket' : 'handbook.living.neighborFirst')}
+        </p>
+      )}
+
       {visible.length ? (
         <div className={layout === 'grid' ? 'grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-3' : '@container flex flex-col gap-2'}>
           {layout === 'list' && <LivingListHead />}

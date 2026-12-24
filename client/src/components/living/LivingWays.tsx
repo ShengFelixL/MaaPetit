@@ -13,7 +13,10 @@ import { ShopSearchButton } from '../aggregator/ShopSearchButton';
 import { HandbookLink } from '../handbook/HandbookUI';
 import { livingWayLabel, neighborWay } from './livingCardInfo';
 
-/** 一件家具或服饰的全部来源：自己做的列出材料，格连商店的可以去聚合站找谁在卖；有友邻版的，最后写友邻版在哪买 */
+/**
+ * 一件家具或服饰的全部来源：自己做的列出材料，格连商店的可以去聚合站找谁在卖。
+ * 有友邻版的，最后写友邻版在哪买；要先有普通款，友邻衣橱才会刷出来，而普通款不能直接送，这两点写在下面。
+ */
 export function LivingWays({ catalog, item, onSearchAggregator }: {
   catalog: LivingCatalog;
   item: LivingItem;
@@ -51,6 +54,9 @@ export function LivingWays({ catalog, item, onSearchAggregator }: {
           <span className="font-semibold text-text-primary">{t('handbook.living.neighborOutfits')}</span>
           <span className="tabular-nums text-text-secondary">{neighborWay(item, t)}</span>
           {sizes && <span className="text-text-secondary">{t('handbook.living.neighborSizes', { sizes })}</span>}
+          <p className="basis-full text-caption text-text-secondary" data-neighbor-note>
+            {t(onSearchAggregator && item.glenn !== undefined ? 'handbook.living.neighborMarket' : 'handbook.living.neighborFirst')}
+          </p>
         </li>
       )}
     </ul>

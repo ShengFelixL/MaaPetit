@@ -78,7 +78,7 @@ describe('gifts that are neither dishes nor furniture nor clothes', () => {
     expect(marked('data-gift-tag-peek')).toBeDefined();
   });
 
-  it('mentions the market only in lists with furniture that shops sell', async () => {
+  it('mentions the market only in lists with something that shops sell', async () => {
     await show('medowlyn', vi.fn());
     for (const [tag, expected] of [['蓝色', true], ['赶海生物', false]] as const) {
       await click(elements().find((element) => element.getAttribute('data-gift-tag') === tag)!);
