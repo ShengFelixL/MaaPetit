@@ -90,8 +90,14 @@ CARD_LOOKS, CARD_TRIES = 8, 2
 RING_COLOUR, RING_DELTA = (226, 254, 254), 14
 RING_SHOWN = 0.6  # of it; the cursor may cover some
 PARK = (700, 360)  # beside the panel, where the cursor covers no item
-_off = np.hypot(*np.mgrid[-34:35, -34:35])
+_down, _right = np.mgrid[-37:38, -37:38]
+_off, _angle = np.hypot(_down, _right), np.degrees(np.arctan2(-_down, _right)) % 360
 _SELECTED = (_off > 30.5) & (_off < 32.5)
+# Round a disc with ears it follows them. What is looked at there: its sides and what is between the ears,
+# not the ears, which are steep, nor the foot, which fades out in the last row.
+_EARED = np.interp(_angle, (0, 15, 30, 45, 135, 150, 165, 180, 195, 340, 360), (32, 32, 32.5, 35.5, 34.5, 32.5, 32, 32.5, 34, 34, 32))
+_SELECTED_EARED = np.where((_angle > 80) & (_angle < 100), np.abs(_off - 26) < 1, np.abs(_off - _EARED) < 1)
+_SELECTED_EARED &= (_angle > 340) | (_angle < 48) | (_angle > 80) & (_angle < 100) | (_angle > 132) & (_angle < 200)
 _ringed = np.hypot(*np.mgrid[-CELL // 2:CELL // 2, -CELL // 2:CELL // 2])
 _SELECTED_CELL = (_ringed > 30.5) & (_ringed < 32.0)  # what a cell's picture shows of the ring
 # The stars of a creature, from the first on, and how many of the 25 pixels there are cream when one
@@ -219,7 +225,8 @@ class BagVision:
         around = picture[y - half:y + half + 1, x - half:x + half + 1].astype(np.int16)
         if around.shape[:2] != _SELECTED.shape:
             return False
-        return bool(np.mean(np.abs(around[_SELECTED] - RING_COLOUR).max(axis=1) < RING_DELTA) >= RING_SHOWN)
+        ring = np.abs(around - RING_COLOUR).max(axis=2) < RING_DELTA
+        return any(bool(ring[outline].mean() >= RING_SHOWN) for outline in (_SELECTED, _SELECTED_EARED))
 
     def card(self, observation: Observation, zoom: float = 2.0) -> tuple[str, ...]:
         """What the top of the card says, from above: the item's name, "" when it was not read, then
