@@ -305,7 +305,7 @@ export async function applyAlbumChoices(
     const tab = results[row.tab];
     if (!tab || tab.names[row.index] !== row.raw) return;
     if (review.report.status === 'failed') {
-      const picked = selected[row.tab] ??= { count: 0, names: [] };
+      const picked = selected[row.tab] ??= { count: 0, names: [], picked: true };
       picked.names.push(label);
       picked.count++;
       continue;

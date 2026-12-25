@@ -553,6 +553,21 @@ describe('albumService lifecycle', () => {
     expect(useAlbum.getState().review).toBeNull();
   });
 
+  it('does not take names picked after a failed scan for the whole of the two creature tabs', async () => {
+    const fromBag = 'maapetit-creature-from-bag-v1'; // see `markCollected`
+    storage.setItem(fromBag, '1');
+    mocks.waitForTaskResult.mockResolvedValueOnce('failed');
+    mocks.apiGet.mockResolvedValue({ status: 'failed', lines: ['扫描中断'], results: {
+      fish: { count: 9, names: ['银错'] }, star: { count: 9, names: ['n海胆'] },
+    } });
+    await startAlbum();
+    const review = useAlbum.getState().review!;
+    expect(review.rows.map(({ tab }) => tab)).toEqual(['fish', 'star']);
+    await applyAlbumChoices(review, new Map([[0, '银鲳'], [1, '海胆']]));
+    expect(JSON.parse(storage.getItem('maapetit-creature-owned-v1')!)).toHaveLength(2);
+    expect(storage.getItem(fromBag)).toBe('1');
+  });
+
   it('remembers only opted-in successful choices and never bypasses overwrite checks', async () => {
     const key = 'maapetit-flower-owned-v1';
     storage.setItem(key, '[]');

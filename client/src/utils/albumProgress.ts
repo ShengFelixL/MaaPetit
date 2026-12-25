@@ -25,8 +25,11 @@ export const CLOTHING_TABS = [
 export type AlbumTab = CreatureTab | 'crop' | 'flower' | 'dishes'
   | (typeof FURNITURE_TABS)[number] | (typeof CLOTHING_TABS)[number];
 export type AlbumSectionKey = 'creature' | 'plant' | 'dishes' | LivingCatalogId;
-/** `missing`：明确没收集的物品名。只有家具、服饰有，而且要求过、整页都看全了才有 */
-export type AlbumResults = Partial<Record<AlbumTab, { count: number; names: string[]; missing?: string[] }>>;
+/**
+ * `missing`：明确没收集的物品名。只有家具、服饰有，而且要求过、整页都看全了才有。
+ * `picked`：只是玩家从中断的扫描里挑的几个名字，不是整页读到的
+ */
+export type AlbumResults = Partial<Record<AlbumTab, { count: number; names: string[]; missing?: string[]; picked?: true }>>;
 
 export const ALBUM_SECTIONS: readonly { key: AlbumSectionKey; tabs: readonly AlbumTab[] }[] = [
   { key: 'creature', tabs: CREATURE_TABS },
@@ -105,6 +108,12 @@ export interface DishProgressStorage {
   setItem: (key: string, value: string) => void | Promise<void>;
 }
 
+/**
+ * 有这个键时，生物的收集记录是扫描背包新建的，只有当时背包里有的：没标的不等于没收集。料理的库存扫描会排除没标的鱼，
+ * 所以这份记录不给它。万象收藏一次把水生和海岸都读全了，没标的才是没收集，这时去掉
+ */
+const CREATURES_FROM_BAG_KEY = 'maapetit-creature-from-bag-v1';
+
 /** 菜品收集组的键沿用旧的 localStorage 键名，但读写走 DishProgressStorage */
 const DISH_PROGRESS_KEY = 'maapetit-cuisine-owned-v1';
 let dishStorage: DishProgressStorage | null = null;
@@ -143,6 +152,8 @@ export interface AlbumSyncPlan {
   groupSnapshots: AlbumStorageSnapshot[];
   summaries: AlbumTabSummary[];
   completedTabs: AlbumTab[];
+  /** 其中整个读全了的（`ResolvedTab.whole`） */
+  wholeTabs: AlbumTab[];
   totalMatched: number;
   totalAdded: number;
   totalRemoved: number;
@@ -265,11 +276,11 @@ type ExactMatch = (raw: string) => Id | null | undefined;
 
 /**
  * Looks names up in a catalog. `exact` allows only character variants; `resolve` also takes known
- * misreadings and, with `allowFuzzy`, a unique name one edit away that is not in `excluded`.
+ * misreadings and, with `allowFuzzy`, a unique name one edit away that is not in `excluded`, which is `guessed`.
  */
 function nameLookup(tab: AlbumTab, entries: readonly [string, Id][], allowFuzzy: boolean): {
   exact: ExactMatch;
-  resolve: (raw: string, excluded?: ReadonlySet<Id>) => Id | null | undefined;
+  resolve: (raw: string, excluded?: ReadonlySet<Id>) => { id: Id; guessed: boolean } | null;
 } {
   const byNormalized = new Map<string, Id>();
   // A folded name shared by distinct IDs must not fall through to fuzzy matching.
@@ -288,19 +299,19 @@ function nameLookup(tab: AlbumTab, entries: readonly [string, Id][], allowFuzzy:
     const clean = normalizeName(raw);
     return clean ? byNormalized.get(clean) ?? byVariant.get(foldVariants(clean)) : undefined;
   };
-  const resolve = (raw: string, excluded?: ReadonlySet<Id>): Id | null | undefined => {
+  const resolve = (raw: string, excluded?: ReadonlySet<Id>): { id: Id; guessed: boolean } | null => {
     const clean = normalizeName(raw);
-    if (!clean) return undefined;
+    if (!clean) return null;
     const folded = foldVariants(clean);
     const alias = OCR_ALIASES.get(clean) ?? OCR_ALIASES.get(folded);
-    let matchedId =
+    const known =
       byNormalized.get(clean) ??
       (alias ? (byNormalized.get(alias) ?? byVariant.get(foldVariants(alias))) : undefined) ??
       byVariant.get(folded);
+    if (known !== undefined) return known === null ? null : { id: known, guessed: false };
+    let matchedId: Id | null | undefined;
     // Fishing lookalikes (e.g. 赤紅 → 赤魟) are only safe for incremental scans.
-    if (tab === 'fish' && allowFuzzy && matchedId === undefined) {
-      matchedId = findFishCreatureId(clean);
-    }
+    if (tab === 'fish' && allowFuzzy) matchedId = findFishCreatureId(clean);
     if (allowFuzzy && matchedId === undefined && [...clean].length >= 3) {
       // Allow short names only for one extra edge letter (z香鱼), not an interior edit.
       // Include longer competing names in the same uniqueness check before accepting it.
@@ -319,7 +330,7 @@ function nameLookup(tab: AlbumTab, entries: readonly [string, Id][], allowFuzzy:
       }
       matchedId = fuzzyMatch;
     }
-    return matchedId;
+    return matchedId == null ? null : { id: matchedId, guessed: true };
   };
   return { exact, resolve };
 }
@@ -328,6 +339,8 @@ interface ResolvedTab {
   ids: Id[];
   /** 名字明确读成「没收集」的物品 */
   missing: Id[];
+  /** 每个名字都认准了（不是猜的），件数也和标题一样：没读到的就是没收集 */
+  whole: boolean;
   summary: AlbumTabSummary;
 }
 
@@ -366,14 +379,16 @@ function resolveTab(
   const unmatched: string[] = [];
   const missing: number[] = [];
   let blankCount = 0;
+  let guessed = false;
   for (const [index, raw] of names.entries()) {
     if (!normalizeName(raw)) {
       blankCount++;
       continue;
     }
-    const matchedId = lookup.resolve(raw, notCollected);
-    if (matchedId != null) {
-      ids.add(matchedId);
+    const match = lookup.resolve(raw, notCollected);
+    if (match) {
+      ids.add(match.id);
+      guessed ||= match.guessed;
     } else {
       unmatched.push(raw.trim());
       missing.push(index);
@@ -383,6 +398,7 @@ function resolveTab(
   return {
     ids: [...ids],
     missing: [...notCollected].filter((id) => !ids.has(id)),
+    whole: !result.picked && !guessed && ids.size === count && names.length === count,
     summary: {
       tab,
       matched: ids.size,
@@ -500,8 +516,8 @@ export function livingIdResolver(section: LivingCatalogId): (name: string) => st
   const tab = section === 'furniture' ? FURNITURE_TABS[0] : CLOTHING_TABS[0];
   const { resolve } = nameLookup(tab, catalogEntriesForTab(tab), true);
   return (name) => {
-    const id = resolve(name);
-    return id == null ? null : String(id);
+    const match = resolve(name);
+    return match && String(match.id);
   };
 }
 
@@ -522,7 +538,7 @@ export function collectedIngredients(): { items: string[]; categories: Collected
     const { ids, validStorage } = readStoredOwnedIds(group, raw, knownIds);
     return validStorage ? ids : null;
   };
-  const creatureIds = stored('creature', KNOWN_CREATURE_IDS);
+  const creatureIds = localStorage.getItem(CREATURES_FROM_BAG_KEY) === null ? stored('creature', KNOWN_CREATURE_IDS) : null;
   if (creatureIds) {
     categories.push('aquatic', 'coastal');
     for (const creature of creatures) {
@@ -673,6 +689,7 @@ export function planAlbumSync(results: AlbumResults, overwrite: boolean): AlbumS
     groupSnapshots,
     summaries,
     completedTabs,
+    wholeTabs: completedTabs.filter((tab) => resolved[tab]?.whole),
     totalMatched: summaries.reduce((sum, s) => sum + s.matched, 0),
     totalAdded: changes.reduce((sum, c) => sum + c.added, 0),
     totalRemoved: changes.reduce((sum, c) => sum + c.removed, 0),
@@ -708,11 +725,33 @@ export async function commitAlbumSync(plan: AlbumSyncPlan): Promise<string> {
     throw error;
   }
 
+  if (plan.wholeTabs.includes('fish') && plan.wholeTabs.includes('star')) localStorage.removeItem(CREATURES_FROM_BAG_KEY);
   for (const { key } of plan.changes) {
     dispatchWorkbenchProgressReload(key);
   }
 
   return formatAlbumSyncMessage(plan);
+}
+
+/** 扫描背包能认出来、图鉴里又记收集的几类 */
+export type BagCollection = 'creature' | LivingCatalogId;
+
+/**
+ * 把背包里有的物品标成已收集，只加不减；图鉴里没有的 id 不管。返回新标的种数。
+ * 家具和服饰先调用 `loadLivingCatalogs`
+ */
+export function markCollected(group: BagCollection, ids: Iterable<string>): number {
+  const known = group === 'creature' ? KNOWN_CREATURE_IDS : livingCatalogs.get(group)?.ids;
+  if (!known) throw new Error(`the ${group} catalog is not loaded`);
+  const key = `maapetit-${group}-owned-v1`;
+  const before = readAlbumProgress(key);
+  const { ids: owned, validStorage } = readStoredOwnedIds(group, before, known);
+  const added = new Set([...ids].filter((id) => known.has(id) && !owned.has(id)));
+  if (!added.size) return 0;
+  if (group === 'creature' && (before === null || !validStorage)) localStorage.setItem(CREATURES_FROM_BAG_KEY, '1');
+  localStorage.setItem(key, JSON.stringify([...owned, ...added]));
+  dispatchWorkbenchProgressReload(key);
+  return added.size;
 }
 
 export function formatAlbumSyncMessage(plan: AlbumSyncPlan): string {
