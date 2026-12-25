@@ -235,6 +235,8 @@ export default {
     "giftTagWiki": "Danh sách người chơi BWIKI cùng các bản xem trước trong dữ liệu hàng xóm: {{count}} vật phẩm; dữ liệu hàng xóm ghi {{total}}. Không chính thức, có thể thiếu.",
     "giftTagLocal": "{{count}} vật phẩm từ sổ tay; dữ liệu hàng xóm ghi {{total}}.",
     "giftTagInferred": "{{count}} loài hoa đoán theo màu (chưa đối chiếu với game)",
+    "giftTagInBag": "Trong đó {{count}} loại có trong ba lô.",
+    "giftTagNoBag": "Sau khi quét ba lô, danh sách này sẽ hiển thị số lượng bạn có.",
     "neighborFilter": "Hàng xóm",
     "neighborReaction": "Phản ứng quà tặng",
     "neighborBeetles": "Danh sách bọ cánh cứng do người chơi BWIKI tổng hợp, không chính thức và có thể thiếu.",
