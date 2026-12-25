@@ -12,7 +12,8 @@ async function load(): Promise<BagItemIds> {
   const [goods, { furnitureCatalog }, { clothingCatalog }] = await Promise.all([
     import('@resource-data/bag_items.json'), import('./furnitureCatalog'), import('./clothingCatalog'),
   ]);
-  const rows = goods.default as unknown as readonly (readonly [number, string, number, number])[];
+  // 同名的以先列的为准：「竹子」是砍下来的材料（30109），不是种在地里的植株（50270）
+  const rows = [...(goods.default as unknown as readonly (readonly [number, string, number, number])[])].reverse();
   return new Map([
     ...[...furnitureCatalog.items, ...clothingCatalog.items].map(({ id, name }) => [name, String(id)] as const),
     // 手册把「大花马齿苋」简称「马齿苋」（见 handbookFlowers.ts），两种叫法都能查

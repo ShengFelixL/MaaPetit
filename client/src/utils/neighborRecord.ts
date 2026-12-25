@@ -11,9 +11,11 @@ export const giftKey = (name: string): string => name.replace(/^#/, '');
 export const isFound = (found: FoundGifts | undefined, reaction: GiftReaction, name: string): boolean =>
   found?.[reaction]?.[giftKey(name)] === true;
 
-/** 解锁过喜好的友邻，肯定已经结识 */
-export const metByRecord = (found: NeighborsFound): string[] =>
-  Object.keys(found).filter((id) => Object.values(found[id]).some((gifts) => Object.values(gifts).includes(true)));
+/** 解锁过喜好的，和知道入住了没有的（扫描时在星湾里看到的），肯定已经结识 */
+export const metByRecord = (found: NeighborsFound, settled: Readonly<Record<string, boolean>>): string[] => [...new Set([
+  ...Object.keys(found).filter((id) => Object.values(found[id]).some((gifts) => Object.values(gifts).includes(true))),
+  ...Object.keys(settled),
+])];
 
 /** 解锁了几条、一共几条；这位友邻没有记录时是 null，不能说成一条都没解锁 */
 export function foundCount(neighbor: Neighbor, found: FoundGifts | undefined): { count: number; total: number } | null {

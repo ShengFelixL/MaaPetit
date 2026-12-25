@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
 import { CollectIcon, CollectIconHint } from './handbook/CollectIcon';
@@ -9,17 +9,21 @@ import { cuisineByName } from '@/utils/handbookCooking';
 import { filterNeighbors, neighborById, neighbors } from '@/utils/handbookNeighbors';
 import { isletById } from '@/utils/handbookStarsea';
 import { DialogFrame } from './ui/DialogFrame';
+import { PageHeaderTabs } from './ui/PageFrame';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { RecipePeekCard } from './handbook/RecipePeekCard';
 import { GiftItemPeek } from './handbook/GiftItemPeek';
 import { GiftTagPeek } from './handbook/GiftTagPeek';
+import { GiftPlanPanel } from './handbook/GiftPlanPanel';
 import { NeighborGifts } from './handbook/NeighborGifts';
 import { NeighborScanControls } from './handbook/NeighborScanControls';
+import { BagControls } from './living/BagControls';
 import { LivingPeekCard } from './living/LivingPeekCard';
 import { marketItemName } from './aggregator/aggregatorLocale';
 import type { SearchMarket } from './aggregator/ShopSearchButton';
 import { giftItem } from '@/utils/handbookGiftItems';
 import { useLivingEntries } from '@/utils/livingLookup';
+import { BAG_SECTIONS } from '@/utils/bagLiving';
 import type { GiftReaction } from '@/utils/neighborGifts';
 import { foundCount, giftKey, isFound, metByRecord } from '@/utils/neighborRecord';
 import { useNeighborRecord } from '@/stores/neighborRecordStore';
@@ -33,12 +37,14 @@ import {
   HandbookProgressPill,
   HandbookSearch,
   HandbookSection,
+  HandbookTabLabel,
   handbookControl,
   type HandbookLayout,
   type ProgressFilter,
 } from './handbook/HandbookUI';
 
 const neighborIds = new Set(neighborById.keys());
+const TABS = ['browse', 'gifts'] as const;
 
 type NeighborItem = (typeof neighbors)[number];
 
@@ -255,6 +261,7 @@ export function NeighborWorkbenchModal({
   const language = uiLanguage(i18n.resolvedLanguage ?? i18n.language);
   const isPage = variant === 'page';
   const [id, setId] = useState(initialNeighborId);
+  const [tab, setTab] = useState<(typeof TABS)[number]>('browse');
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<ProgressFilter>('all');
   const [layout, setLayout] = useState<HandbookLayout>('grid');
@@ -272,16 +279,16 @@ export function NeighborWorkbenchModal({
     },
   );
 
-  const { found, load: loadRecord, change: changeRecord, saveFailed: recordFailed } = useNeighborRecord();
+  const { found, settled, load: loadRecord, change: changeRecord, saveFailed: recordFailed } = useNeighborRecord();
   useEffect(() => {
     if (open) void loadRecord();
   }, [open, loadRecord]);
   // 有喜好记录的都已经结识：读到记录时补上，不用再手动标
   useEffect(() => {
-    const missing = metByRecord(found).filter((known) => neighborIds.has(known) && !owned.has(known));
+    const missing = metByRecord(found, settled).filter((known) => neighborIds.has(known) && !owned.has(known));
     if (open && missing.length) mark(missing, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在记录变了时补，之后手动取消的不马上标回去
-  }, [open, found]);
+  }, [open, found, settled]);
 
   const lastAppliedJumpSeqRef = useRef<number>(0);
   const initializedModalRef = useRef(false);
@@ -301,7 +308,9 @@ export function NeighborWorkbenchModal({
   }, [open, isPage, jumpSeq, initialNeighborId]);
 
   const neighbor = id ? neighborById.get(id) : undefined;
-  const living = useLivingEntries(open && neighbor !== undefined);
+  const choosing = isPage && tab === 'gifts';
+  const living = useLivingEntries(open && (neighbor !== undefined || choosing));
+  const met = useMemo(() => neighbors.filter(({ id: known }) => owned.has(known)), [owned]);
   const counted = neighbor && foundCount(neighbor, found[neighbor.id]);
   /** 手动改一条喜好解锁了没有 */
   const toggleFound = (reaction: GiftReaction, gift: string) => {
@@ -500,8 +509,19 @@ export function NeighborWorkbenchModal({
       onBack={!isPage && neighbor ? () => setId(null) : undefined}
       title={isPage ? t('handbook.neighbors', '友邻手册') : t('handbook.neighborsTitle')}
       saveFailed={saveFailed || recordFailed}
+      tabKey={tab}
+      navigation={isPage ? (
+        <PageHeaderTabs
+          overflowLabel={t('common.more')}
+          ariaLabel={t('handbook.neighbors', '友邻手册')}
+          activeId={tab}
+          items={TABS.map((name) => ({ id: name, content: <HandbookTabLabel label={t(`giftPlan.tabs.${name}`)} /> }))}
+          layoutKey={TABS.map((name) => t(`giftPlan.tabs.${name}`)).join('|')}
+          onSelect={setTab}
+        />
+      ) : undefined}
       context={
-        isPage ? (
+        isPage && !choosing ? (
           <HandbookProgressPill
             label={t('handbook.met')}
             current={owned.size}
@@ -510,10 +530,20 @@ export function NeighborWorkbenchModal({
           />
         ) : undefined
       }
-      actions={isPage ? <NeighborScanControls /> : undefined}
+      actions={isPage ? <>{choosing && <BagControls section={BAG_SECTIONS} />}<NeighborScanControls /></> : undefined}
     >
       {!isPage && detailContent ? (
         detailContent
+      ) : choosing ? (
+        <GiftPlanPanel
+          met={met}
+          living={living}
+          neighborLabel={(item) => handbookName(item.names, language)}
+          tagLabel={nt}
+          itemLabel={itemLabel}
+          opener={openGift}
+          onSearch={searchMarket}
+        />
       ) : (
         <div className="space-y-3">
           <div className="mp-surface px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">

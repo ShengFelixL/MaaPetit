@@ -21,6 +21,8 @@ import { useBag } from '@/services/bagService';
 import { loadBagItemIds } from '@/utils/bagItemIds';
 import type { BagShelves } from '@/utils/bagLiving';
 import { giftTagItems } from '@/utils/handbookGiftTags';
+import { loadBagItemIds as loadIds } from '@/utils/bagItemIds';
+import { giftItem } from '@/utils/handbookGiftItems';
 import { neighbors } from '@/utils/handbookNeighbors';
 import { loadLivingEntries, type LivingEntries } from '@/utils/livingLookup';
 import { neighborVersionId } from '@/utils/neighborVersion';
@@ -97,4 +99,8 @@ describe('the item list of a gift tag', () => {
     await open('水生生物', {});
     expect(rows()).toEqual([...giftTagItems('水生生物')!.items]);
   });
+});
+
+it('counts the bamboo that is cut, which neighbors take, not the plant of the same name', async () => {
+  expect((await loadIds()).get('竹子')).toBe(giftItem('竹子')!.id);
 });

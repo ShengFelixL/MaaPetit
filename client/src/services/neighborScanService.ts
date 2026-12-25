@@ -9,14 +9,16 @@ import { createScanRun, type ScanProgress, type ScanReport } from './scanRun';
 interface NeighborReport extends ScanReport {
   /** 读到的友邻；认不准的喜好不在里面，记录里保持原样 */
   results?: NeighborsFound | null;
+  /** 看得出入住了没有的 */
+  settled?: Readonly<Record<string, boolean>> | null;
 }
 
 export const useNeighborScan = create<ScanProgress>(() => ({ busy: false, stopping: false, lines: [] }));
 
-async function keepFound({ account, results }: NeighborReport): Promise<void> {
+async function keepFound({ account, results, settled }: NeighborReport): Promise<void> {
   if (!account || !results) throw new Error(i18n.t('neighborScan.invalid'));
   try {
-    await updateNeighborRecord(account, { found: results });
+    await updateNeighborRecord(account, { found: results, ...(settled ? { settled } : {}) });
   } catch (error) {
     loggers.app.warn('保存扫描到的喜好失败:', error);
     throw new Error(i18n.t('neighborScan.saveFailed'));

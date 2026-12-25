@@ -5,7 +5,7 @@ import { loadLivingCatalogs, markCollected } from '@/utils/albumProgress';
 import { BAG_SECTIONS, bagShelves, collectedInBag, countBag, materialShelf, type BagResults, type BagSectionId, type BagShelves } from '@/utils/bagLiving';
 import { starSlots } from '@/utils/cuisineInventory';
 import { loggers } from '@/utils/logger';
-import { editBackpack, fetchBackpack, saveBackpackScan, type BackpackView } from './backpackService';
+import { editBackpack, fetchBackpack, saveBackpackScan, type BackpackChanges, type BackpackView } from './backpackService';
 import type { CuisineInventory } from './cuisineRecordService';
 import { watchJournal } from './hostClient';
 import { createScanRun, type ScanProgress, type ScanReport } from './scanRun';
@@ -39,6 +39,8 @@ export const useBag = create<BagState>(() => ({
 let unwatch: (() => void) | null = null;
 /** 读和存按发出的先后编号，只用最后发出的那次的结果 */
 let requests = 0;
+/** 上次减的那一件在哪个页签，或者是几星的食材，加回去时用 */
+const lastTaken = new Map<string, BagSectionId | number>();
 
 function show(request: number, { selected_key: account, sections, ingredients }: BackpackView): void {
   if (request === requests) useBag.setState({ account, shelves: bagShelves(sections, ingredients), ingredients, loadFailed: false });
@@ -73,6 +75,37 @@ export async function setMaterialCount(id: string, counts: number[] | null): Pro
     return true;
   } catch (error) {
     loggers.app.warn('保存手动改的件数失败:', error);
+    notifyToast('error', i18n.t('bag.saveFailed'));
+    return false;
+  }
+}
+
+/** 背包里的一样东西加一件或减一件。食材从星级低的减起。件数没看清、记录里没有的不动，返回 false */
+export async function changeHeld(id: string, by: 1 | -1): Promise<boolean> {
+  const { account, shelves, ingredients } = useBag.getState();
+  if (account === null) return false;
+  let changes: BackpackChanges;
+  const levels = ingredients?.items[id];
+  const taken = lastTaken.get(id);
+  if (levels) {
+    const level = by > 0 ? (typeof taken === 'number' ? taken : 0) : levels.findIndex((count) => count > 0);
+    if (level < 0) return false;
+    lastTaken.set(id, level);
+    changes = { ingredients: { [id]: levels.map((count, index) => (index === level ? count + by : count)) } };
+  } else {
+    const section = BAG_SECTIONS.find((key) => id in (shelves[key]?.counts ?? {})) ?? (by > 0 && typeof taken === 'string' ? taken : undefined);
+    if (!section) return false;
+    const count = shelves[section]?.counts[id] ?? (by > 0 && !(id in (shelves[section]?.counts ?? {})) ? 0 : null);
+    if (count === null) return false;
+    lastTaken.set(id, section);
+    changes = { [section]: { [id]: count + by || null } };
+  }
+  const request = ++requests;
+  try {
+    show(request, await editBackpack(account, changes));
+    return true;
+  } catch (error) {
+    loggers.app.warn('修改背包件数失败:', error);
     notifyToast('error', i18n.t('bag.saveFailed'));
     return false;
   }

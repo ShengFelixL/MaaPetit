@@ -13,11 +13,11 @@ const host = vi.hoisted(() => ({
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 vi.mock('@/utils/backendApi', () => ({
   apiGet: async (path: string) => (path.startsWith('/neighbor-scan') ? structuredClone(host.report)
-    : { account_key: host.shown, found: Object.assign({}, ...host.saved.filter(([key]) => key === host.shown).map(([, changes]) => (changes as { found: object }).found)) }),
+    : { account_key: host.shown, found: Object.assign({}, ...host.saved.filter(([key]) => key === host.shown).map(([, changes]) => (changes as { found: object }).found)), settled: {}, sent: {} }),
   apiPost: async (path: string, { accountKey, changes }: { accountKey: string; changes: unknown }) => {
     if (host.broken || path !== '/neighbors') throw new Error('refused');
     host.saved.push([accountKey, changes]);
-    return { account_key: accountKey, found: (changes as { found: object }).found };
+    return { account_key: accountKey, found: (changes as { found: object }).found, settled: {}, sent: {} };
   },
 }));
 vi.mock('@/services/workbenchTask', () => ({
@@ -51,6 +51,12 @@ describe('the scan of the gift preferences', () => {
     expect(useNeighborRecord.getState()).toMatchObject({ accountKey: SCAN, found });
     expect(lines().at(-1)).toBe('扫描完成，已更新解锁的喜好');
     expect(useNeighborScan.getState().busy).toBe(false);
+  });
+
+  it('saves who moved in as well, when the scan could tell', async () => {
+    host.report = { ...host.report, settled: { heyu: true, harpeno: false } };
+    await startNeighborScan();
+    expect(host.saved).toEqual([[SCAN, { found, settled: { heyu: true, harpeno: false } }]]);
   });
 
   it('says so when the client shows another account', async () => {

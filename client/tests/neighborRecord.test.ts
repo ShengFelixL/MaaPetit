@@ -11,13 +11,13 @@ import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 const host = vi.hoisted(() => ({ found: {} as Record<string, Record<string, Record<string, boolean>>>, broken: false, account: 'CN:100000001' }));
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 vi.mock('@/services/neighborRecordService', () => ({
-  fetchNeighborRecord: async () => ({ account_key: host.account, found: structuredClone(host.found) }),
+  fetchNeighborRecord: async () => ({ account_key: host.account, found: structuredClone(host.found), settled: {}, sent: {} }),
   updateNeighborRecord: async (account: string, changes: NeighborChanges) => {
     if (host.broken || account !== host.account) throw new Error('refused');
     for (const [id, kinds] of Object.entries(changes.found ?? {})) {
       for (const [kind, names] of Object.entries(kinds)) Object.assign((host.found[id] ??= {})[kind] ??= {}, names);
     }
-    return { account_key: host.account, found: structuredClone(host.found) };
+    return { account_key: host.account, found: structuredClone(host.found), settled: {}, sent: {} };
   },
 }));
 

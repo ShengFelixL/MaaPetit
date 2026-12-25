@@ -27,19 +27,23 @@ def report_path() -> Path:
 
 class NeighborReport(ScanReport):
     """What this scan reports: the ``account`` it belongs to, and per neighbor (by the id of the handbook)
-    and kind (``love``, ``like``, ``dislike``) whether each thing or tag was found out."""
+    and kind (``love``, ``like``, ``dislike``) whether each thing or tag was found out. ``settled`` says who
+    moved in, as far as that is certain."""
 
     def __init__(self, session: str, path: Path | None = None):
         super().__init__(LABEL, session, path or report_path())
         self.account: str | None = None
         self._results: dict[str, Mapping[str, Mapping[str, bool]]] = {}
+        self._settled: dict[str, bool] = {}
 
     def found(self) -> dict[str, Any]:
-        return {"account": self.account, "results": self._results}
+        return {"account": self.account, "results": self._results, "settled": self._settled}
 
     def read(self, reading: NeighborReading) -> None:
         if reading.id is not None:
             self._results[reading.id] = reading.found
+            if reading.settled is not None:
+                self._settled[reading.id] = reading.settled
         self.publish(_summary(reading), required=True)
 
 
@@ -48,6 +52,8 @@ def _summary(reading: NeighborReading) -> str:
         return f"{reading.name} · 程序的资料里还没有这位友邻，没有记下"
     known = [found for kind in reading.found.values() for found in kind.values()]
     text = f"{reading.name} · 已解锁 {sum(known)} 条，未解锁 {len(known) - sum(known)} 条"
+    if reading.settled is False:
+        text += "，还没入住"
     names = [f"「{name}」" for name in reading.odd if name]
     if names:
         text += f"，{'、'.join(names)}不在程序的资料里"

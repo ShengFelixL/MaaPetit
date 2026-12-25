@@ -8,6 +8,8 @@ interface NeighborRecordState {
   /** 记录是哪个账号的；还没读到时为 null，这时不能改 */
   accountKey: string | null;
   found: NeighborsFound;
+  settled: NeighborRecordView['settled'];
+  sent: NeighborRecordView['sent'];
   /** 上一次修改没有存下 */
   saveFailed: boolean;
   load: () => Promise<void>;
@@ -20,12 +22,14 @@ let unwatch: (() => void) | null = null;
 let requests = 0;
 
 export const useNeighborRecord = create<NeighborRecordState>((set, get) => {
-  const show = (request: number, { account_key: accountKey, found }: NeighborRecordView) => {
-    if (request === requests) set({ accountKey, found });
+  const show = (request: number, { account_key: accountKey, found, settled, sent }: NeighborRecordView) => {
+    if (request === requests) set({ accountKey, found, settled, sent });
   };
   return {
     accountKey: null,
     found: {},
+    settled: {},
+    sent: {},
     saveFailed: false,
     load: async () => {
       const request = ++requests;

@@ -1,4 +1,5 @@
-//! What one account knows about its neighbors: which of their gift preferences it has found out.
+//! What one account knows about its neighbors: which of their gift preferences it has found out, who
+//! moved in, and who was given something on which day.
 //!
 //! Stored in `config/neighbors` (`account_files`). The desktop and web clients edit it, by hand and
 //! with what a scan of the game read.
@@ -16,6 +17,7 @@ const FILES: AccountFiles = AccountFiles {
     label: "友邻记录",
 };
 const KINDS: [&str; 3] = ["love", "like", "dislike"];
+const PARTS: [&str; 3] = ["found", "settled", "sent"];
 const MAX_NEIGHBORS: usize = 128;
 const MAX_NAMES: usize = 64;
 const MAX_LEN: usize = 40;
@@ -45,44 +47,93 @@ fn valid_found(value: &Value, valid: fn(&Value) -> bool) -> bool {
     })
 }
 
-/// neighbor id -> kind -> name -> whether it was found out.
-fn parse(value: &Value) -> Option<Map<String, Value>> {
+/// `{"day": "2026-12-23", "gift": name | null}`: the day of the game, and what it was when it is known.
+fn valid_sent(value: &Value) -> bool {
+    let day = value["day"].as_str().unwrap_or_default();
+    let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    let dated = day.len() == 10 && {
+        let parts: Vec<_> = day.split('-').collect();
+        parts.len() == 3 && parts[0].len() == 4 && parts[1].len() == 2 && parts.into_iter().all(digits)
+    };
+    dated
+        && value.as_object().is_some_and(|sent| sent.len() == 2)
+        && match &value["gift"] {
+            Value::Null => value.get("gift").is_some(),
+            gift => gift.as_str().is_some_and(valid_name),
+        }
+}
+
+/// The parts of a record: what is kept of every neighbor, by their id.
+#[derive(Clone, Default)]
+struct Neighbors {
+    /// kind -> name -> whether it was found out
+    found: Map<String, Value>,
+    /// whether they moved in
+    settled: Map<String, Value>,
+    /// the last gift
+    sent: Map<String, Value>,
+}
+
+fn valid_part(part: &str, value: &Value) -> bool {
+    match part {
+        "found" => valid_found(value, Value::is_boolean),
+        "settled" => value.is_boolean(),
+        "sent" => valid_sent(value),
+        _ => false,
+    }
+}
+
+fn parse(value: &Value) -> Option<Neighbors> {
     if value.get("schema_version")?.as_u64()? != SCHEMA_VERSION {
         return None;
     }
-    let found = value.get("found")?.as_object()?;
-    found
-        .iter()
-        .all(|(id, kinds)| valid_id(id) && valid_found(kinds, Value::is_boolean))
-        .then(|| found.clone())
+    let part = |name: &str| {
+        let Some(neighbors) = value.get(name) else {
+            return (name != "found").then(Map::new);
+        };
+        let neighbors = neighbors.as_object()?;
+        neighbors
+            .iter()
+            .all(|(id, value)| valid_id(id) && valid_part(name, value))
+            .then(|| neighbors.clone())
+    };
+    Some(Neighbors {
+        found: part("found")?,
+        settled: part("settled")?,
+        sent: part("sent")?,
+    })
 }
 
-fn response(key: &str, found: Map<String, Value>) -> Value {
-    json!({ "account_key": key, "found": found })
+fn response(key: &str, known: Neighbors) -> Value {
+    json!({ "account_key": key, "found": known.found, "settled": known.settled, "sent": known.sent })
 }
 
 fn read_neighbors_in(root: &Path) -> Result<Value, String> {
     let _lock = FILES.lock(root)?;
     let key = FILES.shown_key(root);
-    let found = FILES.load(root, &key, parse)?.unwrap_or_default();
-    Ok(response(&key, found))
+    let known = FILES.load(root, &key, parse)?.unwrap_or_default();
+    Ok(response(&key, known))
 }
 
-/// Apply `{"found": {neighbor id: {kind: {name: true | false | null}}}}`: every name is set or
-/// forgotten on its own, so what a change does not mention stays as it was.
+/// Apply `{"found": {neighbor id: {kind: {name: true | false | null}}}, "settled": {neighbor id: true |
+/// false | null}, "sent": {neighbor id: {"day", "gift"} | null}}`: everything is set or forgotten on
+/// its own, so what a change does not mention stays as it was.
 fn update_neighbors_in(
     root: &Path,
     key: &str,
     changes: &Map<String, Value>,
 ) -> Result<Value, String> {
-    let known = |value: &Value| value.is_boolean() || value.is_null();
+    let set_or_not = |value: &Value| value.is_boolean() || value.is_null();
     let valid = changes.iter().all(|(part, value)| {
-        let neighbors = value.as_object();
-        neighbors.is_some_and(|neighbors| match part.as_str() {
-            "found" => neighbors
-                .iter()
-                .all(|(id, kinds)| valid_id(id) && valid_found(kinds, known)),
-            _ => false,
+        PARTS.contains(&part.as_str()) && value.as_object().is_some_and(|neighbors| {
+            neighbors.iter().all(|(id, value)| {
+                valid_id(id)
+                    && match part.as_str() {
+                        "found" => valid_found(value, set_or_not),
+                        "settled" | "sent" => value.is_null() || valid_part(part, value),
+                        _ => false,
+                    }
+            })
         })
     });
     if !valid {
@@ -90,9 +141,19 @@ fn update_neighbors_in(
     }
     let _lock = FILES.lock(root)?;
     let key = FILES.changed_key(root, key)?;
-    let mut found = FILES.load(root, &key, parse)?.unwrap_or_default();
-    for (id, kinds) in changes.get("found").and_then(Value::as_object).into_iter().flatten() {
-        let mut neighbor = found.remove(id).unwrap_or_else(|| json!({}));
+    let mut known = FILES.load(root, &key, parse)?.unwrap_or_default();
+    let changed = |part: &str| changes.get(part).and_then(Value::as_object).into_iter().flatten();
+    for (part, values) in [("settled", &mut known.settled), ("sent", &mut known.sent)] {
+        for (id, value) in changed(part) {
+            if value.is_null() {
+                values.remove(id);
+            } else {
+                values.insert(id.clone(), value.clone());
+            }
+        }
+    }
+    for (id, kinds) in changed("found") {
+        let mut neighbor = known.found.remove(id).unwrap_or_else(|| json!({}));
         for (kind, names) in kinds.as_object().into_iter().flatten() {
             for (name, value) in names.as_object().into_iter().flatten() {
                 neighbor[kind.as_str()][name.as_str()] = value.clone();
@@ -104,14 +165,17 @@ fn update_neighbors_in(
         if !valid_found(&neighbor, Value::is_boolean) {
             return Err(format!("一位友邻最多记 {MAX_NAMES} 条喜好。"));
         }
-        found.insert(id.clone(), neighbor);
+        known.found.insert(id.clone(), neighbor);
     }
-    if found.len() > MAX_NEIGHBORS {
+    if [&known.found, &known.settled, &known.sent].into_iter().any(|part| part.len() > MAX_NEIGHBORS) {
         return Err(format!("最多记 {MAX_NEIGHBORS} 位友邻。"));
     }
-    let file = json!({ "schema_version": SCHEMA_VERSION, "found": found, "updated_at": now() });
+    let file = json!({
+        "schema_version": SCHEMA_VERSION, "found": known.found, "settled": known.settled,
+        "sent": known.sent, "updated_at": now(),
+    });
     FILES.save(root, &key, &file)?;
-    Ok(response(&key, found))
+    Ok(response(&key, known))
 }
 
 pub async fn get_neighbors() -> Result<Value, String> {
@@ -153,13 +217,37 @@ mod tests {
         let root = make_temp_root("neighbors");
         assert_eq!(
             read_neighbors_in(&root).unwrap(),
-            json!({ "account_key": "default", "found": {} })
+            json!({ "account_key": "default", "found": {}, "settled": {}, "sent": {} })
         );
         let scan = json!({ "heyu": { "love": { "得闲茶炉": true, "地三鲜": false }, "dislike": { "荤菜": true } } });
         update(&root, "default", scan).unwrap();
         update(&root, "default", json!({ "heyu": { "love": { "地三鲜": true, "得闲茶炉": null } }, "tika": {} })).unwrap();
         let found = json!({ "heyu": { "love": { "地三鲜": true }, "dislike": { "荤菜": true } }, "tika": {} });
         assert_eq!(read_neighbors_in(&root).unwrap()["found"], found);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn who_moved_in_and_who_was_given_something_are_kept_apart() {
+        let root = make_temp_root("neighbors-sent");
+        let change = |changes: Value| update_neighbors_in(&root, ACCOUNT, changes.as_object().unwrap());
+        let sent = json!({ "day": "2026-12-23", "gift": "竹子" });
+        change(json!({ "found": { "heyu": {} }, "settled": { "heyu": true, "harpeno": false } })).unwrap();
+        change(json!({ "sent": { "heyu": sent, "tika": { "day": "2026-12-23", "gift": null } } })).unwrap();
+        let seen = change(json!({ "sent": { "tika": null }, "settled": { "harpeno": null } })).unwrap();
+        assert_eq!(seen["settled"], json!({ "heyu": true }));
+        assert_eq!(seen["sent"], json!({ "heyu": sent }));
+        assert_eq!(seen["found"], json!({ "heyu": {} }));
+        for bad in [
+            json!({ "sent": { "heyu": { "day": "today", "gift": null } } }),
+            json!({ "sent": { "heyu": { "day": "2026-12-23" } } }),
+            json!({ "sent": { "heyu": { "day": "2026-12-23", "gift": "" } } }),
+            json!({ "sent": { "heyu": { "day": "2026-12-23", "gift": null, "note": 1 } } }),
+            json!({ "settled": { "heyu": "yes" } }),
+        ] {
+            assert!(change(bad.clone()).is_err(), "{bad}");
+        }
+        assert_eq!(change(json!({})).unwrap(), seen);
         let _ = std::fs::remove_dir_all(&root);
     }
 

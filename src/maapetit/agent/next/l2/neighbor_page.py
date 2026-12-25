@@ -34,6 +34,7 @@ from .item_pictures import CELL, ICON_SIZE, icon_picture
 HEADINGS = dict(zip(GIFT_KINDS, ("喜爱", "好感", "反感")))
 BELOW = "关于"  # the heading after them, on most pages
 PAGE, TAB, ENTRY = "星湾", "资料", "星湾"
+DIARY, TRAVELLING = "交换日记", "正在星海旅行"  # a page only neighbors who moved in have, and what the others are doing
 HUD_WORDS = ("星湾", "络米足迹", "背包", "街市导览")
 
 # Regions as (x, y, w, h): the first two from the left edge, the others from the right one.
@@ -41,6 +42,7 @@ HEADER = (40, 16, 300, 50)
 MENU = (10, 110, 300, 330)
 PANEL = (-460, 60, 460, 600)
 HUD = (-330, 0, 330, 120)
+STATUS = (-240, 570, 480, 90)  # from the middle
 
 # Marks, from the right edge and from the middle of the heading above them.
 MARKS_LEFT, MARKS_RIGHT = -392, -68
@@ -212,7 +214,7 @@ class NeighborVision:
         return self._ops.account_key(self._ops.observe())
 
     # ── detections ──────────────────────────────────────────────────────
-    def _read(self, observation: Observation, region: tuple[int, int, int, int]) -> list[_Text]:
+    def _read(self, observation: Observation, region: tuple[int, ...]) -> list[_Text]:
         """The texts of a region, with their places in the uniform picture."""
         (x, y, w, h), (sx, sy) = region, observation.scales
         if x < 0:
@@ -357,6 +359,17 @@ class NeighborVision:
                 last = None
             self._ops.wait(LOOK_AGAIN)
         return None
+
+    def settled(self) -> bool | None:
+        """Whether the neighbor on the page moved in: only then they take gifts. None when neither shows."""
+        self.check()
+        observation = self._ops.observe()
+        if any(DIARY in text.text for text in self._read(observation, MENU)):
+            return True
+        x, *rest = STATUS
+        middle = round(observation.frame.shape[1] / observation.scales[0] / 2)
+        away = any(TRAVELLING in text.text for text in self._read(observation, (middle + x, *rest)))
+        return False if away else None
 
     def keep(self, reason: str) -> None:
         """Keep a picture of the page as it is now, for a later look at what was not told."""
