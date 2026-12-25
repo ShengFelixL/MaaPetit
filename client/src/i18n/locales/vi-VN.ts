@@ -237,6 +237,7 @@ export default {
     "giftTagInferred": "{{count}} loài hoa đoán theo màu (chưa đối chiếu với game)",
     "giftTagInBag": "Trong đó {{count}} loại có trong ba lô.",
     "giftTagNoBag": "Sau khi quét ba lô, danh sách này sẽ hiển thị số lượng bạn có.",
+    "giftTagRecipe": "{{count}} món có công thức ghi rõ loại nguyên liệu này. Nguyên liệu cụ thể như tôm hùm hay dâu tây có thẻ riêng trong game nên không tính.",
     "neighborFilter": "Hàng xóm",
     "neighborReaction": "Phản ứng quà tặng",
     "neighborBeetles": "Danh sách bọ cánh cứng do người chơi BWIKI tổng hợp, không chính thức và có thể thiếu.",
