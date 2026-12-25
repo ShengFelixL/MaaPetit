@@ -163,7 +163,7 @@ describe('the furniture and clothing pages', () => {
       element.getAttribute('data-living-card') !== null && inside(element, 'data-shop-search'))!;
     const wanted = shopCard().getAttribute('data-living-card')!;
     await click(inside(shopCard(), 'data-shop-search')!);
-    expect(onSearchAggregator).toHaveBeenCalledWith(furnitureCatalog.byId.get(wanted)!.name);
+    expect(onSearchAggregator).toHaveBeenCalledWith(furnitureCatalog.byId.get(wanted)!.name, 'shop');
     await click(inside(shopCard(), 'data-wish')!);
     expect(disk.wishes).toEqual({ [wanted]: { count: 1 } });
     expect(inside(shopCard(), 'data-wish')!.getAttribute('aria-pressed')).toBe('true');

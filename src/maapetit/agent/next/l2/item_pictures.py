@@ -36,6 +36,8 @@ DISC_COLOURS = np.array(((196, 202, 203), (186, 184, 137), (162, 128, 155), (66,
 QUALITIES = range(1, len(DISC_COLOURS) + 1)
 SHIMMER = 5
 DISC_DELTA = 12  # the four still colours were never further off than 3; the fifth is 20 or more away
+# Clothing for neighbors stands on a disc with two ears (``has_ears``). The white one is darker there.
+EARED_WHITE = np.array((175, 194, 199), np.float32)
 
 # An item in the album: ``ALBUM_ABOVE`` px above the middle of its name and 20 below, 180 wide.
 ALBUM_ABOVE, ALBUM_BELOW, ALBUM_HALF = 140, 20, 90
@@ -62,6 +64,14 @@ _far = _x ** 2 + _y ** 2
 # The part of a cell compared: its disc without the number (lower right) and the marks (upper left).
 COMPARED = ((_far < 28 ** 2) & ~((_x > 4) & (_y > 12) & (_far > 17 ** 2)) & ~((_x < -10) & (_y < -10) & (_far > 19 ** 2)))
 RIM = (_far < 28 ** 2) & (_far > 25.5 ** 2) & ~((_x > 4) & (_y > 6))
+# The ears are at the upper left and right of a disc, in its colour. They reach higher than its top between
+# them; on any other disc that is the highest part. Heights are compared and not places, because a cell can
+# be 3 px off (alone in the last row). The 新 badge can cover the right ear.
+_EARS = slice(8, 21), slice(44, 57)  # columns
+_BETWEEN = slice(22, 43)
+EAR_DELTA, EAR_HEIGHT = 20, 2
+DISC_TOP = 16  # above this row; lower down, something covers it
+BADGE, BADGE_DELTA, BADGE_SHOWN = np.array((114, 224, 245), np.float32), 40, 20
 
 
 @dataclass(frozen=True, eq=False)
@@ -131,6 +141,21 @@ def shimmer(pixels: Frame, where: Mask) -> tuple[Frame, Mask] | None:
     return np.clip(place @ plane, 0, 255).astype(np.float32), shown
 
 
+def has_ears(cell: Frame, colour: Frame) -> bool:
+    """Whether the disc of a cell, of this ``colour``, is one with ears."""
+    pixels = cell.astype(np.float32)
+    near = np.abs(pixels - colour).max(axis=2) < EAR_DELTA
+    tops = np.where(near.any(axis=0), near.argmax(axis=0), CELL)  # where the disc starts in every column
+    # The second highest column of each part: one pixel says nothing, and an item can cover the others.
+    left, between, right = (int(np.sort(tops[part])[1]) for part in (_EARS[0], _BETWEEN, _EARS[1]))
+    if between > DISC_TOP or between - left < EAR_HEIGHT:
+        return False
+    if between - right >= EAR_HEIGHT:
+        return True
+    corner = np.abs(pixels[:CELL // 2, _EARS[1]] - BADGE).max(axis=2) < BADGE_DELTA
+    return int(np.count_nonzero(corner)) >= BADGE_SHOWN
+
+
 def cell_disc(cell: Frame) -> tuple[int, Frame]:
     """The quality the disc of a backpack cell shows, and its colour (one, or one for every pixel)."""
     pixels = cell.astype(np.float32)
@@ -139,6 +164,8 @@ def cell_disc(cell: Frame) -> tuple[int, Frame]:
     if off.min() <= DISC_DELTA:
         quality = int(off.argmin()) + 1
         return quality, DISC_COLOURS[quality - 1]
+    if np.abs(EARED_WHITE - rim).max() <= DISC_DELTA and has_ears(cell, EARED_WHITE):
+        return 1, EARED_WHITE
     found = shimmer(pixels, RIM)
     return SHIMMER, DISC_COLOURS[SHIMMER - 1] if found is None else found[0]
 

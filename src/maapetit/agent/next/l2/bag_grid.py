@@ -15,7 +15,7 @@ import numpy as np
 from maapetit.agent.img_types import Frame
 
 from .cooking_inventory import DetectionFailed
-from .item_pictures import CELL, softened
+from .item_pictures import CELL, SHIMMER, cell_disc, has_ears, softened
 
 COLUMNS = (919.1, 988.1, 1058.1, 1128.4)  # disc centres halfway down
 CURVE, SLANT = 2.03e-4, -0.0123           # how they move with the height, from halfway down
@@ -54,6 +54,15 @@ class BagRow:
     y: float
     cells: dict[int, Frame]  # column -> 64x64 picture with the disc in the middle
     centres: dict[int, tuple[int, int]]  # column -> its place on the uniform picture
+
+
+def for_neighbor(cell: Frame) -> bool:
+    """Whether a cell shows the version of an outfit that neighbors wear. It has the name and the picture
+    of the player's own, on a disc with ears.
+
+    Never on the shimmering disc: it can have the colour of the panel, and no such outfit has one."""
+    quality, colour = cell_disc(cell)
+    return quality != SHIMMER and has_ears(cell, colour)
 
 
 # ── pictures ────────────────────────────────────────────────────────────

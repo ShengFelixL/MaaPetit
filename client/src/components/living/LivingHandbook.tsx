@@ -24,6 +24,7 @@ import {
   livingLabel,
   livingSorts,
   livingWays,
+  showsNeighborVersion,
   type LivingCatalog,
   type LivingFilters,
   type LivingSort,
@@ -33,7 +34,7 @@ import { PageHeaderTabs } from '../ui/PageFrame';
 import { SelectDropdown } from '../ui/SelectDropdown';
 import { AlbumControls } from '../handbook/AlbumControls';
 import { HandbookBatchMarkButton } from '../handbook/HandbookBatchMarkButton';
-import { NeighborGiftSelect } from '../handbook/NeighborGiftSelect';
+import { NeighborGiftFilterRow } from '../handbook/NeighborGiftFilterRow';
 import {
   HandbookChoice,
   HandbookFilterToggle,
@@ -48,7 +49,7 @@ import {
 import { BagControls } from './BagControls';
 import { LivingCard, LivingListHead } from './LivingCard';
 import { LivingDetail } from './LivingDetail';
-import { livingWayLabel } from './livingCardInfo';
+import { livingWayLabel, pressed } from './livingCardInfo';
 import { Wishlist } from './Wishlist';
 
 const PAGE_SIZE = 48;
@@ -256,6 +257,7 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
     () => countGifts(catalog.items, neighbors.map(({ id }) => id), (item, neighborId) => livingGiftReactions(catalog, item, neighborId)),
     [catalog],
   );
+  const neighborVersion = showsNeighborVersion(catalog, filters, gifts);
   const maxPage = Math.max(0, Math.ceil(visible.length / PAGE_SIZE) - 1);
   const shownPage = Math.min(page, maxPage);
 
@@ -330,6 +332,17 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
               ...(bag ? [{ value: 'bag', label: t('bag.inBag') }] : []),
             ]}
           />
+          {catalog.id === 'clothing' && (
+            <button
+              type="button"
+              aria-pressed={filters.neighborOnly}
+              onClick={() => change('neighborOnly', !filters.neighborOnly)}
+              className={clsx('mp-btn mp-btn-sm', pressed(filters.neighborOnly))}
+              data-neighbor-version-filter
+            >
+              {t('handbook.living.neighborOutfits')}
+            </button>
+          )}
           <HandbookFilterToggle open={moreOpen} count={moreCount} onToggle={() => onView({ moreOpen: !moreOpen })} data-living-filters-toggle />
           <SelectDropdown
             ariaLabel={t('handbook.sortBy')}
@@ -377,15 +390,20 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
             {select('color', text)}
             {select('style', text)}
             {select('quality', (value) => t(`handbook.living.qualities.${value}`))}
-            <NeighborGiftSelect
-              value={gifts}
-              counts={giftCounts}
-              onChange={(next) => onView({ gifts: next, page: 0 })}
-              triggerClassName={SELECT_CLASS}
-            />
+          </div>
+        )}
+        {moreOpen && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2.5 text-xs">
+            <NeighborGiftFilterRow value={gifts} counts={giftCounts} onChange={(next) => onView({ gifts: next, page: 0 })} />
           </div>
         )}
       </div>
+
+      {neighborVersion && (
+        <p className="text-caption text-text-secondary" data-neighbor-note>
+          {t(onSearchAggregator ? 'handbook.living.neighborMarket' : 'handbook.living.neighborFirst')}
+        </p>
+      )}
 
       {visible.length ? (
         <div className={layout === 'grid' ? 'grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-3' : '@container flex flex-col gap-2'}>
@@ -401,6 +419,7 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
               onOpen={onOpen}
               onToggle={onToggle}
               onSearchAggregator={onSearchAggregator}
+              neighborVersion={neighborVersion}
             />
           ))}
         </div>

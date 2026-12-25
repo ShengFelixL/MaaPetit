@@ -18,6 +18,11 @@ function wayPrice(way: string, item: LivingItem, language: string, t: TFunction,
   return item.price !== undefined && item.currency ? `${item.price * pieces} ${livingLabel(item.currency, language)}` : '';
 }
 
+/** 友邻版在哪买、卖多少；资料里没写的是「来源未知」 */
+export const neighborWay = (item: LivingItem, t: TFunction): string => item.neighborPrice === undefined
+  ? t('handbook.living.unknown')
+  : `${t('handbook.living.wardrobe')} · ${t('handbook.living.neighborCoins', { price: item.neighborPrice })}`;
+
 /** 详情里的「制作收益」；不能自己做的没有这一项 */
 export function craftProfitText(item: LivingItem, t: TFunction): string | null {
   if (!item.craft) return null;
@@ -46,8 +51,8 @@ export function livingPlace(catalog: LivingCatalog, item: LivingItem, language: 
   return livingLabel(item.sub ?? catalog.kindName(item.kind), language);
 }
 
+/** 开关按钮打开时的样子 */
+export const pressed = (on: boolean) => on && 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent';
+
 /** 卡片上「想要」「自动制作」这样的开关按钮，`on` 是已经加上的样子 */
-export const livingButton = (on: boolean) => clsx(
-  'relative z-10 mp-btn mp-btn-xs shrink-0',
-  on && 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent',
-);
+export const livingButton = (on: boolean) => clsx('relative z-10 mp-btn mp-btn-xs shrink-0', pressed(on));

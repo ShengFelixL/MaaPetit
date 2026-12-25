@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 vi.mock('react-i18next', () => ({
@@ -22,10 +22,14 @@ import { loadBagItemIds } from '@/utils/bagItemIds';
 import type { BagShelves } from '@/utils/bagLiving';
 import { giftTagItems } from '@/utils/handbookGiftTags';
 import { neighbors } from '@/utils/handbookNeighbors';
+import { loadLivingEntries, type LivingEntries } from '@/utils/livingLookup';
+import { neighborVersionId } from '@/utils/neighborVersion';
 
 let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;
 
+let living: LivingEntries;
+beforeAll(async () => { living = await loadLivingEntries(); });
 beforeEach(async () => {
   dom = makeWorkbenchDom();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -46,7 +50,7 @@ const rows = () => elements().filter((element) => element.tagName.toLowerCase() 
 const open = async (name: string, shelves: BagShelves) => {
   useBag.setState({ shelves });
   await React.act(async () => {
-    root.render(React.createElement(GiftTagPeek, { tag: { name }, label: (text: string) => text, living: new Map(), onOpenLiving: vi.fn(), onClose: vi.fn() }));
+    root.render(React.createElement(GiftTagPeek, { tag: { name }, neighborId: 'manna', label: (text: string) => text, living, opener: () => undefined, onClose: vi.fn() }));
     await loadBagItemIds();
   });
 };
@@ -59,7 +63,7 @@ describe('the item list of a gift tag', () => {
     const names = new Set(neighbors.flatMap((neighbor) => Object.values(neighbor.gifts).flat())
       .filter((gift) => gift.kind === 'tag')
       .flatMap((gift) => {
-        const list = giftTagItems(gift.name);
+        const list = giftTagItems(gift.name, living, 'manna');
         return list ? [...list.items, ...list.inferred] : [];
       }));
     expect(names.size).toBeGreaterThan(1500);
@@ -68,19 +72,21 @@ describe('the item list of a gift tag', () => {
 
   it('puts what is in the backpack first, whichever tab it is in', async () => {
     const ids = await loadBagItemIds();
-    const [white, bench] = ['白百合', '布艺小方凳'].map((name) => ids.get(name)!);
-    const before = giftTagItems('白色')!;
-    await open('白色', { furniture: shelf({ [bench]: 26 }), ingredients: shelf({ [white]: 51 }) });
-    expect(rows()[0]).toBe('布艺小方凳×26');
+    const [white, bench, top, shirt] = ['白百合', '布艺小方凳', '粉白波点吊带', '学院白衬衣'].map((name) => ids.get(name)!);
+    const before = giftTagItems('白色', living, 'manna')!;
+    // An outfit of the player's own is no gift; the version for neighbors is.
+    expect(before.items).toContain('粉白波点吊带');
+    await open('白色', { furniture: shelf({ [bench]: 26 }), clothing: shelf({ [top]: 1, [neighborVersionId(shirt)]: 2 }), ingredients: shelf({ [white]: 51 }) });
+    expect(rows().slice(0, 2)).toEqual(['布艺小方凳×26', '学院白衬衣×2']);
     expect(rows()[before.items.length]).toBe('白百合×51'); // the first of the flowers guessed by colour
     expect(rows()).toHaveLength(before.items.length + before.inferred.length);
-    expect(rows().filter((row) => row.includes('×'))).toHaveLength(2);
+    expect(rows().filter((row) => row.includes('×'))).toHaveLength(3);
   });
 
   it('says when a number was not read or is an earlier one', async () => {
     const ids = await loadBagItemIds();
-    const [first, second] = giftTagItems('鱼')!.items;
-    await open('鱼', { creatures: shelf({ [ids.get(first)!]: null }, { [ids.get(second)!]: 4 }) });
+    const [first, second] = giftTagItems('水生生物')!.items;
+    await open('水生生物', { creatures: shelf({ [ids.get(first)!]: null }, { [ids.get(second)!]: 4 }) });
     expect(rows().slice(0, 2)).toEqual([`${first}×?`, `${second}×4`]);
     const tips = elements().filter((element) => element.getAttribute('data-bag-count') !== null)
       .map((element) => element.getAttribute('aria-label'));
@@ -88,7 +94,7 @@ describe('the item list of a gift tag', () => {
   });
 
   it('lists them without any count before the first scan', async () => {
-    await open('鱼', {});
-    expect(rows()).toEqual([...giftTagItems('鱼')!.items]);
+    await open('水生生物', {});
+    expect(rows()).toEqual([...giftTagItems('水生生物')!.items]);
   });
 });

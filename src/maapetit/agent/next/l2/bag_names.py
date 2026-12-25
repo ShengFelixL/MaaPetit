@@ -5,6 +5,10 @@
   the icons do, the card has to decide.
 - ``item_names``: the card of a cell, for what the pictures leave open.
 
+服装 can hold two versions of an outfit, the player's own and the one for neighbors
+(``bag_grid.for_neighbor``). The list has the latter after all others of the same quality, so they
+are named on their own: among the rest they would stand out of their place.
+
 Icons, the pictures the album scan kept and those of opened cells are all used when they are there; none
 of them is needed. A cell gets a name only when that is certain.
 """
@@ -15,8 +19,9 @@ from collections.abc import Callable, Mapping, Sequence
 
 from maapetit.agent.img_types import Frame
 
+from .bag_grid import for_neighbor
 from .cooking_resources import LivingItems
-from .item_matching import ItemMatcher
+from .item_matching import ItemMatcher, Look
 from .item_names import name_on_card, unlisted_name
 from .item_pictures import ItemPicture, cell_disc, cell_picture
 from .seen_cells import SeenCells
@@ -28,11 +33,13 @@ class BagNames:
     """Names the cells of one tab, which can hold ``items``.
 
     ``album``: the pictures the album scan kept, by the name read there. ``opened``: those of cells
-    whose cards were read in earlier scans, with their names. ``stacks``: as for ``ItemMatcher``."""
+    whose cards were read in earlier scans, with their names. ``stacks``: as for ``ItemMatcher``.
+    ``versions``: the tab can hold the version for neighbors of an item, too."""
 
     def __init__(self, items: LivingItems, album: Mapping[str, ItemPicture],
-                 opened: Sequence[tuple[str, ItemPicture]], *, stacks: bool):
+                 opened: Sequence[tuple[str, ItemPicture]], *, stacks: bool, versions: bool = False):
         self._items = items
+        self._versions = versions
         # What may be known by its look: not an item that shares it with others, nor one the lists do not
         # have, of which nobody knows whether it does.
         self._by_look = frozenset(items.names) - items.shared
@@ -47,14 +54,17 @@ class BagNames:
     def name(self, cells: Mapping[Place, Frame], check: Callable[[], None]) -> tuple[dict[Place, str], dict[Place, str]]:
         """The names of the cells that are certain, and for the others the best guess with its score
         and margin. ``cells`` is the whole list, from its top. ``check`` is called between the cells."""
-        looks = []
-        for cell in cells.values():
+        looks: dict[bool, dict[Place, Look]] = {False: {}, True: {}}  # those for neighbors apart
+        for place, cell in cells.items():
             check()
-            looks.append(self._matcher.look(cell))
+            looks[self._versions and for_neighbor(cell)][place] = self._matcher.look(cell)
+        matches = {place: match for some in looks.values()
+                   for place, match in zip(some, self._matcher.name(list(some.values())))}
         names: dict[Place, str] = {}
         guesses: dict[Place, str] = {}
-        for (place, cell), match in zip(cells.items(), self._matcher.name(looks)):
+        for place, cell in cells.items():
             check()
+            match = matches[place]
             said = {name for name in (match.name if match and match.sure else None, self._before.name(cell)) if name}
             if len(said) == 1:
                 names[place] = said.pop()

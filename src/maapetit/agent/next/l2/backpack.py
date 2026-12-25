@@ -4,7 +4,8 @@ closed-loop actions. The grid of items is in ``bag_grid``, the number on a cell 
 The panel slides in from the right: the open tab's name at the top, tab icons down the right edge,
 and four columns of discs that follow a shallow curve. Items have no names there. A stack shows its
 number at the lower right of the disc, one item shows none, and 服装 never stacks. In 生物 one to
-three small stars at the upper left are the creature's own.
+three small stars at the upper left are the creature's own. In 服装 a disc with two ears is the version
+of an outfit for neighbors.
 
 A click on a cell only selects it: a bright ring goes round it, and a card left of the grid shows
 its name. Nothing is worn, placed or used by that, only by the buttons further down the card, which
@@ -29,7 +30,17 @@ from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.zh_text import normalize_zh_ocr
 
 from .album import uniform_picture
-from .bag_grid import PANEL, ROW_PITCH, SAME_CELL, BagRow, bag_rows, cell_difference, rest_at_end, stands_still
+from .bag_grid import (
+    PANEL,
+    ROW_PITCH,
+    SAME_CELL,
+    BagRow,
+    bag_rows,
+    cell_difference,
+    for_neighbor,
+    rest_at_end,
+    stands_still,
+)
 from .bag_numbers import read_number
 from .cooking_ingredients import star_mask
 from .cooking_inventory import DetectionFailed, StaleBudget
@@ -43,13 +54,14 @@ class BagTab:
     y: int        # its icon on a 720 px high picture
     stacks: bool  # an item takes one cell and a number, not a cell for every piece
     stars: bool = False  # its items have stars
+    versions: bool = False  # it can hold the version of an item that neighbors wear
 
 
 BAG_TABS = (  # from the top
     BagTab("consumables", "消耗品", 215, True),
     BagTab("planting", "种植及材料", 273, True),
     BagTab("creatures", "生物", 331, True, stars=True),
-    BagTab("clothing", "服装", 389, False),
+    BagTab("clothing", "服装", 389, False, versions=True),
     BagTab("furniture", "家具", 447, True),
     BagTab("others", "其他", 505, True),
 )
@@ -78,8 +90,14 @@ CARD_LOOKS, CARD_TRIES = 8, 2
 RING_COLOUR, RING_DELTA = (226, 254, 254), 14
 RING_SHOWN = 0.6  # of it; the cursor may cover some
 PARK = (700, 360)  # beside the panel, where the cursor covers no item
-_off = np.hypot(*np.mgrid[-34:35, -34:35])
+_down, _right = np.mgrid[-37:38, -37:38]
+_off, _angle = np.hypot(_down, _right), np.degrees(np.arctan2(-_down, _right)) % 360
 _SELECTED = (_off > 30.5) & (_off < 32.5)
+# Round a disc with ears it follows them. What is looked at there: its sides and what is between the ears,
+# not the ears, which are steep, nor the foot, which fades out in the last row.
+_EARED = np.interp(_angle, (0, 15, 30, 45, 135, 150, 165, 180, 195, 340, 360), (32, 32, 32.5, 35.5, 34.5, 32.5, 32, 32.5, 34, 34, 32))
+_SELECTED_EARED = np.where((_angle > 80) & (_angle < 100), np.abs(_off - 26) < 1, np.abs(_off - _EARED) < 1)
+_SELECTED_EARED &= (_angle > 340) | (_angle < 48) | (_angle > 80) & (_angle < 100) | (_angle > 132) & (_angle < 200)
 _ringed = np.hypot(*np.mgrid[-CELL // 2:CELL // 2, -CELL // 2:CELL // 2])
 _SELECTED_CELL = (_ringed > 30.5) & (_ringed < 32.0)  # what a cell's picture shows of the ring
 # The stars of a creature, from the first on, and how many of the 25 pixels there are cream when one
@@ -171,6 +189,11 @@ class BagVision:
         return cell_disc(cell)[0]
 
     @staticmethod
+    def for_neighbor(cell: Frame) -> bool:
+        """Whether the cell shows the version of an outfit for neighbors."""
+        return for_neighbor(cell)
+
+    @staticmethod
     def stars(cell: Frame) -> int:
         """How many stars the cell shows, 1 to 3; 0 when that is not certain, as for a selected cell,
         whose ring has the colour of the stars and passes through them."""
@@ -202,7 +225,8 @@ class BagVision:
         around = picture[y - half:y + half + 1, x - half:x + half + 1].astype(np.int16)
         if around.shape[:2] != _SELECTED.shape:
             return False
-        return bool(np.mean(np.abs(around[_SELECTED] - RING_COLOUR).max(axis=1) < RING_DELTA) >= RING_SHOWN)
+        ring = np.abs(around - RING_COLOUR).max(axis=2) < RING_DELTA
+        return any(bool(ring[outline].mean() >= RING_SHOWN) for outline in (_SELECTED, _SELECTED_EARED))
 
     def card(self, observation: Observation, zoom: float = 2.0) -> tuple[str, ...]:
         """What the top of the card says, from above: the item's name, "" when it was not read, then

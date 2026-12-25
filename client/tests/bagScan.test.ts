@@ -36,6 +36,7 @@ import { creatures } from '@/utils/handbookCreatures';
 import { DEFAULT_LIVING_FILTERS, filterLiving, type LivingCatalog } from '@/utils/livingCatalog';
 import { getMaterialByName } from '@/utils/materialPrices';
 import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/utils/neighborGifts';
+import { neighborVersionId } from '@/utils/neighborVersion';
 
 const idOf = (catalog: LivingCatalog, name: string) => String(catalog.items.find((item) => item.name === name)!.id);
 const chair = idOf(furnitureCatalog, '灿烂月亮椅');
@@ -83,6 +84,23 @@ describe('what a scan leaves', () => {
     });
   });
 
+  it('counts the version of an outfit for neighbors apart from the one players wear', () => {
+    const hat = clothingCatalog.items.find((item) => item.name === '露草斗笠')!;
+    const items = [{ name: hat.name, count: 1 }, { name: hat.name, count: 1, neighbor: true }, { name: hat.name, count: 1, neighbor: true }];
+    const found = countBag({ clothing: { cells: 3, unknown: 0, items } })!;
+    expect(found.sections.clothing!.items).toEqual({ [hat.id]: 1, [neighborVersionId(hat.id)]: 2 });
+    // Buying a gift does not collect the outfit.
+    localStorage.setItem('maapetit-clothing-owned-v1', '[]');
+    const gift = countBag({ clothing: { cells: 1, unknown: 0, items: items.slice(1, 2) } })!;
+    expect(collectedInBag(gift).map(([group, ids]) => markCollected(group, ids))).toEqual([0]);
+    expect(owned('clothing')).toEqual([]);
+
+    const inBag = (neighborOnly: boolean) => filterLiving(clothingCatalog, { ...DEFAULT_LIVING_FILTERS, progress: 'bag', neighborOnly },
+      new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER, gift.sections.clothing!.items);
+    expect(inBag(true)).toEqual([hat]);
+    expect(inBag(false)).toEqual([]);
+  });
+
   it('knows no total when one of the stacks could not be read, whichever comes first', () => {
     for (const counts of [[null, 2], [2, null]]) {
       const items = counts.map((count) => ({ name: '布艺小方凳', count }));
@@ -95,6 +113,7 @@ describe('what a scan leaves', () => {
     expect(countBag({ furniture: { cells: 1, unknown: 0, items } })).toBeNull();
     expect(countBag({ furniture: { cells: 1, unknown: -1, items: [] } })).toBeNull();
     expect(countBag({ creatures: { cells: 1, unknown: 0, items: [{ id: 41001, name: '三色锦鲤', count: 1, stars: 4 }] } })).toBeNull();
+    expect(countBag({ clothing: { cells: 1, unknown: 0, items: [{ name: '露草斗笠', count: 1, neighbor: 1 as never }] } })).toBeNull();
     expect(countBag({ others: { cells: 1, unknown: 0, items: [{ id: -1, name: '新春红包', count: 1 }] } })).toBeNull();
     // A cell that is neither read nor counted as unknown would make everything else look gone.
     expect(countBag({ furniture: { cells: 1, unknown: 0, items: [] } })).toBeNull();

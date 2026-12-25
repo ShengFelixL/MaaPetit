@@ -8,9 +8,14 @@ import { FlowerWorkbenchModal } from '@/components/FlowerWorkbenchModal';
 import { CreatureWorkbenchModal } from '@/components/CreatureWorkbenchModal';
 import { NeighborWorkbenchModal } from '@/components/NeighborWorkbenchModal';
 import { StarseaWorkbenchModal } from '@/components/StarseaWorkbenchModal';
-import { islets } from '@/utils/handbookStarsea';
+import { isletById, islets } from '@/utils/handbookStarsea';
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
 import { MAX_FERTILIZER_INPUT_ITEMS } from '@/utils/cropPlanting';
+import { neighborById } from '@/utils/handbookNeighbors';
+import { cookingDetails } from '@/utils/handbookCooking';
+import { cropDetails } from '@/utils/handbookCrops';
+import { RecipePeekCard } from '@/components/handbook/RecipePeekCard';
+import { CropHandbookDetail } from '@/components/handbook/CropHandbookDetail';
 import { giftReactions } from '@/utils/cookingNeighborGifts';
 import { creatureById, creatures } from '@/utils/handbookCreatures';
 import { CROP_CATALOG } from '@/utils/cropPlantingData';
@@ -262,7 +267,7 @@ describe('workbench detail navigation', () => {
     const search = card.elements('button').find((entry) => entry.getAttribute('data-shop-search') !== null)!;
     expect(search.getAttribute('data-shop-search')).toBe('粉月季种子');
     await click(search);
-    expect(onSearchAggregator).toHaveBeenCalledWith('粉月季种子');
+    expect(onSearchAggregator).toHaveBeenCalledWith('粉月季种子', 'shop');
     // The button replaces the 「格连商店」 caption on the card.
     expect(card.textContent).not.toContain('格连商店');
   });
@@ -333,6 +338,30 @@ describe('workbench detail navigation', () => {
     await escape();
     expectBackCount(0);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('names things only in the language of the interface', async () => {
+    const [neighbor, creature, islet] = [neighborById.get('medowlyn')!, creatureById.get('41009')!, isletById.get('insect-chorus')!];
+    const recipe = CUISINE_RECIPES.find(({ name }) => name === '云朵小饼干')!;
+    const crop = CROP_CATALOG[0];
+    const foreign = (names: { 'zh-CN': string; 'zh-TW'?: string; en?: string }) =>
+      [names.en, names['zh-TW']].filter((name) => name && name !== names['zh-CN']);
+    const pages: [React.ReactElement, (string | undefined)[]][] = [
+      [React.createElement(NeighborWorkbenchModal, { open: true, onClose, initialNeighborId: neighbor.id }),
+        [neighbor.names, neighbor.recipe.names, neighbor.bestieOutfit!.names].flatMap(foreign)],
+      [React.createElement(CreatureWorkbenchModal, { open: true, onClose, initialCreatureId: creature.id }), foreign(creature.names)],
+      [React.createElement(StarseaWorkbenchModal, { open: true, onClose, initialIsletId: islet.id }), foreign(islet.names)],
+      [React.createElement(CookingWorkbenchModal, { open: true, onClose, initialRecipeId: recipe.id }), [cookingDetails[recipe.name].enName]],
+      [React.createElement(RecipePeekCard, { recipeId: recipe.id, onClose }), [cookingDetails[recipe.name].enName]],
+      [React.createElement(CropHandbookDetail, { crop, owned: new Set<string>(), onToggle: vi.fn() } as never),
+        [cropDetails[crop.seedId].enName, cropDetails[crop.seedId].seedEnName]],
+    ];
+    for (const [page, names] of pages) {
+      await render(page);
+      const shown = dom.document.body.textContent;
+      expect(names.length).toBeGreaterThan(0);
+      expect(names.filter((name) => shown.includes(name!))).toEqual([]);
+    }
   });
 });
 
@@ -1116,10 +1145,15 @@ describe('neighbor gift tags', () => {
     expect(tagButtons.map((entry) => entry.getAttribute('data-gift-tag'))).toEqual(['黑色', '白色', '含水果', '拖鞋', '辣椒']);
     expect(tagButtons[2].textContent).toContain(i18n.t('handbook.giftTagRecipe', { count: 36 }));
 
+    // Every card has examples, also where the neighbor data gives few or none; the row hides what does not fit.
+    const samples = (entry: WorkbenchElement) => entry.elements('span').filter((span) => span.getAttribute('data-gift-tag-samples') !== null)
+      .flatMap((row) => row.elements('span')).filter((span) => span.getAttribute('data-mp-tooltip') !== null).length;
+    expect(tagButtons.map(samples)).toEqual([40, 40, 36, 7, 9]);
+
     await click(tagButtons[3]);
     const peek = dom.document.body.elements('div').find((entry) => entry.getAttribute('data-gift-tag-peek') === '拖鞋');
     expect(peek).toBeDefined();
-    expect(text(peek!)).toContain('简单人字拖');
+    expect(text(peek!)).toContain('眠月拖鞋');
     const source = peek!.elements('p').find((entry) => entry.getAttribute('data-gift-tag-source'));
     expect(source?.getAttribute('data-gift-tag-source')).toBe('wiki');
     // The card and the list it opens give the same number.
