@@ -13,12 +13,16 @@ import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { RecipePeekCard } from './handbook/RecipePeekCard';
 import { GiftItemPeek } from './handbook/GiftItemPeek';
 import { GiftTagPeek } from './handbook/GiftTagPeek';
+import { NeighborGifts } from './handbook/NeighborGifts';
 import { LivingPeekCard } from './living/LivingPeekCard';
 import { marketItemName } from './aggregator/aggregatorLocale';
 import type { SearchMarket } from './aggregator/ShopSearchButton';
-import { giftTagCount, giftTagItems, giftTagSamples } from '@/utils/handbookGiftTags';
 import { giftItem } from '@/utils/handbookGiftItems';
 import { useLivingEntries } from '@/utils/livingLookup';
+import type { GiftReaction } from '@/utils/neighborGifts';
+import { foundCount, giftKey, isFound, metByRecord } from '@/utils/neighborRecord';
+import { useNeighborRecord } from '@/stores/neighborRecordStore';
+import type { NeighborsFound } from '@/services/neighborRecordService';
 import {
   HandbookChoice,
   HandbookHero,
@@ -41,11 +45,23 @@ interface NeighborCollectionViewProps {
   items: readonly NeighborItem[];
   owned: ReadonlySet<string>;
   language: string;
+  found: NeighborsFound;
   onSelect: (id: string) => void;
   onToggle: (id: string) => void;
 }
 
-function NeighborListView({ items, owned, language, onSelect, onToggle }: NeighborCollectionViewProps) {
+/** 解锁了几条喜好；没有记录的不写 */
+function FoundBadge({ neighbor, found }: { neighbor: NeighborItem; found: NeighborsFound }) {
+  const { t } = useTranslation();
+  const counted = foundCount(neighbor, found[neighbor.id]);
+  return counted && (
+    <span className="mp-badge mp-badge-neutral shrink-0 font-medium text-text-secondary tabular-nums" data-neighbor-found={neighbor.id}>
+      {t('handbook.giftsFound', counted)}
+    </span>
+  );
+}
+
+function NeighborListView({ items, owned, language, found, onSelect, onToggle }: NeighborCollectionViewProps) {
   const { t } = useTranslation();
   return (
     <div className="@container w-full" data-neighbor-list-stage="true">
@@ -90,6 +106,7 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
                     <span className="mp-badge mp-badge-neutral font-medium text-text-secondary">
                       {neighborText(item.nickname, language)}
                     </span>
+                    <FoundBadge neighbor={item} found={found} />
                     <span className="inline-flex @[940px]:hidden items-center px-[5px] py-[1.5px] rounded-xs bg-bg-panel text-caption font-medium text-text-secondary tabular-nums">
                       {t('handbook.birthday', item.birthday)}
                     </span>
@@ -140,7 +157,7 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
   );
 }
 
-function NeighborGridView({ items, owned, language, onSelect, onToggle }: NeighborCollectionViewProps) {
+function NeighborGridView({ items, owned, language, found, onSelect, onToggle }: NeighborCollectionViewProps) {
   const { t } = useTranslation();
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pt-2 pr-2 items-stretch" data-neighbor-grid="true">
@@ -166,13 +183,16 @@ function NeighborGridView({ items, owned, language, onSelect, onToggle }: Neighb
                 <HandbookItemIcon name={item.names['zh-CN']} size={64} rounded />
               </CollectIcon>
               <div className="flex-1 min-w-0 min-h-[72px] pt-[1px] flex flex-col gap-[5px]">
-                <button
-                  type="button"
-                  onClick={() => onSelect(item.id)}
-                  className="text-heading font-bold text-text-primary pr-3.5 truncate text-left after:absolute after:inset-0 after:rounded-panel"
-                >
-                  {displayName}
-                </button>
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelect(item.id)}
+                    className="min-w-0 text-heading font-bold text-text-primary truncate text-left after:absolute after:inset-0 after:rounded-panel"
+                  >
+                    {displayName}
+                  </button>
+                  <FoundBadge neighbor={item} found={found} />
+                </div>
                 <div className="flex items-center gap-1 whitespace-nowrap overflow-hidden min-w-0">
                   <span className="mp-badge mp-badge-neutral font-medium text-text-secondary min-w-0 truncate">
                     {neighborText(item.nickname, language)}
@@ -238,7 +258,7 @@ export function NeighborWorkbenchModal({
   const [mode, setMode] = useState<ProgressFilter>('all');
   const [layout, setLayout] = useState<HandbookLayout>('grid');
   const [peekRecipeId, setPeekRecipeId] = useState<string | null>(null);
-  const [peekTag, setPeekTag] = useState<{ name: string } | null>(null);
+  const [peekTag, setPeekTag] = useState<{ name: string; reaction: GiftReaction } | null>(null);
   const [peekLiving, setPeekLiving] = useState<{ name: string; gift: boolean } | null>(null);
   const [peekItem, setPeekItem] = useState<string | null>(null);
   const { owned, saveFailed, toggle, mark } = useHandbookProgress(
@@ -250,6 +270,17 @@ export function NeighborWorkbenchModal({
       return neighbor ? handbookName(neighbor.names, language) : undefined;
     },
   );
+
+  const { found, load: loadRecord, change: changeRecord, saveFailed: recordFailed } = useNeighborRecord();
+  useEffect(() => {
+    if (open) void loadRecord();
+  }, [open, loadRecord]);
+  // 有喜好记录的都已经结识：读到记录时补上，不用再手动标
+  useEffect(() => {
+    const missing = metByRecord(found).filter((known) => neighborIds.has(known) && !owned.has(known));
+    if (open && missing.length) mark(missing, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在记录变了时补，之后手动取消的不马上标回去
+  }, [open, found]);
 
   const lastAppliedJumpSeqRef = useRef<number>(0);
   const initializedModalRef = useRef(false);
@@ -270,6 +301,12 @@ export function NeighborWorkbenchModal({
 
   const neighbor = id ? neighborById.get(id) : undefined;
   const living = useLivingEntries(open && neighbor !== undefined);
+  const counted = neighbor && foundCount(neighbor, found[neighbor.id]);
+  /** 手动改一条喜好解锁了没有 */
+  const toggleFound = (reaction: GiftReaction, gift: string) => {
+    if (!neighbor) return;
+    void changeRecord({ found: { [neighbor.id]: { [reaction]: { [giftKey(gift)]: !isFound(found[neighbor.id], reaction, gift) } } } });
+  };
   const outfit = neighbor?.bestieOutfit?.names['zh-CN'];
   const visible = filterNeighbors(query, mode, owned);
   const name = neighbor && handbookName(neighbor.names, language);
@@ -325,66 +362,23 @@ export function NeighborWorkbenchModal({
         </button>
       </HandbookHero>
 
-      <HandbookSection title={t('handbook.gifts')}>
-        <p className="text-xs text-text-secondary" data-gifts-hint>{t('handbook.giftsOpen')}</p>
-        <div className="grid gap-3 md:grid-cols-3">
-          {(['love', 'like', 'dislike'] as const).map((kind) => (
-            <div
-              key={kind}
-              className="grid min-w-0 grid-cols-1 content-start justify-items-start gap-2 rounded-md border border-border bg-bg-canvas p-3"
-            >
-              <h4 className="text-sm font-semibold">{t(`handbook.${kind}`)}</h4>
-              {neighbor.gifts[kind]?.map((gift) =>
-                gift.kind === 'tag' ? (
-                  (() => {
-                    // 有清单的标签整张卡可点，弹出全部物品；没有的（家具和服饰的资料还没加载完）只写名字
-                    const list = giftTagItems(gift.name, living, neighbor.id);
-                    const count = list && giftTagCount(list);
-                    const content = (
-                      <>
-                        <span className="block">
-                          <strong>{nt(gift.name.replace(/^#/, ''))}</strong>
-                          {count ? ` · ${t(list?.source === 'recipe' ? 'handbook.giftTagRecipe' : 'handbook.itemCount', { count })}` : ''}
-                          {list && <span className="text-text-secondary"> ›</span>}
-                        </span>
-                        {/* 只露出一行：这一栏放得下几个就显示几个，放不下的换到下一行，被裁掉 */}
-                        <span className="mt-1 flex h-6 flex-wrap gap-1 overflow-hidden" data-gift-tag-samples>
-                          {giftTagSamples(gift.preview, list).map((itemName) => (
-                            <span key={itemName} data-mp-tooltip={itemLabel(itemName)}>
-                              <HandbookItemIcon name={itemName} size={24} />
-                            </span>
-                          ))}
-                        </span>
-                      </>
-                    );
-                    const card = 'block w-full rounded-sm border border-border bg-bg-elevated p-2 text-left text-xs';
-                    return list ? (
-                      <button
-                        key={gift.name}
-                        type="button"
-                        data-gift-tag={gift.name}
-                        data-mp-tooltip={t('handbook.giftTagShowAll')}
-                        onClick={() => setPeekTag(gift)}
-                        className={`${card} transition-colors hover:border-accent/60`}
-                      >
-                        {content}
-                      </button>
-                    ) : (
-                      <div key={gift.name} className={card}>
-                        {content}
-                      </div>
-                    );
-                  })()
-                ) : (
-                  <HandbookLink key={gift.name} icon={gift.name} onClick={openGift(gift.name)}>
-                    {itemLabel(gift.name)}
-                    {openGift(gift.name) ? ' ›' : ''}
-                  </HandbookLink>
-                ),
-              )}
-            </div>
-          ))}
-        </div>
+      <HandbookSection
+        title={t('handbook.gifts')}
+        actions={counted && <span className="text-xs tabular-nums text-text-secondary" data-gifts-found>{t('handbook.giftsFound', counted)}</span>}
+      >
+        <p className="text-xs text-text-secondary" data-gifts-hint>
+          {t('handbook.giftsOpen')}
+        </p>
+        <NeighborGifts
+          neighbor={neighbor}
+          living={living}
+          found={found[neighbor.id]}
+          tagLabel={nt}
+          itemLabel={itemLabel}
+          opener={openGift}
+          onOpenTag={(reaction, tag) => setPeekTag({ name: tag.name, reaction })}
+          onToggle={toggleFound}
+        />
       </HandbookSection>
 
       <HandbookSection title={t('handbook.signatureRecipe')}>
@@ -504,7 +498,7 @@ export function NeighborWorkbenchModal({
       navigationBack={navigationBack}
       onBack={!isPage && neighbor ? () => setId(null) : undefined}
       title={isPage ? t('handbook.neighbors', '友邻手册') : t('handbook.neighborsTitle')}
-      saveFailed={saveFailed}
+      saveFailed={saveFailed || recordFailed}
       context={
         isPage ? (
           <HandbookProgressPill
@@ -556,6 +550,7 @@ export function NeighborWorkbenchModal({
                 items={visible}
                 owned={owned}
                 language={language}
+                found={found}
                 onSelect={setId}
                 onToggle={(neighborId) => toggle(neighborId, handbookName(neighborById.get(neighborId)!.names, language))}
               />
@@ -564,6 +559,7 @@ export function NeighborWorkbenchModal({
                 items={visible}
                 owned={owned}
                 language={language}
+                found={found}
                 onSelect={setId}
                 onToggle={(neighborId) => toggle(neighborId, handbookName(neighborById.get(neighborId)!.names, language))}
               />
@@ -598,6 +594,8 @@ export function NeighborWorkbenchModal({
         living={living}
         opener={openGift}
         market={Boolean(onSearchAggregator)}
+        found={neighbor !== undefined && peekTag !== null && isFound(found[neighbor.id], peekTag.reaction, peekTag.name)}
+        onToggleFound={() => peekTag && toggleFound(peekTag.reaction, peekTag.name)}
       />
       <LivingPeekCard
         entry={(peekLiving && living.get(peekLiving.name)) || null}

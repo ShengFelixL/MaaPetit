@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use chrono::{SecondsFormat, Utc};
 use serde_json::{json, Map, Value};
 
+use super::account_files::account_path;
 use super::account_rules::{normalize_account_key, valid_account_key};
-use super::backpack::{backpack_dir, backpack_path, read_backpack, write_section, INGREDIENTS};
+use super::backpack::{backpack_path, read_backpack, write_section, INGREDIENTS};
 use super::lock::lock_file;
 use maapetit_storage::{get_app_data_dir, read_json, write_atomic};
 
@@ -46,10 +47,7 @@ pub(crate) fn cuisine_dir(root: &Path) -> PathBuf {
 }
 
 fn record_path(root: &Path, key: &str) -> PathBuf {
-    match key.strip_prefix("CN:") {
-        Some(uid) => cuisine_dir(root).join("CN").join(format!("{uid}.json")),
-        None => cuisine_dir(root).join("default.json"),
-    }
+    account_path(&cuisine_dir(root), key)
 }
 
 fn empty_record() -> Value {
@@ -688,11 +686,17 @@ fn uid_files(dir: &Path) -> impl Iterator<Item = String> {
         })
 }
 
+/// Every account something was recorded for.
+pub(crate) fn known_accounts(root: &Path) -> BTreeSet<String> {
+    ["accounts", "cuisine", "backpack", "neighbors"]
+        .into_iter()
+        .flat_map(|folder| uid_files(&root.join("config").join(folder).join("CN")))
+        .collect()
+}
+
 /// Known accounts: the active one first, then other UIDs, then the default record.
 fn accounts(root: &Path, active: Option<&str>) -> Vec<String> {
-    let mut uids: BTreeSet<String> = uid_files(&root.join("config/accounts/CN")).collect();
-    uids.extend(uid_files(&cuisine_dir(root).join("CN")));
-    uids.extend(uid_files(&backpack_dir(root).join("CN")));
+    let mut uids = known_accounts(root);
     uids.extend(active.map(str::to_string));
     let mut keys: Vec<String> = active.map(str::to_string).into_iter().collect();
     keys.extend(uids.into_iter().filter(|key| Some(key.as_str()) != active));

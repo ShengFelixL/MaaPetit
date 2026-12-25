@@ -726,6 +726,8 @@ protected_routes! {
     post "/fertilizer-timer/clear" => account::clear_fertilizer_timer,
     get "/ingredient-groups" => account::get_ingredient_groups,
     post "/ingredient-groups" => account::update_ingredient_groups,
+    get "/neighbors" => account::get_neighbors,
+    post "/neighbors" => account::update_neighbors,
     get "/wishlist" => account::get_wishlist,
     post "/wishlist" => account::update_wishlist,
     get "/fishing-stats" => account::get_fishing_stats,

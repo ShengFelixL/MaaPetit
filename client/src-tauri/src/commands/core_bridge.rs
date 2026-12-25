@@ -246,6 +246,27 @@ pub async fn update_ingredient_groups(
 }
 
 #[tauri::command]
+pub async fn get_neighbors() -> Result<Value, String> {
+    maapetit_account::get_neighbors().await
+}
+
+#[tauri::command]
+pub async fn update_neighbors(
+    events: State<'_, Arc<EventBus>>,
+    account_key: String,
+    changes: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
+    maapetit_account::update_neighbors(
+        || {
+            events.emit(maapetit_maa::CoreEvent::NeighborsChanged);
+        },
+        account_key,
+        changes,
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn get_wishlist() -> Result<Value, String> {
     maapetit_account::get_wishlist().await
 }

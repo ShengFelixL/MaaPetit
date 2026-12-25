@@ -188,10 +188,36 @@ pub(super) async fn update_ingredient_groups(
 }
 
 #[derive(serde::Deserialize)]
-pub(super) struct WishlistPayload {
+pub(super) struct AccountChanges {
     #[serde(rename = "accountKey")]
     account_key: String,
     changes: serde_json::Map<String, serde_json::Value>,
+}
+
+pub(super) async fn get_neighbors()
+-> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    maapetit_account::get_neighbors()
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+pub(super) async fn update_neighbors(
+    State(state): State<WebState>,
+    Json(payload): Json<AccountChanges>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    maapetit_account::update_neighbors(
+        || {
+            state
+                .events
+                .emit(maapetit_maa::CoreEvent::NeighborsChanged);
+        },
+        payload.account_key,
+        payload.changes,
+    )
+    .await
+    .map(Json)
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))
 }
 
 pub(super) async fn get_wishlist()
@@ -204,7 +230,7 @@ pub(super) async fn get_wishlist()
 
 pub(super) async fn update_wishlist(
     State(state): State<WebState>,
-    Json(payload): Json<WishlistPayload>,
+    Json(payload): Json<AccountChanges>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     maapetit_account::update_wishlist(
         || {

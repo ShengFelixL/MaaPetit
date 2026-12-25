@@ -1148,7 +1148,9 @@ describe('neighbor gift tags', () => {
     // Every card has examples, also where the neighbor data gives few or none; the row hides what does not fit.
     const samples = (entry: WorkbenchElement) => entry.elements('span').filter((span) => span.getAttribute('data-gift-tag-samples') !== null)
       .flatMap((row) => row.elements('span')).filter((span) => span.getAttribute('data-mp-tooltip') !== null).length;
-    expect(tagButtons.map(samples)).toEqual([40, 40, 36, 7, 9]);
+    const card = (entry: WorkbenchElement) => dom.document.body.elements('div')
+      .find((element) => element.getAttribute('data-gift-tag-card') === entry.getAttribute('data-gift-tag')) as WorkbenchElement;
+    expect(tagButtons.map(card).map(samples)).toEqual([40, 40, 36, 7, 9]);
 
     await click(tagButtons[3]);
     const peek = dom.document.body.elements('div').find((entry) => entry.getAttribute('data-gift-tag-peek') === '拖鞋');

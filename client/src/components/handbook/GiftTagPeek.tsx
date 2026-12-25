@@ -40,9 +40,12 @@ interface Props {
   opener: (name: string) => (() => void) | undefined;
   /** 能跳转聚合站 */
   market?: boolean;
+  /** 这个标签解锁了没有，和点按钮切换 */
+  found: boolean;
+  onToggleFound: () => void;
 }
 
-export function GiftTagPeek({ tag, neighborId, label, onClose, living, opener, market = false }: Props) {
+export function GiftTagPeek({ tag, neighborId, label, onClose, living, opener, market = false, found, onToggleFound }: Props) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
   // 没有清单的标签不弹浮层，焦点也不该被困住
@@ -95,6 +98,9 @@ export function GiftTagPeek({ tag, neighborId, label, onClose, living, opener, m
                 {market && sold && <span data-gift-tag-market> · {t('handbook.giftTagMarket')}</span>}
               </p>
             </div>
+            <button type="button" onClick={onToggleFound} aria-pressed={found} data-gift-tag-found className="mp-btn mp-btn-xs ml-auto shrink-0">
+              {t(found ? 'handbook.giftFound' : 'handbook.markGiftFound')}
+            </button>
             <button
               type="button"
               onClick={onClose}
