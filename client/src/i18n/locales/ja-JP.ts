@@ -359,6 +359,8 @@ export default {
     "giftTagWiki": "BWIKI のプレイヤー集計とおとなりデータのプレビューで {{count}} 点（おとなりデータでは {{total}} 点）。非公式のため不完全な場合があります。",
     "giftTagLocal": "図鑑収録 {{count}} 点（おとなりデータでは {{total}} 点）。",
     "giftTagInferred": "花色から推測した花 {{count}} 種（ゲームでの分類は未確認）",
+    "giftTagInBag": "このうち {{count}} 種類がバッグにあります。",
+    "giftTagNoBag": "バッグをスキャンすると、ここに所持数が表示されます。",
     "giftTagRecipe": "レシピにこの種類の食材が明記されている料理 {{count}} 品。ロブスターやイチゴなど特定の食材はゲーム内で別のタグになるため含みません。",
     "neighborFilter": "おとなり",
     "neighborReaction": "贈り物の反応",

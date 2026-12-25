@@ -359,6 +359,8 @@ export default {
     "giftTagWiki": "BWIKI 玩家整理和友鄰資料預覽共 {{count}} 件，友鄰資料記 {{total}} 件；非官方資料，可能不全。",
     "giftTagLocal": "圖鑑收錄 {{count}} 件，友鄰資料記 {{total}} 件。",
     "giftTagInferred": "依花色推測 {{count}} 種花（遊戲是否這樣歸類未經核實）",
+    "giftTagInBag": "其中 {{count}} 種背包裡有。",
+    "giftTagNoBag": "掃描過背包後，這裡會標出每樣有幾件。",
     "giftTagRecipe": "食譜裡寫明這類食材的 {{count}} 道菜。用到具體某一種的（例如龍蝦、草莓）遊戲裡是另外的標籤，不算。",
     "neighborFilter": "友鄰",
     "neighborReaction": "送禮反應",

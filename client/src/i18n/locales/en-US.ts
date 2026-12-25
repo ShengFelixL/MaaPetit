@@ -359,6 +359,8 @@ export default {
     "giftTagWiki": "BWIKI player-compiled list plus the Neighbor data previews: {{count}} items; the Neighbor data lists {{total}}. Unofficial and may be incomplete.",
     "giftTagLocal": "{{count}} items from the handbook; the Neighbor data lists {{total}}.",
     "giftTagInferred": "{{count}} flowers guessed from their color (not verified against the game)",
+    "giftTagInBag": "{{count}} of them are in your backpack.",
+    "giftTagNoBag": "After a backpack scan, this list shows how many you have of each.",
     "giftTagRecipe": "{{count}} dishes whose recipe names this kind of ingredient. Specific ones, such as lobster or strawberry, have tags of their own in the game and do not count.",
     "neighborFilter": "Neighbor",
     "neighborReaction": "Gift reaction",
