@@ -15,7 +15,7 @@ import numpy as np
 from maapetit.agent.img_types import Frame
 
 from .cooking_inventory import DetectionFailed
-from .item_pictures import CELL, SHIMMER, cell_disc, softened
+from .item_pictures import CELL, SHIMMER, cell_disc, has_ears, softened
 
 COLUMNS = (919.1, 988.1, 1058.1, 1128.4)  # disc centres halfway down
 CURVE, SLANT = 2.03e-4, -0.0123           # how they move with the height, from halfway down
@@ -45,13 +45,6 @@ _y, _x = np.mgrid[-CELL // 2:CELL // 2, -CELL // 2:CELL // 2]
 _far = _x ** 2 + _y ** 2
 _DISC = _far < 26 ** 2
 _RING = (_far < 28 ** 2) & (_far > 24 ** 2)
-# Clothing for neighbors stands on a disc with two ears, at its upper left and right, in the colour of
-# the disc. Between them it is lower, where any other disc has its top. Of each ear 28 pixels show, 15
-# with the ring of a selected cell over them. Of 2834 looks at other cells 14 had as many as 8 there, on
-# both sides, and all of those had the colour of their disc between them.
-_EARS = tuple((_far > 30 ** 2) & (_y < -20) & (side * _x > 8) for side in (-1, 1))
-_GAP = (np.abs(_x) <= 4) & (_y >= -29) & (_y <= -27)
-EAR_DELTA, EAR_SHOWN, GAP_SHOWN = 20, 6, 0.2
 
 
 @dataclass(frozen=True, eq=False)
@@ -69,9 +62,7 @@ def for_neighbor(cell: Frame) -> bool:
 
     Never on the shimmering disc: it can have the colour of the panel, and no such outfit has one."""
     quality, colour = cell_disc(cell)
-    near = np.abs(cell.astype(np.float32) - colour).max(axis=2) < EAR_DELTA
-    return bool(quality != SHIMMER and near[_GAP].mean() < GAP_SHOWN
-                and all(np.count_nonzero(near & ear) >= EAR_SHOWN for ear in _EARS))
+    return quality != SHIMMER and has_ears(cell, colour)
 
 
 # ── pictures ────────────────────────────────────────────────────────────

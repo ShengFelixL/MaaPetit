@@ -11,6 +11,7 @@ from dataclasses import replace
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -34,7 +35,7 @@ from maapetit.agent.next.l2 import (
     save_pictures,
 )
 from maapetit.agent.next.l2 import backpack, bag_grid, bag_numbers, cooking_resources, item_names, item_pictures
-from maapetit.agent.next.l2.item_pictures import DISC_COLOURS, album_picture, icon_picture, load_pictures
+from maapetit.agent.next.l2.item_pictures import DISC_COLOURS, EARED_WHITE, album_picture, icon_picture, load_pictures
 from maapetit.agent.next.l3 import BagMacros
 from maapetit.agent.next.l4 import bag_scan, scan_report
 from maapetit.agent.next.l4.bag_scan import BagPlan, bag_scan_task
@@ -83,6 +84,8 @@ def draw_cell(seed: int, count: int = 1, moment: int = 0, stars: int = 0, eared:
     disc of clothing for neighbors."""
     quality = quality_of(seed)
     disc = shimmering(64, moment) if quality == item_pictures.SHIMMER else DISC_COLOURS[quality - 1]
+    if eared and quality == 1:
+        disc = EARED_WHITE
     cell = icon_picture(icon(seed)).on(disc)
     around = FAR > 29.4
     if eared:
@@ -109,6 +112,16 @@ def draw_cell(seed: int, count: int = 1, moment: int = 0, stars: int = 0, eared:
         cv2.circle(cell, (32 + dx, 32 + dy), 4, (150, 175, 170), -1)
         cv2.circle(cell, (32 + dx, 32 + dy), 3, (215, 252, 253), -1)
     return np.clip(cell, 0, 255).astype(np.uint8)
+
+
+def eared_ring(picture: np.ndarray, x: int, y: int, *, faded: bool = False) -> None:
+    """The ring round a selected cell of clothing for neighbors, as measured on two screenshots."""
+    measured = {0: 32, 15: 32, 30: 32.5, 45: 35.5, 57: 38, 66: 33, 75: 28.5, 90: 26, 105: 29, 114: 33, 123: 37.5, 135: 34.5, 150: 32.5,
+                165: 32, 180: 32.5, 195: 34, 210: 35, 240: 34, 270: 34, 300: 34, 330: 34.5, 345: 33}
+    outline = [(x + radius * np.cos(np.radians(angle)), y - radius * np.sin(np.radians(angle))) for angle, radius in measured.items()]
+    cv2.polylines(picture, [np.round(np.array(outline) * 16).astype(np.int32)], True, backpack.RING_COLOUR, 5, cv2.LINE_AA, 4)
+    if faded:
+        picture[y + 15:] = backpack.PANEL
 
 
 def name(seed: int) -> str:
@@ -170,7 +183,10 @@ class Bag:
                 shown = (FAR < 31) | (np.array(pair[4:5]).any() & (np.mgrid[-32:32, -32:32][0] < 0))
                 area[shown] = self._cells[pair][shown]
                 if index == self.selected:
-                    cv2.circle(image, (x, round(y)), 32, backpack.RING_COLOUR, 4)
+                    if any(pair[4:5]):
+                        eared_ring(image, x, round(y))
+                    else:
+                        cv2.circle(image, (x, round(y)), 32, backpack.RING_COLOUR, 4)
             image[:64, left:] = image[height - 82:, left:] = backpack.PANEL
             fade = np.linspace(0, 1, 8)[:, None, None]  # the list fades out at both edges
             for rows, shown in ((slice(64, 72), fade), (slice(height - 90, height - 82), fade[::-1])):
@@ -454,6 +470,60 @@ def test_only_a_disc_with_ears_is_for_a_neighbor(quality, blur):
         return bag_grid.for_neighbor(cv2.GaussianBlur(cell, (0, 0), blur) if blur else cell)
 
     assert seen(True) and not seen(False) and not seen(False, ring=True)
+
+
+def badged(cell: np.ndarray) -> np.ndarray:
+    """The cell of something new: the badge covers its upper right corner."""
+    cell = cell.copy()
+    cv2.rectangle(cell, (40, 2), (62, 19), (40, 60, 90), -1)
+    cv2.rectangle(cell, (42, 4), (60, 17), tuple(int(v) for v in item_pictures.BADGE), -1)
+    return cell
+
+
+@pytest.mark.parametrize("quality", range(1, 5))
+@pytest.mark.parametrize("off", (-3, 0, 3))
+def test_ears_are_seen_behind_the_badge_and_a_little_out_of_place(quality, off):
+    def seen(cell: np.ndarray) -> bool:
+        shift = np.float32([[1, 0, 0], [0, 1, off]])
+        return bag_grid.for_neighbor(cv2.warpAffine(cell, shift, (64, 64), borderValue=backpack.PANEL))
+
+    cells = [draw_cell(100 + quality - 1, eared=eared) for eared in (True, False)]
+    assert [seen(cell) for cell in cells] == [seen(badged(cell)) for cell in cells] == [True, False]
+    assert item_pictures.cell_disc(badged(cells[0]))[0] == quality
+
+
+@pytest.mark.parametrize("quality", range(1, 5))
+def test_ears_are_seen_when_the_item_covers_the_top_of_its_disc(quality):
+    for eared in (True, False):
+        cell = draw_cell(100 + quality - 1, eared=eared)
+        cell[1:40, 25:40] = (205, 225, 238)  # a collar that reaches out of the disc
+        assert bag_grid.for_neighbor(cell) is eared
+
+
+def test_the_cursor_over_the_top_of_a_disc_is_no_ear():
+    for seed in range(100, 104):
+        cell = draw_cell(seed)
+        cv2.fillConvexPoly(cell, np.array(((26, -1), (58, 8), (40, 14), (36, 26))), (60, 215, 250))
+        assert not bag_grid.for_neighbor(cell)
+
+
+def test_the_card_of_an_outfit_for_neighbors_is_read_when_its_picture_says_nothing(kept):
+    order = [(100, 1), (105, 1), (105, *NEIGHBOR), (101, 1), (106, *NEIGHBOR), (102, 1)]
+    game = Bag({"服装": order})
+    assert scan(game, ["clothing"], {"clothing": bare(sorted(range(100, 120), key=lambda seed: (seed % 5, seed)))}) is True
+    result = kept.report()["results"]["clothing"]
+    assert result["unknown"] == 0 and set(game.opened) >= {name(105), name(106)}
+    assert {(item["name"], item.get("neighbor", False)) for item in result["items"]} == {(name(pair[0]), len(pair) > 2) for pair in order}
+
+
+@pytest.mark.parametrize("faded", (False, True))
+def test_a_selected_cell_is_known_by_its_ring_also_round_ears(faded):
+    picture = np.full((720, 1280, 3), backpack.PANEL, np.uint8)
+    vision, observation = BagVision(None), SimpleNamespace(frame=picture, scales=(1.0, 1.0))
+    centre = (1058, 600)
+    assert not vision.is_selected(observation, centre)
+    eared_ring(picture, *centre, faded=faded)
+    assert vision.is_selected(observation, centre) and not vision.is_selected(observation, (988, 600))
 
 
 def test_a_shimmering_disc_has_no_ears():
