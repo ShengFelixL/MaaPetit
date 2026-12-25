@@ -8,17 +8,21 @@ import { dismissCraftRun, startCraftQueue, stopCraftQueue, useCraftRun } from '@
 import { useCraftQueueStore } from '@/stores/craftQueueStore';
 import { useWishlistStore } from '@/stores/wishlistStore';
 import {
+  craftEarnings,
   craftWishes,
   estimateCrafts,
   MAX_CRAFT_COUNT,
   MAX_CRAFT_KINDS,
+  type CraftEarnings,
   type CraftEntry,
   type CraftLine,
+  type CraftNeed,
   type CraftState,
 } from '@/utils/craftQueue';
 import { bagEntry } from '@/utils/bagLiving';
 import { CRAFT_WAY, DEFAULT_LIVING_FILTERS, filterLiving, livingItemName, livingMaterialName, type LivingCatalog } from '@/utils/livingCatalog';
 import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/utils/neighborGifts';
+import { signed } from '@/utils/signed';
 import { NumberInput } from '../FormControls';
 import { HandbookItemIcon } from '../handbook/HandbookItemIcon';
 import { HandbookSection } from '../handbook/HandbookUI';
@@ -27,6 +31,11 @@ import { BagCount, bagTime } from './BagControls';
 
 const STEP_CLASS =
   'rounded p-1 text-text-secondary hover:bg-bg-hover disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent';
+/** 队列里每一行（和顶部的合计）同样的四块：序号和图标、名字和材料、收益、数量按钮；后两块定宽，上下才对得齐 */
+const ROW_CLASS = 'flex flex-wrap items-center gap-x-3 gap-y-2 py-2';
+const MAIN_CLASS = 'min-w-[180px] flex-1';
+const PROFIT_CLASS = 'inline-flex w-[160px] shrink-0 flex-col items-end text-right leading-snug tabular-nums max-sm:w-auto max-sm:flex-1 max-sm:items-start max-sm:text-left';
+const CONTROLS_CLASS = 'inline-flex w-[196px] shrink-0 items-center justify-end gap-1';
 const NOT_OWNED: ReadonlySet<string> = new Set();
 const STATE_CLASS: Readonly<Record<CraftState, string>> = {
   waiting: 'mp-pill-neutral',
@@ -55,6 +64,7 @@ export function CraftQueuePanel({ catalog, onOpen }: {
   const scanned = shelves.planting?.manual ? undefined : shelves.planting;
   /** 手头有几件至少知道一种：扫描过，或者手动填过、在料理「库存」里有 */
   const known = Boolean(scanned) || estimate.materials.some(({ have }) => have !== null);
+  const earnings = useMemo(() => craftEarnings(catalog, entries), [catalog, entries]);
   const nameOf = (id: string, fallback = id) => {
     const item = catalog.byId.get(id);
     return item ? livingItemName(item, language) : fallback;
@@ -64,10 +74,10 @@ export function CraftQueuePanel({ catalog, onOpen }: {
     const name = nameOf(id);
     const possible = estimate.possible.get(id) ?? null;
     return (
-      <li key={id} data-craft-row={id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
+      <li key={id} data-craft-row={id} className={ROW_CLASS}>
         <span className="w-5 text-center text-caption tabular-nums text-text-muted">{index + 1}</span>
         <HandbookItemIcon name={catalog.byId.get(id)?.name ?? ''} size={40} />
-        <div className="min-w-[180px] flex-1">
+        <div className={MAIN_CLASS}>
           <div className="flex flex-wrap items-center gap-x-2">
             <button type="button" onClick={() => onOpen(id)} className="text-left text-body font-bold text-text-primary hover:text-accent">
               {name}
@@ -88,7 +98,8 @@ export function CraftQueuePanel({ catalog, onOpen }: {
               .join(' · ')}
           </p>
         </div>
-        <div className="inline-flex items-center gap-1">
+        <CraftProfitCell profit={earnings.profits.get(id) ?? null} count={count} />
+        <div className={CONTROLS_CLASS}>
           <button type="button" className={STEP_CLASS} disabled={busy || count <= 1} onClick={() => setCount(id, count - 1)}
             aria-label={t('cropWorkbench.decreaseCount', { name })}>
             <Minus className="h-3.5 w-3.5" />
@@ -156,31 +167,18 @@ export function CraftQueuePanel({ catalog, onOpen }: {
 
       {entries.length > 0 ? (
         <>
-          <HandbookSection title={t('handbook.living.wishMaterials')}>
-            <ul className="flex flex-wrap gap-2" data-craft-materials>
-              {estimate.materials.map(({ name, need, have }) => {
-                const short = have !== null && have < need;
-                return (
-                  <li key={name} data-craft-short={short || undefined}
-                    className={clsx('inline-flex items-center gap-1.5 rounded-md border bg-bg-elevated px-2 py-1 text-xs',
-                      short ? 'border-warning/50' : 'border-border')}>
-                    <HandbookItemIcon name={name} size={22} />
-                    <span className="text-text-primary">{livingMaterialName(name, language)}</span>
-                    <span className={clsx('tabular-nums', short ? 'font-semibold text-warning' : 'text-text-secondary')}>
-                      {have === null && !known ? `×${need}` : `${have ?? '?'} / ${need}`}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="text-caption text-text-secondary">
-              {scanned && t('craftQueue.scanned', { time: bagTime(scanned.at, language) })}
-              {!known && t('craftQueue.notScanned')}
-              {known && estimate.materials.some(({ have }) => have === null) && ` ${t('craftQueue.unsure')}`}
-            </p>
-          </HandbookSection>
           <HandbookSection title={t('craftQueue.queue')}>
-            <ul className="divide-y divide-border/60">{entries.map(row)}</ul>
+            <ul className="divide-y divide-border/60">
+              <CraftTotal materials={estimate.materials} scanned={known} total={earnings.total} language={language} />
+              {entries.map(row)}
+            </ul>
+            <p className="flex flex-wrap gap-x-2 text-caption text-text-secondary" data-craft-notes>
+              {scanned && <span>{t('craftQueue.scanned', { time: bagTime(scanned.at, language) })}</span>}
+              {!known && <span>{t('craftQueue.notScanned')}</span>}
+              {known && estimate.materials.some(({ have }) => have === null) && <span>{t('craftQueue.unsure')}</span>}
+              {earnings.total?.starred && <span>{t('craftQueue.earningsStars')}</span>}
+              {earnings.unpriced > 0 && <span>{t('craftQueue.earningsUnpriced', { count: earnings.unpriced })}</span>}
+            </p>
           </HandbookSection>
         </>
       ) : !busy && (
@@ -189,6 +187,67 @@ export function CraftQueuePanel({ catalog, onOpen }: {
         </div>
       )}
     </div>
+  );
+}
+
+/** 收益用金色；亏的不用 */
+const profitClass = (profit: number) => (profit > 0 ? 'text-[var(--mp-chip-gold-text)]' : 'text-text-secondary');
+
+/** 一条的收益：每个多少，这几件一共多少 */
+function CraftProfitCell({ profit, count }: { profit: number | null; count: number }) {
+  const { t } = useTranslation();
+  if (profit === null) {
+    return (
+      <span className={clsx(PROFIT_CLASS, 'text-caption text-text-secondary')} data-craft-profit="" data-mp-tooltip={t('handbook.living.profitUnknown')}>
+        {t('craftQueue.profitUnknown')}
+      </span>
+    );
+  }
+  return (
+    <span className={clsx(PROFIT_CLASS, profitClass(profit))} data-craft-profit={profit}>
+      <span className="text-caption">{t('craftQueue.profitEach', { profit: signed(profit / count) })}</span>
+      <span className="text-sm font-semibold">{t('craftQueue.profitAll', { profit: signed(profit) })}</span>
+    </span>
+  );
+}
+
+/** 队列顶部的合计：左边是一共要的材料和手头有几个，右边是全部做完的收益，和下面每条的列对齐 */
+function CraftTotal({ materials, scanned, total, language }: {
+  materials: readonly CraftNeed[];
+  /** 扫描过背包的「种植及材料」：没扫描过时只写要几个 */
+  scanned: boolean;
+  total: CraftEarnings['total'];
+  language: string;
+}) {
+  const { t } = useTranslation();
+  const profit = total && total.sell - total.materials;
+  return (
+    <li className={ROW_CLASS} data-craft-total>
+      <span className="w-[72px] text-center text-sm font-bold text-text-primary">{t('craftQueue.total')}</span>
+      <ul className={clsx(MAIN_CLASS, 'flex flex-wrap gap-1.5')} data-craft-materials>
+        {materials.map(({ name, need, have }) => {
+          const short = have !== null && have < need;
+          return (
+            <li key={name} data-craft-short={short || undefined}
+              className={clsx('inline-flex items-center gap-1.5 rounded-md border bg-bg-elevated px-2 py-1 text-xs',
+                short ? 'border-warning/50' : 'border-border')}>
+              <HandbookItemIcon name={name} size={22} />
+              <span className="text-text-primary">{livingMaterialName(name, language)}</span>
+              <span className={clsx('tabular-nums', short ? 'font-semibold text-warning' : 'text-text-secondary')}>
+                {have === null && !scanned ? `×${need}` : `${have ?? '?'} / ${need}`}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {total && profit !== null && (
+        <span className={clsx(PROFIT_CLASS, 'text-sm font-bold', profitClass(profit))} data-craft-earnings={profit}
+          data-mp-tooltip={t('handbook.living.profitValue', { profit: signed(profit), sell: total.sell, materials: total.materials })}>
+          {t('craftQueue.profitTotal', { profit: signed(profit) })}
+        </span>
+      )}
+      <span className={clsx(CONTROLS_CLASS, 'max-sm:hidden')} aria-hidden="true" />
+    </li>
   );
 }
 

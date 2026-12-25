@@ -1,6 +1,7 @@
 /** 家具「自动制作」的队列：加进来、排顺序、改件数，对照背包看材料够不够，读 agent 的报告 */
 import type { Wishes } from '@/services/wishlistService';
 import { heldInBag, type BagShelves } from './bagLiving';
+import { craftProfit, type CraftProfit } from './craftProfit';
 import type { LivingCatalog } from './livingCatalog';
 import { groupWishes } from './wishlist';
 
@@ -97,6 +98,34 @@ export function estimateCrafts(catalog: LivingCatalog, entries: readonly CraftEn
       .sort((a, b) => lacking(b) - lacking(a) || b.need - a.need),
     possible,
   };
+}
+
+export interface CraftEarnings {
+  /** 每种要做的件数一共赚多少碎钱；null 是有原料查不到卖价，算不出 */
+  profits: ReadonlyMap<string, number | null>;
+  /** 算得出的那些合起来；一种也算不出时是 null */
+  total: CraftProfit | null;
+  /** 算不出的有几种 */
+  unpriced: number;
+}
+
+/** 整个队列都做完、都卖掉，比直接卖原料多得多少 */
+export function craftEarnings(catalog: LivingCatalog, entries: readonly CraftEntry[]): CraftEarnings {
+  const profits = new Map<string, number | null>();
+  const total: CraftProfit = { sell: 0, materials: 0, starred: false };
+  let unpriced = 0;
+  for (const { id, count } of entries) {
+    const piece = craftProfit(catalog.byId.get(id) ?? {});
+    profits.set(id, piece && (piece.sell - piece.materials) * count);
+    if (!piece) {
+      unpriced++;
+      continue;
+    }
+    total.sell += piece.sell * count;
+    total.materials += piece.materials * count;
+    total.starred ||= piece.starred;
+  }
+  return { profits, total: unpriced < entries.length ? total : null, unpriced };
 }
 
 const STATES = ['waiting', 'working', 'done', 'short', 'missing', 'failed', 'unknown'] as const;
