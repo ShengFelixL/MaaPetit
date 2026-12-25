@@ -3,11 +3,13 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CookingWorkbenchModal } from '@/components/CookingWorkbenchModal';
 import { CropWorkbenchModal, type CropWorkbenchTab } from '@/components/CropWorkbenchModal';
+import { useAlbum } from '@/services/albumService';
 import * as hostClient from '@/services/hostClient';
 import { FlowerWorkbenchModal } from '@/components/FlowerWorkbenchModal';
 import { CreatureWorkbenchModal } from '@/components/CreatureWorkbenchModal';
 import { NeighborWorkbenchModal } from '@/components/NeighborWorkbenchModal';
 import { StarseaWorkbenchModal } from '@/components/StarseaWorkbenchModal';
+import { planAlbumSync } from '@/utils/albumProgress';
 import { islets } from '@/utils/handbookStarsea';
 import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
 import { MAX_FERTILIZER_INPUT_ITEMS } from '@/utils/cropPlanting';
@@ -553,6 +555,49 @@ describe('crop workbench navigation', () => {
     expect(onClose).not.toHaveBeenCalled();
     await render(page(true));
     expect(syncDialog()).toBeUndefined();
+  });
+
+  it('lists the marks the game does not have in the album sync dialog, as the language does', async () => {
+    setLanguage('en-US');
+    useAlbum.setState({ pendingStale: { account: null, stale: [
+      { group: 'crop', ids: [30215], names: ['Wheat'] }, { group: 'creature', ids: ['1', '2'], names: ['Carp', 'Eel'] },
+    ] } });
+    try {
+      await render(React.createElement(CropWorkbenchModal, {
+        open: true, onClose, variant: 'page', initialTab: 'handbook', jumpSeq: 0,
+      }));
+      await click(buttons().find(entry => entry.getAttribute('data-testid') === 'album-sync-trigger')!);
+      const names = dom.document.body.elements('p').find(entry => entry.getAttribute('data-album-stale-names') !== null)!;
+      expect(text(names)).toBe('Wheat, Carp, Eel');
+      expect(text(names.parentNode as WorkbenchElement)).toContain(i18n.t('album.stale', { count: 3 }));
+    } finally {
+      useAlbum.setState({ pendingStale: null });
+    }
+  });
+
+  it('asks which account the dishes go to before it asks about marks, and does not show the whole UID', async () => {
+    const dishes = planAlbumSync({ dishes: { count: 1, names: [CUISINE_RECIPES[0].name] } });
+    useAlbum.setState({
+      pendingAccount: { account: 'CN:500000001', dishes },
+      pendingStale: { account: null, stale: [{ group: 'crop', ids: [30215], names: ['小麦'] }] },
+    });
+    const box = (id: string) => dom.document.body.elements('div').find(entry => entry.getAttribute('data-testid') === id);
+    const control = (id: string) => buttons().find(entry => entry.getAttribute('data-testid') === id)!;
+    try {
+      await render(React.createElement(CropWorkbenchModal, {
+        open: true, onClose, variant: 'page', initialTab: 'handbook', jumpSeq: 0,
+      }));
+      await click(control('album-sync-trigger'));
+      expect(text(box('album-account')!)).toContain('UID 500***001');
+      expect(text(box('album-sync-dialog')!)).not.toContain('500000001');
+      expect(box('album-stale')).toBeUndefined();
+      expect(control('album-sync-start').getAttribute('disabled')).not.toBeNull();
+      await click(button(i18n.t('album.accountSkip')));
+      expect(box('album-account')).toBeUndefined();
+      expect(box('album-stale')).toBeDefined();
+    } finally {
+      useAlbum.setState({ pendingAccount: null, pendingStale: null, lines: [] });
+    }
   });
 
   it('distinguishes the Radiant pool share from the chance given a King as pity changes', async () => {

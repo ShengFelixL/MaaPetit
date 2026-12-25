@@ -250,9 +250,9 @@ describe('what is in the backpack', () => {
     expect(owned('creature')).toEqual([String(koi.id), creature('机械虾')]);
     expect(collectedIngredients()).toEqual({ items: [], categories: [] });
     // The album says so for the fish, then for the shore.
-    await commitAlbumSync(planAlbumSync({ fish: { count: 1, names: ['太阳鱼'] } }, false));
+    await commitAlbumSync(planAlbumSync({ fish: { count: 1, names: ['太阳鱼'] } }));
     expect(collectedIngredients().categories).toEqual([]);
-    await commitAlbumSync(planAlbumSync({ fish: { count: 1, names: ['太阳鱼'] }, star: { count: 0, names: [] } }, false));
+    await commitAlbumSync(planAlbumSync({ fish: { count: 1, names: ['太阳鱼'] }, star: { count: 0, names: [] } }));
     expect(collectedIngredients()).toEqual({
       items: ['三色锦鲤', '太阳鱼', '机械虾'].map((name) => String(getMaterialByName(name)!.id)).sort(), categories: ['aquatic', 'coastal'],
     });
@@ -268,11 +268,11 @@ describe('what is in the backpack', () => {
     markCollected('creature', [String(koi.id)]);
     const star = { ...tab, names: tab.names.map((name) => name.replace('太阳鱼', '机械虾')) };
     for (const results of [{ ...whole, fish: tab }, { ...whole, star }]) {
-      await commitAlbumSync(planAlbumSync(results, false));
+      await commitAlbumSync(planAlbumSync(results));
       expect(owned('creature')).toContain(creature('太阳鱼'));
       expect(collectedIngredients().categories).toEqual([]);
     }
-    await commitAlbumSync(planAlbumSync(whole, false));
+    await commitAlbumSync(planAlbumSync(whole));
     expect(collectedIngredients().categories).toEqual(['aquatic', 'coastal']);
   });
 
