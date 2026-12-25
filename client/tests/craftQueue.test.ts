@@ -252,6 +252,20 @@ describe('the tab', () => {
     expect(at('data-craft-run').getAttribute('disabled')).toBeNull();
   });
 
+  it('clears the queue at once and can take it back', async () => {
+    useCraftQueueStore.setState({ entries: [{ id: chair, count: 3 }] });
+    await show();
+    await React.act(async () => at('data-craft-clear').click());
+    expect(useCraftQueueStore.getState().entries).toEqual([]);
+    const tower = String(byName('人和家顺红包塔').id);
+    await React.act(async () => useCraftQueueStore.getState().add([{ id: tower, count: 1 }]));
+    await React.act(async () => mocks.toast.success.mock.lastCall![1].action.onClick());
+    expect(useCraftQueueStore.getState().entries).toEqual([{ id: chair, count: 3 }, { id: tower, count: 1 }]);
+    await React.act(async () => useCraftRun.setState({ busy: true }));
+    expect(at('data-craft-clear')).toBeUndefined();
+    await React.act(async () => useCraftRun.setState({ busy: false }));
+  });
+
   it('sums up the materials in one row above the entries, without a number nobody can place', async () => {
     useCraftQueueStore.getState().add([{ id: chair, count: 1 }]);
     useBag.setState({ shelves: { furniture: { at: 1, unknown: 0, counts: { [chair]: 2 } } } });
@@ -274,6 +288,8 @@ describe('the tab', () => {
     expect(total().textContent).toBe('craftQueue.profitTotal(profit=+240)');
     expect(total().getAttribute('data-mp-tooltip')).toBe('handbook.living.profitValue(profit=+240,sell=1440,materials=1200)');
     expect(at('data-craft-notes').textContent).toContain('craftQueue.earningsUnpriced(count=1)');
+    await React.act(async () => useCraftQueueStore.getState().setCount(bridge, 1));
+    expect(profits()[0]).toBe('craftQueue.profitAll(profit=+120)'); // each and all are the same
     await React.act(async () => useCraftQueueStore.getState().setCount(bridge, 3));
     expect(profits()[0]).toContain('profitAll(profit=+360)');
     expect(total().textContent).toContain('profit=+360');
@@ -288,19 +304,19 @@ describe('the tab', () => {
     useCraftQueueStore.getState().add([{ id: chair, count: 1 }]);
     await show();
     expect(text()).toContain(`×${ORE_EACH}`);
-    expect(text()).not.toContain('craftQueue.unsure');
+    const why = () => elements().filter((element) => element.getAttribute('data-mp-tooltip') === 'craftQueue.unsureNote').map((element) => element.textContent);
+    expect(why()).toEqual([]);
     await React.act(async () => useBag.setState({ shelves: { planting: { at: 1, unknown: 1, counts: {} } } }));
-    expect(text()).toContain(`? / ${ORE_EACH}`);
-    expect(text()).toContain('craftQueue.unsure');
+    expect(why()).toEqual([`? / ${ORE_EACH}`]);
     expect(at('data-craft-possible')).toBeUndefined();
     await React.act(async () => useBag.setState({ shelves: planting({}) }));
     expect(text()).toContain(`0 / ${ORE_EACH}`);
-    expect(text()).not.toContain('craftQueue.unsure');
+    expect(why()).toEqual([]);
     // Some other material entered by hand is no scan.
     await React.act(async () => useBag.setState({ shelves: { planting: { at: 1, unknown: 0, counts: { 1: 2 }, manual: true } } }));
     expect(text()).toContain(`×${ORE_EACH}`);
     expect(text()).toContain('craftQueue.notScanned');
-    expect(text()).not.toContain('craftQueue.unsure');
+    expect(why()).toEqual([]);
   });
 
   it('adds a piece from the search, and only pieces one can craft', async () => {

@@ -21,7 +21,7 @@ import { flowerDetails } from './handbookFlowers';
 import { neighbors } from './handbookNeighbors';
 import type { LivingEntries } from './livingLookup';
 
-/** `recipe` 是按菜谱的食材归类 */
+/** `recipe` 是菜，按料理资料归类 */
 export type GiftTagSource = 'local' | 'wiki' | 'recipe';
 
 export interface GiftTagItems {
@@ -33,6 +33,9 @@ export interface GiftTagItems {
 }
 
 export const giftTagWikiSource = wiki.source;
+
+/** 清单一共几件；标签卡片和点开的清单都写这个数，两边一致 */
+export const giftTagCount = ({ items, inferred }: GiftTagItems) => items.length + inferred.length;
 
 const wikiTags: Readonly<Record<string, readonly string[]>> = wiki.tags;
 
@@ -58,6 +61,7 @@ const FLOWER_COLOR_TAGS: Readonly<Record<string, string>> = {
 };
 
 const RECIPE_TAGS = new Set(['素菜', '荤菜', '甜点', '饮品', '烧烤', '炖菜']);
+const DISH_TAGS: ReadonlySet<string> = new Set([...RECIPE_TAGS, '神秘菜肴']);
 
 /** 「含…」标签对应的食材：只算写明这一类的格子，写明草莓、龙虾的另有「含草莓」「含龙虾」 */
 const INGREDIENT_TAGS: Readonly<Record<string, readonly IngredientId[]>> = {
@@ -119,7 +123,7 @@ function knownItems(key: string): GiftTagItems | null {
     .filter(([name, detail]) => FLOWER_COLOR_TAGS[detail.color] === key && !known.has(name))
     .map(([name]) => name);
   const result: GiftTagItems | null = items.length
-    ? { source: local.length ? 'local' : 'wiki', items, inferred }
+    ? { source: local.length ? (DISH_TAGS.has(key) ? 'recipe' : 'local') : 'wiki', items, inferred }
     : null;
   cache.set(key, result);
   return result;

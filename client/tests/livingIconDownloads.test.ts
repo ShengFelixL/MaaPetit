@@ -126,14 +126,13 @@ describe('the icons of the backpack scan', () => {
     expect(text()).not.toContain('bag.icons.failed');
   });
 
-  it('offers a newer pack, and nothing when the pack is the current one', async () => {
+  it('offers a newer pack, and stays away when the icons were here from the start', async () => {
     await show({ ...NONE, pack: 'outdated' });
     expect(text()).toContain('bag.icons.outdated');
     expect(buttons()).toHaveLength(2);
     await React.act(async () => root.render(null));
     await show({ ...NONE, pack: 'current' });
-    expect(text()).toContain('bag.icons.ready');
-    expect(buttons()).toEqual([]);
+    expect(text()).toBe('');
   });
 
   it('is left out when the host does not answer', async () => {

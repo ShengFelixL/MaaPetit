@@ -72,7 +72,7 @@ export function MaterialStockPanel({ catalog }: { catalog: LivingCatalog }) {
   return (
     <section className="shrink-0 space-y-3" data-material-stock="loaded">
       <div className="flex flex-wrap items-center gap-3">
-        <h3 className="text-sm font-bold text-text-primary">{t('materialStock.held', { count: held, total: materials.length })}</h3>
+        <h3 className="text-sm font-bold text-text-primary" data-mp-tooltip={t('materialStock.heldNote')}>{t('materialStock.held', { count: held, total: materials.length })}</h3>
         <span className="text-xs text-text-secondary">
           {tabs.map(({ key, name, shelf }) => (
             <span key={key} className="mr-3 inline-block" data-material-tab={key}>

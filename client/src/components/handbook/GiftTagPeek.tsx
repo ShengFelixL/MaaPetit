@@ -12,7 +12,7 @@ import { X } from 'lucide-react';
 import { loadBagShelves, useBag } from '@/services/bagService';
 import { loadBagItemIds, type BagItemIds } from '@/utils/bagItemIds';
 import { findInBag, type BagEntry } from '@/utils/bagLiving';
-import { giftTagItems } from '@/utils/handbookGiftTags';
+import { giftTagCount, giftTagItems } from '@/utils/handbookGiftTags';
 import type { LivingEntries } from '@/utils/livingLookup';
 import { loggers } from '@/utils/logger';
 import { marketItemName } from '../aggregator/aggregatorLocale';
@@ -21,14 +21,14 @@ import { ModalPortal, useModalFocusTrap } from '../ui/Modal';
 import { HandbookItemIcon } from './HandbookItemIcon';
 
 const SOURCE_NOTES = {
-  local: 'handbook.giftTagLocal',
+  local: 'handbook.itemCount',
   wiki: 'handbook.giftTagWiki',
   recipe: 'handbook.giftTagRecipe',
 } as const;
 
 interface Props {
   /** 要展开的标签；传 null 表示不显示 */
-  tag: { name: string; itemCount?: number } | null;
+  tag: { name: string } | null;
   /** 把中文名转成当前界面语言 */
   label: (zhText: string) => string;
   onClose: () => void;
@@ -64,7 +64,6 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
     return text !== zhText ? text : marketItemName(zhText, i18n.resolvedLanguage ?? i18n.language);
   };
   const title = `#${label(tag.name.replace(/^#/, ''))}`;
-  const total = tag.itemCount ?? list.items.length;
 
   return (
     <ModalPortal>
@@ -88,13 +87,7 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
             <div className="min-w-0">
               <p className="truncate font-bold">{title}</p>
               <p className="text-xs text-text-secondary" data-gift-tag-source={list.source}>
-                {t(SOURCE_NOTES[list.source], {
-                  count: list.items.length,
-                  total,
-                })}
-              </p>
-              <p className="text-xs text-text-secondary" data-gift-tag-bag={inBag.size}>
-                {t(Object.keys(shelves).length ? 'handbook.giftTagInBag' : 'handbook.giftTagNoBag', { count: inBag.size })}
+                {t(SOURCE_NOTES[list.source], { count: giftTagCount(list) })}
               </p>
             </div>
             <button
@@ -106,9 +99,6 @@ export function GiftTagPeek({ tag, label, onClose, living, onOpenLiving }: Props
               <X size={16} />
             </button>
           </div>
-          {[...list.items, ...list.inferred].some((item) => living.has(item)) && (
-            <p className="text-xs text-text-secondary" data-gift-tag-hint>{t('handbook.giftTagItemsOpen')}</p>
-          )}
           <div className="min-h-0 space-y-2 overflow-y-auto pr-1">
             <ItemGrid items={list.items} label={itemName} living={living} onOpenLiving={onOpenLiving} inBag={inBag} />
             {list.inferred.length > 0 && (
