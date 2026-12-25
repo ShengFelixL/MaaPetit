@@ -25,7 +25,8 @@ vi.stubGlobal('localStorage', {
   removeItem: (key: string) => values.delete(key),
 });
 
-const { AutoCookToggleButton, CookingAutoCookPanel, PlanButton } = await import('@/features/cooking/CookingAutoCookPanel');
+const { AutoCookToggleButton, PlanButton } = await import('@/components/items/PlanButton');
+const { CookingAutoCookPanel } = await import('@/features/cooking/CookingAutoCookPanel');
 const { useAutoCookPlanStore, useExplorePlanStore } = await import('@/records/cookingAutoCookPlanStore');
 const { AUTO_COOK_MAX_DISHES } = await import('@/records/cookingAutoCookPlan');
 

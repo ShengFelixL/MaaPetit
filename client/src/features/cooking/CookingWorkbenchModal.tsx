@@ -61,7 +61,8 @@ import {
   SyncCookingStationButton,
 } from './CookingRecipeStatus';
 import { CookingInventoryPanel } from './CookingInventoryPanel';
-import { CookingAutoCookPanel, PlanButton } from './CookingAutoCookPanel';
+import { PlanButton } from '@/components/items/PlanButton';
+import { CookingAutoCookPanel } from './CookingAutoCookPanel';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/records/cookingAutoCookPlanStore';
 import { AUTO_COOK_MAX_DISHES, explorable } from '@/records/cookingAutoCookPlan';
 import { useCuisineRecordStore } from '@/records/cuisineRecordStore';
