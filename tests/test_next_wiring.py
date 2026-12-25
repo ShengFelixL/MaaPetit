@@ -35,6 +35,7 @@ from maapetit.agent.handbook.wiring import album_scan, bag_scan
 from maapetit.agent.task_control import TaskStopped
 
 FRAME = np.zeros((720, 1280, 3), np.uint8)
+LAYERED = ("maapetit.agent.next", "maapetit.agent.cooking", "maapetit.agent.handbook")
 
 
 class FakeRuntime:
@@ -106,7 +107,7 @@ def _adapters(root, seen=None, depth=0):
     for value in vars(root).values() if hasattr(root, "__dict__") else ():
         if isinstance(value, RecordingOps):
             found.append(value)
-        elif hasattr(value, "__dict__") and type(value).__module__.startswith("maapetit.agent.next"):
+        elif hasattr(value, "__dict__") and type(value).__module__.startswith(LAYERED):
             found.extend(_adapters(value, seen, depth + 1))
     return found
 
