@@ -176,9 +176,9 @@ import maapetit.agent.recognition.demo_badge
 | 层 | 放什么 | 例子（扫描料理库存） |
 | --- | --- | --- |
 | 组装入口 `wiring` | 注册任务，构造下面各层并传给 L4，不写逻辑 | `wiring/cooking_inventory_scan.py` |
-| L4 功能 | 任务流程和策略：先做什么、何时跳过或停止、写哪些记录 | `l4/cooking_inventory_scan.py` |
-| L3 宏 | 一段多步操作，返回做完或失败的原因 | `l3/cooking.py` |
-| L2 识别 | 从一帧画面读出内容，以及对着画面操作单个控件 | `l2/cooking_inventory.py` |
+| L4 功能 | 任务流程和策略：先做什么、何时跳过或停止、写哪些记录 | `cooking/l4/inventory_scan.py` |
+| L3 宏 | 一段多步操作，返回做完或失败的原因 | `cooking/l3/inventory.py` |
+| L2 识别 | 从一帧画面读出内容，以及对着画面操作单个控件 | `cooking/l2/inventory.py` |
 | L1 基本操作 | 截图、点击、拖动、按键、等待，各任务共用 | `l1/ops.py` |
 
 写的时候注意：

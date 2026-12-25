@@ -14,7 +14,7 @@ Layers, each talking only to the one directly below it:
   over ``Runtime`` (``l1.runtime_adapter``) is constructed only by ``wiring``.
 
 The existing code is the "stable edition". New code may call shared recognition
-(``cooking_vision``), data and ``Runtime``, but not the stable cooking tasks and the
+(``cooking.vision``), data and ``Runtime``, but not the stable cooking tasks and the
 modules only they use, so those can be deleted as they are; it has its own copies of
 what it needs from them. Existing code never imports this package, except
 ``maapetit.agent.main`` importing the wiring entries.

@@ -86,9 +86,9 @@ Declare the `DirectHit` entry node and its default `custom_action_param` values 
 | Layer | What goes here | Example (Scan Cooking Inventory) |
 | --- | --- | --- |
 | Assembly, `wiring` | Registers the task, builds the layers below and hands them to L4; no logic | `wiring/cooking_inventory_scan.py` |
-| L4 features | The flow and its policy: what comes first, when to skip or stop, what to record | `l4/cooking_inventory_scan.py` |
-| L3 macros | One procedure of several steps that reports done, or why it failed | `l3/cooking.py` |
-| L2 recognition | What one frame shows, and operating a single control while watching it | `l2/cooking_inventory.py` |
+| L4 features | The flow and its policy: what comes first, when to skip or stop, what to record | `cooking/l4/inventory_scan.py` |
+| L3 macros | One procedure of several steps that reports done, or why it failed | `cooking/l3/inventory.py` |
+| L2 recognition | What one frame shows, and operating a single control while watching it | `cooking/l2/inventory.py` |
 | L1 basic operations | Capture, click, drag, keys and waits, shared by every task | `l1/ops.py` |
 
 When you write one:

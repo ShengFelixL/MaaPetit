@@ -13,8 +13,8 @@
 - Nothing in the new package takes a ``Command``'s truth value: callers decide on its state.
 - Every input L2 aims at a place names the observation it was aimed from (``basis=``), so L1
   can refuse it once that picture is out of date.
-- Picture atlases are opened only by ``l2.cooking_resources``, once per process. The pictures a
-  scan keeps for a later task change between tasks, so ``l2.item_pictures`` reads them per task.
+- Picture atlases are opened only by ``cooking.l2.resources``, once per process. The pictures a
+  scan keeps for a later task change between tasks, so ``handbook.l2.item_pictures`` reads them per task.
 """
 
 import ast
@@ -29,7 +29,7 @@ ADAPTER = "maapetit.agent.next.l1.runtime_adapter"
 RUNTIME = "maapetit.agent.daily.runtime"
 
 # The stable edition's cooking modules, which the refactored tasks replace (``recipe_hint`` and
-# ``recipe_survey`` stay for the hint overlay until that is retired). ``cooking_vision`` and
+# ``recipe_survey`` stay for the hint overlay until that is retired). ``cooking.vision`` and
 # ``recipe_hint_window`` are not among them: shops, crafting and the resident assist use them too.
 OLD_COOKING = {
     "maapetit.agent.action.cooking",
@@ -46,12 +46,12 @@ NEW_TESTS = ("cooking_stove_screens.py", "test_cooking_stove_replay.py", "test_c
              "test_cooking_recipe_scan.py", "test_next_*.py", "test_cooking_*_next.py")
 OLD_TESTS = {"tests.test_cooking_vision", "tests.test_recipe_hint"}
 # What a wiring module may import besides the new package and the standard library.
-# Resources are loaded through ``l2.cooking_resources`` (once per process), not opened here.
+# Resources are loaded through ``cooking.l2.resources`` (once per process), not opened here.
 WIRING_ALLOWED = {
     "maa.custom_action",
     "maapetit.agent.registration",
     "maapetit.agent.client_config",
-    "maapetit.agent.ingredient_groups",  # a side service, handed to the task that uses it
+    "maapetit.agent.cooking.groups",  # a side service, handed to the task that uses it
 }
 STDLIB = {"__future__", "dataclasses", "pathlib", "typing", "collections.abc"}
 
@@ -256,7 +256,7 @@ class NextLayerImportTest(unittest.TestCase):
 
     def test_the_old_cooking_modules_can_be_deleted_as_they_are(self):
         reached = _reached(sorted(NEXT.rglob("*.py")))
-        self.assertIn("maapetit.agent.cooking_vision", reached)  # the walk does follow imports
+        self.assertIn("maapetit.agent.cooking.vision", reached)  # the walk does follow imports
         self.assertEqual({name: by for name, by in reached.items() if name in OLD_COOKING}, {})
         # Nothing else in the program uses them either: only each other and the registration in main.
         old = {_module_file(name) for name in OLD_COOKING}
@@ -365,7 +365,7 @@ class NextLayerImportTest(unittest.TestCase):
                 self.assertEqual(takes_basis, AIMED)
 
     def test_side_services_do_not_import_behaviour(self):
-        for service in ("cuisine_record.py", "ingredient_groups.py"):
+        for service in ("cooking/record.py", "cooking/groups.py"):
             for name in _imports(AGENT / service):
                 self.assertFalse(name.startswith("maapetit.agent.next"), name)
                 self.assertFalse(name.startswith("maapetit.agent.action"), name)
