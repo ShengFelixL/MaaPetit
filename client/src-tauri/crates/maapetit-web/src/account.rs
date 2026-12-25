@@ -370,6 +370,15 @@ pub(super) async fn read_bag_scan(Query(query): Query<ScanReportQuery>) -> ScanR
         .map_err(scan_report_error)
 }
 
+pub(super) async fn read_neighbor_scan(
+    Query(query): Query<ScanReportQuery>,
+) -> ScanReportResponse {
+    maapetit_account::read_neighbor_scan(query.session)
+        .await
+        .map(Json)
+        .map_err(scan_report_error)
+}
+
 pub(super) async fn read_craft_queue(
     Query(query): Query<ScanReportQuery>,
 ) -> ScanReportResponse {

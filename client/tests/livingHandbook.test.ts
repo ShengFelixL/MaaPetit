@@ -336,7 +336,7 @@ describe('the backpack on the creature page', () => {
     await click(elements().find((element) => element.getAttribute('data-testid') === 'bag-scan-trigger')!);
     const found = () => elements().filter((element) => element.getAttribute('data-bag-summary') !== null);
     const notes = () => elements().filter((element) => element.localName === 'li').map((element) => element.textContent);
-    const log = () => elements().find((element) => element.getAttribute('data-bag-log') !== null);
+    const log = () => elements().find((element) => element.getAttribute('data-scan-log') !== null);
     expect(notes()).toEqual(['bag.iconNote', 'bag.collectNote']);
     expect(found().map((element) => element.getAttribute('data-bag-summary'))).toEqual(['furniture']);
     for (const part of ['count=2', 'bag.unknown(count=1)', 'bag.unread(count=1)', 'bag.carried(count=1)']) expect(found()[0].textContent).toContain(part);

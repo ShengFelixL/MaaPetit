@@ -15,6 +15,8 @@ opens a resource file of its own.
   optional icon pack or from what the client downloaded (backpack, ``ItemMatcher``).
 - ``bag_goods()``: ``bag_items.json``, everything else the backpack holds, tab by tab, with the
   pictures of the two atlases above, and the rest from the icon pack or what the client downloaded.
+- ``neighbor_gifts()``: ``neighbor_gifts.json``, what every neighbor loves, likes and dislikes, and
+  ``gift_icons()``: ``neighbor_gift_icons.npz``, the things among them by name (``NeighborVision``).
 """
 
 from __future__ import annotations
@@ -40,6 +42,9 @@ INGREDIENT_ATLAS = app_root() / "resource" / "data" / "cuisine_ingredient_icons.
 DISH_ATLAS = app_root() / "resource" / "data" / "cuisine_dish_icons.npz"
 LIVING_LIST = app_root() / "resource" / "data" / "living_items.json"
 BAG_LIST = app_root() / "resource" / "data" / "bag_items.json"
+GIFT_LIST = app_root() / "resource" / "data" / "neighbor_gifts.json"
+GIFT_ATLAS = app_root() / "resource" / "data" / "neighbor_gift_icons.npz"
+GIFT_KINDS = ("love", "like", "dislike")  # in the order of the game's page
 LIVING_ALIKE = app_root() / "resource" / "data" / "living_alike.json"
 # The BWIKI has these icons under another name than the handbook has the item.
 ICON_NAMES = {"三角眉": "三角簇眉"}
@@ -276,3 +281,37 @@ def living_items(listed: Path = LIVING_LIST, pack: Path | None = None, icons: Pa
         complete = sum(picture is not None for picture in pictures) >= COMPLETE * len(names)
         found[key] = LivingItems(names, quality, pictures, complete, look_alikes[key])
     return MappingProxyType(found)
+
+
+@dataclass(frozen=True)
+class Gifts:
+    """What a neighbor thinks of alike: things the game shows by their picture, and tags."""
+
+    items: tuple[str, ...]
+    tags: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class NeighborGifts:
+    """One neighbor, and by ``GIFT_KINDS`` what they think of gifts."""
+
+    id: str  # as the handbook has it
+    name: str
+    gifts: Mapping[str, Gifts]
+
+
+@cache
+def _neighbor_gifts(path: Path) -> Mapping[str, NeighborGifts]:
+    return MappingProxyType({row["name"]: NeighborGifts(row["id"], row["name"], MappingProxyType({
+        kind: Gifts(tuple(row[kind]["items"]), tuple(row[kind]["tags"])) for kind in GIFT_KINDS}))
+        for row in json.loads(path.read_bytes())})
+
+
+def neighbor_gifts(path: Path = GIFT_LIST) -> Mapping[str, NeighborGifts]:
+    """All neighbors by name."""
+    return _neighbor_gifts(Path(path).resolve())
+
+
+def gift_icons(path: Path = GIFT_ATLAS) -> Mapping[str, Frame]:
+    """The things some neighbor loves or dislikes, by name -> RGBA picture."""
+    return dish_icons(path)

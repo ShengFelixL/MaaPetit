@@ -19,7 +19,6 @@ from pathlib import Path
 import re
 from typing import Any
 
-from maapetit.agent.cuisine_record import certain_account_key
 from maapetit.agent.message_log import write_message
 from maapetit.agent.next.l3 import (
     ALBUM_SECTIONS,
@@ -35,7 +34,7 @@ from maapetit.agent.next.l3 import (
 )
 
 from .album_scan import pictures_path
-from .scan_report import ScanReport, cache_path, run_scan
+from .scan_report import ScanReport, cache_path, run_scan, scan_account
 
 LABEL = "背包扫描"
 KEPT_PICTURES = 4  # of one name: a thing can come in two colours or with marks on it
@@ -109,26 +108,9 @@ def album_pictures(tab: BagTab):
             for part in section.tabs for name, picture in load_pictures(pictures_path(part.key))}
 
 
-def bag_account(macros: BagMacros) -> str:
-    """Whose backpack the scan reads, settled before it starts: the counts go there whatever the client
-    has open when they are saved. The UID the game shows, else the account the client treats as current.
-
-    A UID that is not the current account's has to read the same twice: one digit read wrong must not
-    start a backpack of its own."""
-    current = certain_account_key()
-    shown = macros.account_key()
-    if shown is not None and shown != current and macros.account_key() != shown:
-        shown = None
-    account = shown or current
-    if account is None:
-        raise MacroFailed("不知道现在登录的是哪个账号：没有读到游戏右下角的 UID，本机又存有几个账号的记录。"
-                          "请回到主界面，让 UID 露出来，再扫描一次。")
-    return account
-
-
 def scan_bag(macros: BagMacros, plan: BagPlan, report: BagReport) -> None:
     """Run the plan, one tab after the other. Raises ``MacroFailed``; what was read before stays reported."""
-    report.account = bag_account(macros)
+    report.account = scan_account(macros)
     for tab in plan.tabs:
         report.note(f"开始扫描背包的「{tab.title}」")
         opened = load_pictures(opened_path(tab.key))

@@ -135,6 +135,8 @@ Details include gift preferences and tag previews, signature recipes, birthdays,
 
 **Gift preferences** can record which ones you have discovered: every entry says **Discovered** or **Not discovered** on its right, and a click switches it. The icons of those not discovered are gray, and **Preferences 8/11** next to the title and on the Neighbor's card counts them. What was never recorded says **Not recorded**, and a Neighbor without any record shows no number. Those with something discovered are marked as met. The record is saved per game account and shared by the desktop client and the web page.
 
+Or click **Scan preferences** in the upper right to read them from the game: leave the game on the main screen, and the scan opens the profiles in Starbay and goes through all Neighbors in about half a minute. It only looks and gives nothing away. What it cannot tell for certain is left as it was. The result is saved for the account the game is signed in to. The game has to be in Simplified Chinese.
+
 ## Creature Handbook
 
 Open **Creature Handbook** to search **317 creatures and 27 collection sets**, with two views: **Condition Search** and **Planner & Compare**:

@@ -14,6 +14,7 @@ import { RecipePeekCard } from './handbook/RecipePeekCard';
 import { GiftItemPeek } from './handbook/GiftItemPeek';
 import { GiftTagPeek } from './handbook/GiftTagPeek';
 import { NeighborGifts } from './handbook/NeighborGifts';
+import { NeighborScanControls } from './handbook/NeighborScanControls';
 import { LivingPeekCard } from './living/LivingPeekCard';
 import { marketItemName } from './aggregator/aggregatorLocale';
 import type { SearchMarket } from './aggregator/ShopSearchButton';
@@ -509,6 +510,7 @@ export function NeighborWorkbenchModal({
           />
         ) : undefined
       }
+      actions={isPage ? <NeighborScanControls /> : undefined}
     >
       {!isPage && detailContent ? (
         detailContent

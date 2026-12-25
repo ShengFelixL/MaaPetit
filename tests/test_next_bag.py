@@ -281,7 +281,7 @@ def kept(tmp_path, monkeypatch):
     monkeypatch.setattr(bag_scan, "pictures_path", lambda tab: tmp_path / "pictures" / f"{tab}.npz")
     monkeypatch.setattr(bag_scan, "opened_path", lambda tab: tmp_path / "opened" / f"{tab}.npz")
     monkeypatch.setattr(scan_report, "write_message", lambda *_: None)
-    monkeypatch.setattr(bag_scan, "certain_account_key", lambda: "CN:500000001")
+    monkeypatch.setattr(scan_report, "certain_account_key", lambda: "CN:500000001")
 
     def keep(tab: str, seeds) -> None:
         save_pictures(tmp_path / "pictures" / f"{tab}.npz", {
@@ -370,7 +370,7 @@ def test_nothing_is_kept_when_every_cell_has_a_name(kept):
     (["500000007", "500000001"], "CN:500000001", "CN:500000001"),  # one digit read wrong, once
 ])
 def test_the_report_says_whose_backpack_it_is(kept, monkeypatch, uids, current, account):
-    monkeypatch.setattr(bag_scan, "certain_account_key", lambda: current)
+    monkeypatch.setattr(scan_report, "certain_account_key", lambda: current)
     game = Bag({"家具": [(seed, 1) for seed in range(5)]})
     game.uids = list(uids)
     assert scan(game) is True
@@ -378,7 +378,7 @@ def test_the_report_says_whose_backpack_it_is(kept, monkeypatch, uids, current, 
 
 
 def test_nothing_is_scanned_for_an_account_that_would_be_a_guess(kept, monkeypatch):
-    monkeypatch.setattr(bag_scan, "certain_account_key", lambda: None)
+    monkeypatch.setattr(scan_report, "certain_account_key", lambda: None)
     game = Bag({"家具": [(0, 1)]})
     assert scan(game) is False
     report = kept.report()

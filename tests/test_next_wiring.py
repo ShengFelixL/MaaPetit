@@ -31,6 +31,7 @@ from maapetit.agent.next.wiring import (
     cooking_inventory_scan,
     cooking_recipe_scan,
     craft_queue,
+    neighbor_scan,
 )
 from maapetit.agent.task_control import TaskStopped
 
@@ -118,6 +119,7 @@ class AssemblyTest(unittest.TestCase):
         "auto cook": cooking_auto_cook.assemble,
         "album scan": album_scan.assemble,
         "backpack scan": bag_scan.assemble,
+        "neighbor scan": neighbor_scan.assemble,
         "craft queue": craft_queue.assemble,
     }
 
