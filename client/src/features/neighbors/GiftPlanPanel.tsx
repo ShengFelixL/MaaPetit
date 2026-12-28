@@ -8,7 +8,7 @@ import { Check, RefreshCw } from 'lucide-react';
 import { useHandbookMarks, useMarks } from '@/records/marks/store';
 import { markGiven, undoGiven } from '@/flows/giftGiven';
 import { usePurchasesLeft } from '@/records/purchases/store';
-import { petitServerDayKey } from '@/stores/accountStateStore';
+import { petitServerDayKey } from '@/catalog/gameClock';
 import { useAppStore } from '@/stores/appStore';
 import { useCookingRecordStore } from '@/records/cooking/store';
 import { loadBackpack, useBackpack } from '@/records/inventory/store';
@@ -31,7 +31,7 @@ import type { neighbors } from '@/catalog/handbookNeighbors';
 import type { LivingCatalog, LivingItem } from '@/catalog/livingCatalog';
 import type { LivingEntries } from '@/catalog/livingLookup';
 import { PlanButton } from '@/components/items/PlanButton';
-import { ShopSearchButton, type SearchMarket } from '@/components/items/ShopSearchButton';
+import { ShopSearchButton, type SearchAggregator } from '@/components/items/ShopSearchButton';
 import { CraftButton } from '@/components/items/CraftButton';
 import { livingButton } from '@/components/items/livingCardInfo';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
@@ -76,7 +76,7 @@ interface Props {
   itemLabel: (name: string) => string;
   /** 点开一样东西；没有资料可看的返回 undefined */
   opener: (name: string) => (() => void) | undefined;
-  onSearch?: SearchMarket;
+  onSearch?: SearchAggregator;
 }
 
 /** 还没读到、读不出来的时候什么也不排：不知道是谁的记录，标了可能记错账号。页头下面说是怎么了 */

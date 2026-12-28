@@ -41,8 +41,8 @@ import {
   defaultWindowSize,
   isValidMxuConfig,
   parseGameServer,
-  serverForSource,
 } from '@/types/config';
+import { serverForSource } from '@/catalog/aggregatorSource';
 import type { AppBindings } from './useAppBindings';
 import { SETUP_VERSION } from './useAppBindings';
 

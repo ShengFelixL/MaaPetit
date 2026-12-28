@@ -41,24 +41,25 @@ import { report } from './report';
  * Whatever is refused has two examples in its test: an honest way of writing it differently, which passes, and a mistake that
  * would do harm. A rule for which nobody can write both only advises.
  */
-/** The folders that a file of these pages is looked for in vain: those by kind, and the two that the handbooks had before the layers */
-const OTHER_FOLDER = /^(?:components(?:\/handbook|\/living)?|hooks|services|stores|utils)\/[^/]+$/;
+/** The folders that a file of these pages is looked for in vain: those by kind, and the ones that the handbooks and the aggregator had before the layers */
+const OLD_FOLDER = /^components\/(?:aggregator|handbook|living)\//;
+const OTHER_FOLDER = /^(?:components(?:\/aggregator|\/handbook|\/living)?|hooks|services|stores|utils)\/[^/]+$/;
 /** What these pages are about: the word that the name of such a file starts with. Alone it says too little: the album is the photo album, too */
-const WORDS = new Set(('album backpack bag clothing cook cooking craft creature cuisine dish furniture gift handbook ingredient '
-  + 'islet living material neighbor recipe starsea stock wish wishlist').split(' '));
+const WORDS = new Set(('aggregator album backpack bag clothing cook cooking craft creature cuisine dish furniture gift handbook ingredient '
+  + 'islet listing living material neighbor recipe shopping starsea stock wish wishlist').split(' '));
 /** Words that the glossary (`docs/zh-cn/develop/layered-framework.md`) has another one for */
 const RETIRED = { cuisine: 'cooking', bag: 'backpack', owned: 'collected', tier: 'quality or proficiency' };
 /** All of `records` that is the same whatever a task is about: whose a reading is and what became of it, whose things the pages show, and how something is kept on this device */
 const OF_ANY_TASK = /^records\/(?:reading|account|device)(?:\/|$)/;
-/** What asks the network, by itself or by way of the host: the search of the community market, and the download of pictures */
-const ASKS_NETWORK = ['services/aggregatorService', 'services/livingIconService'];
-/** Components outside the layers that the layers may use: general controls, and the item icons and names kept with the community market */
-const SHARED = ['components/ui/', 'components/ConfirmDialog', 'components/FormControls', 'components/aggregator/aggregatorIcons', 'components/aggregator/aggregatorLocale'];
+/** What asks the network, by itself or by way of the host: the site of the aggregator, in the words of its contract, and the download of pictures */
+const ASKS_NETWORK = ['services/aggregatorService', 'services/aggregatorContract', 'services/livingIconService'];
+/** Components outside the layers that the layers may use: general controls */
+const SHARED = ['components/ui/', 'components/ConfirmDialog', 'components/FormControls'];
 /** What `runs` may use instead: how the game window is connected, and how one waits for the end of a task */
 const CONNECTION = ['components/connection/'];
 
-/** What may be asked by whoever answers from his arguments. The market's name module is plain data too: the official item names in every UI language */
-const PLAIN = ['catalog/', 'utils/', 'i18n/', 'components/aggregator/aggregatorLocale'];
+/** What may be asked by whoever answers from his arguments */
+const PLAIN = ['catalog/', 'utils/', 'i18n/'];
 /** The one part of that with state, not looked into: names are given in the UI language, which the browser remembers */
 const UI_LANGUAGE = 'i18n/index.ts';
 const PLAIN_PACKAGES = ['pinyin-pro'];
@@ -115,6 +116,12 @@ const OWNERS: {
     word: /(?:\bgifts(?:\.(?:love|like|dislike)\b|(?:\?\.)?\[)|\bObject\.(?:values|entries)\((?:\w+\.)?gifts\))[^;\n]*\.(?:some|find|findIndex|includes|filter)\(/ },
   { decides: 'whether a number is certain (`certainCount`)', word: /\b(?:known\s*[!=]==\s*(?:\w+\.)?possible|possible\s*[!=]==\s*(?:\w+\.)?known)\b/, files: ['records/inventory/inventory.ts'] },
   { certain: true, decides: 'how a task starts, stops and ends', word: /\/workbenchTask'/, files: ['runs/workbenchRun.ts'] },
+  // Whoever adds the hours of a server himself, or asks whether it is six yet: on the computer it is another day for some hours of every night
+  { decides: 'what the clock of a game server shows, and when a day of the game begins', files: ['catalog/gameClock.ts'],
+    word: /\bSERVER_UTC_HOURS\[[^\]]*\]\s*[-+*]|[hH]ours?(?:\(\))?\s*[<>]=?\s*6\b|\bset(?:UTC)?Hours\(\s*6\b|\+\s*8\s*\*\s*(?:3_?600|60\s*\*\s*60)/ },
+  // Whoever has the words for one that is over, or gives a time of the site its zone: the reminder told of a shop that the page showed as closed
+  { decides: 'whether a listing of 聚合站 still stands, and since when it is there', files: ['catalog/listing.ts'], word: /['"`]sold_out['"`]|['"`]\+08:?00['"`]/ },
+  { decides: 'what a star code looks like', word: /\[A-Z(?:0-9|\\d)\]\{8\}/i, files: ['catalog/starCode.ts'] },
   // Whoever has both and none of the runs that read the report by themselves: the next one would copy it, with what was left out
   { decides: 'how a page follows the report of a task, and comes back to it after a reload', files: ['runs/index.ts'],
     word: /^(?=[\s\S]*\bcreateWorkbenchRun\b)(?=[\s\S]*\breportReader\b)/, asks: /\bcreate(?:Report|Checklist)Run\b/ },
@@ -176,8 +183,8 @@ const asksNetwork = (sources: Sources, file: string) => file.startsWith('service
 const WHERE = 'what the game has, the same for everybody, goes to catalog/. A task in the game, and what takes two modules or more and changes what is kept for the '
   + 'player, goes to flows/, however many pages use it. What is the player\'s own, or worked out from it, goes to records/, how a thing is shown to '
   + 'components/items/, and what is a page\'s own to features/<page>/. How a task is run, whichever it is, goes to runs/, and only what asks the network to services/.';
-/** What is somebody's own, by the names it has as an argument */
-const SOMEBODYS = /\b(owned|collected|marked|met|visited|caught|planted|inventory|stock|wishes|wanted|wants)\??:/g;
+/** What is somebody's own, by the names it has as an argument. With a word behind it it is a key: `wanted` is one of the lists of the aggregator, too */
+const SOMEBODYS = /\b(owned|collected|marked|met|visited|caught|planted|inventory|stock|wishes|wanted|wants)\??:(?!\s*['"`])/g;
 
 /** What to do about each file that is about these pages and was put into another folder */
 function misplaced(sources: Sources): string[] {
@@ -192,7 +199,7 @@ function misplaced(sources: Sources): string[] {
   const ours = (file: string) => {
     const [first, second] = wordsOf(file);
     const named = WORDS.has(first === 'use' ? second : first);
-    return /^components\/(?:handbook|living)\//.test(file) || (named && (usesLayers(file) || !!users.get(file)?.some(inLayers)))
+    return OLD_FOLDER.test(file) || (named && (usesLayers(file) || !!users.get(file)?.some(inLayers)))
       || (usesLayers(file) && !!users.get(file)?.every(inLayers));
   };
   return [...sources.keys()].filter((file) => OTHER_FOLDER.test(file) && ours(file) && !asksNetwork(sources, file)).map((file) => `${file}: ${WHERE}`);
@@ -361,21 +368,29 @@ const factsOf = (sources: Sources): ReadonlySet<string | undefined> => new Set([
 /** The one record that rests on another: a dish is marked as everything else in the handbooks is. Its marks are here because a task that cooks adds to them as it goes */
 const RESTS_ON: Readonly<Record<string, string>> = { cooking: 'marks' };
 
+/** What is large by itself: the names of everything that can be bought in every language, and all the goods of 格连商店 with their tags */
+const LARGE = ['catalog/itemNames.ts', 'catalog/shopCatalog.ts'];
+
 /**
  * What the workspace loads before any page is opened, and every player waits for. Whoever takes one thing there from a module that works something out gets
- * all that this one asks as well: for the summary of a task's option it was the recipes, how each of them stands, and what is known of the ingredients.
+ * all that this one asks as well: for the summary of a task's option it was the recipes, how each of them stands, and what is known of the ingredients. And for
+ * a reminder that goes off now and then it was a megabyte of names.
  */
 function heavyAtTheStart(sources: Sources): string[] {
   const atOnce = (source: string) => atRunTime(source).replace(/\bimport\s*\([^)]*\)/g, '');
-  const start = [...loadedBy(sources, ['App.tsx'].filter((file) => sources.has(file)), undefined, atOnce).keys()].filter((file) => !inLayers(file));
+  const workspace = [...loadedBy(sources, ['App.tsx'].filter((file) => sources.has(file)), undefined, atOnce).keys()];
   const facts = factsOf(sources);
-  return start.flatMap((file) => [...new Set(importsOf(file, atOnce(sources.get(file)!)))].flatMap((module) => {
+  const large = workspace.flatMap((file) => importsOf(file, atOnce(sources.get(file)!)).flatMap((module) => {
+    const target = fileOf(sources, module);
+    return target && LARGE.includes(target) ? [`${file} uses ${target}: the workspace loads that before any page is opened, and it is large. Load it when there is something to show or to say (\`await import()\`)`] : [];
+  }));
+  return large.concat(workspace.filter((file) => !inLayers(file)).flatMap((file) => [...new Set(importsOf(file, atOnce(sources.get(file)!)))].flatMap((module) => {
     const target = fileOf(sources, module);
     const loaded = target && inLayers(target) ? [...loadedBy(sources, [target], undefined, atOnce).keys()].map(recordOf) : [];
     const answers = [...new Set(loaded)].filter((name) => name !== undefined && !facts.has(name));
     return answers.length > 1 ? [`${file} uses ${target}: the workspace loads that before any page is opened, and with it records/${answers.join(', records/')}. Put what is needed `
       + 'there into a small module below, as records/cookingOption is below records/cookingPlan, or load it when it is needed (`import()`)'] : [];
-  }));
+  })));
 }
 
 /**
@@ -484,6 +499,9 @@ describe('client layers', () => {
       [user, `${tidy.get(user) ?? ''}\nimport '@/${file.replace(/\.tsx?$/, '')}';`]]));
     expect(adding('components/CookingTimer.tsx', "import { cuisineById } from '@/catalog/handbookCooking';")).toHaveLength(1);
     expect(adding('components/living/Shelf.tsx')).toHaveLength(1);
+    expect(adding('components/aggregator/TopSellers.tsx')).toHaveLength(1);
+    expect(adding('utils/listingAge.ts', "import { listedAt } from '@/catalog/listing';")).toHaveLength(1);
+    expect(adding('services/aggregatorHotNames.ts', "import { aggregatorFetch } from './aggregatorService';", 'features/aggregator/GlennShop.tsx')).toEqual([]);
     expect(adding('hooks/useRecipeNotes.ts', '', 'features/cooking/CookingHandbook.tsx')).toHaveLength(1);
     expect(adding('services/wishNotes.ts', "import { x } from '@/records/wishlist/wishlist';")).toHaveLength(1);
     expect(adding('utils/whatIsMissing.ts', "import { heldCount } from '@/records/inventory/inventory';", 'features/cooking/useRecipeFilters.ts')).toHaveLength(1);
@@ -566,6 +584,17 @@ describe('client layers', () => {
       .toContain('records/cooking/pantryStore.ts: both ask the host for the backpack record');
     // Only a word: it may be another account, and then the line is right
     expect(refusing('records/mine/mine.ts', 'export const mine = ({ accounts, accountKey }) => accounts.find((account) => account.is_active)?.key === accountKey;')).toEqual([]);
+    // What was given today is asked at 05:00 as well, when the date is another one already
+    expect(adding('features/neighbors/today.ts', 'export const today = (now: Date) => (now.getHours() < 6 ? dayBefore(now) : now).toDateString();')[0]).toContain('is decided in catalog/gameClock.ts');
+    expect(adding('records/purchases/today.ts', 'export const today = () => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);')).toHaveLength(1);
+    expect(adding('features/neighbors/today.ts', "import { petitServerDayKey } from '@/catalog/gameClock';\nexport const today = (server) => petitServerDayKey(Date.now(), server);\nexport const seen = (at) => `${at.getHours()}:00`;")).toEqual([]);
+    // One page has a listing for sale that the other calls sold
+    expect(adding('records/wishlist/openShops.ts', "export const open = (items) => items.filter(({ status }) => !['closed', 'sold_out'].includes(status));")[0]).toContain('is decided in catalog/listing.ts');
+    expect(adding('features/furniture-clothing/ShopAge.tsx', "export const age = (item) => Date.now() - Date.parse(item.created_at + '+08:00');")).toHaveLength(1);
+    expect(adding('records/wishlist/openShops.ts', "import { isStillOpen } from '@/catalog/listing';\nexport const open = (items) => items.filter(isStillOpen);\nexport const end = { action: 'mark_consignment_sold_out' };")).toEqual([]);
+    // On the servers abroad the region stands before it, and eight digits alone are a UID
+    expect(adding('features/furniture-clothing/ShopLine.tsx', "export const isCode = (code) => /^[A-Z0-9]{8}$/.test(code);")[0]).toContain('is decided in catalog/starCode.ts');
+    expect(adding('features/furniture-clothing/ShopLine.tsx', "import { normalizeVisitStarCode } from '@/catalog/starCode';\nexport const isCode = (code) => !!normalizeVisitStarCode(code);\nexport const isPin = (pin) => /^[0-9]{8}$/.test(pin);")).toEqual([]);
     // As others write them, and nothing is decided there
     for (const [file, honest] of [
       ['features/redeem/codes.ts', "interface View { accounts: { uid: string; is_active: boolean }[] }"],
@@ -712,6 +741,10 @@ describe('client layers', () => {
     // The small one, one that only says what is recorded, a type, and what comes with the page that needs it
     expect(made("import { cookingOptionKind } from '@/records/cookingOption';\nimport { marked } from '@/records/marks/store';")).toEqual([]);
     expect(made("import type { AutoCookPlan } from '@/records/cookingPlan';\nconst Editor = lazy(() => import('@/records/cookingPlan'));")).toEqual([]);
+    // A reminder that says a name when it goes off, which most players never set: at once every player waits for it, by itself nobody does
+    const reminding = (source: string) => made("import { useBirthdays } from '@/flows/birthdays';", { 'flows/birthdays.ts': source, 'catalog/itemNames.ts': '' });
+    expect(reminding("import { gameItemName } from '@/catalog/itemNames';\nconst say = (gift) => gameItemName(gift, language);")).toEqual([expect.stringMatching(/^flows\/birthdays\.ts uses catalog\/itemNames\.ts: .* before any page is opened/)]);
+    expect(reminding("const say = async (gift) => (await import('@/catalog/itemNames')).gameItemName(gift, language);")).toEqual([]);
   });
 
   it('run a task without knowing whose record it is about', () => {
@@ -764,6 +797,7 @@ describe('client layers', () => {
     expect(adding('export const missing = (kind: string, collected: ReadonlySet<string>) => [];')[0]).toContain('goes to records/');
     expect(adding('export function enough({ stock, recipe }: { stock?: Stock; recipe: Recipe }) {}')).toHaveLength(1);
     expect(adding("// owned: by the player\nexport const birdHandbook = { marksKey: 'maapetit-bird-owned-v1' };")).toEqual([]);
+    expect(adding("export const LISTS = { shop: 'shop_items', wanted: 'wanted_items' };")).toEqual([]);
   });
 
   it('notices the usual mistakes', () => {

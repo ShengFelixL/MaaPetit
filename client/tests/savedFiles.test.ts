@@ -36,9 +36,13 @@ const LISTS: Record<string, string> = {
 /** So are the dishes, and a note that a list has only what was seen */
 const RETIRED = [...Object.keys(LISTS), 'maapetit-cuisine-owned-v1', 'maapetit-creature-from-bag-v1'];
 
+/** Kept as a word, not as JSON */
+const WORDS = ['maapetit.aggregator.viewMode', 'maapetit.aggregator.shopOcrHotkey'];
+const CLIENT = 'client';
+
 /** The pages, opened in a browser that has kept this. */
 async function open(kept: Kept) {
-  const storage = new Map(Object.entries(kept).map(([key, value]) => [key, JSON.stringify(value)]));
+  const storage = new Map(Object.entries(kept).map(([key, value]) => [key, WORDS.includes(key) ? String(value) : JSON.stringify(value)]));
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, text: string) => { storage.set(key, text); },
@@ -46,6 +50,9 @@ async function open(kept: Kept) {
   });
   marksHost.reset();
   vi.resetModules(); // what is kept is read when the pages are loaded
+  const [shopping, listed, prices, aggregator] = await Promise.all([
+    import('@/records/shoppingList/store'), import('@/records/shoppingList/shoppingList'), import('@/records/priceAlerts/store'), import('@/records/aggregator/store'),
+  ]);
   const [marks, marking, album, corrections, albumMarks, plans, plan, reserve, queue, gifts, dishes, neighbors, starsea] = await Promise.all([
     import('@/records/marks/handbookMarksStore'), import('@/records/marks/handbookMarks'), import('@/records/album/albumSync'),
     import('@/records/album/albumCorrectionsStore'), import('@/records/album/albumMarksStore'), import('@/records/cookingPlan/cookingAutoCookPlanStore'),
@@ -57,7 +64,8 @@ async function open(kept: Kept) {
     ...album.ALBUM_GROUPS.filter(album.inHandbook).map(album.handbookOf), neighbors.neighborHandbook, starsea.isletHandbook, starsea.chestHandbook,
   ];
   return {
-    kept: () => Object.fromEntries([...storage].map(([key, text]) => [key, JSON.parse(text) as unknown])) as Kept,
+    kept: () => Object.fromEntries([...storage].map(([key, text]) => [key, WORDS.includes(key) ? text : JSON.parse(text) as unknown])) as Kept,
+    ...shopping, ...listed, ...prices, ...aggregator,
     ...marks, ...marking, ...corrections, ...albumMarks, ...plans, ...plan, ...reserve, ...queue, ...gifts, ...dishes, handbooks,
   };
 }
@@ -95,6 +103,17 @@ const READ: Record<string, Read> = {
     return [{ entries, unsettled }, saved];
   },
   'maapetit-gift-plan-v1': ({ giftPlanOptions }, options: { goal: string; giveLast: boolean }) => [giftPlanOptions.read(), options],
+  'maapetit.aggregator.favorites': ({ readShoppingItem }, items: unknown[]) => [items.map(readShoppingItem), items],
+  'maapetit.aggregator.itemSubscriptions': ({ readShoppingReminders }, reminders: unknown[]) => [readShoppingReminders(), reminders],
+  'maapetit.aggregator.vegetablePriceSubscriptions': ({ readPriceAlerts }, alerts: unknown[]) => [readPriceAlerts(), alerts],
+  'maapetit.aggregator.identities': ({ savedIdentities }, identities: object) => [savedIdentities(), identities],
+  // The default one, for an earlier version to read
+  'maapetit.aggregator.identity': ({ savedIdentity }, identity: object) => [savedIdentity(), identity],
+  'maapetit.aggregator.publishDrafts.v1': ({ savedPublishDraft }, drafts: Record<string, unknown>) => [Object.keys(drafts).map((channel) => savedPublishDraft(channel as 'shop')), Object.values(drafts)],
+  [`maapetit.aggregator.liked-items.${CLIENT}`]: ({ savedLikes }, likes: string[]) => [[...savedLikes(CLIENT)], likes],
+  'maapetit.aggregator.myWantedOffers': ({ savedOffers }, offers: string[]) => [savedOffers(), offers],
+  'maapetit.aggregator.viewMode': ({ savedViewMode }, mode: string) => [savedViewMode(), mode],
+  'maapetit.aggregator.shopOcrHotkey': ({ savedShopHotkey }, hotkey: string) => [savedShopHotkey(), hotkey],
 };
 /** The marks of a handbook are given to the account when the pages look for them the first time */
 const asMarked = (key: string): Read => async (pages, ids: MarkId[]) => {
@@ -142,6 +161,18 @@ describe('what the pages keep now', () => {
     queue.begin('0123456789abcdef0123456789abcdef', '1');
     queue.take('0123456789abcdef0123456789abcdef', [{ id: '1836', made: 1 }]);
     pages.giftPlanOptions.change(() => ({ goal: 'visits', giveLast: false }));
+    pages.setShoppingQuantity({ itemName: '桌子', catalogCategory: '家具', catalogQuality: '蓝色' }, 3);
+    vi.stubGlobal('crypto', { randomUUID: () => '01234567-89ab-4cde-8f01-23456789abcd' });
+    pages.addShoppingReminder('桌子', 1_798_430_400_000);
+    pages.markRemindersSent(pages.readShoppingReminders(), 'request', 1_798_430_400_001);
+    pages.addPriceAlert('番茄', 40);
+    pages.markAlertsSent([{ alert: pages.readPriceAlerts()[0], windowKey: '2026-12-28#12', price: 47, starCodes: [] }], 'request');
+    pages.saveIdentities({ profiles: [{ id: 'id-1', label: '大号', starCode: 'AB12CD34', authorName: '小布', authorUid: '500000001' }], defaultId: 'id-1' }, pages.savedIdentities());
+    pages.keepPublishDraft('wanted', { channel: 'wanted', itemName: '热木', itemCount: '2', post: '' });
+    pages.keepLike(CLIENT, 'shop:post-1', true);
+    pages.keepOffer('post-2', true);
+    pages.keepViewMode('list');
+    pages.keepShopHotkey('Ctrl+F9');
 
     const { entries, reserve: kept } = pages.useAutoCookPlanStore.getState().plan;
     const options = { AutoCook_Plan: JSON.parse(pages.planOptionValue(entries)), AutoCook_Reserve: JSON.parse(pages.reserveOptionValue(kept)) };
@@ -153,9 +184,10 @@ describe('what the pages keep now', () => {
   it('has every key that these pages keep something under', () => {
     const sources = LAYERS.flatMap((folder) =>
       readdirSync(`src/${folder}`, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file)).map((file) => readFileSync(`src/${folder}/${file}`, 'utf8')));
-    const keys = new Set(sources.flatMap((source) => [...source.matchAll(/['"](maapetit-[a-z-]+-v\d+)['"]/g)].map(([, key]) => key)));
+    // The one of the likes ends with the name of the client
+    const keys = new Set(sources.flatMap((source) => [...source.matchAll(/['"`](maapetit-[a-z-]+-v\d+|maapetit\.[\w.-]+)(['"`]|\$\{)/g)].map(([, key, end]) => (end === '${' ? key + CLIENT : key))));
     const today = Object.keys(read('today/browser.json'));
-    expect(today).toContain('maapetit-craft-queue-v1');
+    expect(today).toEqual(expect.arrayContaining(['maapetit-craft-queue-v1', 'maapetit.aggregator.favorites']));
     // Not only what the records keep: which scan of the album was the last is noted by a flow
     expect([...keys]).toContain('maapetit-album-session-v1');
     expect(RETIRED.filter((key) => !keys.has(key)), 'players still have it, and nobody reads it').toEqual([]);

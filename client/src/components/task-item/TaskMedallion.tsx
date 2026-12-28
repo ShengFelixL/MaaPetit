@@ -18,7 +18,7 @@ import {
   Bell,
   XCircle,
 } from 'lucide-react';
-import { ItemIcon } from '@/components/ui/ItemIcon';
+import { ItemIcon } from '@/components/items/ItemIcon';
 import { GAME_ICONS } from '@/assets/gameIcons';
 import clsx from 'clsx';
 

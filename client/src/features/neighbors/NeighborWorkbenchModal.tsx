@@ -26,8 +26,8 @@ import { NeighborScanControls } from './NeighborScanControls';
 import { useLivingEntries } from './useLivingEntries';
 import { BackpackControls } from '@/components/items/BackpackControls';
 import { LivingPeekCard } from '@/components/items/LivingPeekCard';
-import { marketItemName } from '@/components/aggregator/aggregatorLocale';
-import type { SearchMarket } from '@/components/items/ShopSearchButton';
+import { gameItemName } from '@/catalog/itemNames';
+import type { SearchAggregator } from '@/components/items/ShopSearchButton';
 import { giftItem } from '@/catalog/handbookGiftItems';
 import { BACKPACK_SECTIONS } from '@/catalog/backpackTabs';
 import type { GiftReaction } from '@/catalog/neighborGifts';
@@ -262,7 +262,7 @@ interface Props {
   jumpSeq?: number;
   onJumpToRecipe?: (recipeId: string) => void;
   onJumpToStarsea?: (isletId: string) => void;
-  onSearchAggregator?: SearchMarket;
+  onSearchAggregator?: SearchAggregator;
 }
 
 export function NeighborWorkbenchModal({
@@ -344,7 +344,7 @@ export function NeighborWorkbenchModal({
   /** 物品的名字：友邻资料的译名只覆盖一部分，没有的用聚合站的物品译名 */
   const itemLabel = (text: string) => {
     const own = nt(text);
-    return own !== text ? own : marketItemName(text, language);
+    return own !== text ? own : gameItemName(text, language);
   };
   /** 点开一样礼物：料理弹食谱，家具和服饰、材料和生物弹各自的小卡，不销毁友邻手册；没有资料的返回 undefined，不做假链接 */
   const openGift = (gift: string): (() => void) | undefined => {
@@ -361,7 +361,7 @@ export function NeighborWorkbenchModal({
     setPeekItem(null);
     go();
   };
-  const searchMarket: SearchMarket | undefined = onSearchAggregator && ((query, channel) => leave(() => onSearchAggregator(query, channel)));
+  const searchMarket: SearchAggregator | undefined = onSearchAggregator && ((query, channel) => leave(() => onSearchAggregator(query, channel)));
   const isZh = language.toLowerCase().startsWith('zh');
   // Player nicknames have no official non-Chinese source; show only translated ones for non-zh locales.
   const playerNicknames = neighbor ? (isZh ? neighbor.playerNicknames : neighbor.playerNicknames.filter((nick) => hasNeighborText(nick, language))).map(nt) : [];

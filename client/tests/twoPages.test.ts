@@ -25,12 +25,15 @@ afterEach(() => vi.unstubAllGlobals());
 async function open() {
   vi.resetModules();
   vi.stubGlobal('window', new EventTarget());
-  const [plans, queue, options, corrections, albumMarks] = await Promise.all([
+  const [plans, queue, options, corrections, albumMarks, shopping, prices, aggregator] = await Promise.all([
     import('@/records/cookingPlan/cookingAutoCookPlanStore'), import('@/records/craftQueue/craftQueueStore'), import('@/records/giftPlan/giftPlanOptionsStore'),
-    import('@/records/album/albumCorrectionsStore'), import('@/records/album/albumMarksStore'),
+    import('@/records/album/albumCorrectionsStore'), import('@/records/album/albumMarksStore'), import('@/records/shoppingList/store'), import('@/records/priceAlerts/store'),
+    import('@/records/aggregator/store'),
   ]);
   return {
-    ...options, ...corrections, ...albumMarks,
+    ...options, ...corrections, ...albumMarks, ...shopping, ...prices, ...aggregator,
+    // The dialog of the identities, opened now
+    opened: aggregator.savedIdentities(),
     crafts: queue.useCraftQueueStore.getState(), cook: plans.useAutoCookPlanStore.getState(), explore: plans.useExplorePlanStore.getState(),
   };
 }
@@ -43,6 +46,7 @@ const correction = (raw: string, label: string): Change => ({ rememberChoices })
   rememberChoices({ fish: { count: 1, names: [raw] } }, [{ tab: 'fish', raw, index: 0, candidates: [label] }], new Map([[0, label]]));
 const recipes = (saved: unknown) => (saved as { entries: { recipe: string; portions: number | 'skip' }[] }).entries.map(({ recipe, portions }) => [recipe, portions]);
 const queued = { entries: [{ id: CHAIR, count: 2 }, { id: BED, count: 1 }], unsettled: null };
+const profile = (id: string) => ({ id, label: id, starCode: 'AB12CD34', authorName: '', authorUid: '' });
 const planned = { entries: [{ recipe: '时鱼汤', portions: 5, materials: [] }, { recipe: '天然沙拉', portions: 2, materials: [] }] };
 
 /** By key: what was kept, what one page and then the other does, and what of it has to be there in the end */
@@ -81,7 +85,37 @@ const CHANGES: Record<string, { says: string; kept?: unknown; one: Change; other
     { says: 'each spares a mark', one: ({ keepMarks }) => keepMarks([{ group: 'creature', ids: ['41002'], names: [] }], ME), other: ({ keepMarks }) => keepMarks([{ group: 'creature', ids: ['41006'], names: [] }], ME),
       both: (saved) => [saved, { [`creature ${ME}`]: ['41002', '41006'] }] },
   ],
+  'maapetit.aggregator.favorites': [
+    { says: 'one puts a thing on the list, one sets how many of another', kept: [{ itemName: '桌子', quantity: 1 }], one: ({ setShoppingQuantity }) => setShoppingQuantity({ itemName: '灯' }, 2), other: ({ setShoppingQuantity }) => setShoppingQuantity({ itemName: '桌子' }, 5),
+      both: (saved) => [saved, [{ itemName: '灯', quantity: 2 }, { itemName: '桌子', quantity: 5 }]] },
+    { says: 'one puts a thing on the list, one takes another off', kept: [{ itemName: '桌子', quantity: 1 }], one: ({ setShoppingQuantity }) => setShoppingQuantity({ itemName: '灯' }, 2), other: ({ removeShoppingItem }) => removeShoppingItem('桌子'),
+      both: (saved) => [saved, [{ itemName: '灯', quantity: 2 }]] },
+  ],
+  'maapetit.aggregator.itemSubscriptions': [
+    { says: 'one adds a reminder, one takes another away', kept: [{ id: 'a', itemName: '桌子', remindAt: 5 }], one: ({ addShoppingReminder }) => addShoppingReminder('灯', 6), other: ({ removeShoppingReminder }) => removeShoppingReminder('a'),
+      both: (saved: { itemName: string }[]) => [saved.map(({ itemName }) => itemName), ['灯']] },
+  ],
+  'maapetit.aggregator.vegetablePriceSubscriptions': [
+    { says: 'one adds a crop, one sets the price of another', kept: [{ id: 'a', crop: '番茄', target: 40 }], one: ({ addPriceAlert }) => addPriceAlert('小麦', 20), other: ({ setPriceTarget }) => setPriceTarget('a', 30),
+      both: (saved: { crop: string; target: number }[]) => [saved.map(({ crop, target }) => [crop, target]), [['小麦', 20], ['番茄', 30]]] },
+  ],
+  'maapetit.aggregator.identities': [
+    { says: 'each saves the dialog with one more in it', kept: { profiles: [profile('a')], defaultId: 'a' }, one: ({ opened, saveIdentities }) => saveIdentities({ ...opened, profiles: [...opened.profiles, profile('b')] }, opened),
+      other: ({ opened, saveIdentities }) => saveIdentities({ profiles: [...opened.profiles, profile('c')], defaultId: 'c' }, opened), both: (saved) => [saved, { profiles: ['a', 'c', 'b'].map(profile), defaultId: 'c' }] },
+  ],
+  'maapetit.aggregator.publishDrafts.v1': [
+    { says: 'each writes a draft for another list', one: ({ keepPublishDraft }) => keepPublishDraft('shop', { channel: 'shop', names: '灯' }), other: ({ keepPublishDraft }) => keepPublishDraft('wanted', { channel: 'wanted', itemName: '桌子', itemCount: '1', post: '' }),
+      both: (saved) => [Object.keys(saved), ['shop', 'wanted']] },
+  ],
+  'maapetit.aggregator.liked-items.client': [
+    { says: 'one likes a post, one no longer does another', kept: ['shop:a'], one: ({ keepLike }) => keepLike('client', 'shop:b', true), other: ({ keepLike }) => keepLike('client', 'shop:a', false), both: (saved) => [saved, ['shop:b']] },
+  ],
+  'maapetit.aggregator.myWantedOffers': [
+    { says: 'one offers help, one takes his back', kept: ['a'], one: ({ keepOffer }) => keepOffer('b', true), other: ({ keepOffer }) => keepOffer('a', false), both: (saved) => [saved, ['b']] },
+  ],
 };
+/** What is one choice and no more: the later one counts */
+const CHOICES = ['maapetit.aggregator.viewMode', 'maapetit.aggregator.shopOcrHotkey', 'maapetit.aggregator.identity'];
 
 describe.each(Object.keys(CHANGES))('two pages with %s', (key) => {
   it.each(CHANGES[key])('$says', async ({ kept: before, one, other, both }) => {
@@ -98,5 +132,5 @@ describe.each(Object.keys(CHANGES))('two pages with %s', (key) => {
 it('has a line for everything that is kept on this device', () => {
   const today = Object.keys(JSON.parse(readFileSync('../tests/fixtures/saved/today/browser.json', 'utf8')) as object);
   expect(today).toEqual(expect.arrayContaining(Object.keys(CHANGES)));
-  expect(today.filter((key) => !(key in CHANGES)), 'say in CHANGES what two pages do with it').toEqual([]);
+  expect(today.filter((key) => !(key in CHANGES) && !CHOICES.includes(key)), 'say in CHANGES what two pages do with it').toEqual([]);
 });

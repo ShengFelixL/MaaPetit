@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
-import { GAME_SERVERS, marketSource, parseGameServer } from '@/types/config';
-import { SERVER_UTC_HOURS } from '@/stores/accountStateStore';
+import { GAME_SERVERS, parseGameServer, SERVER_UTC_HOURS } from '@/catalog/gameClock';
+import { sourceForServer } from '@/catalog/aggregatorSource';
 import { HelpTip } from '@/components/ui/HelpTip';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 
@@ -20,7 +20,7 @@ export function AggregatorSection() {
         ariaLabel={title} value={server} className="w-52 max-w-full"
         options={GAME_SERVERS.map(value => {
           const hours = SERVER_UTC_HOURS[value];
-          const name = t(`settings.aggregatorSource.short.${marketSource(value)}`);
+          const name = t(`settings.aggregatorSource.short.${sourceForServer(value)}`);
           return { value, label: `${name} (UTC${hours > 0 ? '+' : ''}${hours})` };
         })}
         onChange={value => {

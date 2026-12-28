@@ -9,7 +9,7 @@ const css = read('../src/maapetit.css');
 const button = read('../src/components/ui/Button.tsx');
 const toolbar = read('../src/components/toolbar/StartStopButton.tsx');
 const workspace = read('../src/components/shell/DesktopMainWorkspace.tsx');
-const aggregator = read('../src/components/AggregatorPage.tsx');
+const aggregator = read('../src/features/aggregator/AggregatorPage.tsx');
 const stats = read('../src/components/TaskStatsPage.tsx');
 const albumHeader = read('../src/components/photoAlbum/PhotoAlbumHeader.tsx');
 const assist = read('../src/components/ResidentAssistModal.tsx');
@@ -68,7 +68,7 @@ describe('shared header action contract', () => {
 
   it('uses shared Button and menu primitives instead of page-specific header buttons', () => {
     expect(workspace).toContain('ariaLabel={t(\'redesign.nav.newInstance\')}');
-    expect(aggregator).toContain("import { ActionMenu, type ActionMenuItem } from './ui/ActionMenu'");
+    expect(aggregator).toContain("import { ActionMenu, type ActionMenuItem } from '@/components/ui/ActionMenu'");
     expect(aggregator).toContain('items={accountMenuItems}');
     expect(aggregator).toContain('className="aggregator-primary"');
     expect(albumHeader).toContain('items={sourceMenuItems}');

@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { useAppStore } from '@/stores/appStore';
-import type { SearchMarket } from '@/components/items/ShopSearchButton';
+import type { SearchAggregator } from '@/components/items/ShopSearchButton';
 import { useMediaQuery } from '@/hooks/useIsMobile';
 import type { PageView, TargetOf } from './pages';
 
@@ -51,7 +51,7 @@ export interface ShellContextValue {
 
   /** Goes to a page as the side bar does: nothing leads back from there */
   navigateRootPage: <P extends PageView>(page: P, target?: TargetOf<P>) => void;
-  openAggregatorSearch: SearchMarket;
+  openAggregatorSearch: SearchAggregator;
 
   /** Persistent portal slots for unique Toolbar & ConnectionPanel hosts. */
   toolbarSlotEl: HTMLDivElement | null;
@@ -160,7 +160,7 @@ export function ShellProvider({
     setCurrentPage(page);
   }, [setCurrentPage]);
 
-  const openAggregatorSearch = useCallback<SearchMarket>(
+  const openAggregatorSearch = useCallback<SearchAggregator>(
     (search, channel = 'shop') => navigateRootPage('aggregator', { search, channel }),
     [navigateRootPage],
   );

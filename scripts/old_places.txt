@@ -362,3 +362,80 @@ Names of the agent, said in src/maapetit/agent
   cooking/vision/recipe_cards.py: catalog_thumb -> recipe_thumb
   crafting/l2/crafting.py: CraftingVision -> CraftTableVision
   shared/backpack_record.py: read_backpack -> read_file
+
+Names, pictures and star codes, for every page
+  client/src/components/aggregator/aggregatorLocale.ts -> client/src/catalog/itemNames.ts
+  client/src/components/aggregator/shopCatalogFallback.ts -> client/src/catalog/shopCatalog.ts
+  client/src/components/aggregator/aggregatorShopFilters.ts -> client/src/catalog/shopTags.ts
+  client/src/components/ui/ItemIcon.tsx -> client/src/components/items/ItemIcon.tsx
+  client/src/components/aggregator/StarVisitButton.tsx -> client/src/components/items/StarCode.tsx
+  client/src/components/aggregator/aggregatorIcons.ts -> client/src/components/items/itemIcons.ts
+  client/tests/aggregatorIcons.test.ts -> client/tests/itemIcons.test.ts
+  client/tests/aggregatorLocale.test.ts -> client/tests/itemNames.test.ts
+  client/tests/aggregatorShopFilters.test.ts -> client/tests/shopTags.test.ts
+
+Names of things and of their pictures, said in client/src
+  AggregatorIconInput -> ListingIconInput
+  AggregatorItemIcon -> ItemPicture
+  buildAggregatorIconUrl -> itemIconUrl
+  expandLocalizedMarketSearch -> expandLocalizedSearch
+  marketItemName -> gameItemName
+  resolveAggregatorItemIcons -> listingIcons
+  resolveLocalizedMarketSearch -> resolveLocalizedSearch
+  searchLocalizedMarketCatalog -> searchItemNames
+
+What the player keeps of the aggregator, and what he waits for
+  client/src/market/listingRules.ts -> client/src/catalog/listing.ts
+  client/src/aggregator/shoppingList.ts -> client/src/records/shoppingList/shoppingList.ts
+  client/src/aggregator/aggregatorItemSubscriptions.ts -> client/src/records/shoppingList/shoppingReminders.ts
+  client/src/aggregator/aggregatorVegetablePriceSubscriptions.ts -> client/src/records/priceAlerts/priceAlerts.ts
+  client/src/components/aggregator/aggregatorDraft.ts -> client/src/records/aggregator/publishDrafts.ts
+  client/src/components/aggregator/aggregatorLikes.ts -> client/src/records/aggregator/likes.ts
+  client/src/components/app/subscriptionNotifications/useMarketPolling.ts -> client/src/flows/subscriptionChecks.ts
+  client/src/components/app/subscriptionNotifications/useAggregatorItemSubscriptionNotifier.ts -> client/src/flows/shoppingReminders.ts
+  client/src/components/app/subscriptionNotifications/useAggregatorVegetablePriceSubscriptionNotifier.ts -> client/src/flows/priceAlerts.ts
+  client/tests/aggregatorFavoritesAndLikes.test.ts -> client/tests/aggregatorLikes.test.ts
+  client/tests/aggregatorIdentity.test.ts -> client/tests/aggregatorIdentities.test.ts
+  client/tests/aggregatorItemSubscriptions.test.ts -> client/tests/shoppingReminders.test.ts
+  client/tests/aggregatorVegetablePriceSubscriptions.test.ts -> client/tests/priceAlerts.test.ts
+  client/tests/marketBatch.test.ts -> client/tests/subscriptionChecks.test.ts
+
+Names of the aggregator, said in client/src
+  marketSource -> sourceForServer
+  AggregatorVegetablePriceSubscriptionsPanel -> PriceAlertsPanel
+  marketCardGrid -> listingCardGrid
+  marketFor -> siteFor
+  MarketSkeleton -> ListingsSkeleton
+  MarketTarget -> AggregatorTarget
+  SearchMarket -> SearchAggregator
+  useMarketFeed -> useListings
+  VirtualMarketRows -> VirtualRows
+
+The page of the aggregator, and what asks the site
+  client/src/components/AggregatorPage.tsx -> client/src/features/aggregator/AggregatorPage.tsx
+  client/src/components/aggregator/AggregatorDialog.tsx -> client/src/features/aggregator/AggregatorDialog.tsx
+  client/src/components/aggregator/AggregatorForms.tsx -> client/src/features/aggregator/AggregatorForms.tsx
+  client/src/components/aggregator/AggregatorItemVisual.tsx -> client/src/features/aggregator/AggregatorItemVisual.tsx
+  client/src/components/aggregator/AggregatorShopFilterBar.tsx -> client/src/features/aggregator/AggregatorShopFilterBar.tsx
+  client/src/components/aggregator/AggregatorVegetablePriceSubscriptionsPanel.tsx -> client/src/features/aggregator/PriceAlertsPanel.tsx
+  client/src/components/aggregator/CatalogItemNameInput.tsx -> client/src/features/aggregator/CatalogItemNameInput.tsx
+  client/src/components/aggregator/CropPriceListings.tsx -> client/src/features/aggregator/CropPriceListings.tsx
+  client/src/components/aggregator/GlennShop.tsx -> client/src/features/aggregator/GlennShop.tsx
+  client/src/components/aggregator/MyPostsDialog.tsx -> client/src/features/aggregator/MyPostsDialog.tsx
+  client/src/components/aggregator/SellerCodes.tsx -> client/src/features/aggregator/SellerCodes.tsx
+  client/src/components/aggregator/ShoppingList.tsx -> client/src/features/aggregator/ShoppingList.tsx
+  client/src/components/aggregator/ShoppingReminderPicker.tsx -> client/src/features/aggregator/ShoppingReminderPicker.tsx
+  client/src/components/aggregator/VirtualMarketRows.tsx -> client/src/components/ui/VirtualRows.tsx
+  client/src/components/aggregator/aggregatorMyPosts.ts -> client/src/services/aggregatorPosts.ts
+  client/src/components/aggregator/aggregatorUtils.ts -> client/src/features/aggregator/aggregatorUtils.ts
+  client/src/components/aggregator/listingIcons.ts -> client/src/features/aggregator/listingIcons.ts
+  client/src/components/aggregator/resetScheduler.ts -> client/src/features/aggregator/resetScheduler.ts
+  client/src/components/aggregator/shopCatalogValidation.ts -> client/src/services/shopCatalogCheck.ts
+  client/src/components/aggregator/shopCollection.ts -> client/src/features/aggregator/useShopCollection.ts
+  client/src/components/aggregator/shopSellers.ts -> client/src/services/shopSellersService.ts
+  client/src/components/aggregator/useAggregatorFeed.ts -> client/src/features/aggregator/useAggregatorFeed.ts
+  client/src/components/aggregator/useMarketFeed.ts -> client/src/features/aggregator/useListings.ts
+  client/src/market/contract.ts -> client/src/services/aggregatorContract.ts
+  client/src/market/listingPages.ts -> client/src/services/aggregatorPages.ts
+  client/tests/aggregatorMyPosts.test.ts -> client/tests/aggregatorPosts.test.ts
+  client/tests/aggregatorShopCatalog.test.ts -> client/tests/shopCatalogCheck.test.ts

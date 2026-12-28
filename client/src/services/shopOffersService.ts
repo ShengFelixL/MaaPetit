@@ -1,13 +1,12 @@
 /** 今天谁的格连商店在卖这几样：每样搜一次聚合站。店每天刷新，结果只在查的那一天有效。只查国服 */
-import type { AggregatorItem, AggregatorListData } from '@/market/contract';
+import { aggregatorWindowKey, getItemStarCode, isStillOpen, type AggregatorListData } from '@/catalog/listing';
+import { normalizeVisitStarCode } from '@/catalog/starCode';
 import { loggers } from '@/utils/logger';
-import { aggregatorFetch, aggregatorWindowKey } from './aggregatorService';
-import { normalizeVisitStarCode } from './starVisitService';
+import { aggregatorFetch } from './aggregatorService';
 
 const LISTINGS_PER_ITEM = 50;
 /** 连着几样都查不了，就不再往下查 */
 const MAX_FAILURES = 2;
-const GONE = ['closed', 'fulfilled', 'sold_out', 'sold', 'completed'];
 
 /** 店里的今天 */
 export const shopDay = () => aggregatorWindowKey('shop_items');
@@ -23,15 +22,13 @@ export interface OffersToday {
   failed: readonly string[];
 }
 
-const onSale = (listing: AggregatorItem) => !GONE.includes(String(listing.status ?? 'active').trim().toLowerCase());
-
 /** 今天谁的店在卖这件东西 */
 async function sellersOf(name: string, day: string): Promise<string[]> {
   const response = await aggregatorFetch<AggregatorListData>({ endpoint: 'shop_items', search: name, page: 1, limit: LISTINGS_PER_ITEM });
   if (response.stale || response.windowKey !== day) throw new Error('不是今天的数据');
   return (response.data.items ?? [])
-    .filter((listing) => String(listing.item_name ?? '').trim() === name && onSale(listing))
-    .map((listing) => normalizeVisitStarCode(listing.star_code || listing.starCode))
+    .filter((listing) => String(listing.item_name ?? '').trim() === name && isStillOpen(listing))
+    .map((listing) => normalizeVisitStarCode(getItemStarCode(listing)))
     .filter(Boolean);
 }
 

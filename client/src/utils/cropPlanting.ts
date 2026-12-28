@@ -745,7 +745,6 @@ export const CROP_MARKET_CONSTANTS = {
   friendPerCropLimit: 50,
   nonCurrentPeriodDiscountPct: 50,
   profitHighlightPct: 200,
-  resetHours: [12, 20] as const,
 };
 
 export interface MarketPlanResult {

@@ -106,7 +106,7 @@ const MENU = {
     group: 'communityAndTools',
     worksIn: 'everywhere',
     startsAnew: true,
-    component: lazy(() => import('@/components/AggregatorPage').then((m) => ({ default: m.AggregatorRoute }))),
+    component: lazy(() => import('@/features/aggregator/AggregatorPage').then((m) => ({ default: m.AggregatorRoute }))),
   },
   assist: {
     title: 'redesign.nav.assistShort',

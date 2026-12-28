@@ -56,7 +56,7 @@ describe('unified page header contract', () => {
     const rootPages = [
       '../src/components/shell/DesktopMainWorkspace.tsx',
       '../src/components/TaskStatsPage.tsx',
-      '../src/components/AggregatorPage.tsx',
+      '../src/features/aggregator/AggregatorPage.tsx',
       '../src/components/photoAlbum/PhotoAlbumHeader.tsx',
       '../src/components/ResidentAssistModal.tsx',
       '../src/components/items/AlbumControls.tsx',
@@ -71,7 +71,7 @@ describe('unified page header contract', () => {
       '../src/components/shell/DesktopMainWorkspace.tsx',
       '../src/components/SettingsPage.tsx',
       '../src/components/TaskStatsPage.tsx',
-      '../src/components/AggregatorPage.tsx',
+      '../src/features/aggregator/AggregatorPage.tsx',
       '../src/components/CropWorkbenchModal.tsx',
       '../src/components/FlowerWorkbenchModal.tsx',
       '../src/features/cooking/CookingWorkbenchModal.tsx',
@@ -96,7 +96,7 @@ describe('unified page header contract', () => {
   it('keeps one page-navigation implementation and one segmented-control component', () => {
     expect(
       existsSync(
-        new URL('../src/components/aggregator/AggregatorTabRail.tsx', import.meta.url),
+        new URL('../src/features/aggregator/AggregatorTabRail.tsx', import.meta.url),
       ),
     ).toBe(false);
     expect(read('../src/components/ui/FeaturePage.tsx')).not.toContain(
@@ -111,7 +111,7 @@ describe('unified page header contract', () => {
     for (const path of [
       '../src/components/SettingsPage.tsx',
       '../src/components/TaskStatsPage.tsx',
-      '../src/components/AggregatorPage.tsx',
+      '../src/features/aggregator/AggregatorPage.tsx',
       '../src/components/CropWorkbenchModal.tsx',
       '../src/components/FlowerWorkbenchModal.tsx',
       '../src/features/cooking/CookingWorkbenchModal.tsx',

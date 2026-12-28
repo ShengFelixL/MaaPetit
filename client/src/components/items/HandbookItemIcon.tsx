@@ -2,7 +2,7 @@ import { thumbnailProps } from '@/components/ui/thumbnail';
 import { useState, type ReactNode } from 'react';
 import { ImageOff } from 'lucide-react';
 import clsx from 'clsx';
-import { tryIconFallback, type AggregatorItemIcon } from '@/components/aggregator/aggregatorIcons';
+import { tryIconFallback, type ItemPicture } from './itemIcons';
 import { resolveHandbookIcon } from './handbookIcons';
 
 interface HandbookItemIconProps {
@@ -15,7 +15,7 @@ interface HandbookItemIconProps {
 }
 
 function IconImage({ icon, placeholder, size }: {
-  icon: AggregatorItemIcon;
+  icon: ItemPicture;
   placeholder: ReactNode;
   size: number;
 }) {

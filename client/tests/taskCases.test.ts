@@ -70,6 +70,8 @@ it('has a page for every task, and a case for every page that starts one', () =>
 const WITHOUT_A_CASE = {
   // The two runs of the dish shop (`foodScan`, `foodSelect`): another author's, and not open to players yet (#1542)
   MaaPetit_GlennFood: ['dishShop.ts'],
+  // The visit beside a star code, which goes by itself and reports nothing. What the code looks like is in `starCode.test.ts`, as in the agent's `star_visit.py`
+  MaaPetit_StarVisit: ['starVisitService.ts'],
 };
 
 /** The modules under `src` that a file imports, without their extension: by `@/` or beside it, all the same */

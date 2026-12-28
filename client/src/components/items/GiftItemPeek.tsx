@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { loadBackpack } from '@/records/inventory/store';
 import { handbookName } from '@/catalog/gameNames';
 import type { GiftItem } from '@/catalog/handbookGiftItems';
-import { ShopSearchButton, type SearchMarket } from './ShopSearchButton';
+import { ShopSearchButton, type SearchAggregator } from './ShopSearchButton';
 import { BackpackBadge, useBackpackEntry } from './BackpackControls';
 import { creatureCardInfo } from './creatureCardInfo';
 import { HandbookItemIcon } from './HandbookItemIcon';
@@ -16,7 +16,7 @@ interface Props {
   /** 把中文名转成当前界面语言 */
   label: (zhText: string) => string;
   onClose: () => void;
-  onSearchAggregator?: SearchMarket;
+  onSearchAggregator?: SearchAggregator;
 }
 
 export function GiftItemPeek({ item, ...props }: Props) {

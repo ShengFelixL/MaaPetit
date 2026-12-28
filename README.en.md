@@ -132,7 +132,7 @@ Each kind of thing lives in one place, and everything else gets it from there. I
 
 ```text
 Client: client/src/
-  features/     one folder for each page (now cooking, handbooks, furniture and clothing, neighbors and Star Sea; the others follow)
+  features/     one folder for each page (now cooking, handbooks, furniture and clothing, neighbors, Star Sea and community market; the others follow)
   components/   shared by several pages: buttons, dialogs, how an item is shown
   flows/        one job from start to finish: scan the backpack, craft the queued furniture
   runs/         how a task starts, how it stops, and what happens afterwards

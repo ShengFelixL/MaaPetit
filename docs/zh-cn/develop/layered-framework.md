@@ -25,7 +25,7 @@
 
 接起来的有三种，会因为不同的事而改，所以分开放：不管哪个任务都一样的跑法，在 `runs/`；把读到的一份收进记录，在主机端的 `scan_reports.rs`；要办成的一件事，在 `flows/`，一件事一个文件。
 
-料理、图鉴、家具服饰、友邻和星海的页面，在 `client/src/`：
+料理、图鉴、家具服饰、友邻、星海和聚合站的页面，在 `client/src/`：
 
 | 问 | 放 | 例子 |
 | --- | --- | --- |
@@ -238,6 +238,7 @@
 | 存过的东西，以后每一版都读得出来 | `tests/fixtures/saved/`：各版本真正写出来的文件，发版时由 `scripts/saved_files.py` 添上这一版的，只增不改。旧写法在读的时候换成新的：主机端记录的 `from_earlier`，客户端图鉴的 `renamed` | `tests/test_saved_files.py`、主机端 `tests/saved_files.rs`、客户端 `savedFiles.test.ts` 每次都把它们读一遍，少一样会报 |
 | 一样东西在记录里按什么认 | 按游戏里的编号。没有编号的，按我们起的短名：友邻、星屿、花（`daisy:white`，编号在 `resource/data/flower_ids.json`）；标签写 `#绿色`。名字会改，也会重。菜在已经发布的料理记录、方案和收集标记里按名字，不改；游戏给菜改了名，就在 `resource/data/cuisine_renamed.json` 加一行「以前的名字 → 现在的」，三边读的时候都换成现在的，谁也不认识的名字原样留着 | 友邻记录：类型检查（`GiftKey`），主机端也不收名字。我们起的短名改了，或者菜改了名没加那一行：客户端 `savedFiles.test.ts`。新的记录，评审人问 |
 | 留在这台设备上的东西：旧的、坏的怎么读，没存下怎么办，别的窗口和任务改了怎么跟上，两个页面一起改怎么都留着 | 客户端 `records/device/deviceRecord.ts`。花朵和农作物页面自己的东西还由以前的 `hooks/useSaveWorkbenchProgress.ts` 存，新的不用它 | 客户端 `layers.test.ts` 的 `OWNERS`；`twoPages.test.ts`：两个页面各改一处，有一处没留下会报 |
+| 游戏里今天是哪一天，从什么时候开始，下一天什么时候开始，各区服的钟现在几点，菜价什么时候换 | 客户端 `catalog/gameClock.ts`。一天从区服时间 06:00 开始，所以每天夜里有几个小时，电脑上的日期和游戏里的不是同一天。按天记的东西用 `petitServerDayKey` 作键。智能体自己的在 `daily/clock.py`，主机端的在 `crates/maapetit-game-time` | 客户端 `layers.test.ts` 的 `OWNERS`，和 `gameClock.test.ts`。只改了一种语言，评审人看 |
 
 ### 任务，和三边互相说的话
 
@@ -258,6 +259,23 @@
 | --- | --- | --- |
 | 有哪些页面，叫什么，在侧栏哪一组，哪些平台能用，换页以后留不留 | 客户端 `components/shell/pages.tsx`，一页一条；侧栏、显示哪一页、网页刷新以后回到哪，都从它来 | 类型检查：缺一项通不过。客户端 `layers.test.ts`：别处又写了三页以上的名字会报 |
 | 从一页打开另一页，停在哪一样东西上，再返回来 | 客户端 `components/shell/ShellContext.tsx` 的 `openPage`；能停在哪，写在被打开的那一页的 `PageProps` 里 | 类型检查：带错了东西通不过；返回和留不留由客户端 `shellPages.test.ts` 看着 |
+| 一样东西按界面语言叫什么；玩家用自己的语言打了一个名字，说的是哪些东西 | 客户端 `catalog/itemNames.ts`，按中文名查，资料里都用中文名。`gameItemName` 也会换掉一段话里的名字。只有图鉴才有的，例如友邻的介绍，在 `catalog/gameNames.ts` | 客户端 `itemNames.test.ts`。又写了一张名字表，评审人看 |
+| 一样东西的图标是哪张 | 客户端 `components/items/itemIcons.ts`，按名字查。图鉴里的东西多认几种叫法，在旁边的 `handbookIcons.ts` | 客户端 `itemIcons.test.ts`。又写了一张图标表，评审人看 |
+
+### 聚合站
+
+| 事 | 位置 | 谁看着 |
+| --- | --- | --- |
+| 一条信息还算不算数，是谁的，多少钱，什么时候发的，这一类管多久 | 客户端 `catalog/listing.ts`。页面、提醒和愿望单都来问它。同一件事聚合站有几种写法：状态有大写的、带连字符的，时间不写时区，那是中国的时间 | 客户端 `layers.test.ts` 的 `OWNERS`，和 `listing.test.ts` |
+| 星空码长什么样：填表时怎么认，通知里怎么写，游戏里怎么输 | 客户端 `catalog/starCode.ts`，一样一个函数。最后一个和智能体的 `star_visit.py` 说的一样 | 客户端 `layers.test.ts` 的 `OWNERS`，和 `starCode.test.ts`。只改了一种语言，评审人看 |
+| 一个区服的信息从哪个网站来 | 客户端 `catalog/aggregatorSource.ts`。跟着游戏区服走，没有人选，也不存 | 类型检查：`AggregatorSource` |
+| 页面显示哪几条，按什么顺序，一张卡片或者一行是什么 | 客户端 `records/listingFilters/`，因为有一个条件要看玩家收集了什么。按一个词找、按什么排：`catalog/listingSearch.ts`；按商品的标签筛：`catalog/shopTags.ts` | 客户端 `aggregatorView.test.ts`、`shopTags.test.ts`、`aggregatorShopCollection.test.ts` |
+| 问聚合站什么，告诉它什么，用哪些词 | 客户端 `services/aggregatorService.ts`，用的词在 `services/aggregatorContract.ts`，和主机端的 `maapetit-aggregator` 一样。在它上面的：一份列表的每一页（`aggregatorPages.ts`），谁在卖一样东西（`shopSellersService.ts`），商店里有没有叫这个名字的（`shopCatalogCheck.ts`），玩家自己发的（`aggregatorPosts.ts`） | 类型检查；客户端 `aggregatorService.test.ts` 和主机端的测试。只改了一种语言，评审人看 |
+| 发一条、下架、点赞、说要帮忙 | 页面自己，`features/aggregator/`：用 `aggregatorMutate` 发出去，结果记在 `records/aggregator/`。下一次再加一件「发出去又要记下来」的事，就该在 `flows/` 里做成一个文件，把这几件一起带过去 | 评审人 |
+| 想从别人那里买什么，各买几件，什么时候提醒 | 客户端 `records/shoppingList/`。一样东西按名字认，不管谁在卖。设了提醒的也算在清单里 | 客户端 `layers.test.ts` 的 `OWNERS` 看存的地方；`twoPages.test.ts`、`shoppingList.test.ts` |
+| 哪种作物到什么价告诉玩家，哪一段菜价已经说过 | 客户端 `records/priceAlerts/`：一种作物一条，两次换价之间只说一次，各区服分开算 | 同上，和 `priceAlerts.test.ts` |
+| 多久去聚合站看一次有没有玩家在等的，查到的什么时候不算数了，一条消息只发一次 | 客户端 `flows/subscriptionChecks.ts`，几种提醒都一样。各自查什么、说什么，各有一个文件：`flows/shoppingReminders.ts`、`flows/priceAlerts.ts`。再加一种就照这两个写，从 `hooks/app/useRuntimeMonitors.ts` 开始 | 客户端 `subscriptionChecks.test.ts`，两种都走一遍 |
+| 玩家用哪个身份发，写了一半的是什么，点过谁的赞，说过要帮谁，要看卡片还是列表，读商店用哪个键 | 客户端 `records/aggregator/`，一样一个文件，它们互不相干。浏览器什么都不让存时不提示：页面照手上的接着用 | 和购物清单一样，另外各有一个测试 |
 
 ## 现成的
 
@@ -279,6 +297,8 @@
 | 不管开着哪一页都要一直跟着做的 | 从 `hooks/app/useRuntimeMonitors.ts` 开始 |
 | 写进运行日志，玩家在屏幕上看得到 | `stores/appStore.ts` 的 `addLog` |
 | 起一个不会重复的编号 | `utils/randomUUID.ts` |
+| 一样东西叫什么；它的图标；能复制的星空码，旁边带「一键前往」 | `catalog/itemNames.ts` 的 `gameItemName`；`components/items/ItemIcon.tsx`，图鉴里的东西用旁边的 `HandbookItemIcon.tsx`；`components/items/StarCode.tsx` |
+| 复制一段文字；用玩家的浏览器打开一个网页；很长的列表，只画屏幕上看得到的 | `utils/clipboard.ts`；`utils/externalUrl.ts`；`components/ui/VirtualRows.tsx` |
 
 ## 加一样同类的东西，写哪几处
 
@@ -298,6 +318,8 @@
 | 自动做菜的一项设置，或者一类要留的食材 | 见料理框架的[扩展方式](cooking-framework.md#扩展方式) | 同左 | `plan_cases.json` 和 `stock_cases.json` 的用例 |
 | 做菜时看到的一件事，或者为了别的事做菜 | 见料理框架的[扩展方式](cooking-framework.md#扩展方式)：认它一处，看得到它的那几步各一行，L4 一个模块说它算什么 | `CookRun.used`；`ExplorePlan` | `tests/test_cooking_task.py`：看到了没人听；`tests/test_cooking_stove.py`：一道菜换着食材做几次，合起来漏了它；类型检查：`Plan` 答得不对 |
 | 一个页面 | 自己的文件夹，放在 `features/` 下；名字和别的文案也在自己的文件夹里，放在 `i18n/locales/` 下，每种语言一个文件；`components/shell/pages.tsx` 里一条，说它叫什么、图标、在侧栏哪一组、哪些平台能用、显示哪个组件。页头用 `PageHeader`，「返回」自己就有。要能从别的页面打开到某一样东西上，就在自己的 `PageProps` 里写明是什么，那边用 `openPage`。东西怎么显示放 `components/items/`，关于玩家的问题在 `records/` 里回答，不从别的页面引用 | 星海：`features/starsea/StarseaPage.tsx` | 类型检查：那一条缺了哪一项，打开到的东西对不对。客户端 `layers.test.ts`：没有登记，引用了别的页面；`shellPages.test.ts`：没有名字。`tests/test_i18n_integrity.py`：少了一种语言 |
+| 聚合站再多一个频道 | `catalog/listing.ts` 的 `CHANNEL_ENDPOINT_MAP`，再照类型检查说的补：这里的一条怎么下架、用哪种凭证（`services/aggregatorPosts.ts`），网站上的地址，表单和它的草稿。六种语言的名字：`aggregator.channels` | 求购物品：`wanted` | 类型检查 |
+| 聚合站上再有一样东西，到了就告诉玩家 | `flows/` 里一个文件：什么时候该查、问什么、说什么，交给 `useSubscriptionCheck`；玩家在等的是什么，放 `records/` 的一个模块；`hooks/app/useRuntimeMonitors.ts` 加一行；主机端加一种 `kind` | `flows/priceAlerts.ts` 和 `records/priceAlerts/` | `kind` 有类型检查；只发一次，由客户端 `subscriptionChecks.test.ts` 看着，要先加进那里的清单 |
 
 下面这些测试和类型检查看不出来，写和评审的时候要问：
 
@@ -347,6 +369,8 @@ uv run --no-project python scripts/move_batch.py --carry upstream/main
 | 解锁；探索；学会 | unlock；explore；learned | 混用 | 旧清单里的 `target: "unlock"` |
 | 品质；熟练度；星级 | quality；proficiency；stars | tier、rarity | |
 | 存下来的，在主机端或者这台设备上；页面里拿着的；任务读到的一份；跑一个任务；调用；用几个模块办成的一件事 | record；store；reading；run；service；flow | | |
+| 聚合站，别的语言的界面上叫社区市场；上面的一条；它的五个频道 | aggregator；listing；channel | market：那是游戏里作物自己的菜市，菜价在 12:00 和 20:00 换 | `/aggregator/*`、`maapetit.aggregator.*`、`aggregatorSource` |
+| 到时间提醒买东西；菜价到了提醒 | reminder；price alert | subscription，或者两个混用 | `itemSubscriptions`、`vegetablePriceSubscriptions`，主机端的 `shopping`、`vegetablePrice` |
 
 ## 测试
 

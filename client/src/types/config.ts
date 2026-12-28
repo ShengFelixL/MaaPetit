@@ -2,6 +2,8 @@
 
 import type { ActionConfig, OptionValue } from './interface';
 import type { AccentColor, CustomAccent } from '@/themes/types';
+import type { AggregatorSource } from '@/catalog/aggregatorSource';
+import type { GameServer } from '@/catalog/gameClock';
 
 export const DEFAULT_MAX_LOGS_PER_INSTANCE = 500;
 
@@ -107,36 +109,8 @@ export interface RecentlyClosedInstance {
 // MirrorChyan 更新频道
 export type UpdateChannel = 'stable' | 'beta';
 
-// Shared by the game clock, task statistics and community market.
-export const GAME_SERVERS = ['cn', 'asia', 'us', 'eu', 'cht'] as const;
-export type GameServer = typeof GAME_SERVERS[number];
-
-// Fixed UTC offsets from the in-game Weather Clock, independent of host DST.
-export const SERVER_UTC_HOURS: Record<GameServer, number> = {
-  cn: 8, asia: 8, us: -5, eu: 1, cht: 8,
-};
-
-// Use UTC accessors on this shifted date to read the game's wall clock.
-export function toServerDate(ms: number, server: GameServer = 'cn'): Date {
-  return new Date(ms + SERVER_UTC_HOURS[server] * 3_600_000);
-}
-
-export function parseGameServer(value: unknown): GameServer | undefined {
-  return GAME_SERVERS.find((server) => server === value);
-}
-
-// Market providers are a consequence of the game server, never a second preference.
-export type AggregatorSource = 'cn' | `gameta_${Exclude<GameServer, 'cn'>}`;
-
-export function marketSource(server: GameServer = 'cn'): AggregatorSource {
-  return server === 'cn' ? 'cn' : `gameta_${server}`;
-}
-
-export const AGGREGATOR_SOURCES = GAME_SERVERS.map(marketSource);
-
-export function serverForSource(source: unknown): GameServer {
-  return GAME_SERVERS.find(server => marketSource(server) === source) ?? 'cn';
-}
+// The servers of the game and their clocks are in the catalog. They are passed on here to those who import them by this name.
+export { parseGameServer, toServerDate, type GameServer } from '@/catalog/gameClock';
 
 // 截图帧率类型
 export type ScreenshotFrameRate = 'unlimited' | '5' | '1' | '0.2' | '0.033';

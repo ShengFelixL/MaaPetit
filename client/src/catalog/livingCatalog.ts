@@ -6,7 +6,7 @@
  * clothingCatalog.ts：分开是为了各页只加载自己的资料，以后各自的功能也加在自己那边。
  */
 import { livingLabel } from '@/i18n/catalogLabels';
-import { marketItemName } from '@/components/aggregator/aggregatorLocale';
+import { gameItemName } from './itemNames';
 import { localizedPackName } from './gameNames';
 import { getMaterialById } from './materialPrices';
 
@@ -110,11 +110,11 @@ export { livingLabel };
 /** 物品名：少数没有市场译名的（工具外观、肤色）在标签包里 */
 export function livingItemName(item: Pick<LivingItem, 'name'>, language: string): string {
   const label = livingLabel(item.name, language);
-  return label !== item.name ? label : marketItemName(item.name, language);
+  return label !== item.name ? label : gameItemName(item.name, language);
 }
 
 export function livingMaterialName(name: string, language: string): string {
-  return localizedPackName(name, language) ?? marketItemName(name, language);
+  return localizedPackName(name, language) ?? gameItemName(name, language);
 }
 
 /** 下拉框里的选项：这一批物品里出现过的值和件数，按件数从多到少 */

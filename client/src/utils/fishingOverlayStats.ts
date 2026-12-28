@@ -1,4 +1,4 @@
-import { toServerDate, SERVER_UTC_HOURS, type GameServer } from '@/types/config';
+import { PETIT_DAILY_RESET_HOUR, toServerDate, SERVER_UTC_HOURS, type GameServer } from '@/catalog/gameClock';
 import type {
   FishingDayDoc,
   FishingHourlyBucket,
@@ -278,7 +278,7 @@ function formatCompactDuration(seconds: number): string {
 }
 
 function gameDayHourOrder(hour: number): number {
-  return (hour - 6 + 24) % 24;
+  return (hour - PETIT_DAILY_RESET_HOUR + 24) % 24;
 }
 
 function formatHourRange(hour: number): { short: string; full: string } {

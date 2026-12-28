@@ -2,13 +2,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { setLanguage } from '@/i18n';
-import type { AggregatorFetchResponse, AggregatorItem, AggregatorListData } from '@/market/contract';
+import type { AggregatorFetchResponse } from '@/services/aggregatorContract';
+import type { AggregatorItem, AggregatorListData } from '@/catalog/listing';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
-import { AggregatorShopFilterBar } from '../src/components/aggregator/AggregatorShopFilterBar';
-import { collectAggregatorShopFacets, EMPTY_SHOP_FILTERS } from '../src/components/aggregator/aggregatorShopFilters';
-import { buildAggregatorPageView } from '../src/components/aggregator/aggregatorUtils';
-import { isUncollected, shopCollection } from '../src/components/aggregator/shopCollection';
+import { AggregatorShopFilterBar } from '../src/features/aggregator/AggregatorShopFilterBar';
+import { collectAggregatorShopFacets, EMPTY_SHOP_FILTERS } from '../src/catalog/shopTags';
+import { buildAggregatorPageView, isUncollected, shopCollection } from '@/records/listingFilters/listingFilters';
 
 const [ownedChair, missingChair] = furnitureCatalog.items;
 const [ownedCoat, missingCoat] = clothingCatalog.items;

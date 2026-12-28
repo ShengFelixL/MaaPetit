@@ -95,7 +95,6 @@ import { useAppStore } from '../src/stores/appStore';
 import {
   clearStarVisitError,
   getStarVisitAvailability,
-  normalizeVisitStarCode,
   STAR_VISIT_ENTRY,
   STAR_VISIT_INSTANCE_ID,
   STAR_VISIT_TASK_NAME,
@@ -104,6 +103,7 @@ import {
   stopStarVisit,
   useStarVisitStore,
 } from '../src/services/starVisitService';
+import { normalizeVisitStarCode } from '@/catalog/starCode';
 
 function makeInterface(includeStarVisit = true): ProjectInterface {
   return {
@@ -266,22 +266,6 @@ beforeEach(() => {
 });
 
 describe('starVisitService helpers', () => {
-  it('normalizes valid 8-char star codes and rejects UIDs, wrong lengths, and invalid characters', () => {
-    expect(normalizeVisitStarCode('ab12cd34')).toBe('AB12CD34');
-    expect(normalizeVisitStarCode('  ＮＱＨＹ２Ｐ８Ｇ ')).toBe('NQHY2P8G');
-    expect(normalizeVisitStarCode('12345678')).toBe('');
-    expect(normalizeVisitStarCode('AB12CD345')).toBe('');
-    expect(normalizeVisitStarCode('AB12CD3')).toBe('');
-    expect(normalizeVisitStarCode('AB12-D34')).toBe('');
-    expect(normalizeVisitStarCode(null)).toBe('');
-    for (const region of ['ASIA', 'USA', 'EUR', 'THM']) {
-      expect(normalizeVisitStarCode(` ${region}-ab12CD34 `)).toBe(`${region}-AB12CD34`);
-    }
-    for (const bad of ['EU-AB12CD34', 'ASIA-12345678', 'USA-AB12CD345', 'ASIA--AB12CD34']) {
-      expect(normalizeVisitStarCode(bad)).toBe('');
-    }
-  });
-
   it('reports exact availability reasons for runtime, platform, resources, and busy states', () => {
     const base = {
       isDesktopRuntime: true,

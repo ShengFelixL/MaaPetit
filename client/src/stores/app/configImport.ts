@@ -14,8 +14,8 @@ import {
   defaultWindowSize,
   normalizeAddTaskPanelHeight,
   parseGameServer,
-  serverForSource,
 } from '@/types/config';
+import { serverForSource } from '@/catalog/aggregatorSource';
 import type { Instance, OptionValue, SelectedTask } from '@/types/interface';
 import { isMxuSpecialTask, MXU_SPECIAL_TASKS } from '@/types/specialTasks';
 import { getPretaskItems, pretaskName, isPretaskName, getPretaskItem } from '@/types/pretasks';

@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { GAME_SERVERS, marketSource, parseGameServer } from '@/types/config';
+import { GAME_SERVERS, parseGameServer, PETIT_DAILY_RESET_HOUR, SERVER_UTC_HOURS, toServerDate } from '@/catalog/gameClock';
+import { sourceForServer } from '@/catalog/aggregatorSource';
 import { GAME_ICONS } from '@/assets/gameIcons';
-import { cropMarketWindowInfo, dailyResetDuration, PETIT_DAILY_RESET_HOUR, SERVER_UTC_HOURS } from '@/stores/accountStateStore';
+import { cropMarketWindowInfo, dailyResetDuration } from '@/stores/accountStateStore';
 import { SelectDropdown } from './ui/SelectDropdown';
 
 function ServerLandscape({ night }: { night: boolean }) {
@@ -42,7 +43,7 @@ export function ScheduleReset() {
   }, [now]);
 
   const local = new Date(now);
-  const server = gameServer && new Date(now + SERVER_UTC_HOURS[gameServer] * 3_600_000);
+  const server = gameServer && toServerDate(now, gameServer);
   const hour = server?.getUTCHours() ?? local.getHours();
   const night = hour < PETIT_DAILY_RESET_HOUR || hour >= 18;
   const market = cropMarketWindowInfo(now, gameServer);
@@ -55,7 +56,7 @@ export function ScheduleReset() {
       ? t('redesign.status.resetHours', duration)
       : t('redesign.status.resetHoursMinutes', duration);
   const serverOptions = GAME_SERVERS.map((server) => {
-    const key = marketSource(server);
+    const key = sourceForServer(server);
     const name = t(`settings.aggregatorSource.short.${key}`);
     const hours = SERVER_UTC_HOURS[server];
     const offset = `UTC${hours > 0 ? '+' : ''}${hours}`;

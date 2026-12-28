@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Loader2, Shuffle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { aggregatorWindowStartMs } from '@/services/aggregatorService';
+import { nextGameDay } from '@/catalog/gameClock';
 import { useStarVisitAvailability } from '@/hooks/useStarVisitAvailability';
 import { useStarVisitStore } from '@/services/starVisitService';
 import { shopDay } from '@/services/shopOffersService';
@@ -11,17 +11,16 @@ import { useAppStore } from '@/stores/appStore';
 import { DAILY_PURCHASES } from '@/records/purchases';
 import { setPurchasesLeft, usePurchasesLeft } from '@/records/purchases/store';
 import { useWishlistStore } from '@/records/wishlist/store';
-import { marketSource } from '@/types/config';
+import { sourceForServer } from '@/catalog/aggregatorSource';
 import { livingItemName } from '@/catalog/livingCatalog';
 import type { ShopStop } from '@/records/wishlist';
-import { StarCode } from '@/components/aggregator/StarVisitButton';
+import { StarCode } from '@/components/items/StarCode';
 import { NumberInput } from '@/components/FormControls';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { RecordLine } from '@/components/items/RecordLine';
+import { copyTextToClipboard } from '@/utils/clipboard';
 import { notifyToast } from '@/utils/notifyToast';
 import { nameList } from '@/utils/uiText';
-
-const DAY_MS = 86_400_000;
 
 export function WishShops() {
   const { t, i18n } = useTranslation();
@@ -31,7 +30,7 @@ export function WishShops() {
   const { left: known, most, countedOn, reading, notice } = usePurchasesLeft(day);
   // 不知道给友邻买过几件时照没买过的排，下面写着
   const left = known ?? most;
-  const source = useAppStore((state) => marketSource(state.gameServer));
+  const source = useAppStore((state) => sourceForServer(state.gameServer));
   const { progress, search, skipped } = useWishShops();
   const today = search?.day === day ? search : null;
   useNextDay(today?.day ?? (left < DAILY_PURCHASES ? countedOn : ''));
@@ -90,7 +89,7 @@ function useNextDay(day: string): void {
   const [, wake] = useState(0);
   useEffect(() => {
     if (!day) return undefined;
-    const timer = window.setTimeout(() => wake((count) => count + 1), aggregatorWindowStartMs('shop_items') + DAY_MS - Date.now() + 1000);
+    const timer = window.setTimeout(() => wake((count) => count + 1), nextGameDay() - Date.now() + 1000);
     return () => window.clearTimeout(timer);
   }, [day]);
 }
@@ -100,7 +99,6 @@ function Stop({ stop: { star, items }, search, language }: { stop: ShopStop; sea
   const starVisit = useStarVisitStore();
   const availability = useStarVisitAvailability();
   const copy = async () => {
-    const { copyTextToClipboard } = await import('@/components/aggregator/aggregatorUtils');
     if (await copyTextToClipboard(star)) notifyToast('success', t('aggregator.copied'));
     else notifyToast('error', t('aggregator.copyFailed'));
   };

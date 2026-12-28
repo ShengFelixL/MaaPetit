@@ -10,7 +10,7 @@ import { filterNeighbors, neighbors } from '@/catalog/handbookNeighbors';
 import { filterIslets, islets, starItems } from '@/catalog/handbookStarsea';
 import { MATERIAL_PRICES } from '@/catalog/materialPrices';
 import { isPinyinSearchQuery, matchesPinyinQuery, matchesPinyinText } from '@/utils/pinyinSearch';
-import { filterClientItems } from '@/components/aggregator/aggregatorUtils';
+import { filterClientItems } from '@/catalog/listingSearch';
 
 describe('pinyinSearch core matching', () => {
   it('uses local pinyin filtering for shop initials and keeps IDs on server search', () => {
