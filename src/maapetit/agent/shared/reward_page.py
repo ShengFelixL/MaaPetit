@@ -1,6 +1,10 @@
 """The page 获得物品: the golden banner at the top and ``点击屏幕继续`` at the bottom, over the darkened game.
 
-Cooking ends on it, and so does buying in a shop. It is read in Chinese and English.
+Cooking ends on it, and so do buying in a shop and claiming what a page gives. There are two ways to know it:
+
+- ``RewardPage`` by its pictures, without OCR, so it can be asked on every picture. Simplified Chinese and English.
+- ``shows_reward`` by its words, in both ways to write Chinese and in Japanese. The game waits with other words on some of
+  these pages, and calls them 恭喜获得 as well.
 """
 from __future__ import annotations
 
@@ -12,8 +16,10 @@ import cv2
 import numpy as np
 
 from maapetit.agent import video_annotations
+from maapetit.agent.game_view import panel_roi
 from maapetit.agent.img_types import Frame
-from maapetit.agent.template_detector import TemplateDetector, TemplateHit, best_match, read_template
+from maapetit.agent.shared.screen_text import Read, says
+from maapetit.agent.template_detector import Roi, TemplateDetector, TemplateHit, best_match, read_template
 
 # Normalized 1280x720 ROIs with generous margins around calibrated UI positions.
 REWARD_TITLE_ROI = (520, 130, 240, 85)
@@ -24,6 +30,13 @@ REWARD_CONTINUE_CC_THRESHOLD = 0.72
 REWARD_TITLE_CC_THRESHOLD = 0.72
 REWARD_TITLE_STRIP_CC_THRESHOLD = 0.80
 REWARD_TITLE_GOLD_MIN_RATIO = 0.08
+
+# What it says at its foot and at its top. There is more room than for the pictures, as these are longer or shorter.
+PROMPTS = ("点击屏幕继续", "点击空白处继续", "点击任意位置继续", "点击继续",
+           "画面をタップして続行", "画面をクリックして続行", "空白部分をクリック")
+TITLES = ("获得物品", "恭喜获得", "獲得アイテム", "アイテム獲得")
+PROMPTS_ROI = (420, 560, 440, 150)
+TITLES_ROI = (480, 110, 320, 95)
 
 
 @dataclass(frozen=True)
@@ -131,3 +144,12 @@ class RewardPage(TemplateDetector):
                 )
                 return TemplateHit("reward", (x + dx + pw // 2, y + dy + ph // 2), title, score)
         return None
+
+
+def shows_reward(picture: Frame | None, scales: tuple[float, float], read: Read, *, title: bool = True) -> bool:
+    """Whether the page is there, by the words at its foot or, with ``title``, by those at its top. The cards of 络米足迹 say 获得物品
+    of what they give: whoever looks there goes by the foot alone."""
+    def said(words: tuple[str, ...], place: Roi) -> bool:
+        return picture is not None and says(read(picture, panel_roi(place, scales[0]), min_score=0.0), words)
+
+    return said(PROMPTS, PROMPTS_ROI) or title and said(TITLES, TITLES_ROI)

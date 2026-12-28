@@ -42,26 +42,10 @@ from maapetit.agent.scheduling import PeriodicSchedule
 from maapetit.agent.task_control import TaskStopped, active_session
 from maapetit.agent.vision import anisotropic_scale
 from maapetit.agent.daily.exploration_detectors import (
-    BUBBLE_INTERIOR_ROI,
-    QUOTE_ROI,
-    CHOICE_ROI,
-    ARROW_ROI,
-    DOTS_ROI,
-    MIN_BUBBLE_CREAM_RATIO,
-    MIN_BUBBLE_TEXT_RATIO,
-    QUOTE_SQ_THRESHOLD,
-    QUOTE_CC_THRESHOLD,
-    ARROW_SQ_THRESHOLD,
-    ARROW_CC_THRESHOLD,
-    DOTS_SQ_THRESHOLD,
-    DOTS_CC_THRESHOLD,
     INTERACT_F_ROI,
-    DIALOGUE_INTERACT_F_ROI,
     PICKUP_PILL_X,
     PICKUP_PILL_W,
-    INTERACT_F_CC_THRESHOLD,
     INTERACT_F_SQ_THRESHOLD,
-    DIALOGUE_INTERACT_F_SQ_THRESHOLD,
     PICKUP_TEXT_CC_THRESHOLD,
     PICKUP_TEXT_SQ_THRESHOLD,
     PICKUP_LABEL_PICK,
@@ -82,10 +66,9 @@ from maapetit.agent.daily.exploration_detectors import (
     _ChoiceMenuCache,
     PickupHit,
     PickupDetector,
-    DialogueHit,
-    DialogueDetector,
     _BubbleTextSig,
 )
+from maapetit.agent.shared.dialogue import DialogueDetector, DialogueHit
 
 if TYPE_CHECKING:
     from maapetit.agent.claim_assist import CollectionAssistVision

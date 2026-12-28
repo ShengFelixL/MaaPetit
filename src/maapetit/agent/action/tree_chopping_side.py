@@ -31,7 +31,8 @@ from typing import Any, Callable, assert_never
 from maapetit.agent.tree_chopping import line as tl
 from maapetit.agent.tree_chopping import side as sv
 from maapetit.agent.client_events import report_tree_count
-from maapetit.agent.daily.exploration import DialogueDetector, PickupDetector
+from maapetit.agent.daily.exploration import PickupDetector
+from maapetit.agent.shared.dialogue import DialogueDetector
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.game_view import RATIO_TOLERANCE
 from maapetit.agent.img_types import Frame

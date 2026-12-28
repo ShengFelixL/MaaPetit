@@ -481,12 +481,25 @@ def looks_for(text: str) -> Does:
     return does
 
 
+def lists(*words: str) -> Does:
+    """Has them all in one list of words. Whoever opens one of these looks for that one alone, and whoever passes such words by has
+    others."""
+    def does(tree: Tree, file: str) -> bool:
+        return any(isinstance(node, (ast.Tuple, ast.List, ast.Set)) and {*words} <= {_text(one) for one in node.elts}
+                   for node in _nodes(tree.sources[file]))
+    return does
+
+
 class Owner(NamedTuple):
     decides: str
     does: Does  # what nobody who decides it himself gets around, and nobody else does
     owner: str
     instead: str
     may: frozenset[str] = frozenset()  # besides
+    everywhere: bool = False  # outside the packages as well, but for ``FISHING``
+
+
+FISHING = re.compile(r"fish|coastal|inland|pond|cast_aim|star_orders|ui_overlays")  # its files; it goes by what shows while a line is out
 
 
 RECORDS = (f"{A}cooking.record", f"{A}shared.account_files", f"{A}shared.backpack_record")
@@ -511,20 +524,28 @@ OWNERS = (
     *(Owner("which page of the cooking screen is open", looks_for(words), "cooking/screen/l2/cooking_page.py", "Ask CookingPages, or go_to the page.")
       for words in ("自由烹饪", "退出自由烹饪", "烹饪能力")),
     Owner("the look of the skip badge", names("cooking/cook_skip_esc"), "shared/cutscene.py", "Use SkipBadge."),
-    Owner("the look of the page 获得物品", names("cooking/cook_reward_title"), "shared/reward_page.py", "Use RewardPage."),
+    Owner("the look of the page 获得物品", names("cooking/cook_reward_title"), "shared/reward_page.py", "Use RewardPage, or ask shows_reward."),
     Owner("what the game asks before it cooks", calls("detect_high_quality_warning"), "cooking/vision/questions.py",
           "Ask detect_question, which knows everything that it asks."),
     Owner("whether the recipe list has a dish, and how it stands with it", calls("select_dish"), "cooking/recipes/l4/listed_dishes.py",
           "Ask ListedDishes.look_up. Who makes dishes has the dish selected already."),
-    # The same two, by the text that somebody without the pictures would look for. The album looks for whatever title covers it.
+    # The same two, by the text that somebody without the pictures would look for.
     Owner("whether a scene can be skipped", looks_for("跳过"), "shared/cutscene.py", "Use SkipBadge."),
-    Owner("whether the page 获得物品 is there", looks_for("获得物品"), "shared/reward_page.py", "Use RewardPage.", frozenset({"album/l2/album.py"})),
+    Owner("whether the page 获得物品 is there", looks_for("获得物品"), "shared/reward_page.py", "Use RewardPage, or ask shows_reward."),
+    # What most tasks begin and end with, wherever they are: seven modules had a list for the first and five for the second.
+    Owner("whether the player is in the world with nothing open", lists("络米足迹", "背包"), "shared/world_hud.py",
+          "Ask shows_world, or world_buttons for where one of the buttons is.", everywhere=True),
+    Owner("whether the phone is open", lists("奇物商城", "星订单"), "shared/phone.py",
+          "Ask shows_phone, or phone_apps for where one of the apps is.", everywhere=True),
 )
 
 
 def _decided_again(tree: Tree, owners: tuple[Owner, ...]) -> list[str]:
-    return [f"{file}: {decides}: that is decided in {owner}. {instead}" for decides, does, owner, instead, may in owners
-            for file in tree.sources if tree.own(file)[0] and file not in {owner, *may} and does(tree, file)]
+    def looked_at(file: str, everywhere: bool) -> bool:
+        return bool(tree.own(file)[0]) or everywhere and not file.startswith("maapetit/") and not FISHING.search(file)
+
+    return [f"{file}: {decides}: that is decided in {owner}. {instead}" for decides, does, owner, instead, may, everywhere in owners
+            for file in tree.sources if looked_at(file, everywhere) and file not in {owner, *may} and does(tree, file)]
 
 
 def what_is_kept_is_found_in_one_place(tree: Tree) -> list[str]:
@@ -693,7 +714,7 @@ def test_the_exceptions_are_still_there(capfd):
             if file not in PROGRAM.sources or not calls(name)(PROGRAM, file)], capfd)
     for thing, (asked, _) in SIDE_BY_SIDE.items():
         assert len(_ways(PROGRAM, thing)) > 1, f"{thing}: nothing has {' and '.join(asked)} any more. SIDE_BY_SIDE has to say what it asks for now"
-    for decides, does, owner, _, may in (*KEPT, *OWNERS):
+    for decides, does, owner, _, may, _ in (*KEPT, *OWNERS):
         assert owner in PROGRAM.sources and {file for file in may if not does(PROGRAM, file)} == set(), (
             f"{decides}: not decided there any more. Where it is decided now, KEPT and OWNERS in tests/test_layers.py have to say")
 
@@ -1053,6 +1074,29 @@ def test_whoever_looks_for_the_text_himself_is_found(source):
 ])
 def test_whoever_only_says_the_word_is_left_alone(source):
     assert mistakes({"crafting/l3/crafting.py": source}) == []
+
+
+WORLD = "WORDS = ('星湾', '络米足迹', '背包')\ndef f(rt, seen): return rt.find_text(WORDS, frame=seen) is not None"
+PHONE = "def f(texts): return len({'奇物商城', '活动中心', '星订单'} & set(texts)) >= 2"
+
+
+@pytest.mark.parametrize("file", ["action/npc_chat.py", "daily/ui.py", "stamina/engine.py", "network_recovery.py", "backpack/l2/backpack.py"])
+@pytest.mark.parametrize("source, instead", [(WORLD, "Ask shows_world"), (PHONE, "Ask shows_phone")])
+def test_a_list_of_what_a_screen_says_is_found_in_every_folder(file, source, instead, capfd):
+    problems = a_thing_is_decided_in_one_place(EMPTY.adding({file: source}))
+    assert len(problems) == 1 and problems[0].startswith(f"{file}: ") and instead in problems[0]
+    with pytest.warns(UserWarning, match=instead):  # and nobody is stopped by it
+        assert _held_to_the_rules(problems, capfd, stops=a_thing_is_decided_in_one_place in STOPS) == []
+
+
+@pytest.mark.parametrize("file, source", [
+    ("action/npc_chat.py", "SKIPPED = frozenset(('背包', '星湾', '显示鼠标', '家具'))\ndef f(texts): return [text for text in texts if text not in SKIPPED]"),
+    ("action/npc_chat.py", "def f(rt): return rt.find_text('街市导览', roi=(1040, 0, 220, 105)) is not None or rt.click_text(('络米足迹', 'ルミートレイル'))"),
+    ("daily/catalog.py", "APPS = {'curio_shop': ('奇物商城', '商城'), 'star_express': ('星订单',), 'lemi_footprints': ('络米足迹', '每日足迹')}"),
+    ("fishing_vision.py", WORLD), ("action/pond_fishing.py", PHONE), ("ui_overlays.py", PHONE),
+], ids=["words that are passed by", "one of them", "a table of the apps", "fishing", "fishing in the pond", "what lies over the fishing"])
+def test_whoever_has_another_use_for_these_names_or_fishes_is_left_alone(file, source):
+    assert a_thing_is_decided_in_one_place(EMPTY.adding({file: source})) == []
 
 
 def test_a_word_in_a_docstring_decides_nothing():

@@ -128,7 +128,7 @@ from maapetit.paths import app_root
 
 if TYPE_CHECKING:
     from maapetit.agent.coastal_vision import CastReticle
-    from maapetit.agent.daily.exploration import DialogueHit
+    from maapetit.agent.shared.dialogue import DialogueHit
     from maapetit.agent.daily.runtime import Runtime
     from maapetit.agent.stamina.vision import OCRHitLike
     from maapetit.agent.navigation.controller import ForegroundInput

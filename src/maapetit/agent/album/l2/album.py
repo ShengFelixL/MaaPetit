@@ -32,6 +32,7 @@ from maapetit.agent.layers.l1 import BasicOps, Command, Observation
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget, text_place
 from maapetit.agent.layers.l2.paging import Fit, Move, PagedList, Settled, Sign, Way, picture_change, push
 from maapetit.agent.layers.task import Task
+from maapetit.agent.shared.reward_page import shows_reward
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.zh_text import normalize_zh_ocr, normalize_zh_recipe_name, to_simplified
 
@@ -90,12 +91,7 @@ TITLE_PICTURE = (10, 10, 250, 58)  # compared between pictures to notice a page 
 BACK_FROM_RIGHT, TOP_BUTTON_Y = 58, 40
 LABEL_REACH = (140, 75)  # half the area searched around a section's label
 
-# The 获得物品 popup, in the centred band.
-POPUP_WORDS = ("点击屏幕继续", "点击空白处继续", "点击任意位置继续", "点击继续")
-POPUP_TITLES = ("获得物品", "恭喜获得")
-POPUP_ROI = (420, 560, 440, 150)
-POPUP_TITLE_ROI = (480, 110, 320, 95)
-POPUP_CLOSE = (640, 675)
+POPUP_CLOSE = (640, 675)  # beside what the page 获得物品 shows
 
 # The tab bar of a plain section: icons at a fixed pitch, the open one on a yellow disc.
 BAR_Y = 45
@@ -483,20 +479,12 @@ class AlbumVision:
         a, b = crop(before), crop(after)
         return a.shape == b.shape and float(cv2.absdiff(a, b).mean()) <= 20.0
 
-    def _popup(self, observation: Observation) -> bool:
-        def shows(words: Sequence[str], roi: tuple[int, int, int, int]) -> bool:
-            texts = [normalize_zh_ocr(hit.text.replace(" ", ""))
-                     for hit in self._ops.read(observation.frame, roi, min_score=0.0, anchor="auto")]
-            return any(word in text for text in texts for word in words)
-
-        return shows(POPUP_WORDS, POPUP_ROI) or shows(POPUP_TITLES, POPUP_TITLE_ROI)
-
     def _look(self) -> Observation:
-        """A picture without the 获得物品 popup, which opens over the album when a page gives a reward."""
+        """A picture without the page 获得物品, which opens over the album when a page gives a reward."""
         observation = self._ops.observe()
         for _ in range(4):
             self.check()
-            if not self._popup(observation):
+            if not shows_reward(observation.frame, observation.scales, self._ops.read):
                 break
             x, y = observation.uniform_point(*self._centred(observation, *POPUP_CLOSE))
             self._ops.click(x, y, post_delay=0.65, basis=observation)

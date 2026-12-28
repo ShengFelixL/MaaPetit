@@ -30,18 +30,17 @@ from maapetit.agent.neighbors.gifts import REACTIONS
 from maapetit.agent.neighbors.l2.faces import LOOK_AGAIN, FaceRow
 from maapetit.agent.shared.item_matching import REACH, likeness
 from maapetit.agent.shared.item_pictures import CELL, ICON_SIZE, icon_picture
+from maapetit.agent.shared.world_hud import world_buttons
 
 HEADINGS = dict(zip(REACTIONS, ("喜爱", "好感", "反感")))
 BELOW = "关于"  # the heading after them, on most pages
 PAGE, TAB, ENTRY = "星湾", "资料", "星湾"
 DIARY, TRAVELLING = "交换日记", "正在星海旅行"  # a page only neighbors who moved in have, and what the others are doing
-HUD_WORDS = ("星湾", "络米足迹", "背包", "街市导览")
 
 # Regions as (x, y, w, h): the first two from the left edge, the others from the right one.
 HEADER = (40, 16, 300, 50)
 MENU = (10, 110, 300, 330)
 PANEL = (-460, 60, 460, 600)
-HUD = (-330, 0, 330, 120)
 STATUS = (-240, 570, 480, 90)  # from the middle
 
 # Marks, from the right edge and from the middle of the heading above them.
@@ -283,11 +282,11 @@ class NeighborVision:
             self.check()
             if self._header(observation) is not None:
                 return observation, tries > 0
-            world = self._on_main_screen(observation)
+            world = world_buttons(observation.frame, observation.scales, self._ops.read)
             if world and (tries == 0 or left <= ENTER_LOOKS - STAY_LOOKS):
                 if tries == OPEN_TRIES:
                     raise DetectionFailed("星湾没有打开，请先在游戏里打开星湾，选一位友邻的「资料」，再重试。")
-                if self._press_entry(observation, world, by_key=tries % 2 == 0).stale:
+                if self._press_entry(observation, world.get(ENTRY), by_key=tries % 2 == 0).stale:
                     observation = looks.look_again()
                     continue
                 tries, left = tries + 1, ENTER_LOOKS
@@ -298,16 +297,11 @@ class NeighborVision:
             self._ops.wait(0.3)
             observation = self._ops.observe()
 
-    def _press_entry(self, observation: Observation, world: list[_Text], *, by_key: bool) -> Command:
-        """The key of 星湾, or its button among those of the main screen."""
-        entry = next((text for text in world if ENTRY in text.text), None)
-        if by_key or entry is None:
+    def _press_entry(self, observation: Observation, button: tuple[int, int] | None, *, by_key: bool) -> Command:
+        """The key of 星湾, or its button on the main screen."""
+        if by_key or button is None:
             return self._ops.press("star_bay", post_delay=0.8)
-        return self._click(observation, entry.x, entry.y, post_delay=0.8)
-
-    def _on_main_screen(self, observation: Observation) -> list[_Text]:
-        """The names of the buttons that only the main screen has."""
-        return [text for text in self._read(observation, HUD) if any(word in text.text for word in HUD_WORDS)]
+        return self._ops.click(*button, post_delay=0.8, basis=observation)
 
     def _click(self, observation: Observation, x: float, y: float, *, post_delay: float = 0.25) -> Command:
         return self._ops.click(*observation.uniform_point(x, y), post_delay=post_delay, basis=observation)

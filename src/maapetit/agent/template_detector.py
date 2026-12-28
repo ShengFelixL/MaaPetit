@@ -57,6 +57,19 @@ def best_match(crop: Frame, template: Frame, mask: Frame | None = None) -> tuple
     return (float(max_val), int(max_loc[0]), int(max_loc[1]))
 
 
+def match_scores(crop: Frame, template: Frame) -> tuple[float, float, int, int]:
+    """How near the colours are, how near the shape is, and where: at the best place of ``template`` in ``crop`` by its shape.
+    All 0 when it does not fit in."""
+    if crop.shape[0] < template.shape[0] or crop.shape[1] < template.shape[1]:
+        return (0.0, 0.0, 0, 0)
+    cc_map = cv2.matchTemplate(crop, template, cv2.TM_CCOEFF_NORMED)
+    _, cc_val, _, cc_loc = cv2.minMaxLoc(cc_map)
+    lx, ly = int(cc_loc[0]), int(cc_loc[1])
+    patch = crop[ly : ly + template.shape[0], lx : lx + template.shape[1]]
+    sq_val = float(cv2.matchTemplate(patch, template, cv2.TM_SQDIFF_NORMED)[0, 0])
+    return (1.0 - sq_val, float(cc_val), lx, ly)
+
+
 def fit_template(template: Frame, sx: float, sy: float) -> Frame:
     """``template`` as wide and high as a window squeezed by ``sx`` and ``sy`` shows it."""
     return anisotropic_scale(template, scale_x=sx, scale_y=sy)

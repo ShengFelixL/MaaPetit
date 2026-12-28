@@ -30,6 +30,7 @@ from maapetit.agent.neighbors.l3.neighbors import NeighborMacros, found_out
 from maapetit.agent.neighbors.l4 import neighbor_scan
 from maapetit.agent.neighbors.l4.neighbor_scan import neighbor_scan_task
 from maapetit.agent.shared import current_account
+from maapetit.agent.shared.world_hud import NAMES_ROI
 from maapetit.agent.stats_accounts import compute_uid_ocr_roi
 from maapetit.agent.task_control import TaskStopped
 
@@ -37,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SESSION = "0123456789abcdef" * 2
 VIEWS = [(1920, 1080), (2560, 1600), (3440, 1440)]
 UID_ROI = compute_uid_ocr_roi((720, 1280))
-REGIONS = (page.HEADER, page.MENU, page.PANEL, page.HUD, page.STATUS)
+REGIONS = (page.HEADER, page.MENU, page.PANEL, (NAMES_ROI[0] - 1280, *NAMES_ROI[1:]), page.STATUS)
 GROUND, FACE = (62, 44, 15), (56, 36, 13)
 # How the marks of the game are off the ground: a thing and a tag that are not found out, a tag that is.
 HIDDEN_ITEM, HIDDEN_TAG, SHOWN_TAG = (9, 13, 7), (11, 16, 8), (47, 61, 33)

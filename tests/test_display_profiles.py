@@ -10,7 +10,8 @@ from unittest.mock import Mock
 import cv2
 import numpy as np
 
-from maapetit.agent.daily.exploration import ARROW_ROI, DialogueDetector, Exploration, QUOTE_ROI
+from maapetit.agent.daily.exploration import Exploration
+from maapetit.agent.shared.dialogue import ARROW_ROI, DialogueDetector, QUOTE_ROI
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent import fishing_vision as fv_mod
 from maapetit.agent.game_view import (

@@ -58,7 +58,7 @@
 | --- | --- | --- |
 | 是一个要走路、一直按着键、吃东西，或者在后台跑的任务吗？ | `action/`。分层的任务还做不了这些，L1 以后做得了再搬 | 砍树，钓鱼，去旅行 |
 | 把游戏里的名字都拿掉，它还说得通吗：怎么看画面、怎么点、怎么翻清单，一次任务怎么开始、报告、结束？ | `layers/` | 重新瞄准，翻完一份清单，任务的报告 |
-| 说的是物品本身、玩家的账号，或者不止一处会出现的画面，在游戏里的哪一处都一样吗？ | `shared/`，一样东西一个模块 | 名字是哪样东西，当前账号，跳过标记，背包的面板 |
+| 说的是物品本身、玩家的账号，或者不止一处会出现的画面，在游戏里的哪一处都一样吗？ | `shared/`，一样东西一个模块 | 名字是哪样东西，当前账号，在不在主界面，背包的面板 |
 | 说的是游戏里的某一处吗：在那里看到什么、做什么、要懂什么？ | 那一处自己的包，还没有就建一个 | 灶台 `cooking/`，背包 `backpack/`，万象收藏 `album/`，手工图桌 `crafting/`，友邻的资料 `neighbors/`。最小的是 `neighbors/`，新的照着它写 |
 
 第一问问的是做不做得到：分层的任务只经过 L1 动手，L1 还没有这四样。`action/` 里的任务照样能用 `layers/` 和 `shared/` 里现成的，只是用不了一处自己的层。
@@ -128,8 +128,11 @@
 | --- | --- | --- |
 | 参考画面上量的位置，在现在这个窗口的哪里 | `layers/l1/ops.py` 的 `Observation`：左边面板用 `panel_point`，左下角的按钮用 `hud_point`，按不压扁的整张画面量的用 `uniform_point` | 评审人。要翻页的清单由 `tests/test_layers_paged_lists.py` 在两种窗口形状下各跑一遍 |
 | 要点的时候画面已经过期，怎么重新看、重新瞄准 | `layers/l2/closed_loop.py` 的 `StaleBudget`、`aim` | 类型检查：点击和拖动不写 `basis` 通不过 |
+| 是不是在能走动的主界面，右上角那排按钮叫什么、在哪里 | `agent/shared/world_hud.py` 的 `shows_world`；要点其中一个的问 `world_buttons` | `tests/test_layers.py` 的 `OWNERS` 会提醒，`action/`、`daily/` 等包外面的文件夹里也提醒，钓鱼除外 |
+| 手机有没有打开，里面的应用叫什么、在哪里 | `agent/shared/phone.py` 的 `shows_phone`；要点其中一个的问 `phone_apps` | `tests/test_layers.py` 的 `OWNERS` 会提醒，`action/`、`daily/` 等包外面的文件夹里也提醒，钓鱼除外 |
 | 跳过标记的样子，什么时候可以点 | `agent/shared/cutscene.py` | `tests/test_layers.py` 的 `OWNERS` 会提醒 |
-| 「获得物品」页 | `agent/shared/reward_page.py` | `tests/test_layers.py` 的 `OWNERS` 会提醒 |
+| 「获得物品」页 | `agent/shared/reward_page.py`：`RewardPage` 按图认，不用读字；`shows_reward` 按它写的字认，繁体和日文也认得 | `tests/test_layers.py` 的 `OWNERS` 会提醒 |
+| 有没有开着对话，它在等什么：选一个回答、按键，还是只能等它走完 | `agent/shared/dialogue.py` 的 `DialogueDetector`；只想知道有没有的，问 `shows_dialogue` | 评审人 |
 | 一格物品的件数和星级 | `agent/shared/item_cell.py` | 评审人 |
 | 随程序带的图标 | `agent/shared/item_icons.py` | `tests/test_layers.py`：别的模块打开图片文件会报 |
 | 游戏里有哪些物品，编号、品质和图标 | `agent/shared/item_lists.py` 的 `ListedItems` | `tests/test_layers.py`：别的模块打开图片文件会报 |
@@ -137,6 +140,7 @@
 | 没有名字的格子里是哪样东西 | `agent/shared/item_matching.py` 的 `ItemMatcher`，按图标认；点开读过名字的下次按样子认：`agent/shared/seen_cells.py` | 评审人 |
 | 一份要翻页的清单长什么样、怎么翻、一次翻多远 | 按行排的填 `layers/l2/paging.py` 的 `RowList`，旁边有滚动条的再填 `part_shown`，到头时就不用多翻几下；别的填 `PagedList`；`tests/drawn_lists/` 里放一个画它的假游戏 | `tests/test_layers_paged_lists.py`：没有画它的假游戏，或者没到头却说到头了，会报 |
 | 翻页，接上各屏，看全了没有 | `layers/l3/coverage.py` 的 `ListReader`：整份读下来用 `read`，每一屏上都有事要做用 `pages`；交出 `Whole` 或 `Part`。每一行有名字、自己说得出是哪一行的清单用 `Walk` 就够：两头看到没有记在它的 `Coverage` 里，由 `Coverage.of` 说是哪一种 | 类型检查：`Whole` 和 `Part` 不分开处理通不过，也都不能当成「是」或「不是」。`tests/test_layers_coverage.py`：自己翻清单、自己说看到底了会报 |
+| 背包有没有打开，打开的是哪个页签 | `agent/shared/backpack_tabs.py` 的 `backpack_tab`；格连商店的出售页和友邻的赠礼页也有这个面板，它不当成背包 | 评审人 |
 | 背包的面板：页签、格子、翻页、点选一样物品读它的说明 | `agent/shared/l2/backpack_panel.py` 的 `BackpackPanel`，格子在图上的位置在 `agent/shared/backpack_grid.py` | 评审人。别的任务里还有自己的三份：`action/open_meteors.py`、`glenn_food.py`、`glenn_sell_vision.py` |
 | 点开的说明连着几张读不到名字就停 | `layers/l3/cards.py` 的 `UnreadCards` | 评审人 |
 | 认过的图片留到下次用，放在哪 | `agent/shared/kept_pictures.py` | `tests/test_layers.py`：别的模块打开图片文件会报 |

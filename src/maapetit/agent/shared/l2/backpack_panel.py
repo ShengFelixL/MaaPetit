@@ -1,6 +1,6 @@
 """The panel with what is in the backpack (背包): open it, open a tab, go through the tab a page at a time, select an item
-and read its card. The game shows it in the backpack, and where 格连商店 buys from the player. Which tabs there are is in
-``backpack_tabs``, the grid of the cells on a picture in ``backpack_grid``, the number and the stars on a cell in ``item_cell``.
+and read its card. Which tabs there are and how the open one is known is in ``backpack_tabs``, the grid of the cells on a
+picture in ``backpack_grid``, the number and the stars on a cell in ``item_cell``.
 
 Any task can go through a tab, whole and without missing a row when the game does not answer an input:
 
@@ -26,13 +26,12 @@ the right edge; the tab icons and the curve are centred on the height.
 from __future__ import annotations
 
 from collections.abc import Sequence
-import re
 
 import numpy as np
 
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation
-from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget, text_place
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget
 from maapetit.agent.layers.l2.paging import Move, RowList, Settled, Way, push, until_still
 from maapetit.agent.layers.task import Task
 from maapetit.agent.shared import item_cell
@@ -48,24 +47,16 @@ from maapetit.agent.shared.backpack_grid import (
     stands_still,
     unlike,
 )
-from maapetit.agent.shared.backpack_tabs import BACKPACK_TABS, BackpackTab
+from maapetit.agent.shared.backpack_tabs import BackpackTab, other_page, panel_tab
 from maapetit.agent.shared.item_pictures import CELL
+from maapetit.agent.shared.world_hud import shows_world, world_buttons
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.zh_text import normalize_zh_ocr
 
 
 TAB_X = 1222
 
-HEADER_ROI = (840, 0, 270, 82)
-FOOTER_ROI = (840, 625, 360, 95)
-SORT_WORDS = ("默认顺序", "出售价格", "按品质", "按数量", "按获取", "排序")  # the button at the foot of every tab
-# 格连商店's page for selling has the same panel. A click on a cell there puts the stack on the list of what to sell.
-SHOP_ROI = (20, 0, 220, 65)
-SHOP = "格连商店"
-HUD_ROI = (950, 0, 330, 120)
-HUD_WORDS = ("星湾", "络米足迹", "背包", "街市导览")
-ENTRY_ROI = (1060, 0, 220, 110)
-ENTRY = "背包"
+ENTRY = "背包"  # its button in the world
 OPEN_TRIES = 4
 TAB_TRIES = 4
 
@@ -121,30 +112,22 @@ class BackpackPanel(RowList[BackpackRow]):
         width, height = observation.frame.shape[1], observation.frame.shape[0]
         return round(width - (1280 - x) * sx), round(height / 2 + (y - 360) * sy)
 
-    def _text(self, observation: Observation, roi: tuple[int, int, int, int]) -> str:
-        hits = self._ops.read(observation.frame, roi, min_score=0.0, anchor="hud")
-        return normalize_zh_ocr("".join(hit.text for hit in hits)).replace(" ", "")
-
-    def _refuse_shop(self, observation: Observation) -> None:
-        """Raise on the page of 格连商店. Asked when the panel is open, before every click and move on it."""
-        if SHOP in self._text(observation, SHOP_ROI):
-            raise DetectionFailed(f"现在打开的是格连商店的出售页，不能在这里{self._does}。请关掉商店，回到能走动的主界面，再重试。")
+    def _refuse_other_page(self, observation: Observation) -> None:
+        """Raise when the panel is not the backpack's. Asked when it is open, before every click and move on it."""
+        if (page := other_page(observation.frame, observation.scales, self._ops.read)) is not None:
+            raise DetectionFailed(f"现在打开的是{page}，不能在这里{self._does}。请关掉它，回到能走动的主界面，再重试。")
 
     def is_open(self, observation: Observation) -> bool:
-        title = re.sub(r"[^\u4e00-\u9fff]", "", self._text(observation, HEADER_ROI))
-        if not any(tab.title == title for tab in BACKPACK_TABS):  # other pages show such words among others
-            foot = self._text(observation, FOOTER_ROI)
-            if not any(word in foot for word in SORT_WORDS):
-                return False
-        self._refuse_shop(observation)
+        if panel_tab(observation.frame, observation.scales, self._ops.read) is None:
+            return False
+        self._refuse_other_page(observation)
         return True
 
     def on_main_screen(self, observation: Observation) -> bool:
-        text = self._text(observation, HUD_ROI)
-        return any(word in text for word in HUD_WORDS)
+        return shows_world(observation.frame, observation.scales, self._ops.read)
 
     def shows(self, observation: Observation, tab: BackpackTab) -> bool:
-        return tab.title in self._text(observation, HEADER_ROI)
+        return panel_tab(observation.frame, observation.scales, self._ops.read) is tab
 
     def count(self, cell: Frame, views: Sequence[Frame] = ()) -> int | None:
         """How many the cell says there are, or None when that is not certain. ``views``, all pictures
@@ -207,7 +190,7 @@ class BackpackPanel(RowList[BackpackRow]):
                 now = picture[y - half:y + half, x - half:x + half]
                 if now.shape != cell.shape or cell_difference(now, cell) > SAME_CELL:
                     return ()
-                self._refuse_shop(observation)
+                self._refuse_other_page(observation)
                 if not self._ops.click(*observation.uniform_point(x, y), post_delay=0.2, basis=observation).stale:
                     break
                 observation = looks.look_again()
@@ -248,7 +231,7 @@ class BackpackPanel(RowList[BackpackRow]):
 
     def _press_entry(self, observation: Observation, *, by_key: bool) -> None:
         """The backpack key, or its button on the main screen when the key did nothing."""
-        if not by_key and (place := text_place(self._ops, observation, ENTRY, ENTRY_ROI, anchor="hud")) is not None:
+        if not by_key and (place := world_buttons(observation.frame, observation.scales, self._ops.read).get(ENTRY)) is not None:
             self._ops.click(*place, post_delay=0.8, basis=observation)
             return  # sent, uncertain or stale: the next look decides
         self._ops.press("backpack", post_delay=0.8)
@@ -263,7 +246,7 @@ class BackpackPanel(RowList[BackpackRow]):
             self.check()
             if tries == TAB_TRIES:
                 raise DetectionFailed(f"没有找到背包的「{tab.title}」，请确认游戏使用简体中文，并保持背包打开。")
-            self._refuse_shop(observation)
+            self._refuse_other_page(observation)
             command = self._ops.click(*self._aim(observation, TAB_X, tab.y), post_delay=0.65, basis=observation)
             if command.stale:
                 observation = looks.look_again()
@@ -285,7 +268,7 @@ class BackpackPanel(RowList[BackpackRow]):
 
         def send(seen: Observation) -> Command:
             self.check()
-            self._refuse_shop(seen)
+            self._refuse_other_page(seen)
             if wheel:
                 x, y = self._aim(seen, DRAG_X, 360)
                 return self._ops.wheel(x, y, dy=120 if upward else -120, ticks=ticks, basis=seen)

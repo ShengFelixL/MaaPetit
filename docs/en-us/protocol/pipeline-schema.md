@@ -23,7 +23,7 @@ resource/
 │       ├── rec.onnx             # PP-OCRv6 small text recognition
 │       └── keys.txt             # Character dictionary
 └── pipeline/
-    ├── common.json              # 24 nodes: task entries, main-screen OCR, message sink
+    ├── common.json              # 24 nodes: task entries, OCR probes, message sink
     ├── exploration.json         # 18 nodes: Resident Assist entry + 17 carrier nodes
     ├── game_keys.json           # 7 nodes: configurable keybind dispatchers
     ├── runtime_options.json     # 3 nodes: FocusLost, DisplayProfile & MouseMotion carriers
@@ -81,7 +81,7 @@ These carrier nodes return `RunResult(success=True)` if executed directly; their
 
 ### 4. Declarative OCR & Combinator Nodes (`common.json`, `start_game.json`)
 
-- `common.json` provides reusable OCR probes (`MaaPetit_Daily_OCR`, `MaaPetit_MainDetected`, `MaaPetit_RewardLayer`), an Escape helper (`MaaPetit_ReturnMain`, virtual key `27`), a template recognition prototype (`MaaPetit_UITemplate`), and `MaaPetit_Daily_Message` (`LogMessageAction`), which Python tasks call via `context.run_task("MaaPetit_Daily_Message", ...)` to push live `Node.Action.Starting` status lines to the client UI.
+- `common.json` provides reusable OCR probes (`MaaPetit_Daily_OCR`, `MaaPetit_RewardLayer`), an Escape helper (`MaaPetit_ReturnMain`, virtual key `27`), a template recognition prototype (`MaaPetit_UITemplate`), and `MaaPetit_Daily_Message` (`LogMessageAction`), which Python tasks call via `context.run_task("MaaPetit_Daily_Message", ...)` to push live `Node.Action.Starting` status lines to the client UI.
 - `start_game.json` uses MaaFramework v5 `And` (`all_of`, `box_index`) and `Or` (`any_of`) recognition combinators (`MaaPetit_StartGame_UpdateDialog`, `MaaPetit_StartGame_UpdateConfirm`, `MaaPetit_StartGame_UpdateNext`, `MaaPetit_StartGame_RestartConfirm`) to detect in-game resource update prompts, click confirm buttons, and wait for login or main-screen arrival.
 
 ## Registered Custom Actions & Recognitions

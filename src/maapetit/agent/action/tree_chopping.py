@@ -30,7 +30,8 @@ from maa.custom_action import CustomAction
 from maapetit.agent.client_events import report_tree_count, tree_task
 from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent import diagnostics
-from maapetit.agent.daily.exploration import PICKUP_LABEL_PICK, DialogueDetector, Exploration, PickupDetector, PickupHit
+from maapetit.agent.daily.exploration import PICKUP_LABEL_PICK, Exploration, PickupDetector, PickupHit
+from maapetit.agent.shared.dialogue import DialogueDetector
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.ui_overlays import (
     CENTER_TOAST_ROI,

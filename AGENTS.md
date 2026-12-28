@@ -61,6 +61,7 @@ grep -n "^| 一个页面 |" docs/zh-cn/develop/layered-framework.md
 
 | 要改的 | 归谁 |
 | --- | --- |
+| 雪地上认不出主界面 | `src/maapetit/agent/shared/world_hud.py` 的 `shows_world`。每个任务都问它，不在自己的任务里另认一遍 |
 | 做菜时一轮做几份、能不能点「开始烹饪」 | `src/maapetit/agent/cooking/stove/l3/cook_policy.py` 的 `CookPolicy` |
 | 「所有鱼类」包括哪些 | `resource/data/ingredient_kinds.json`，智能体和客户端都读它 |
 | 过场里的「跳过」长什么样，什么时候可以点 | `src/maapetit/agent/shared/cutscene.py` |
@@ -104,7 +105,7 @@ grep -n "^| 一个页面 |" docs/zh-cn/develop/layered-framework.md
 | --- | --- | --- |
 | 是一个要走路、一直按着键、吃东西，或者在后台跑的任务吗？ | `action/`。分层的任务还做不了这些，L1 以后做得了再搬 | 砍树，钓鱼，去旅行 |
 | 把游戏里的名字都拿掉，它还说得通吗：怎么看画面、怎么点、怎么翻清单，一次任务怎么开始、报告、结束？ | `layers/` | 重新瞄准，翻完一份清单，任务的报告 |
-| 说的是物品本身、玩家的账号，或者不止一处会出现的画面，在游戏里的哪一处都一样吗？ | `shared/`，一样东西一个模块 | 名字是哪样东西，当前账号，跳过标记，背包的面板 |
+| 说的是物品本身、玩家的账号，或者不止一处会出现的画面，在游戏里的哪一处都一样吗？ | `shared/`，一样东西一个模块 | 名字是哪样东西，当前账号，在不在主界面，背包的面板 |
 | 说的是游戏里的某一处吗：在那里看到什么、做什么、要懂什么？ | 那一处自己的包，还没有就建一个 | 灶台 `cooking/`，背包 `backpack/`，万象收藏 `album/`，手工图桌 `crafting/`，友邻的资料 `neighbors/`。最小的是 `neighbors/`，新的照着它写 |
 
 都不是的，例如开关游戏，也放 `action/`。

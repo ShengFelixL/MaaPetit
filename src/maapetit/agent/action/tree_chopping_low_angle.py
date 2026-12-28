@@ -23,7 +23,8 @@ import numpy as np
 from maapetit.agent.client_events import report_tree_count
 from maapetit.agent.tree_chopping.viewgen_ai import get_chop_viewgen_segmenter
 from maapetit.agent.coastal_samples import CoastalSampleCollector
-from maapetit.agent.daily.exploration import DialogueDetector, PickupDetector
+from maapetit.agent.daily.exploration import PickupDetector
+from maapetit.agent.shared.dialogue import DialogueDetector
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.fishing_vision import dismiss_fishing_blocking_popup
 from maapetit.agent.stamina.vision import FoodVision

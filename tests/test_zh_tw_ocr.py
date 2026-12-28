@@ -89,9 +89,6 @@ class ZhTwOcrTests(unittest.TestCase):
 
     def test_pipeline_json_matches_zh_tw_prompts(self):
         common = json.loads((ROOT / "resource/pipeline/common.json").read_text(encoding="utf-8"))
-        main_expected = common["MaaPetit_MainDetected"]["expected"]
-        for label in ("手機", "地圖", "絡米足跡", "活動中心", "星訂單", "備忘錄", "相機"):
-            self.assertIn(label, main_expected)
         reward_expected = common["MaaPetit_RewardLayer"]["expected"]
         for label in ("點擊螢幕繼續", "點擊畫面繼續", "點擊空白處繼續", "獲得物品", "領取獎勵"):
             self.assertIn(label, reward_expected)
@@ -233,7 +230,7 @@ class ZhTwOcrTests(unittest.TestCase):
                 OCRHit("活動中心", (320, 200, 80, 30)),
             ]
         )
-        self.assertTrue(GameUI(rt).is_phone_open())
+        self.assertTrue(GameUI(rt).is_phone_open(np.zeros((720, 1280, 3), np.uint8)))
 
     def test_recipes_crops_shop_redeem_visit_and_album_zh_tw(self):
         # Recipes & crops official zh-TW regional names

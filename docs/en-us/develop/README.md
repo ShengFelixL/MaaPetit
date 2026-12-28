@@ -12,34 +12,11 @@ MaaPetit/
 │       ├── action/         # tasks that move the character or hold keys down, Resident Assist
 │       ├── shared/         # items, accounts, screens that show up in more than one place
 │       └── layers/         # how to look at the screen, how to click, how to read through a list
-│   └── agent/              # The agent
-│       ├── cooking/ backpack/ album/ crafting/ neighbors/    # one package for each place in the game
-│       ├── action/         # tasks that move the character or hold keys down, Resident Assist
-│       ├── shared/         # items, accounts, screens that show up in more than one place
-│       └── layers/         # how to look at the screen, how to click, how to read through a list
 ├── ai/                     # Setup skill (skills/maapetit-setup/) & deprecated mcp_server.py shim
 ├── build/                  # runtime.lock.json, resource-models.lock.json, update-mirrors.json
 ├── client/
 │   ├── src/                # React 19 + TypeScript + Zustand UI and offline workbenches
 │   └── src-tauri/          # Rust host
-│       ├── src/            # The desktop program mxu: windows, tray, overlays
-│       └── crates/
-│           ├── maapetit-account/       # player records, statistics, redeem codes
-│           ├── maapetit-aggregator/    # community market
-│           ├── maapetit-app/           # task planning, schedules, results
-│           ├── maapetit-assets/        # images a browser may see
-│           ├── maapetit-config/        # configuration, backups, secrets
-│           ├── maapetit-core/          # start and exit, log export, cleanup
-│           ├── maapetit-daemon/        # maapetitd, the service without a window
-│           ├── maapetit-game-time/     # the time of each game server
-│           ├── maapetit-island/        # Dynamic Island
-│           ├── maapetit-maa/           # game window, running tasks, events
-│           ├── maapetit-notification/  # notifications
-│           ├── maapetit-routes/        # routes drawn by the player
-│           ├── maapetit-telemetry/     # reports and diagnostics
-│           ├── maapetit-update/        # updates and installation
-│           ├── maapetit-web/           # the interface for pages and browsers, pairing
-│           └── system/                 # HDR capture, mouse guard, credential store, file access
 │       ├── src/            # The desktop program mxu: windows, tray, overlays
 │       └── crates/
 │           ├── maapetit-account/       # player records, statistics, redeem codes

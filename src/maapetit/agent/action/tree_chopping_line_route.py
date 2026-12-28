@@ -17,7 +17,8 @@ from typing import Any, assert_never
 
 from maapetit.agent.client_events import report_tree_count
 from maapetit.agent.coastal_samples import CoastalSampleCollector
-from maapetit.agent.daily.exploration import DialogueDetector, PickupDetector
+from maapetit.agent.daily.exploration import PickupDetector
+from maapetit.agent.shared.dialogue import DialogueDetector
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.ui_overlays import dismiss_blocking_popup as dismiss_fishing_blocking_popup
 from maapetit.agent.stamina import FoodVision

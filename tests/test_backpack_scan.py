@@ -20,14 +20,14 @@ from maapetit.agent.album import pictures as album_pictures
 from maapetit.agent.album.pictures import album_picture
 from maapetit.agent.shared import backpack_grid as bag_grid
 from maapetit.agent.shared.backpack_grid import BackpackCells
-from maapetit.agent.shared.backpack_tabs import BACKPACK_TABS
+from maapetit.agent.shared.backpack_tabs import BACKPACK_TABS, PAGE_ROI, TITLE_ROI
 from maapetit.agent.shared.l2 import backpack_panel as backpack
 from maapetit.agent.backpack.l2.backpack import BackpackVision
 from maapetit.agent.backpack.l3.backpack import BackpackMacros
 from maapetit.agent.backpack.l4 import backpack_scan as bag_scan
 from maapetit.agent.backpack.l4.backpack_scan import BackpackPlan, backpack_scan_task
 from maapetit.agent.backpack.names import BackpackNames
-from maapetit.agent.game_view import GameViewport
+from maapetit.agent.game_view import GameViewport, hud_roi
 from maapetit.agent.img_types import OCRHit
 from maapetit.agent.layers.l1 import Observation
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
@@ -42,6 +42,7 @@ from maapetit.agent.shared.item_matching import ItemMatcher, Look
 from maapetit.agent.shared.item_pictures import DISC_COLOURS, EARED_WHITE, cell_picture, icon_picture
 from maapetit.agent.shared.kept_pictures import load_pictures, save_pictures
 from maapetit.agent.shared.seen_cells import SeenCells
+from maapetit.agent.shared.world_hud import NAMES_ROI
 from maapetit.agent.stats_accounts import compute_uid_ocr_roi
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.vision import read_image
@@ -54,6 +55,8 @@ FIRST_ROW = 101
 LAST_ROW = 608  # where the last row comes to rest in the game, on a 720 px high picture
 FAR = np.hypot(*np.mgrid[-32:32, -32:32])
 UID_ROI = compute_uid_ocr_roi((720, 1280))
+PANEL_PAGES = ("bag", "sell", "gift")
+SORT_BUTTON = (840, 625, 360, 95)  # at the foot of the panel, and of the album
 # What the shimmering disc looks like at three moments, from its left side to its right (BGR).
 SHIMMERS = (((225, 205, 195), (247, 188, 193)), ((243, 213, 193), (229, 232, 205)), ((201, 219, 238), (196, 232, 249)))
 
@@ -171,7 +174,7 @@ class Bag:
         self.cover: tuple[int, int] | None = None  # something over a place of the uniform picture
         self.selected: int | None = None
         self.opened: list[str] = []  # the items whose cards were opened
-        self.for_sale: list[str] = []  # the items chosen on the page "sell", 格连商店's, which has the same panel
+        self.for_sale: list[str] = []  # the items chosen on the page "sell", 格连商店's, or for the neighbor on the page "gift"
         self.uids: list[str] = []  # what the UID on the main screen reads as, look by look; the last one stays
         self.card_says = lambda seed: (name(seed), "摆件·其他")
         self._cells = {pair: draw_cell(*pair) for items in tabs.values() for pair in items}
@@ -184,7 +187,7 @@ class Bag:
     def capture(self):
         width, height = self.size
         image = np.full((height, width, 3), (90, 140, 120), np.uint8)
-        if self.page in ("bag", "sell"):
+        if self.page in PANEL_PAGES:
             left = width - 1280 + 870
             image[:, left:] = bag_grid.PANEL
             for index, pair in enumerate(self.tabs.get(self.tab, [])):
@@ -211,19 +214,21 @@ class Bag:
 
     def ocr(self, *, roi=(0, 0, 1280, 720), frame=None, anchor="auto", **_):
         if frame.shape != (720, 1280, 3):
+            if frame.shape[0] == 2 * round(NAMES_ROI[3] * self.frame_viewport.vertical_scale):  # the buttons of the world, enlarged
+                return [OCRHit(word, (frame.shape[1] - right, 100, 60, 40), 1.0)
+                        for word, right in (("星湾", 400), ("背包", 120)) if self.page == "world"]
             return self._read_card(frame.shape[0] / backpack.CARD_ROI[3]) if frame.shape[0] > 100 else self._read_number(frame)
         if tuple(roi) == UID_ROI:
             uid = (self.uids.pop(0) if len(self.uids) > 1 else self.uids[0]) if self.uids and self.page == "world" else ""
             return [OCRHit(f"UID:{uid}", (1100, 690, 120, 20), 1.0)] if uid else []
-        words = {backpack.HUD_ROI: ["星湾", "背包"] if self.page == "world" else [],
-                 backpack.ENTRY_ROI: ["背包"] if self.page == "world" else [],
-                 backpack.SHOP_ROI: ["格连商店"] if self.page == "sell" else [],
-                 backpack.HEADER_ROI: [self.tab, "2461"] if self.page in ("bag", "sell") else [],
-                 backpack.FOOTER_ROI: ["默认顺序"] if self.page in ("bag", "sell") else []}[tuple(roi)]
-        return [OCRHit(word, (1200, 40, 40, 20), 1.0) for word in words]
+        words = {PAGE_ROI: {"sell": ["格连商店"], "gift": ["赠礼：热贝尔"], "album": ["万象收藏"]}.get(self.page, []),
+                 TITLE_ROI: [self.tab, "2461"] if self.page in PANEL_PAGES else ["新", "沐雪季生物"] if self.page == "album" else [],
+                 SORT_BUTTON: ["默认顺序/"] if self.page in (*PANEL_PAGES, "album") else []}
+        return [OCRHit(word, (1200, 40, 40, 20), 1.0)
+                for place, said in words.items() if hud_roi(place, self.capture_horizontal_scale) == tuple(roi) for word in said]
 
     def _read_card(self, zoom):
-        if self.page not in ("bag", "sell") or self.selected is None:
+        if self.page not in PANEL_PAGES or self.selected is None:
             return []
         texts = self.card_says(self.tabs[self.tab][self.selected][0])
         return [OCRHit(text, (60, round((15 + 39 * line) * zoom), 100, 20), 1.0) for line, text in enumerate(texts)][::-1]
@@ -267,7 +272,7 @@ class Bag:
         self.on_move()
 
     def swipe(self, x1, y1, x2, y2, **_):
-        assert x1 == x2 and self.page in ("bag", "sell")
+        assert x1 == x2 and self.page in PANEL_PAGES
         self.moves += 1
         if self.drag_works:
             self._scroll((y1 - y2) * self.size[1] / 720 - 9)  # the start of a drag moves nothing
@@ -835,8 +840,10 @@ def test_an_open_backpack_is_used_as_it_is(kept):
     assert scan(game) is True and game.keys == []
 
 
-def test_nothing_is_pressed_on_another_page(kept):
-    game = Bag({"家具": [(0, 1)]}, page="shop")
+@pytest.mark.parametrize("page", ["shop", "album"])
+def test_nothing_is_pressed_on_another_page(kept, page):
+    """The album has the same button at its foot. It was taken for the backpack by that."""
+    game = Bag({"家具": [(0, 1)]}, page=page)
     assert scan(game) is False
     assert game.keys == [] and game.clicks == [] and "主界面" in kept.report()["lines"][-1]
 
@@ -861,6 +868,13 @@ def test_the_recorded_sell_page_of_the_shop_is_not_taken_for_the_backpack(monkey
     with pytest.raises(DetectionFailed, match="格连商店.*请关掉"):
         BackpackVision(RuntimeOps(game)).open()
     assert game.keys == game.clicks == []
+
+
+def test_nothing_is_touched_where_a_gift_is_chosen(kept):
+    game = Bag({"家具": [(seed, 1) for seed in range(60)]}, page="gift")
+    assert scan(game) is False
+    assert game.keys == game.clicks == [] and game.moves == game.wheels == 0
+    assert "赠礼页" in kept.report()["lines"][-1]
 
 
 @pytest.mark.parametrize("when", ["from the start", "while the list is turned", "while cards are opened"])
