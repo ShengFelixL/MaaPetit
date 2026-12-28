@@ -23,8 +23,9 @@ vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () 
 
 import { WishShops } from '@/components/living/WishShops';
 import { aggregatorWindowKey } from '@/services/aggregatorService';
-import { findShops, markBought, purchasesLeft, setPurchasesLeft, skipShop, useWishShops } from '@/services/wishShopsService';
+import { findShops, markBought, purchasesLeft, setPurchasesLeft, shopDay, skipShop, useWishShops } from '@/services/wishShopsService';
 import { useAppStore } from '@/stores/appStore';
+import { useNeighborRecord } from '@/stores/neighborRecordStore';
 import { useWishlistStore } from '@/stores/wishlistStore';
 import { clothingCatalog } from '@/utils/clothingCatalog';
 import { furnitureCatalog } from '@/utils/furnitureCatalog';
@@ -95,6 +96,7 @@ beforeEach(() => {
   mocks.updateWishlist.mockImplementation(async (key: string, _changes: WishChanges) => ({ account_key: key, wishes: useWishlistStore.getState().wishes }));
   useWishShops.setState({ progress: null, search: null, skipped: new Set(), quota: { day: '', left: 5 } });
   useAppStore.setState({ gameServer: 'cn' });
+  useNeighborRecord.setState({ sent: {} });
   wish({ [CHAIR.id]: { count: 1 }, [LAMP.id]: { count: 2 }, [COAT.id]: { count: 1 } });
 });
 afterEach(() => vi.useRealTimers());
@@ -134,6 +136,22 @@ describe('looking for the shops', () => {
     useWishShops.setState({ quota: { day: '2020-01-01', left: 0 } });
     expect(purchasesLeft(useWishShops.getState())).toBe(5);
     setPurchasesLeft(9);
+    expect(purchasesLeft(useWishShops.getState())).toBe(5);
+  });
+
+  it('counts what was bought for a neighbor off the day as well', () => {
+    const today = shopDay();
+    const sent = (...gifts: object[]) => useNeighborRecord.setState({ sent: Object.fromEntries(gifts.map((gift, n) => [`n${n}`, { day: today, gift: '1101', ...gift }])) });
+    sent({ bought: true }, { bought: true }, {}, { bought: true, day: '2020-01-01' });
+    expect(purchasesLeft(useWishShops.getState())).toBe(3);
+    markBought([{ id: String(CHAIR.id), count: 1 }]);
+    expect(purchasesLeft(useWishShops.getState())).toBe(2);
+    // A number entered by hand counts from then on.
+    setPurchasesLeft(4);
+    expect(purchasesLeft(useWishShops.getState())).toBe(4);
+    sent({ bought: true }, { bought: true }, { bought: true });
+    expect(purchasesLeft(useWishShops.getState())).toBe(3);
+    sent();
     expect(purchasesLeft(useWishShops.getState())).toBe(5);
   });
 });

@@ -4,9 +4,13 @@
  */
 import { create } from 'zustand';
 import type { AggregatorItem, AggregatorListData } from '@/market/contract';
+import { petitServerDayKey } from '@/stores/accountStateStore';
+import { useAppStore } from '@/stores/appStore';
+import { useNeighborRecord } from '@/stores/neighborRecordStore';
 import { useWishlistStore } from '@/stores/wishlistStore';
 import type { LivingItem } from '@/utils/livingCatalog';
 import { loggers } from '@/utils/logger';
+import { giftsBought } from '@/utils/neighborRecord';
 import { groupWishes } from '@/utils/wishlist';
 import { DAILY_PURCHASES, MAX_SHOP_WISHES } from '@/utils/wishShops';
 import { aggregatorFetch, aggregatorWindowKey } from './aggregatorService';
@@ -36,7 +40,7 @@ interface WishShops {
   search: ShopSearch | null;
   /** 点过「换一家」的 */
   skipped: ReadonlySet<string>;
-  /** 今天还能买几件，和它是哪一天的 */
+  /** 不算买来送友邻的，今天还能买几件，和它是哪一天的 */
   quota: { day: string; left: number };
 }
 
@@ -46,11 +50,15 @@ export const useWishShops = create<WishShops>(() => ({
   progress: null, search: null, skipped: new Set(), quota: { day: '', left: DAILY_PURCHASES },
 }));
 
+/** 今天买来送友邻的。记在友邻记录里，撤销送礼、换账号都跟着变 */
+const gifts = () => giftsBought(useNeighborRecord.getState().sent, petitServerDayKey(Date.now(), useAppStore.getState().gameServer));
+const pieces = (count: number) => Math.min(DAILY_PURCHASES, Math.max(0, Math.round(count)));
+
 /** 今天还能买几件；换了一天就重新是全部 */
-export const purchasesLeft = ({ quota }: Pick<WishShops, 'quota'>) => (quota.day === shopDay() ? quota.left : DAILY_PURCHASES);
+export const purchasesLeft = ({ quota }: Pick<WishShops, 'quota'>) => pieces((quota.day === shopDay() ? quota.left : DAILY_PURCHASES) - gifts());
 
 export function setPurchasesLeft(left: number): void {
-  useWishShops.setState({ quota: { day: shopDay(), left: Math.min(DAILY_PURCHASES, Math.max(0, Math.round(left))) } });
+  useWishShops.setState({ quota: { day: shopDay(), left: pieces(left) + gifts() } });
 }
 
 export function skipShop(star: string): void {

@@ -8,7 +8,7 @@ import atlasSlots from '../../resource/data/cuisine_slot_items.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CuisineInventory } from '@/services/cuisineRecordService';
-import { knownTotal, mayBe, possibleTotal, stockLevels } from '@/utils/cuisineInventory';
+import { knownCounts, knownTotal, mayBe, possibleTotal, stockLevels } from '@/utils/cuisineInventory';
 
 const inventory = (extra: Partial<CuisineInventory> = {}): CuisineInventory => ({
   items: { 41002: [1, 0, 2], 30001: [4] },
@@ -23,7 +23,7 @@ describe('cuisine inventory states', () => {
     expect(knownTotal(old, '41002')).toBe(3);
     expect(possibleTotal(old, '41002')).toBe(3);
     expect(possibleTotal(old, '99999')).toBe(0);
-    expect(stockLevels(old).get('41002')).toEqual({ counts: [1, 0, 2], carried: [0, 0, 0], unknown: [false, false, false], unknownStars: false });
+    expect(stockLevels(old).get('41002')).toEqual({ counts: [1, 0, 2], carried: [0, 0, 0], unknown: [false, false, false], unread: [false, false, false], unknownStars: false });
   });
 
   it('lets an unread stack be only what its quality or name allows', () => {
@@ -45,12 +45,26 @@ describe('cuisine inventory states', () => {
       unresolved: [{ rank: 0, stars: 2, count: null, material: '41003' }, { rank: 0, stars: 0, count: 1, material: '41002' }],
     });
     const levels = stockLevels(partial);
-    expect(levels.get('41002')).toEqual({ counts: [1, 0, 2], carried: [0, 5, 0], unknown: [false, false, false], unknownStars: true });
+    expect(levels.get('41002')).toEqual({ counts: [1, 0, 2], carried: [0, 5, 0], unknown: [false, false, false], unread: [false, false, false], unknownStars: true });
     expect(levels.get('41006')).toMatchObject({ counts: [0], carried: [7] });
-    expect(levels.get('41003')).toMatchObject({ counts: [0, 0, 0], unknown: [false, true, false] });
+    // Nobody looked at the other levels of what is only carried over, or only seen as an unread stack.
+    expect(levels.get('41003')).toMatchObject({ counts: [0, 0, 0], unknown: [false, true, false], unread: [true, true, true] });
     expect(possibleTotal(partial, '99999')).toBe(Infinity);
     // Carried counts belong to a partial scan only.
     expect(stockLevels(inventory({ carried: { 41006: [7] } })).has('41006')).toBe(false);
+  });
+});
+
+describe('what is known of each star level', () => {
+  const known = (extra: Partial<CuisineInventory>, id = '41002') => knownCounts(stockLevels(inventory(extra)).get(id)!);
+
+  it('is a number, also 0, unless something about the level is not certain', () => {
+    expect(known({})).toEqual([1, 0, 2]);
+    expect(known({ items: { 41002: [8, 0, 0] }, coverage: 'partial', unread_levels: { 41002: [2, 3] } })).toEqual([8, null, null]);
+    expect(known({ coverage: 'partial', carried: { 41002: [0, 5, 0] } })).toEqual([1, null, 2]);
+    expect(known({ unresolved: [{ rank: 0, stars: 2, count: null, material: '41002' }] })).toEqual([1, null, 2]);
+    // A stack without its stars may be at any level that has no count.
+    expect(known({ items: { 41002: [1, 0, 0] }, unresolved: [{ rank: 0, stars: 0, count: 3, material: '41002' }] })).toEqual([1, null, null]);
   });
 });
 
@@ -62,7 +76,7 @@ describe('a material seen only without its stars', () => {
       updated_at: null,
       unresolved: [{ rank: 0, stars: 0, count: null, material: '41001' }],
     } as never);
-    expect(levels.get('41001')).toEqual({ counts: [0, 0, 0], carried: [0, 0, 0], unknown: [false, false, false], unknownStars: true });
+    expect(levels.get('41001')).toEqual({ counts: [0, 0, 0], carried: [0, 0, 0], unknown: [false, false, false], unread: [false, false, false], unknownStars: true });
   });
 });
 

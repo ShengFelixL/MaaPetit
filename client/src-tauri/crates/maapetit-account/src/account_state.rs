@@ -110,20 +110,27 @@ pub async fn get_account_state() -> Result<Value, String> {
 const MAX_SCAN_REPORT_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_SCAN_REPORT_READ_ATTEMPTS: usize = 8;
 
-/// agent 扫描游戏画面时写在 `cache/` 下的报告；`label` 是报错时的叫法。
-struct ScanReport {
-    file: &'static str,
-    label: &'static str,
+/// agent 扫描游戏画面时写在 `cache/` 下的报告。客户端用短横线连起来的名字指明读哪一份，新的报告不用另起命令和路由。
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ScanReport {
+    AlbumSync,
+    BagScan,
+    CraftQueue,
+    NeighborScan,
 }
 
-const ALBUM_SYNC: ScanReport = ScanReport {
-    file: "album-sync.json",
-    label: "图鉴同步",
-};
-const BAG_SCAN: ScanReport = ScanReport {
-    file: "bag-scan.json",
-    label: "背包扫描",
-};
+impl ScanReport {
+    /// 文件名，和报错时的叫法。
+    const fn source(self) -> (&'static str, &'static str) {
+        match self {
+            Self::AlbumSync => ("album-sync.json", "图鉴同步"),
+            Self::BagScan => ("bag-scan.json", "背包扫描"),
+            Self::CraftQueue => ("craft-queue.json", "家具制作"),
+            Self::NeighborScan => ("neighbor-scan.json", "友邻喜好扫描"),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScanReportError {
@@ -231,19 +238,20 @@ fn read_scan_report_file(path: &Path, label: &str) -> Result<Option<Value>, Scan
 
 fn read_scan_report_from_dir(
     data_dir: &Path,
-    report: &ScanReport,
+    report: ScanReport,
     session: &str,
 ) -> Result<Option<Value>, ScanReportError> {
     if !valid_scan_session(session) {
         return Err(ScanReportError::InvalidSession);
     }
-    let path = data_dir.join("cache").join(report.file);
-    let value = read_scan_report_file(&path, report.label)?;
+    let (file, label) = report.source();
+    let value = read_scan_report_file(&data_dir.join("cache").join(file), label)?;
     Ok(value.filter(|value| value["session"].as_str() == Some(session)))
 }
 
-async fn read_scan_report(
-    report: &'static ScanReport,
+/// 读取与当前会话匹配的扫描报告（桌面端与 Web API 共用）。
+pub async fn read_scan_report(
+    report: ScanReport,
     session: String,
 ) -> Result<Option<Value>, ScanReportError> {
     tokio::task::spawn_blocking(move || {
@@ -255,17 +263,7 @@ async fn read_scan_report(
         read_scan_report_from_dir(&data_dir, report, &session)
     })
     .await
-    .map_err(|_| ScanReportError::Io(format!("读取{}缓存任务失败", report.label)))?
-}
-
-/// 读取与当前会话匹配的万象收藏本地扫描缓存（桌面端与 Web API 共用）。
-pub async fn read_album_sync(session: String) -> Result<Option<Value>, ScanReportError> {
-    read_scan_report(&ALBUM_SYNC, session).await
-}
-
-/// 读取与当前会话匹配的背包扫描结果（桌面端与 Web API 共用）。
-pub async fn read_bag_scan(session: String) -> Result<Option<Value>, ScanReportError> {
-    read_scan_report(&BAG_SCAN, session).await
+    .map_err(|_| ScanReportError::Io(format!("读取{}缓存任务失败", report.source().1)))?
 }
 
 #[cfg(test)]
@@ -293,7 +291,7 @@ mod tests {
 
         // Missing cache file returns Ok(None).
         assert!(
-            read_scan_report_from_dir(&dir, &ALBUM_SYNC, session)
+            read_scan_report_from_dir(&dir, ScanReport::AlbumSync, session)
                 .unwrap()
                 .is_none()
         );
@@ -310,21 +308,21 @@ mod tests {
         )
         .unwrap();
 
-        let matched = read_scan_report_from_dir(&dir, &ALBUM_SYNC, session).unwrap();
+        let matched = read_scan_report_from_dir(&dir, ScanReport::AlbumSync, session).unwrap();
         assert!(matched.is_some());
         assert_eq!(matched.unwrap()["status"], "succeeded");
         assert!(
-            read_scan_report_from_dir(&dir, &ALBUM_SYNC, other)
+            read_scan_report_from_dir(&dir, ScanReport::AlbumSync, other)
                 .unwrap()
                 .is_none()
         );
         assert_eq!(
-            read_scan_report_from_dir(&dir, &ALBUM_SYNC, "bad"),
+            read_scan_report_from_dir(&dir, ScanReport::AlbumSync, "bad"),
             Err(ScanReportError::InvalidSession)
         );
         // The album's report is not the backpack's.
         assert!(
-            read_scan_report_from_dir(&dir, &BAG_SCAN, session)
+            read_scan_report_from_dir(&dir, ScanReport::BagScan, session)
                 .unwrap()
                 .is_none()
         );
@@ -342,14 +340,14 @@ mod tests {
 
         // Corrupt JSON returns InvalidData without leaking host paths.
         std::fs::write(&path, b"{not-json").unwrap();
-        let err = read_scan_report_from_dir(&dir, &ALBUM_SYNC, session).unwrap_err();
+        let err = read_scan_report_from_dir(&dir, ScanReport::AlbumSync, session).unwrap_err();
         assert!(matches!(err, ScanReportError::InvalidData(_)));
         assert_eq!(err.to_string(), "图鉴同步缓存格式无效");
 
         // Oversized (> 4 MiB) payload is rejected cleanly.
         let oversized = vec![b' '; MAX_SCAN_REPORT_BYTES as usize + 16];
         std::fs::write(&path, oversized).unwrap();
-        let err = read_scan_report_from_dir(&dir, &ALBUM_SYNC, session).unwrap_err();
+        let err = read_scan_report_from_dir(&dir, ScanReport::AlbumSync, session).unwrap_err();
         assert!(matches!(err, ScanReportError::InvalidData(_)));
 
         let _ = std::fs::remove_dir_all(&dir);

@@ -1,6 +1,6 @@
 # 桌面和浏览器的业务能力
 
-入口清单来自 [Tauri 注册表](src/lib.rs)、[HTTP 路由表](crates/maapetit-web/src/lib.rs) 和 [前端服务](../src/services)。当前列出 163 个 IPC 命令、80 个 HTTP 方法与路径组合以及 23 个服务模块。HTTP 路径省略 `/api` 前缀。每行按能力分组，同一行中的调用并不逐项对应。桌面可以把一项操作拆成多个系统调用，浏览器提交业务参数，由宿主决定路径和进程。
+入口清单来自 [Tauri 注册表](src/lib.rs)、[HTTP 路由表](crates/maapetit-web/src/lib.rs) 和 [前端服务](../src/services)。当前列出 165 个 IPC 命令、82 个 HTTP 方法与路径组合以及 23 个服务模块。HTTP 路径省略 `/api` 前缀。每行按能力分组，同一行中的调用并不逐项对应。桌面可以把一项操作拆成多个系统调用，浏览器提交业务参数，由宿主决定路径和进程。
 
 | 功能 | 客户端服务 | 宿主行为 |
 | --- | --- | --- |
@@ -47,10 +47,18 @@
 
 ### 账号与统计
 
-- IPC　`get_fertilizer_timer`、`clear_fertilizer_timer`、`get_account_state`、`get_redeem_codes_state`、`set_redeem_code_status`、`get_fishing_stats`、`clear_fishing_stats`、`get_harvest_stats`、`clear_harvest_stats`、`get_wishlist`、`update_wishlist`、`get_backpack`、`save_backpack_scan`、`living_icons_status`、`download_living_icons`、`stop_living_icons`、`read_bag_scan`
-- HTTP　`GET /fertilizer-timer`、`POST /fertilizer-timer/clear`、`GET /account-state`、`GET /redeem-codes`、`POST /redeem-codes/status`、`GET /fishing-stats`、`POST /fishing-stats/clear`、`GET /harvest-stats`、`POST /harvest-stats/clear`、`GET /wishlist`、`POST /wishlist`、`GET /backpack`、`POST /backpack/scan`、`GET /living-icons`、`POST /living-icons/download`、`POST /living-icons/stop`、`GET /bag-scan`
+- IPC　`get_fertilizer_timer`、`clear_fertilizer_timer`、`get_account_state`、`get_redeem_codes_state`、`set_redeem_code_status`、`get_fishing_stats`、`clear_fishing_stats`、`get_harvest_stats`、`clear_harvest_stats`、`get_backpack`、`save_backpack_scan`、`edit_backpack`、`read_scan_report`、`read_bag_scan`、`living_icons_status`、`download_living_icons`、`stop_living_icons`、`get_account_record`、`update_account_record`、`get_wishlist`、`update_wishlist`
+- HTTP　`GET /fertilizer-timer`、`POST /fertilizer-timer/clear`、`GET /account-state`、`GET /redeem-codes`、`POST /redeem-codes/status`、`GET /fishing-stats`、`POST /fishing-stats/clear`、`GET /harvest-stats`、`POST /harvest-stats/clear`、`GET /backpack`、`POST /backpack/scan`、`POST /backpack/edit`、`GET /scan-report`、`GET /bag-scan`、`GET /living-icons`、`POST /living-icons/download`、`POST /living-icons/stop`、`GET /account-record`、`POST /account-record`、`GET /wishlist`、`POST /wishlist`
 
 配肥计时查询返回当前记录或 `null`。`hostNow`、`startedAt` 和 `dueAt` 均为 Unix 毫秒时间戳。客户端按宿主时间显示倒计时，收到 `fertilizer-timer-changed` 后重新查询，只有 `handled` 为真时才直接清除完成记录。取消计时或清除记录均需传入对应的 `id`。
+
+`get_backpack` 和 `GET /backpack` 返回背包六个页签的件数 `sections`，以及食材库存 `ingredients`（没有记录或读不出来时为 `null`）；`before_account` 为真表示识别到账号以前记下的还单独留在 `default.json`，没有并进这个账号。`save_backpack_scan` 和 `POST /backpack/scan` 接收扫到的 `sections`，可以另带 `ingredients`：`items` 是读到的各星级数量，`unresolved` 是没读全的格子，`gone` 是确定用完的编号，`doubtful` 是所在页签有格子没认准、不能断定还有没有的编号，`full` 表示这就是完整的库存。两部分在同一把锁里写入，其余页签和食材保持不变。`edit_backpack` 和 `POST /backpack/edit` 接收手动改的 `changes`：页签名 → 物品编号 → 件数，`ingredients` 下面是食材编号 → 各星级数量，`null` 表示拿掉；某一星级是 `null` 表示没改，保持原样。改过的物品在页签的 `edited` 里记下时间，下次扫描这个页签时整份替换；从没扫描过的页签 `source` 是 `manual`，没写到的物品不代表没有。
+
+`get_account_record` 和 `GET /account-record` 返回一份按账号存的记录，`record` 是它的名字，现在有 `neighbors`（友邻记录，存什么、能改什么写在 `maapetit-account/src/neighbors.rs` 开头）。`accountKey` 省略时是当前账号的；返回里 `account_key` 是实际读的账号，`accounts` 是能选的账号。`update_account_record` 和 `POST /account-record` 逐项修改，返回同样的内容，并发出 `account-record-changed`；同一账号的背包也变了时，再发出 `cuisine-record-changed`。新的记录加一个名字，不再另起命令、路由和事件；愿望单早先发布过自己的名字，照旧。
+
+友邻记录的 `changes` 有 `found`（解锁了哪些喜好）、`settled`（入住了没有）和 `sent`（最近送的一次，`null` 是撤销）。`sent` 写游戏里的 `day` 和 `gift`，还可以带 `learned`（因此解锁的一条喜好）、`bought`（算在当天能买的件数里）和 `uses`（物品编号 → 用掉几件）。`uses` 从同一账号的背包里减掉，只减数得清的，实际减了什么记在 `taken` 里。撤销时按记下的把背包和喜好改回去，中间重新扫描过的页签不动。
+
+`read_scan_report` 和 `GET /scan-report` 返回一次扫描或制作的进度和结果：`report` 是 `album-sync`、`bag-scan`、`craft-queue` 或 `neighbor-scan`，`session` 是发起时给的编号，还没有这一次的报告时返回 `null`。`read_album_sync`、`read_bag_scan` 和它们的路由是早先发布的名字，读的是同一份报告；新的报告不再另起。
 
 ### 项目与媒体
 

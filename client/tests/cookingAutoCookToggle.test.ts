@@ -106,6 +106,29 @@ describe('the + Auto-Cook button on a recipe card', () => {
     expect(cooking()).toEqual([]);
   });
 
+  it('adds the portions asked for, and is not done before there are as many', async () => {
+    const portions = () => useAutoCookPlanStore.getState().plan.entries.map((entry) => entry.portions);
+    const pressed = () => toggle().getAttribute('aria-pressed');
+    await React.act(async () => root.render(React.createElement(AutoCookToggleButton, { recipe: soup, info: info('unlocked', 2), portions: 2 })));
+    expect(toggle().textContent).toBe('cookingWorkbench.tabAutoCook ×2');
+    await click(toggle());
+    expect([portions(), pressed()]).toEqual([[2], 'true']);
+    // On the list with fewer it is filled up, also when the list is full; with more, or as many as there can be, it is done.
+    for (const [count, done] of [[1, 'false'], [0, 'false'], [2, 'true'], [5, 'true'], [-1, 'true']] as const) {
+      await React.act(async () => useAutoCookPlanStore.getState().setPortions(soup.id, count));
+      expect([count, pressed()]).toEqual([count, done]);
+    }
+    await React.act(async () => {
+      useAutoCookPlanStore.getState().setPortions(soup.id, 1);
+      useAutoCookPlanStore.getState().addMany(CUISINE_RECIPES.filter((recipe) => recipe.category === 'simple').map(({ id }) => id));
+    });
+    expect(cooking()).toHaveLength(AUTO_COOK_MAX_DISHES);
+    await click(toggle());
+    expect(portions()[0]).toBe(2);
+    await click(toggle());
+    expect(cooking()).not.toContain(soup.id);
+  });
+
   it('asks about a dish not learned: explore it only, or add it to both lists', async () => {
     await render(info('locked'));
     await click(toggle());

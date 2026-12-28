@@ -18,6 +18,7 @@ import {
   AUTO_COOK_QUALITIES,
   EXPLORE_CATEGORIES,
   AUTO_COOK_STARS,
+  UNLIMITED,
   autoCookParams,
   explorable as canExplore,
   needsUnlock,
@@ -134,24 +135,32 @@ const planToggle = (added: boolean) =>
 /**
  * 菜谱卡片右下角的「+自动做菜」：已在清单里时显示「✓ 自动做菜」，再点一下移出。份数等在「自动做菜」页签里调。
  * 料理记录说还没学会的菜（自由烹饪专属的菜是图鉴里没收集）先弹窗问（见 ExploreFirstDialog）。
+ * 给了 portions 时要这么多份：清单里不到的不算加好，点一下补足。
  */
 export function AutoCookToggleButton({
   recipe,
   info,
   collected = null,
+  look = planToggle,
+  portions,
 }: {
   recipe: CuisineRecipe;
   info: RecipeStatusInfo | undefined;
   collected?: boolean | null;
+  look?: (added: boolean) => string;
+  portions?: number;
 }) {
   const { t } = useTranslation();
-  const added = useAutoCookPlanStore((state) => state.plan.entries.some((entry) => entry.recipe === recipe.id));
-  const full = useAutoCookPlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES);
+  const listed = useAutoCookPlanStore((state) => state.plan.entries.find((entry) => entry.recipe === recipe.id)?.portions);
+  const added = listed !== undefined && (portions === undefined || listed === UNLIMITED || listed >= portions);
+  const full = useAutoCookPlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES) && listed === undefined;
   const [asking, setAsking] = useState(false);
   const toggle = () => {
-    if (added) useAutoCookPlanStore.getState().remove(recipe.id);
+    const { add, remove, setPortions } = useAutoCookPlanStore.getState();
+    if (added) remove(recipe.id);
+    else if (listed !== undefined && portions !== undefined) setPortions(recipe.id, portions);
     else if (needsUnlock(info, recipe, collected)) setAsking(true);
-    else useAutoCookPlanStore.getState().add(recipe.id);
+    else add(recipe.id, portions);
   };
   return (
     <>
@@ -162,11 +171,11 @@ export function AutoCookToggleButton({
         disabled={!added && full && !needsUnlock(info)}
         aria-pressed={added}
         data-mp-tooltip={t(added ? 'cookingWorkbench.autoCookAddedTip' : full ? 'cookingWorkbench.autoCookFull' : 'cookingWorkbench.autoCookAddTip', { count: AUTO_COOK_MAX_DISHES })}
-        className={planToggle(added)}
+        className={look(added)}
         data-autocook-toggle={recipe.id}
       >
         {added ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
-        {t('cookingWorkbench.tabAutoCook')}
+        {t('cookingWorkbench.tabAutoCook')}{portions !== undefined && portions > 1 && ` ×${portions}`}
       </button>
       <ExploreFirstDialog recipe={asking ? recipe : null} info={info} collected={collected} onClose={() => setAsking(false)} />
     </>
@@ -175,9 +184,9 @@ export function AutoCookToggleButton({
 
 /**
  * 料理卡片、料理详情和友邻轻量食谱卡共用的「+自动做菜」：自动做菜做得了的菜才放（自由烹饪专属的菜也算）。
- * 没给 info 时按当前料理记录算（友邻那边没有工作台的状态表），记录还没读过就先读一次。
+ * 没给 info 时按当前料理记录算（友邻那边没有工作台的状态表），记录还没读过就先读一次。和别的按钮排在一起时用 look 换样子。
  */
-export function PlanButton({ recipe, info }: { recipe: CuisineRecipe; info?: RecipeStatusInfo }) {
+export function PlanButton({ recipe, info, look, portions }: { recipe: CuisineRecipe; info?: RecipeStatusInfo; look?: (added: boolean) => string; portions?: number }) {
   const record = useCuisineRecordStore((state) => state.view?.record ?? null);
   const loaded = useCuisineRecordStore((state) => state.view !== null);
   useEffect(() => {
@@ -187,7 +196,7 @@ export function PlanButton({ recipe, info }: { recipe: CuisineRecipe; info?: Rec
   // 自由烹饪专属菜只认图鉴收集：没同步过万象收藏时不知道（null）
   const collected = hasCuisineAlbumData(record, owned) ? owned.has(recipe.id) : null;
   const status = info ?? getRecipeStatus(recipe, record, owned.has(recipe.id));
-  return plannable(recipe) ? <AutoCookToggleButton recipe={recipe} info={status} collected={collected} /> : null;
+  return plannable(recipe) ? <AutoCookToggleButton recipe={recipe} info={status} collected={collected} look={look} portions={portions} /> : null;
 }
 
 /**
@@ -335,7 +344,7 @@ export function CookingAutoCookPanel({
         onExplore={toExplore}
         collected={collected}
       />
-      <p className="whitespace-pre-line text-caption text-text-muted">{t(explore ? 'cookingWorkbench.exploreNote' : 'cookingWorkbench.autoCookNote')}</p>
+      {explore && <p className="text-caption text-text-muted">{t('cookingWorkbench.exploreNote')}</p>}
     </section>
   );
 }

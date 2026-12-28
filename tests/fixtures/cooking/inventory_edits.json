@@ -1,0 +1,82 @@
+[
+  {
+    "name": "the first count entered says nothing about the other star levels",
+    "before": null,
+    "changes": { "41002": [8, null, null] },
+    "after": { "items": { "41002": [8, 0, 0] }, "coverage": "partial", "unread_levels": { "41002": [2, 3] } }
+  },
+  {
+    "name": "an entered 0 is a count, and the levels not entered stay unread",
+    "before": { "items": { "41002": [8, 0, 0] }, "coverage": "partial", "unread_levels": { "41002": [2, 3] } },
+    "changes": { "41002": [null, 0, null], "30161": [0] },
+    "after": { "items": { "41002": [8, 0, 0], "30161": [0] }, "coverage": "partial", "unread_levels": { "41002": [3] } }
+  },
+  {
+    "name": "with the last level entered nothing is unread",
+    "before": { "items": { "41002": [8, 0, 0] }, "coverage": "partial", "unread_levels": { "41002": [3] } },
+    "changes": { "41002": [null, null, 2] },
+    "after": { "items": { "41002": [8, 0, 2] }, "coverage": "partial" }
+  },
+  {
+    "name": "a level not entered keeps its unread stack and its older count",
+    "before": {
+      "items": { "41002": [7, 0, 0] }, "coverage": "partial",
+      "unresolved": [{ "rank": 0, "stars": 2, "count": null, "material": "41002" }, { "rank": 1, "stars": 2, "count": null }],
+      "carried": { "41002": [0, 0, 4], "30161": [12] }, "carried_at": "2026-12-01T08:00:00Z"
+    },
+    "changes": { "41002": [8, null, null] },
+    "after": {
+      "items": { "41002": [8, 0, 0] }, "coverage": "partial",
+      "unresolved": [{ "rank": 0, "stars": 2, "count": null, "material": "41002" }, { "rank": 1, "stars": 2, "count": null }],
+      "carried": { "41002": [0, 0, 4], "30161": [12] }, "carried_at": "2026-12-01T08:00:00Z"
+    }
+  },
+  {
+    "name": "an entered level replaces its unread stack and its older count",
+    "before": {
+      "items": { "41002": [7, 0, 0] }, "coverage": "partial",
+      "unresolved": [{ "rank": 0, "stars": 2, "count": null, "material": "41002" }, { "rank": 1, "stars": 2, "count": null }],
+      "carried": { "41002": [0, 0, 4], "30161": [12] }, "carried_at": "2026-12-01T08:00:00Z"
+    },
+    "changes": { "41002": [null, 0, 4] },
+    "after": {
+      "items": { "41002": [7, 0, 4] }, "coverage": "partial",
+      "unresolved": [{ "rank": 1, "stars": 2, "count": null }],
+      "carried": { "30161": [12] }, "carried_at": "2026-12-01T08:00:00Z"
+    }
+  },
+  {
+    "name": "a stack whose stars were not read may be at any level not entered",
+    "before": { "items": { "41002": [7, 0, 0] }, "unresolved": [{ "rank": 0, "stars": 0, "count": null, "material": "41002" }] },
+    "changes": { "41002": [null, 2, null] },
+    "after": {
+      "items": { "41002": [7, 2, 0] },
+      "unresolved": [
+        { "rank": 0, "stars": 1, "count": null, "material": "41002" },
+        { "rank": 0, "stars": 3, "count": null, "material": "41002" }
+      ]
+    }
+  },
+  {
+    "name": "in a complete inventory the levels of an ingredient it does not have are none",
+    "before": { "items": { "30161": [3] } },
+    "changes": { "41002": [null, 5, null] },
+    "after": { "items": { "30161": [3], "41002": [0, 5, 0] } }
+  },
+  {
+    "name": "all levels entered replace what was recorded with another number of them",
+    "before": { "items": { "41002": [9] } },
+    "changes": { "41002": [1, 2, 3] },
+    "after": { "items": { "41002": [1, 2, 3] } }
+  },
+  {
+    "name": "an ingredient is taken out with everything that was not certain about it",
+    "before": {
+      "items": { "41002": [8, 0, 0], "30161": [3] }, "coverage": "partial", "unread_levels": { "41002": [3] },
+      "unresolved": [{ "rank": 0, "stars": 2, "count": null, "material": "41002" }],
+      "carried": { "41002": [0, 6, 0] }, "carried_at": "2026-12-01T08:00:00Z"
+    },
+    "changes": { "41002": null },
+    "after": { "items": { "30161": [3] }, "coverage": "partial" }
+  }
+]

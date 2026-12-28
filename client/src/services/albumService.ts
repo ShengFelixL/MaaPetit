@@ -3,7 +3,6 @@ import { invoke } from '@tauri-apps/api/core';
 import { randomUUID } from '@/utils/randomUUID';
 import {
   ALBUM_SECTIONS,
-  AlbumMismatchError,
   commitAlbumSync,
   CREATURE_TABS,
   livingSectionOf,
@@ -13,31 +12,36 @@ import {
   type CreatureTab,
   planAlbumSync,
   prepareDishProgress,
-  readAlbumProgress,
   setDishProgressStorage,
+  unmarkStale,
   type AlbumResults,
   type AlbumSectionKey,
+  type AlbumStale,
   type AlbumSyncPlan,
   type AlbumSuggestion,
   type AlbumTab,
-  type AlbumTabSummary,
 } from '@/utils/albumProgress';
 import { recallChoices, rememberChoices } from '@/utils/albumCorrections';
+import { askableMarks, keepMarks, takeMarks, type MarksAtStart } from '@/utils/albumMarks';
 import { apiGet } from '@/utils/backendApi';
 import i18n from '@/i18n';
+import { loggers } from '@/utils/logger';
 import { isTauri } from '@/utils/paths';
 import { syncCollectedIngredients } from '@/services/cuisineCollectedSync';
 import { cuisineDishProgressStorage } from '@/stores/cuisineRecordStore';
 
-// 菜品收集写进游戏当前账号的料理记录，和料理食谱工作台里的勾选是同一份
+// 菜品收集写进扫描时登录的账号的料理记录，和料理食谱工作台里的勾选是同一份
 setDishProgressStorage(cuisineDishProgressStorage);
 
-/** 最近一次对齐的料理记录账号：菜品收集写进它，食材收集也写进它 */
+/** 最近一次打开的料理记录账号：菜品收集写进它，食材收集也写进它 */
 let dishAccount: string | null = null;
 
-/** 对齐到游戏当前账号再读菜品收集；写入前都要调用，弹窗期间工作台可能切了查看的账号 */
-async function alignDishProgress(): Promise<void> {
-  dishAccount = await prepareDishProgress();
+/**
+ * 打开扫描的那个账号的料理记录，不管游戏和工作台现在是哪个账号；写入前都要调用。
+ * 旧报告没写账号，就用游戏当前账号
+ */
+async function openDishRecord(account: string | null = null): Promise<void> {
+  dishAccount = (await prepareDishProgress(account)) ?? account;
 }
 
 /**
@@ -50,7 +54,7 @@ async function commitAndRecordAlbum(plan: AlbumSyncPlan): Promise<string> {
   return message;
 }
 
-/** 正在写入确认后的结果：期间不接受新的确认、扫描或选项修改 */
+/** 正在写入：期间不接受新的确认、扫描或选项修改 */
 function albumLocked(): boolean {
   const { busy, saving } = useAlbum.getState();
   return busy || saving;
@@ -64,15 +68,22 @@ export type AlbumSyncReport = {
   status?: 'running' | 'succeeded' | 'failed' | 'stopped';
   sections?: AlbumSectionKey[];
   lines: string[];
+  /** 扫描的是哪个账号的图鉴；认不出时没有 */
+  account?: string | null;
+  /** 游戏里显示的 UID 就是这个账号，不只是推测 */
+  account_certain?: boolean;
+  /** 这台电脑上还有别的账号的记录 */
+  other_accounts?: boolean;
   results: AlbumResults | null;
   skipped?: Partial<Record<AlbumTab, number>>;
 };
 
 export interface AlbumReview {
   report: AlbumSyncReport;
-  overwrite: boolean;
   rows: AlbumSuggestion[];
   sourceResults?: AlbumResults;
+  /** 见 `applyReport` */
+  marks?: MarksAtStart;
 }
 
 type AlbumState = {
@@ -80,15 +91,15 @@ type AlbumState = {
   retrying: boolean;
   stopping: boolean;
   speed: number;
-  overwrite: boolean;
   sections: AlbumSectionKey[];
   creatureTabs: CreatureTab[];
   skipUnchanged: boolean;
   lines: string[];
   lastPlan: AlbumSyncPlan | null;
-  pendingPlan: AlbumSyncPlan | null;
+  /** 游戏里没有收集、等着确认取消的标记，都属于 `account` */
+  pendingStale: { stale: AlbumStale[]; account: string | null } | null;
   review: AlbumReview | null;
-  /** 正在写入确认覆盖或纠错框选择的结果 */
+  /** 正在取消标记，或者保存纠错框里的选择 */
   saving: boolean;
 };
 
@@ -97,19 +108,17 @@ export const useAlbum = create<AlbumState>(() => ({
   retrying: false,
   stopping: false,
   speed: 1,
-  overwrite: false,
   sections: ['creature', 'plant', 'dishes'],
   creatureTabs: [...CREATURE_TABS],
   skipUnchanged: false,
   lines: [],
   lastPlan: null,
-  pendingPlan: null,
+  pendingStale: null,
   review: null,
   saving: false,
 }));
 
 let cancellation: AbortController | null = null;
-let lastReportResults: AlbumResults | null = null;
 
 function notifyToast(kind: 'success' | 'error' | 'warning', message: string): void {
   void import('sonner').then(({ toast }) => {
@@ -142,8 +151,8 @@ let sectionsBeforePreset: AlbumSectionKey[] | null = null;
 
 /** 打开同步窗口时调用：家具页、服饰页（`section`）只选自己，其他页面用平时的选择 */
 export function presetAlbumSections(section?: AlbumSectionKey): void {
-  const { sections, pendingPlan } = useAlbum.getState();
-  if (albumLocked() || pendingPlan) return;
+  const { sections, pendingStale } = useAlbum.getState();
+  if (albumLocked() || pendingStale) return;
   if (section) {
     sectionsBeforePreset ??= sections;
     useAlbum.setState({ sections: [section] });
@@ -153,70 +162,35 @@ export function presetAlbumSections(section?: AlbumSectionKey): void {
   }
 }
 
-export function setAlbumOverwrite(overwrite: boolean): void {
-  if (albumLocked()) return;
-  lastReportResults = null;
-  useAlbum.setState((current) => ({
-    overwrite,
-    pendingPlan: null,
-    review: null,
-    lines: current.pendingPlan ? [...current.lines, i18n.t('album.cancelled')] : current.lines,
-  }));
-}
-
 export function toggleAlbumSection(section: AlbumSectionKey): void {
   const { sections } = useAlbum.getState();
   if (albumLocked()) return;
   const exists = sections.includes(section);
   if (exists && sections.length <= 1) return;
   const next = exists ? sections.filter((item) => item !== section) : [...sections, section];
-  lastReportResults = null;
-  useAlbum.setState((current) => ({
-    sections: next,
-    pendingPlan: null,
-    lines: current.pendingPlan ? [...current.lines, i18n.t('album.cancelled')] : current.lines,
-  }));
+  useAlbum.setState({ sections: next });
 }
 
 export function toggleCreatureTab(tab: CreatureTab): void {
   const { creatureTabs } = useAlbum.getState();
   if (albumLocked() || (creatureTabs.includes(tab) && creatureTabs.length === 1)) return;
-  lastReportResults = null;
-  useAlbum.setState((current) => ({
-    creatureTabs: creatureTabs.includes(tab)
-      ? creatureTabs.filter((key) => key !== tab)
-      : [...creatureTabs, tab],
-    pendingPlan: null,
-    lines: current.pendingPlan ? [...current.lines, i18n.t('album.cancelled')] : current.lines,
-  }));
+  useAlbum.setState({
+    creatureTabs: creatureTabs.includes(tab) ? creatureTabs.filter((key) => key !== tab) : [...creatureTabs, tab],
+  });
 }
 
 // A failed task may have cached complete earlier tabs. Only present suggestions;
-// do not commit a partially scanned batch or use it to replace existing progress.
-function reviewFailedScan(report: AlbumSyncReport, overwrite: boolean): void {
-  if (report.status !== 'failed' || !report.results) return;
-  try {
-    const plan = planAlbumSync(report.results, overwrite);
-    const rows = plan.summaries.flatMap((summary) => summary.suggestions);
-    if (rows.length) {
-      useAlbum.setState({
-        review: { report, overwrite, rows, sourceResults: report.results },
-      });
-    }
-  } catch (error) {
-    if (!(error instanceof AlbumMismatchError)) return;
-    const rows = error.mismatches.flatMap((summary) => summary.suggestions);
-    if (rows.length) {
-      useAlbum.setState({
-        review: { report, overwrite, rows, sourceResults: report.results },
-      });
-    }
-  }
+// do not commit a partially scanned batch.
+function reviewFailedScan(report: AlbumSyncReport): void {
+  if (report.status !== 'failed' || !report.results || !Object.keys(report.results).length) return;
+  const rows = planAlbumSync(report.results).summaries.flatMap((summary) => summary.suggestions);
+  if (rows.length) useAlbum.setState({ review: { report, rows, sourceResults: report.results } });
 }
 
+/** `marks` 是开始扫描时标着的，只问这些要不要取消。重放以前的扫描时没有：那之后可能又收集了新的，只补充 */
 async function applyReport(
   report: AlbumSyncReport,
-  overwrite: boolean,
+  marks?: MarksAtStart,
   sourceResults?: AlbumResults,
 ): Promise<void> {
   if (!report.results) throw new Error(i18n.t('album.noCache'));
@@ -232,49 +206,26 @@ async function applyReport(
     notifyToast('success', message);
     return;
   }
-  const offerReview = (summaries: AlbumTabSummary[]) => {
-    const rows = summaries.flatMap((summary) => summary.suggestions);
-    useAlbum.setState({
-      review: rows.length
-        ? { report, overwrite, rows, sourceResults: originalResults }
-        : null,
-    });
-  };
-  try {
-    let plan = planAlbumSync(report.results, overwrite);
-    if (!overwrite && report.status === 'succeeded' && plan.totalUnmatched) {
-      const hits = recallChoices(report.results, plan.summaries.flatMap((s) => s.suggestions));
-      if (hits.length) {
-        const results = { ...report.results };
-        for (const { tab, index, label } of hits) {
-          const source = results[tab]!;
-          const names = [...source.names];
-          names[index] = label;
-          results[tab] = { ...source, names };
-        }
-        plan = planAlbumSync(results, false);
-        const message = i18n.t('album.recalled', { count: hits.length });
-        report = { ...report, results, lines: [...reportLines, message] };
+  const askable = marks && askableMarks(marks, report.account ?? null);
+  let plan = planAlbumSync(report.results, askable);
+  if (report.status === 'succeeded' && plan.totalUnmatched) {
+    const hits = recallChoices(report.results, plan.summaries.flatMap((s) => s.suggestions));
+    if (hits.length) {
+      const results = { ...report.results };
+      for (const { tab, index, label } of hits) {
+        const source = results[tab]!;
+        const names = [...source.names];
+        names[index] = label;
+        results[tab] = { ...source, names };
       }
+      plan = planAlbumSync(results, askable);
+      const message = i18n.t('album.recalled', { count: hits.length });
+      report = { ...report, results, lines: [...reportLines, message] };
     }
-    await applyAlbumPlan(plan, safeReportLines(report), report.results ?? undefined);
-    // 覆盖时别的分类数量对得上才会走到这里，不用再核对；家具和服饰不核对数量，认不准的名字仍然给出候选
-    offerReview(overwrite ? plan.summaries.filter(({ tab }) => livingSectionOf(tab) !== null) : plan.summaries);
-  } catch (error) {
-    if (error instanceof AlbumMismatchError) {
-      offerReview(error.mismatches);
-      // Keep the toast short, but show every blocked tab in the scan/replay log.
-      const details = error.mismatches.map(({ tab, matched, expected, unmatched }) => {
-        const counts = `${i18n.t(`album.${tab}`)} ${matched}/${expected}`;
-        if (!unmatched.length) return counts;
-        const names = unmatched.slice(0, 20).map((name) => name.replace(/\s+/g, ' ').slice(0, 64));
-        if (unmatched.length > names.length) names.push('…');
-        return `${counts} · ${i18n.t('album.blockedUnmatched')}: ${names.join('、')}`;
-      });
-      useAlbum.setState({ lines: [...safeReportLines(report), details.join('\n')], lastPlan: null });
-    }
-    throw error;
   }
+  await applyAlbumPlan(plan, report);
+  const rows = plan.summaries.flatMap((summary) => summary.suggestions);
+  useAlbum.setState({ review: rows.length ? { report, rows, sourceResults: originalResults, marks } : null });
 }
 
 export async function applyAlbumChoices(
@@ -284,10 +235,10 @@ export async function applyAlbumChoices(
 ): Promise<void> {
   const stale = () => {
     const state = useAlbum.getState();
-    return state.busy || state.review !== review || review.overwrite !== state.overwrite;
+    return state.busy || state.review !== review;
   };
   if (stale() || useAlbum.getState().saving || !choices.size) return;
-  // Copy only edited tabs. Never alter the cached scan or bypass count/deletion checks.
+  // Copy only edited tabs. Never alter the cached scan.
   const results = { ...review.report.results };
   const selected: AlbumResults = {};
   const used = new Set<string>();
@@ -301,7 +252,7 @@ export async function applyAlbumChoices(
     const tab = results[row.tab];
     if (!tab || tab.names[row.index] !== row.raw) return;
     if (review.report.status === 'failed') {
-      const picked = selected[row.tab] ??= { count: 0, names: [] };
+      const picked = selected[row.tab] ??= { count: 0, names: [], picked: true };
       picked.names.push(label);
       picked.count++;
       continue;
@@ -312,11 +263,10 @@ export async function applyAlbumChoices(
   }
   useAlbum.setState({ saving: true });
   try {
-    // 和开始同步一样先对齐到游戏当前账号：纠错框打开期间工作台可能切了查看的账号
-    await alignDishProgress();
+    await openDishRecord(review.report.account);
     if (stale()) return;
     if (review.report.status === 'failed') {
-      const plan = planAlbumSync(selected, false);
+      const plan = planAlbumSync(selected);
       const message = await commitAndRecordAlbum(plan);
       const rows = review.rows
         .filter((_, index) => !choices.has(index))
@@ -336,8 +286,10 @@ export async function applyAlbumChoices(
       return;
     }
     const originalResults = review.sourceResults ?? review.report.results;
-    await applyReport({ ...review.report, results }, review.overwrite, originalResults ?? undefined);
-    if (remember && !review.overwrite && review.report.status === 'succeeded' && originalResults) {
+    // 接着现在的日志写：里面可能有刚取消了哪些标记
+    const { lines } = useAlbum.getState();
+    await applyReport({ ...review.report, results, lines }, review.marks, originalResults ?? undefined);
+    if (remember && review.report.status === 'succeeded' && originalResults) {
       try {
         rememberChoices(originalResults, review.rows, choices);
       } catch {
@@ -354,104 +306,72 @@ export async function applyAlbumChoices(
   }
 }
 
-export async function applyAlbumPlan(
-  plan: AlbumSyncPlan,
-  reportLines?: string[],
-  sourceResults?: AlbumResults,
-): Promise<void> {
-  lastReportResults = sourceResults ?? null;
-  if (plan.totalRemoved > 0) {
-    const notice = i18n.t('album.pendingOverwriteToast', { removed: plan.totalRemoved });
-    useAlbum.setState((state) => ({
-      lines: [...(reportLines ?? state.lines), notice],
-      pendingPlan: plan,
-    }));
-    notifyToast('warning', notice);
-    return;
-  }
+export const staleCount = (stale: readonly AlbumStale[]) => stale.reduce((sum, { ids }) => sum + ids.length, 0);
+
+export const staleNames = (stale: readonly AlbumStale[]) =>
+  stale.flatMap(({ names }) => names).join(i18n.t('handbook.living.shops.separator'));
+
+const pageName = (tabs: readonly AlbumTab[]) => i18n.t(tabs.length === 1 ? `album.${tabs[0]}`
+  : livingSectionOf(tabs[0]) === 'furniture' ? 'album.sectionFurniture' : 'album.sectionClothing');
+
+/** 保存要补上的，再问要不要取消游戏里没有的标记；只问肯定属于扫描的那个账号的 */
+export async function applyAlbumPlan(plan: AlbumSyncPlan, report: AlbumSyncReport): Promise<void> {
   const message = await commitAndRecordAlbum(plan);
-  useAlbum.setState((state) => ({
-    lines: [...(reportLines ?? state.lines), message],
+  const certain = report.account_certain === true;
+  // 菜品按账号记；别的标记几个账号共用，这台电脑只有这一个账号时才肯定是它的
+  const own = ({ group }: Pick<AlbumStale, 'group'>) =>
+    certain && (group === 'cuisine' || report.other_accounts === false);
+  const asked = plan.stale.filter(own);
+  const shared = certain ? plan.stale.filter((entry) => !own(entry)) : [];
+  const notices = plan.uncovered.filter(own).map(({ tabs, total, known }) =>
+    i18n.t('album.staleUncovered', { page: pageName(tabs), total, known }));
+  if (shared.length) notices.push(i18n.t('album.staleShared', { count: staleCount(shared) }));
+  if (asked.length) notices.push(i18n.t('album.staleToast', { count: staleCount(asked) }));
+  useAlbum.setState({
+    lines: [...safeReportLines(report), message, ...notices],
     lastPlan: plan,
-    pendingPlan: null,
-  }));
-  const toastKind = plan.totalMatched === 0 && plan.totalMissing > 0 ? 'warning' : 'success';
-  notifyToast(toastKind, message);
+    pendingStale: asked.length ? { stale: asked, account: report.account ?? null } : null,
+  });
+  if (asked.length) notifyToast('warning', notices[notices.length - 1]);
+  else notifyToast(plan.totalMatched === 0 && plan.totalMissing > 0 ? 'warning' : 'success', message);
 }
 
-export async function confirmPendingAlbumOverwrite(): Promise<void> {
-  const { pendingPlan } = useAlbum.getState();
-  if (!pendingPlan || albumLocked()) return;
+/** 取消那些游戏里没有收集的标记 */
+export async function confirmStale(): Promise<void> {
+  const { pendingStale } = useAlbum.getState();
+  if (!pendingStale || albumLocked()) return;
   useAlbum.setState({ saving: true });
+  let line: string;
   try {
-    // 和开始同步一样先对齐到游戏当前账号：确认框显示期间工作台可能切了查看的账号，
-    // 切回后菜品收集和扫描时不一样会走下面的重新计算
-    await alignDishProgress();
-    if (useAlbum.getState().pendingPlan !== pendingPlan) return;
-    const snapshots = pendingPlan.groupSnapshots ?? pendingPlan.changes;
-    const drifted = snapshots.some(
-      (snapshot) => readAlbumProgress(snapshot.key) !== snapshot.before,
-    );
-    if (drifted) {
-      if (lastReportResults) {
-        const refreshed = planAlbumSync(lastReportResults, pendingPlan.overwrite);
-        if (refreshed.totalRemoved > 0) {
-          const notice = i18n.t('album.driftRefreshed', { removed: refreshed.totalRemoved });
-          useAlbum.setState((state) => ({
-            lines: [...state.lines, notice],
-            pendingPlan: refreshed,
-          }));
-          notifyToast('warning', notice);
-          return;
-        }
-        const message = await commitAndRecordAlbum(refreshed);
-        lastReportResults = null;
-        useAlbum.setState((state) => ({
-          lines: [...state.lines, message],
-          lastPlan: refreshed,
-          pendingPlan: null,
-        }));
-        notifyToast('success', message);
-        return;
-      }
-      const notice = i18n.t('album.driftCancelled');
-      lastReportResults = null;
-      useAlbum.setState((state) => ({ lines: [...state.lines, notice], pendingPlan: null }));
-      notifyToast('warning', notice);
-      return;
-    }
-
-    const message = await commitAndRecordAlbum(pendingPlan);
-    lastReportResults = null;
-    useAlbum.setState((state) => ({
-      lines: [...state.lines, message],
-      lastPlan: pendingPlan,
-      pendingPlan: null,
-    }));
+    await openDishRecord(pendingStale.account);
+    await unmarkStale(pendingStale.stale);
+    await syncCollectedIngredients(dishAccount);
+    const message = i18n.t('album.staleDone', { count: staleCount(pendingStale.stale) });
+    // 点错了可以照着标回来
+    line = `${message}\n${staleNames(pendingStale.stale)}`;
+    loggers.app.info(`${i18n.t('album.task')}：${line}`);
     notifyToast('success', message);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    lastReportResults = null;
-    useAlbum.setState((state) => ({ lines: [...state.lines, message], pendingPlan: null }));
-    notifyToast('error', message);
-  } finally {
-    useAlbum.setState({ saving: false });
+    line = error instanceof Error ? error.message : String(error);
+    notifyToast('error', line);
   }
+  useAlbum.setState((state) => ({ lines: [...state.lines, line], pendingStale: null, saving: false }));
 }
 
-export function cancelPendingAlbumOverwrite(): void {
-  if (useAlbum.getState().saving) return;
-  lastReportResults = null;
-  useAlbum.setState((state) => ({
-    lines: [...state.lines, i18n.t('album.cancelled')],
-    pendingPlan: null,
-  }));
+export function keepStale(): void {
+  const { pendingStale, saving } = useAlbum.getState();
+  if (!pendingStale || saving) return;
+  try {
+    keepMarks(pendingStale.stale, pendingStale.account);
+  } catch {
+    /* 记不下来，下次同步会再问 */
+  }
+  useAlbum.setState((state) => ({ lines: [...state.lines, i18n.t('album.staleKept')], pendingStale: null }));
 }
 
 export async function retryAlbum(): Promise<void> {
   if (albumLocked()) return;
-  lastReportResults = null;
-  useAlbum.setState({ busy: true, retrying: true, pendingPlan: null, review: null, lastPlan: null });
+  useAlbum.setState({ busy: true, retrying: true, pendingStale: null, review: null, lastPlan: null });
   try {
     let session: string | null = null;
     try {
@@ -461,15 +381,13 @@ export async function retryAlbum(): Promise<void> {
     }
     const report = session ? await readFinalReport(session) : null;
     if (!report?.results) throw new Error(i18n.t('album.noCache'));
-    await alignDishProgress();
-    const { overwrite } = useAlbum.getState();
-    if (report.status === 'running' || (overwrite && report.status !== 'succeeded')) {
+    await openDishRecord(report.account);
+    if (report.status === 'running') {
       const reportLines = safeReportLines(report);
       if (reportLines.length) useAlbum.setState({ lines: reportLines });
-      reviewFailedScan(report, overwrite);
       throw new Error(i18n.t('album.failed'));
     }
-    await applyReport(report, overwrite);
+    await applyReport(report);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     useAlbum.setState((state) => ({ lines: [...state.lines, message] }));
@@ -487,15 +405,13 @@ export function stopAlbum(): void {
 
 export async function startAlbum(): Promise<void> {
   if (cancellation || albumLocked()) return;
-  const { speed, sections, creatureTabs, skipUnchanged, overwrite } = useAlbum.getState();
+  const { speed, sections, creatureTabs, skipUnchanged } = useAlbum.getState();
   if (!sections.length || (sections.includes('creature') && !creatureTabs.length)) return;
   const tabs = ALBUM_SECTIONS.filter(({ key }) => sections.includes(key))
     .flatMap<AlbumTab>(({ key, tabs: all }) => (key === 'creature' ? creatureTabs : all));
   const options = {
     tabs,
-    ...(sections.includes('creature') && skipUnchanged && !overwrite ? { known_counts: readCreatureCounts() } : {}),
-    // 覆盖家具、服饰时要连没收集的名字一起读，才知道该取消哪些勾选
-    ...(overwrite && tabs.some((tab) => livingSectionOf(tab)) ? { missing_names: true } : {}),
+    ...(sections.includes('creature') && skipUnchanged ? { known_counts: readCreatureCounts() } : {}),
   };
 
   const session = randomUUID().replace(/-/g, '');
@@ -505,14 +421,13 @@ export async function startAlbum(): Promise<void> {
   if (typeof document !== 'undefined') {
     document.addEventListener('mxu-stop-tasks', onGlobalStop);
   }
-  lastReportResults = null;
   useAlbum.setState({
     busy: true,
     retrying: false,
     stopping: false,
     review: null,
     lastPlan: null,
-    pendingPlan: null,
+    pendingStale: null,
     lines: [i18n.t('album.connecting')],
   });
 
@@ -534,6 +449,7 @@ export async function startAlbum(): Promise<void> {
   };
 
   try {
+    const marks = await takeMarks().catch(() => undefined);
     const { runWorkbenchTask } = await import('./workbenchTask');
     await runWorkbenchTask({
       instanceId: INSTANCE_ID,
@@ -556,9 +472,9 @@ export async function startAlbum(): Promise<void> {
         finished = true;
         const report = await readFinalReport(session).catch(() => null);
         if (report && !signal.aborted) {
-          // 失败时可能还会在纠错框里保存部分菜品，先加载料理记录（保存时会再对齐一次）
-          await alignDishProgress();
-          reviewFailedScan(report, overwrite);
+          // 失败时可能还会在纠错框里保存部分菜品，先加载料理记录（保存时会再打开一次）
+          await openDishRecord(report.account);
+          reviewFailedScan(report);
         }
         const lines = safeReportLines(report);
         if (lines.length) {
@@ -576,9 +492,9 @@ export async function startAlbum(): Promise<void> {
         const lines = safeReportLines(report);
         if (report) useAlbum.setState({ lines });
         if (!report?.results || report.status !== 'succeeded') throw new Error(i18n.t('album.failed'));
-        await alignDishProgress();
+        await openDishRecord(report.account);
         if (signal.aborted) throw new Error(i18n.t('album.stopped'));
-        await applyReport(report, overwrite);
+        await applyReport(report, marks);
       },
       onError: (message, aborted) => {
         finished = true;

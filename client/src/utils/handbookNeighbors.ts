@@ -1,9 +1,12 @@
 import data from '@/data/handbook/neighbors.json';
 import { matchesHandbookQuery, matchesProgress, type HandbookNames } from './handbook';
 
-interface Gift {
+/** 一位友邻喜好里的一条：一样东西，或者一个标签 */
+export interface Gift {
   kind: string;
   name: string;
+  /** 东西在游戏里的编号，服饰是友邻版的；标签没有 */
+  itemId?: number;
   itemCount?: number;
   preview?: string[];
 }
@@ -11,6 +14,8 @@ interface Gift {
 interface Neighbor {
   id: string;
   gameId: number;
+  /** 体型：`large`、`medium` 或 `small`，决定能穿哪个尺码的友邻服饰 */
+  size: string;
   names: HandbookNames;
   gender: string;
   birthday: { month: number; day: number };

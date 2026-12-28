@@ -1,4 +1,4 @@
-import type { CuisineInventory } from '@/services/cuisineRecordService';
+import type { CuisineInventory, EnteredCounts } from '@/services/cuisineRecordService';
 import * as React from 'react';
 import { createElement } from 'react';
 import type { Root } from 'react-dom/client';
@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { setLanguage } from '@/i18n';
 import { WorkbenchEvent, makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
-import { AddStockItem, StockItemEditor, draftsChangeCounts, draftsToCounts, starSlots } from '@/components/CookingInventoryEdit';
+import { AddStockItem, StockItemEditor, draftsToCounts, starSlots } from '@/components/CookingInventoryEdit';
 import { CookingInventoryPanel } from '@/components/CookingInventoryPanel';
 import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
 import { cookingItems } from '@/utils/handbookCooking';
@@ -33,34 +33,25 @@ describe('inventory hand edits', () => {
     expect(single).toContain(i18n.t('cookingWorkbench.inventoryCount', { name: '苹果' }));
   });
 
-  it('shows a count a partial scan carried over as a hint, not as a value', () => {
+  it('leaves a level empty while its count is not known, with the earlier count or a ? as a hint', () => {
     const html = renderToStaticMarkup(
-      createElement(StockItemEditor, { id: '41001', name: '三色锦鲤', counts: [0, 2, 0], carried: [4, 0, 0] }),
+      createElement(StockItemEditor, { id: '41001', name: '三色锦鲤', counts: [null, 2, null], carried: [4, 0, 0] }),
     );
-    const one = [...html.matchAll(/<input[^>]*>/g)].map(([tag]) => tag).find((tag) => tag.includes('data-stock-count="1"'))!;
-    expect(one).toContain('value=""');
-    expect(one).toContain('placeholder="4"');
-    expect(html).toContain('value="2"');
+    const fields = [...html.matchAll(/<input[^>]*>/g)].map(([tag]) => [
+      /value="(\d*)"/.exec(tag)?.[1],
+      /placeholder="([^"]*)"/.exec(tag)?.[1],
+    ]);
+    expect(fields).toEqual([['', '?'], ['2', undefined], ['', '4']]);
   });
 
-  it('keeps a carried count when another level is edited, and writes nothing when nothing changed', () => {
-    const counts = [0, 2, 0];
-    const hints = [4, 0, 0];
-    expect(draftsToCounts(['', '2', '0'], counts, hints)).toEqual([0, 2, 0]); // untouched: same as now, no write
-    expect(draftsToCounts(['', '3', '0'], counts, hints)).toEqual([4, 3, 0]); // the 1-star level keeps its old count
-    expect(draftsToCounts(['1', '2', '0'], counts, hints)).toEqual([1, 2, 0]);
-    expect(draftsToCounts(['x', '2', '0'], counts, hints)).toBeNull();
-    expect(draftsToCounts(['3', '1'], [3, 1])).toEqual([3, 1]);
-  });
-
-  it('counts a number typed into a carried level as a manual change, even 0', () => {
-    const counts = [0, 2, 0];
-    const hints = [4, 0, 0];
-    expect(draftsChangeCounts(['', '2', '0'], [0, 2, 0], counts, hints)).toBe(false);
-    expect(draftsChangeCounts(['0', '2', '0'], [0, 2, 0], counts, hints)).toBe(true);
-    expect(draftsChangeCounts(['4', '2', '0'], [4, 2, 0], counts, hints)).toBe(true);
-    expect(draftsChangeCounts(['', '3', '0'], [4, 3, 0], counts, hints)).toBe(true);
-    expect(draftsChangeCounts(['3', '01'], [3, 1], [3, 1])).toBe(false);
+  it('takes only the levels typed in, also a 0 where nothing was known', () => {
+    const counts = [null, 2, 0];
+    expect(draftsToCounts(['', '2', '0'], counts)).toEqual([null, null, null]);
+    expect(draftsToCounts(['', '3', '0'], counts)).toEqual([null, 3, null]);
+    expect(draftsToCounts(['0', '2', '0'], counts)).toEqual([0, null, null]);
+    expect(draftsToCounts(['', '02', ' 0'], counts)).toEqual([null, null, null]);
+    // What is no count, like a field that was emptied, takes nothing back and does not hold up the others.
+    expect(draftsToCounts(['-1', '', '3'], counts)).toEqual([null, null, 3]);
   });
 
   it('offers manual entry when nothing has been scanned yet', () => {
@@ -78,7 +69,7 @@ describe('inventory hand edits', () => {
 describe('typing in the inventory tab', () => {
   let dom: ReturnType<typeof makeWorkbenchDom>;
   let root: Root | null = null;
-  const saved: [string, number[] | null][] = [];
+  const saved: [string, EnteredCounts][] = [];
 
   beforeEach(async () => {
     dom = makeWorkbenchDom();
@@ -111,25 +102,53 @@ describe('typing in the inventory tab', () => {
     });
   };
 
-  it('sets a level that only has a carried count to 0 in one step', async () => {
-    await React.act(async () =>
-      root!.render(createElement(StockItemEditor, { id: '41001', name: '三色锦鲤', counts: [0, 2, 0], carried: [4, 0, 0] })),
-    );
+  const edit = (counts: (number | null)[], carried = [0, 0, 0]) =>
+    React.act(async () => root!.render(createElement(StockItemEditor, { id: '41001', name: '三色锦鲤', counts, carried })));
+
+  it('sets a level nobody knows to 0 in one step, and says nothing about the others', async () => {
+    await edit([null, 2, null], [4, 0, 0]);
     await type(field(1), '0');
-    expect(saved).toEqual([['41001', [0, 2, 0]]]);
+    await edit([0, 2, null]);
+    await type(field(3), '0');
+    expect(saved).toEqual([['41001', [0, null, null]], ['41001', [null, null, 0]]]);
+  });
+
+  it('corrects one level and leaves the unread one next to it unread', async () => {
+    await edit([7, null, 0]);
+    await type(field(1), '8');
+    expect(saved).toEqual([['41001', [8, null, null]]]);
   });
 
   it('confirms a carried count typed in as it is, and writes nothing when the fields are left alone', async () => {
-    await React.act(async () =>
-      root!.render(createElement(StockItemEditor, { id: '41001', name: '三色锦鲤', counts: [0, 2, 0], carried: [4, 0, 0] })),
-    );
+    await edit([null, 2, 0], [4, 0, 0]);
     await React.act(async () => {
       field(2).dispatchEvent(new WorkbenchEvent('focusout'));
     });
     await type(field(2), '2');
+    await type(field(1), '');
     expect(saved).toEqual([]);
     await type(field(1), '4');
-    expect(saved).toEqual([['41001', [4, 2, 0]]]);
+    expect(saved).toEqual([['41001', [4, null, null]]]);
+  });
+
+  it('adds an ingredient with the levels typed in, and the others are 0 only in a complete inventory', async () => {
+    useCuisineRecordStore.setState({ view: { selected_key: 'default', active_key: null, accounts: [], record: {} } as never });
+    const add = async (inventory: CuisineInventory | null) => {
+      await React.act(async () => root!.render(createElement(AddStockItem, { inventory })));
+      const element = (name: string, value?: string) =>
+        dom.document.body.elements().find((found) => (value === undefined ? found.getAttribute(name) !== null : found.getAttribute(name) === value))!;
+      await React.act(async () => element('data-stock-add-search').input('ssjl'));
+      await React.act(async () => element('data-stock-add-result', '41001').click());
+      const shown = [1, 2, 3].map((stars) => field(stars).value);
+      await type(field(1), '5');
+      await type(field(2), '-3');
+      expect([field(1).value, field(2).value]).toEqual(['5', shown[1]]);
+      await React.act(async () => element('data-stock-add-confirm').click());
+      return shown;
+    };
+    expect(await add(null)).toEqual(['', '', '']);
+    expect(await add({ items: {}, source: 'scan', updated_at: null })).toEqual(['0', '0', '0']);
+    expect(saved).toEqual([['41001', [5, null, null]], ['41001', [5, null, null]]]);
   });
 
   it('finds stock by pinyin and initials, and so does the add list', async () => {
@@ -184,6 +203,18 @@ describe('inventory panel', () => {
     expect(html).toContain('data-stock-state="counted"');
     expect(html).not.toContain('data-cooking-inventory-notes');
     expect(html).not.toContain('data-cooking-inventory-unresolved');
+  });
+
+  it('says that nothing matches only to a search, not to an inventory of typed zeros', () => {
+    const html = render({ items: { 30161: [0] }, source: 'manual', updated_at: null, coverage: 'partial' });
+    expect(html).toContain('data-cooking-inventory-partial');
+    expect(html).not.toContain(escapeHtml(i18n.t('cookingWorkbench.noMatch')));
+  });
+
+  it('does not show a level nobody looked at as 0', () => {
+    const html = render({ items: { 41002: [8, 0, 0] }, source: 'manual', updated_at: null, coverage: 'partial', unread_levels: { 41002: [2, 3] } });
+    expect(html.match(/data-stock-level="unread"/g)).toHaveLength(2);
+    expect(html).not.toContain('×0');
   });
 
   it('marks unread counts, levels outside the scan and unrecognized stacks apart', () => {

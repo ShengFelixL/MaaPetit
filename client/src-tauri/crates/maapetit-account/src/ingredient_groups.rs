@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use super::cuisine::{cuisine_dir, lock_store, now, valid_material_id};
+use super::account_files::now;
+use super::cuisine::{cuisine_dir, lock_store, valid_material_id};
 use maapetit_storage::{get_app_data_dir, read_json, write_atomic};
 
 const SCHEMA_VERSION: u64 = 1;

@@ -22,7 +22,7 @@ from typing import Any
 from maapetit.agent.backpack_record import (
     INGREDIENTS,
     BackpackError,
-    backpack_dir,
+    backpack_path,
     read_backpack,
     write_section,
 )
@@ -79,7 +79,7 @@ def _uid_files(directory: Path) -> list[str]:
 
 
 def active_account_key(root: Path | None = None) -> str | None:
-    """The account the client treats as current, as in ``cuisine.rs::active_key``."""
+    """The account the client treats as current, as in ``account_rules.rs::active_key``."""
     base = _root(root)
     index = read_json(base / "config" / "accounts" / "index.json", default=None)
     if isinstance(index, dict):
@@ -92,21 +92,52 @@ def active_account_key(root: Path | None = None) -> str | None:
     return None
 
 
+# The folders under ``config`` whose accounts the cooking record and the backpack are opened for.
+_COOKING_FOLDERS = ("accounts", "cuisine", "backpack")
+
+
+def _accounts_in(root: Path | None, folders: Iterable[str]) -> set[str]:
+    config = _root(root) / "config"
+    return {key for folder in folders for key in _uid_files(config / folder / "CN")}
+
+
 def _known_account_keys(root: Path | None) -> set[str]:
-    folders = (_root(root) / "config" / "accounts", cuisine_dir(root), backpack_dir(_root(root)))
-    return {key for folder in folders for key in _uid_files(folder / "CN")}
+    """The accounts something is recorded for, the ones the client counts (``account_rules.rs::known_accounts``)."""
+    return _accounts_in(root, (*_COOKING_FOLDERS, "neighbors"))
 
 
 def default_account_key(root: Path | None = None) -> str:
-    """Pick the record the client opens by default: active, else a known UID, else default."""
-    return active_account_key(root) or min(_known_account_keys(root), default="default")
+    """The account the client opens the cooking record and the backpack for, as in ``account_rules.rs::select_key``.
+
+    An account that only other records know comes after a default record: no account takes that over, so it
+    would seem gone."""
+    if key := active_account_key(root) or min(_accounts_in(root, _COOKING_FOLDERS), default=None):
+        return key
+    if record_path("default", root).is_file() or backpack_path(_root(root), "default").is_file():
+        return "default"
+    return min(_known_account_keys(root), default="default")
 
 
 def certain_account_key(root: Path | None = None) -> str | None:
-    """``default_account_key``, or None when that would be a guess: no account is active and several are known."""
-    if active_account_key(root) is None and len(_known_account_keys(root)) > 1:
+    """The account the player uses: the active one or the only one known, ``default`` before any is known.
+    None when that would be a guess: no account is active and several are known."""
+    active, known = active_account_key(root), _known_account_keys(root)
+    if active is None and len(known) > 1:
         return None
-    return default_account_key(root)
+    return active or min(known, default="default")
+
+
+def knows_other_accounts(key: str, root: Path | None = None) -> bool:
+    """Whether another account than ``key`` was seen on this computer: a folder of records or statistics
+    has a file for it, a task ran for it, or the client treats it as current. A UID that is cut short or
+    has more digits behind it is ``key`` itself, misread from the game."""
+    config = _root(root) / "config"
+    state = read_json(config / "account_state.json", default=None)
+    ran_for = state.get("accounts") if isinstance(state, dict) else None
+    names = [path.stem for path in config.glob("*/CN/*.json")]
+    names.extend(ran_for if isinstance(ran_for, dict) else ())
+    seen = {normalize_account_key(name) for name in names} | {active_account_key(root)}
+    return any(other and not (key.startswith(other) or other.startswith(key)) for other in seen)
 
 
 # Material categories that 万象收藏 covers; forage and basic materials are not in it.

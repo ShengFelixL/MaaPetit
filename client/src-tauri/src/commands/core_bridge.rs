@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::{Manager, State};
 
+use maapetit_account::ScanReport;
 use maapetit_aggregator::{
     AggregatorCacheStatus, AggregatorError, AggregatorFetchRequest, AggregatorFetchResponse,
     AggregatorMutateRequest, AggregatorMutateResponse, AggregatorState,
@@ -78,17 +79,22 @@ pub async fn get_account_state() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn read_album_sync(session: String) -> Result<Option<Value>, String> {
-    maapetit_account::read_album_sync(session)
+pub async fn read_scan_report(report: ScanReport, session: String) -> Result<Option<Value>, String> {
+    maapetit_account::read_scan_report(report, session)
         .await
         .map_err(|e| e.to_string())
 }
 
+// 早先发布过的名字，读的是同一份报告；新的报告不再另起
+
+#[tauri::command]
+pub async fn read_album_sync(session: String) -> Result<Option<Value>, String> {
+    read_scan_report(ScanReport::AlbumSync, session).await
+}
+
 #[tauri::command]
 pub async fn read_bag_scan(session: String) -> Result<Option<Value>, String> {
-    maapetit_account::read_bag_scan(session)
-        .await
-        .map_err(|e| e.to_string())
+    read_scan_report(ScanReport::BagScan, session).await
 }
 
 #[tauri::command]
@@ -190,6 +196,7 @@ pub async fn save_backpack_scan(
     events: State<'_, Arc<EventBus>>,
     account_key: String,
     sections: serde_json::Map<String, Value>,
+    ingredients: Option<Value>,
 ) -> Result<Value, String> {
     maapetit_account::save_backpack_scan(
         || {
@@ -197,6 +204,23 @@ pub async fn save_backpack_scan(
         },
         account_key,
         sections,
+        ingredients,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn edit_backpack(
+    events: State<'_, Arc<EventBus>>,
+    account_key: String,
+    changes: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
+    maapetit_account::edit_backpack(
+        || {
+            events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
+        },
+        account_key,
+        changes,
     )
     .await
 }
@@ -216,6 +240,35 @@ pub async fn update_ingredient_groups(
             events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
         },
         groups,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn get_account_record(
+    record: maapetit_account::AccountRecord,
+    account_key: Option<String>,
+) -> Result<Value, String> {
+    maapetit_account::get_account_record(record, account_key).await
+}
+
+#[tauri::command]
+pub async fn update_account_record(
+    events: State<'_, Arc<EventBus>>,
+    record: maapetit_account::AccountRecord,
+    account_key: String,
+    changes: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
+    maapetit_account::update_account_record(
+        |backpack_changed| {
+            events.emit(maapetit_maa::CoreEvent::AccountRecordChanged);
+            if backpack_changed {
+                events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
+            }
+        },
+        record,
+        account_key,
+        changes,
     )
     .await
 }

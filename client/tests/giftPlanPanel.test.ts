@@ -1,0 +1,559 @@
+import * as React from 'react';
+import type { Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import i18n, { setLanguage } from '@/i18n';
+import type { FoundGifts, GivenGift, NeighborChanges, SentGift } from '@/services/neighborRecordService';
+import { DEFAULT_AUTO_COOK_PLAN, slotCandidates } from '@/utils/cookingAutoCookPlan';
+import { cookingItems, cuisineByName } from '@/utils/handbookCooking';
+import { neighborById } from '@/utils/handbookNeighbors';
+import { loadLivingEntries } from '@/utils/livingLookup';
+import { giftKey } from '@/utils/neighborRecord';
+import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
+
+const host = vi.hoisted(() => ({
+  found: {} as Record<string, Record<string, Record<string, boolean>>>,
+  settled: {} as Record<string, boolean>,
+  sent: {} as Record<string, SentGift & { taken?: Record<string, Record<string, number>> }>,
+  bag: {} as Record<string, Record<string, number | null>>,
+  /** Whose the backpack and the neighbor record are, and the accounts the cooking record knows. */
+  account: 'default',
+  neighbors: 'default',
+  accounts: [] as string[],
+  /** The accounts the neighbor page lets one choose from. */
+  choices: [] as string[],
+  recipes: {} as Record<string, object>,
+  ingredients: null as { items: Record<string, number[]> } | null,
+  /** What was asked to be noted, and for which account. */
+  asked: [] as [string, NeighborChanges][],
+  broken: false,
+  /** How long it takes to answer: until this is there. */
+  answers: Promise.resolve(),
+  changed: {} as Record<string, (() => void)[]>,
+}));
+vi.mock('@/services/hostClient', async (original) => ({
+  ...await original<object>(), watchJournal: (event: string, refresh: () => void) => { (host.changed[event] ??= []).push(refresh); return () => {}; },
+}));
+vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/components/ui/SelectDropdown', async (original) => ({
+  ...await original<object>(),
+  SelectDropdown: ({ value, options, onChange }: { value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) =>
+    React.createElement('div', { 'data-selected': value }, options.map((option) =>
+      React.createElement('button', { key: option.value, type: 'button', 'data-option': option.value, onClick: () => onChange(option.value) }, option.label))),
+}));
+vi.mock('@/services/neighborRecordService', () => {
+  const view = (key: string | null = null) => structuredClone({
+    account_key: key ?? host.neighbors, accounts: host.choices.map((account) => ({ key: account, uid: account.slice(3), is_active: account === host.neighbors })),
+    found: host.found, settled: host.settled, sent: host.sent,
+  });
+  const put = (target: Record<string, unknown>, changes: Readonly<Record<string, unknown>> = {}) => {
+    for (const [id, value] of Object.entries(changes)) if (value === null) delete target[id]; else target[id] = value;
+  };
+  /** As the real one (neighbors.rs): what a gift uses goes out of the backpack, and an undone gift changes everything back. */
+  const note = (id: string, given: GivenGift | null) => {
+    const effect = ({ learned, taken = {} }: (typeof host.sent)[string], by: 1 | -1) => {
+      if (learned) host.found[id][learned.kind][learned.key] = by < 0;
+      for (const [section, items] of Object.entries(taken)) for (const [item, count] of Object.entries(items)) put(host.bag[section], { [item]: (host.bag[section][item] ?? 0) + by * count || null });
+    };
+    if (host.sent[id] && (!given || host.sent[id].day === given.day)) effect(host.sent[id], 1);
+    delete host.sent[id];
+    if (!given) return;
+    const { uses, ...sent } = given;
+    const taken = Object.fromEntries(Object.entries(host.bag).map(([section, items]) => [section, Object.fromEntries(Object.entries(uses ?? {}).filter(([item]) => items[item]))]));
+    effect(host.sent[id] = { ...sent, taken }, -1);
+  };
+  return {
+    fetchNeighborRecord: async (key: string | null = null) => { if (host.broken) throw new Error('unreadable'); return view(key); },
+    updateNeighborRecord: async (account: string, changes: NeighborChanges) => {
+      host.asked.push([account, structuredClone(changes)]);
+      put(host.settled, changes.settled);
+      for (const [id, given] of Object.entries(changes.sent ?? {})) note(id, given);
+      for (const [id, kinds] of Object.entries(changes.found ?? {})) for (const [kind, names] of Object.entries(kinds)) put((host.found[id] ??= {})[kind] ??= {}, names);
+      const answer = view(account);
+      await host.answers;
+      return answer;
+    },
+  };
+});
+vi.mock('@/services/backpackService', () => {
+  const view = () => ({
+    selected_key: host.account, active_key: null, ingredients: structuredClone(host.ingredients),
+    sections: Object.fromEntries(Object.entries(host.bag).map(([key, items]) => [key, { items: { ...items }, unknown: 0, source: 'scan', updated_at: '2026-12-23T09:00:00Z' }])),
+  });
+  return {
+    fetchBackpack: async () => view(),
+    editBackpack: vi.fn(),
+    saveBackpackScan: vi.fn(),
+  };
+});
+vi.mock('@/services/cuisineRecordService', () => ({
+  fetchCuisineRecord: async () => {
+    if (!host.accounts.length) throw new Error('none');
+    return {
+      selected_key: host.account, active_key: host.account, accounts: host.accounts.map((key) => ({ key, uid: key.startsWith('CN:') ? key.slice(3) : null, is_active: key === host.account })),
+      record: { schema_version: 1, cooking_level: null, recipes: host.recipes, inventory: null, updated_at: null },
+    };
+  },
+  updateCuisineRecord: vi.fn(),
+}));
+
+import { NeighborWorkbenchModal } from '@/components/NeighborWorkbenchModal';
+import { loadBagShelves, useBag } from '@/services/bagService';
+import { purchasesLeft, setPurchasesLeft, useWishShops } from '@/services/wishShopsService';
+import { petitServerDayKey } from '@/stores/accountStateStore';
+import { useAppStore } from '@/stores/appStore';
+import { useAutoCookPlanStore } from '@/stores/cookingAutoCookPlanStore';
+import { useCraftQueueStore } from '@/stores/craftQueueStore';
+import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
+import { useGiftPlanStore } from '@/stores/giftPlanStore';
+import { useNeighborRecord } from '@/stores/neighborRecordStore';
+
+/** Everything of a neighbor found out, but for these. */
+function allBut(id: string, hidden: string[]): FoundGifts {
+  const { gifts } = neighborById.get(id)!;
+  return Object.fromEntries(Object.entries(gifts).map(([kind, list]) => [kind, Object.fromEntries(list.map((gift) => [giftKey(gift), !hidden.includes(gift.name)]))]));
+}
+
+let dom: ReturnType<typeof makeWorkbenchDom>;
+let root: Root;
+beforeEach(async () => {
+  setLanguage('zh-CN');
+  // 竹子 ×2, 旷野木栅栏 ×3, 安全护栏 ×1 (black and yellow)
+  Object.assign(host, { found: {}, settled: {}, sent: {}, asked: [], account: 'default', neighbors: 'default', accounts: [], choices: [], recipes: {}, broken: false, answers: Promise.resolve(), ingredients: null, bag: { planting: { 30109: 2 }, furniture: {} } });
+  for (const [name, count] of [['旷野木栅栏', 3], ['安全护栏', 1]] as const) host.bag.furniture[String((await loadLivingEntries()).get(name)!.item.id)] = count;
+  useNeighborRecord.setState(useNeighborRecord.getInitialState(), true);
+  useBag.setState({ account: null, shelves: {}, ingredients: null });
+  useCuisineRecordStore.setState({ view: null, loading: false, error: null });
+  useWishShops.setState({ quota: { day: '', left: 5 } });
+  useCraftQueueStore.setState({ entries: [] });
+  useAutoCookPlanStore.setState({ plan: DEFAULT_AUTO_COOK_PLAN });
+  useGiftPlanStore.setState({ goal: 'cost', giveLast: true, skipped: { day: '', items: {} } });
+  dom = makeWorkbenchDom();
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value); },
+    removeItem: (key: string) => { store.delete(key); },
+  });
+  vi.stubGlobal('React', React);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('document', dom.document);
+  vi.stubGlobal('window', dom.document.defaultView);
+  vi.stubGlobal('requestAnimationFrame', dom.scheduleFrame);
+  vi.stubGlobal('cancelAnimationFrame', dom.cancelFrame);
+  const { createRoot } = await import('react-dom/client');
+  root = createRoot(dom.document.body.appendChild(dom.document.createElement('div')) as unknown as HTMLElement);
+});
+afterEach(async () => {
+  await React.act(async () => root.unmount());
+  vi.unstubAllGlobals();
+});
+
+const elements = (within?: WorkbenchElement) => (within ?? dom.document.body).elements() as WorkbenchElement[];
+const marked = (name: string, value?: string, within?: WorkbenchElement) =>
+  elements(within).find((element) => (value === undefined ? element.getAttribute(name) !== null : element.getAttribute(name) === value));
+const click = (element: WorkbenchElement) => React.act(async () => { element.click(); await new Promise((done) => setTimeout(done, 0)); });
+const card = (id: string) => marked('data-gift-for', id)!;
+const gift = (id: string) => marked('data-gift', undefined, card(id))?.getAttribute('data-gift');
+
+async function show() {
+  await React.act(async () => root.render(React.createElement(NeighborWorkbenchModal, { open: true, variant: 'page', onClose: vi.fn(), onSearchAggregator: vi.fn() })));
+  await click(elements().find((element) => element.localName === 'button' && element.textContent === '礼物推荐')!);
+  await React.act(async () => { await loadLivingEntries(); });
+  // The first page of a run has the most to load, and a busy computer takes its time
+  for (let tries = 0; tries < 200 && (tries < 2 || dom.document.body.textContent.includes(i18n.t('giftPlan.loading'))); tries += 1) {
+    await React.act(async () => { await new Promise((done) => setTimeout(done, 10)); });
+  }
+}
+
+describe('what to give today', () => {
+  it('has a card for whoever moved in, and only names the others', async () => {
+    localStorage.setItem('maapetit-neighbor-met-v1', JSON.stringify(['harpeno']));
+    Object.assign(host, { settled: { yunguo: true, harpeno: false }, found: { yunguo: allBut('yunguo', ['竹子', '黑色']) } });
+    await show();
+    expect(gift('yunguo')).toBe('竹子');
+    expect(card('yunguo').textContent).toContain('新喜好 · 竹子');
+    // What to try first is above the gift of the same neighbor.
+    const lines = elements(card('yunguo')).filter((element) => ['data-gift-test', 'data-gift'].some((name) => element.getAttribute(name) !== null));
+    expect(lines.map((element) => element.getAttribute('data-gift-test') ?? element.getAttribute('data-gift'))).toEqual(['黑色', '竹子']);
+    expect(lines[0].textContent).toMatch(/安全护栏.*先试反感，会退回 · 黑色/);
+    expect(marked('data-gift-for', 'harpeno')).toBeUndefined();
+    expect(marked('data-gift-away')!.textContent).toContain('哈佩诺');
+    await click(marked('data-gift-away')!.elements('button')[0] as WorkbenchElement);
+    expect(host.settled.harpeno).toBe(true);
+    // Nothing is known about their preferences, so nothing is called new.
+    expect(card('harpeno').textContent).toContain('还没有喜好记录');
+    expect(card('harpeno').textContent).not.toContain('新喜好');
+  });
+
+  it('counts everyone the scan saw as met, moved in or not', async () => {
+    Object.assign(host, { settled: { yunguo: true, harpeno: false }, found: { yunguo: { like: { '#绿色': false } }, harpeno: { like: { '#木制': false } } } });
+    await show();
+    expect([card('yunguo') !== undefined, marked('data-gift-away')!.textContent]).toEqual([true, expect.stringContaining('哈佩诺')]);
+    expect(localStorage.getItem('maapetit-neighbor-met-v1')).toBeNull(); // that list is shared by all accounts
+  });
+
+  it('does not count someone as met again only because of a click on "not moved in"', async () => {
+    localStorage.setItem('maapetit-neighbor-met-v1', JSON.stringify(['yunguo']));
+    host.settled = { harpeno: false }; // marked as met by mistake, and then taken off that list
+    await show();
+    expect(marked('data-gift-away')).toBeUndefined();
+    expect(JSON.parse(localStorage.getItem('maapetit-neighbor-met-v1')!)).toEqual(['yunguo']);
+  });
+
+  it('lets a click on who has not moved in be taken back', async () => {
+    Object.assign(host, { settled: { yunguo: true, harpeno: false }, found: { yunguo: allBut('yunguo', []), harpeno: allBut('harpeno', []) } });
+    await show();
+    await click(marked('data-gift-away')!.elements('button')[0] as WorkbenchElement);
+    expect(host.settled.harpeno).toBe(true);
+    // Whoever the scan saw living there needs no such button.
+    expect([marked('data-gift-not-settled', undefined, card('yunguo')), marked('data-gift-away')]).toEqual([undefined, undefined]);
+    await click(marked('data-gift-not-settled', undefined, card('harpeno'))!);
+    expect(host.settled.harpeno).toBe(false);
+    expect(marked('data-gift-away')!.textContent).toContain('哈佩诺');
+  });
+
+  it('says that the backpack was not scanned, whatever the cooking page or the player filled in', async () => {
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', []) }, bag: {}, ingredients: { items: { 30161: [2] } } });
+    await show();
+    expect(marked('data-gift-no-bag')!.textContent).toBe('背包还没扫描过，推荐可能不全。');
+    host.bag = { furniture: {} };
+    await React.act(async () => { await loadBagShelves(); });
+    expect(marked('data-gift-no-bag')).toBeUndefined();
+  });
+
+  it('lists the outfits to prepare on their own, also for whoever got a gift today', async () => {
+    const day = petitServerDayKey(Date.now(), useAppStore.getState().gameServer);
+    Object.assign(host, {
+      settled: { manna: true, yunguo: true }, sent: { manna: { day, gift: null } },
+      found: { manna: allBut('manna', ['拖鞋']), yunguo: allBut('yunguo', []) },
+    });
+    await show();
+    expect(marked('data-gift-given', 'manna')).toBeDefined();
+    const later = elements().filter((element) => element.getAttribute('data-gift-later') !== null);
+    expect(later.map((element) => element.getAttribute('data-gift-later'))).toEqual(['拖鞋']);
+    expect(later[0].textContent).toContain('还差「拖鞋」');
+    expect(card('yunguo').textContent).not.toContain('还差');
+
+    // Whether the player has it is marked right here, in the same list the outfit handbook uses.
+    const own = () => marked('data-gift-own', undefined, marked('data-gift-later', '拖鞋'))!;
+    const id = own().getAttribute('data-gift-own');
+    const collected = () => JSON.parse(localStorage.getItem('maapetit-clothing-owned-v1') ?? '[]') as string[];
+    expect([own().getAttribute('aria-pressed'), own().textContent]).toEqual(['false', '普通款未收集']);
+    await click(own());
+    expect(collected()).toEqual([id]);
+    expect([own().getAttribute('data-gift-own'), own().getAttribute('aria-pressed'), own().textContent]).toEqual([id, 'true', '普通款已收集']);
+    await click(own());
+    expect(collected()).toEqual([]);
+  });
+
+  it('gives the Neighbor outfit that was bought before anything that costs something', async () => {
+    const id = Number((await loadLivingEntries()).get('眠月睡袍')!.item.id);
+    Object.assign(host, { settled: { medowlyn: true }, found: { medowlyn: allBut('medowlyn', ['眠月睡袍', '毛绒天空玩偶', '杂草']) } });
+    host.bag.planting = { 30101: 5 };
+    host.bag.clothing = { [id]: 1 };
+    await show();
+    expect(gift('medowlyn')).not.toBe('眠月睡袍'); // the player's own version cannot be given
+    host.bag.clothing = { [id + 1100000]: 1 };
+    await React.act(async () => { await loadBagShelves(); });
+    expect(gift('medowlyn')).toBe('眠月睡袍');
+    expect(marked('data-gift-from', undefined, card('medowlyn'))!.textContent).toBe('背包 ×1500 碎钱');
+  });
+
+  it('lists the cheapest outfit that would do, of those the player has', async () => {
+    const living = await loadLivingEntries();
+    const id = (name: string) => String(living.get(name)!.item.id);
+    Object.assign(host, { settled: { dorjelang: true }, found: { dorjelang: allBut('dorjelang', ['浪漫']) } });
+    localStorage.setItem('maapetit-clothing-owned-v1', JSON.stringify([id('星野之境礼服裙'), id('眠月睡袍')]));
+    await show();
+    const row = marked('data-gift-later', '浪漫')!;
+    expect(row.textContent).toContain('眠月睡袍');
+    expect(row.textContent).toContain(`友邻版 ${living.get('眠月睡袍')!.item.neighborPrice} 碎钱`);
+  });
+
+  it('asks for slippers that do not count as something found out before', async () => {
+    const living = await loadLivingEntries();
+    const black = living.get('黑色暖绒拖鞋')!.item.id;
+    localStorage.setItem('maapetit-clothing-owned-v1', JSON.stringify([String(black)]));
+    // The version for Neighbors is even there, but it counts as black.
+    host.bag.clothing = { [black + 1100000]: 1 };
+    Object.assign(host, { settled: { manna: true }, found: { manna: allBut('manna', ['拖鞋']) } });
+    await show();
+    const id = marked('data-gift-own', undefined, marked('data-gift-later', '拖鞋'))!.getAttribute('data-gift-own');
+    const { colors } = [...living.values()].find(({ catalog, item }) => catalog.id === 'clothing' && String(item.id) === id)!.item;
+    expect(colors).toBeDefined();
+    expect(colors!.filter((color) => ['黑色', '白色'].includes(color))).toEqual([]);
+    expect(marked('data-gift', '黑色暖绒拖鞋')?.textContent ?? '').not.toContain('新喜好');
+  });
+
+  it('keeps to the outfit it lists when that turns out not to be there', async () => {
+    const slippers = [...(await loadLivingEntries()).values()].filter(({ catalog, item }) => catalog.id === 'clothing' && item.name.endsWith('暖绒拖鞋'));
+    const ids = slippers.map(({ item }) => String(item.id));
+    expect(ids.length).toBeGreaterThan(1);
+    localStorage.setItem('maapetit-clothing-owned-v1', JSON.stringify(ids));
+    Object.assign(host, { settled: { manna: true }, found: { manna: allBut('manna', ['拖鞋']) } });
+    await show();
+    const own = () => marked('data-gift-own', undefined, marked('data-gift-later', '拖鞋'))!;
+    const id = own().getAttribute('data-gift-own');
+    expect(own().getAttribute('aria-pressed')).toBe('true');
+    await click(own());
+    expect([own().getAttribute('data-gift-own'), own().getAttribute('aria-pressed')]).toEqual([id, 'false']);
+  });
+
+  it('takes what was given out of the backpack and notes what was found out, and undoes both', async () => {
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
+    await show();
+    await click(marked('data-gift-give', undefined, card('yunguo'))!);
+    expect(host.sent.yunguo).toMatchObject({ gift: '30109', day: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) });
+    expect(host.found.yunguo.love[30109]).toBe(true);
+    expect(host.bag.planting[30109]).toBe(1);
+    const given = marked('data-gift-given', 'yunguo')!;
+    expect(given.textContent).toContain('今天送了竹子');
+    await click(given.elements('button')[0] as WorkbenchElement);
+    expect(host.sent).toEqual({});
+    expect(host.found.yunguo.love[30109]).toBe(false);
+    expect(host.bag.planting[30109]).toBe(2);
+    expect(gift('yunguo')).toBe('竹子');
+  });
+
+  it('leaves it to the record what an undone gift changes back, so that any device can do it', async () => {
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
+    await show();
+    await click(marked('data-gift-give', undefined, card('yunguo'))!);
+    await click(marked('data-gift-given', 'yunguo')!.elements('button')[0] as WorkbenchElement);
+    expect(host.asked).toEqual([
+      ['default', { sent: { yunguo: { day: expect.any(String), gift: '30109', learned: { kind: 'love', key: '30109' }, uses: { 30109: 1 } } } }],
+      ['default', { sent: { yunguo: null } }],
+    ]);
+  });
+
+  it('takes a piece for each of two neighbors who get the same thing one right after the other', async () => {
+    const two = ['isaki', 'tika'];
+    const [fence] = Object.keys(host.bag.furniture);
+    Object.assign(host, { settled: { isaki: true, tika: true }, found: Object.fromEntries(two.map((id) => [id, allBut(id, ['木制'])])) });
+    await show();
+    expect(two.map(gift)).toEqual(['旷野木栅栏', '旷野木栅栏']);
+    let answer = () => {};
+    host.answers = new Promise((done) => { answer = done; });
+    // The page still shows three of them at the second click.
+    for (const id of two) await click(marked('data-gift-give', undefined, card(id))!);
+    expect(useBag.getState().shelves.furniture!.counts[fence]).toBe(3);
+    await React.act(async () => { answer(); await new Promise((done) => setTimeout(done, 0)); });
+    expect(host.bag.furniture[fence]).toBe(1);
+    expect(two.map((id) => marked('data-gift-given', id) !== undefined)).toEqual([true, true]);
+  });
+
+  it('takes the materials of something made off the backpack, so that no one else is promised them', async () => {
+    const two = ['isaki', 'tika'];
+    Object.assign(host, { settled: { isaki: true, tika: true }, found: Object.fromEntries(two.map((id) => [id, allBut(id, ['木制'])])), bag: { planting: { 30104: 3 }, furniture: {} } });
+    setPurchasesLeft(0);
+    await show();
+    const [first] = two.filter((id) => gift(id));
+    const [second] = two.filter((id) => !gift(id));
+    expect([gift(first), marked('data-gift-from', undefined, card(first))!.getAttribute('data-gift-from')]).toEqual(['旷野木栅栏', 'craft']);
+    await click(marked('data-gift-give', undefined, card(first))!);
+    expect(host.bag.planting).toEqual({});
+    expect(gift(second)).toBeUndefined();
+    await click(marked('data-gift-given', first)!.elements('button')[0] as WorkbenchElement);
+    expect(host.bag.planting).toEqual({ 30104: 3 });
+  });
+
+  it('queues as many pieces as the plan has to be made, and is done with no fewer', async () => {
+    const two = ['isaki', 'tika'];
+    Object.assign(host, { settled: { isaki: true, tika: true }, found: Object.fromEntries(two.map((id) => [id, allBut(id, ['木制'])])), bag: { planting: { 30104: 6 }, furniture: {} } });
+    setPurchasesLeft(0);
+    await show();
+    const [fence] = [...new Set(two.map(gift))];
+    const id = String((await loadLivingEntries()).get(fence!)!.item.id);
+    const buttons = () => two.map((neighbor) => marked('data-craft-toggle', undefined, card(neighbor))!);
+    const queued = () => useCraftQueueStore.getState().entries.map(({ id: made, count }) => [made, count]);
+    expect(buttons().map((button) => [button.textContent, button.getAttribute('aria-pressed')])).toEqual([['自动制作 ×2', 'false'], ['自动制作 ×2', 'false']]);
+    // One of them was on the list before, as wished for: that is not enough for both.
+    await React.act(async () => useCraftQueueStore.getState().atLeast([{ id, count: 1 }]));
+    expect(buttons().map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'false']);
+    await click(buttons()[0]);
+    expect(queued()).toEqual([[id, 2]]);
+    expect(buttons().map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'true']);
+    await click(buttons()[1]);
+    expect(queued()).toEqual([]);
+  });
+
+  it('offers a dish that Auto-Cook would skip with its settings, and says that it would', async () => {
+    // 鹤玉 loves 地三鲜, which takes a purple eggplant. The default range ends at blue.
+    const dish = cuisineByName.get('地三鲜')!;
+    const purple = slotCandidates(dish).map((slot) => slot.find((id) => cookingItems[id].quality === 2)!);
+    Object.assign(host, {
+      settled: { heyu: true }, found: { heyu: allBut('heyu', ['地三鲜']) }, bag: { furniture: {} }, accounts: ['default'],
+      recipes: { [dish.id]: { state: 'unlocked', proficiency: 4, source: 'scan', updated_at: null } },
+      ingredients: { items: Object.fromEntries(purple.map((id) => [id, [1]])) },
+    });
+    await show();
+    const from = () => marked('data-gift-from', undefined, card('heyu'))!;
+    const button = () => marked('data-autocook-toggle', dish.id);
+    expect([gift('heyu'), from().getAttribute('data-gift-from'), button()]).toEqual(['地三鲜', 'cook', undefined]);
+    expect(from().textContent).toContain('食材够，但超出自动做菜的设置');
+    const settings = useAutoCookPlanStore.getState();
+    await React.act(async () => settings.setQuality('purple'));
+    expect(from().textContent).not.toContain('超出');
+    await click(button()!);
+    expect(useAutoCookPlanStore.getState().plan.entries).toMatchObject([{ recipe: dish.id, portions: 1 }]);
+    // The last potato is to be kept.
+    await React.act(async () => settings.setReserve(purple[0], { keep: { 0: 1 } }));
+    expect([gift('heyu'), button()]).toEqual(['地三鲜', undefined]);
+    // A dish never cooked is no matter of the settings: it has to be explored first, and the button asks about that.
+    host.recipes = { [dish.id]: { state: 'unlocked', proficiency: 0, source: 'scan', updated_at: null } };
+    await React.act(async () => useCuisineRecordStore.getState().load());
+    expect([gift('heyu'), button() !== undefined]).toEqual(['地三鲜', true]);
+  });
+
+  it('counts what was bought for a neighbor among the five pieces of the day', async () => {
+    const all = [...neighborById.values()];
+    Object.assign(host, { settled: Object.fromEntries(all.map(({ id }) => [id, true])), found: Object.fromEntries(all.map(({ id, gifts }) => [id, allBut(id, gifts.like.map(({ name }) => name))])), bag: { furniture: {} } });
+    await show();
+    const bought = () => elements().filter((element) => element.getAttribute('data-gift-from') === 'shop');
+    const giveOne = () => click(marked('data-gift-give', undefined, all.map(({ id }) => marked('data-gift-for', id)).find((row) => row && marked('data-gift-from', 'shop', row)))!);
+    expect(bought()).toHaveLength(5);
+    await giveOne();
+    await giveOne();
+    expect(bought()).toHaveLength(3);
+    // The wishlist sends no one out for more either, and undoing a gift frees a purchase again.
+    expect(purchasesLeft(useWishShops.getState())).toBe(3);
+    await click(marked('data-gift-given')!.elements('button')[0] as WorkbenchElement);
+    expect(bought()).toHaveLength(4);
+  });
+
+  it('only notes the day when something else was given', async () => {
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
+    await show();
+    await click(marked('data-gift-sent', undefined, card('yunguo'))!);
+    expect(host.sent.yunguo.gift).toBeNull();
+    expect([host.found.yunguo.love[30109], host.bag.planting[30109]]).toEqual([false, 2]);
+    expect(marked('data-gift-given', 'yunguo')!.textContent).toContain('今天送过了');
+  });
+
+  it('does not make up a number for what is in the backpack without one', async () => {
+    const [, helmet] = Object.keys(host.bag.furniture);
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子', '黑色']) }, bag: { planting: { 30109: null }, furniture: { [helmet]: null } } });
+    await show();
+    const [test, bamboo] = elements(card('yunguo')).filter((element) => element.textContent.startsWith('背包') && element.localName === 'p');
+    expect([test.textContent, gift('yunguo'), bamboo.textContent]).toEqual(['背包里有', '竹子', '背包里有']);
+    await click(marked('data-gift-give', undefined, card('yunguo'))!);
+    expect(host.bag.planting).toEqual({ 30109: null });
+  });
+
+  it('notes nothing as found out when a gift could show one of two things', async () => {
+    const stool = (await loadLivingEntries()).get('布艺小方凳')!.item; // yellow and wooden
+    Object.assign(host, { settled: { isaki: true }, found: { isaki: allBut('isaki', ['黄色', '木制']) }, bag: { furniture: { [stool.id]: 1 } } });
+    setPurchasesLeft(0);
+    await show();
+    expect([gift('isaki'), card('isaki').textContent]).toEqual(['布艺小方凳', expect.stringContaining('可能是新喜好 · 黄色')]);
+    await click(marked('data-gift-give', undefined, card('isaki'))!);
+    expect(host.sent.isaki.gift).toBe(String(stool.id));
+    expect([host.found.isaki.like['#黄色'], host.found.isaki.like['#木制']]).toEqual([false, false]);
+  });
+
+  it('leaves out the backpack of another account, and says so', async () => {
+    Object.assign(host, { account: 'CN:100000002', settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
+    await show();
+    expect(marked('data-gift-other-account')!.textContent).toContain('另一个账号');
+    expect(gift('yunguo')).not.toBe('竹子');
+    expect(marked('data-gift-no-bag')).toBeUndefined();
+  });
+
+  it('goes on with the account that a task was run for while the page is open', async () => {
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
+    await show();
+    Object.assign(host, { account: 'CN:100000002', neighbors: 'CN:100000002', settled: { yunguo: true, tika: true }, found: { yunguo: allBut('yunguo', []) } });
+    // This is all that says so.
+    await React.act(async () => { for (const refresh of host.changed['cuisine-record-changed']) refresh(); await new Promise((done) => setTimeout(done, 0)); });
+    expect(card('tika')).toBeDefined();
+    expect(marked('data-gift-other-account')).toBeUndefined();
+    await click(marked('data-gift-sent', undefined, card('yunguo'))!);
+    expect(host.asked.map(([account]) => account)).toEqual(['CN:100000002']);
+  });
+
+  it('keeps to the account chosen on the page, also after a task, and leaves out the backpack of the other', async () => {
+    const [mine, other] = ['CN:100000001', 'CN:100000002'];
+    Object.assign(host, { account: mine, neighbors: mine, choices: [mine, other], settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
+    await show();
+    expect([marked('data-selected')!.getAttribute('data-selected'), gift('yunguo')]).toEqual([mine, '竹子']);
+    await click(marked('data-option', other)!);
+    await React.act(async () => { for (const refresh of host.changed['cuisine-record-changed']) refresh(); await new Promise((done) => setTimeout(done, 0)); });
+    expect(marked('data-selected')!.getAttribute('data-selected')).toBe(other);
+    expect(marked('data-gift-other-account')).toBeDefined();
+    expect(gift('yunguo')).not.toBe('竹子');
+    await click(marked('data-gift-sent', undefined, card('yunguo'))!);
+    expect(host.asked.map(([account]) => account)).toEqual([other]);
+  });
+
+  it('says so when the record cannot be read, instead of offering what it could not save', async () => {
+    localStorage.setItem('maapetit-neighbor-met-v1', JSON.stringify(['yunguo']));
+    host.broken = true;
+    await show();
+    const unreadable = () => {
+      expect(marked('data-gift-plan-empty')!.textContent).toContain('读不出友邻记录');
+      expect([marked('data-gift-other-account'), marked('data-gift-sent')]).toEqual([undefined, undefined]);
+    };
+    unreadable();
+    host.broken = false;
+    await React.act(async () => useNeighborRecord.getState().load());
+    expect(card('yunguo')).toBeDefined();
+    // It may be another account's by now.
+    host.broken = true;
+    await React.act(async () => useNeighborRecord.getState().load());
+    unreadable();
+  });
+
+  it('gives nothing to neighbors that only another account has met', async () => {
+    localStorage.setItem('maapetit-neighbor-met-v1', JSON.stringify(['yunguo', 'tika', 'heyu']));
+    Object.assign(host, { account: 'CN:100000002', neighbors: 'CN:100000002', accounts: ['CN:100000002', 'CN:100000001'] });
+    const cards = () => elements().map((element) => element.getAttribute('data-gift-for')).filter(Boolean).sort();
+    await show();
+    // As long as nothing says whom this account has met, the marks shared by all have to do.
+    expect(cards()).toEqual(['heyu', 'tika', 'yunguo']);
+    await click(marked('data-gift-not-settled', undefined, card('heyu'))!);
+    expect(cards()).toEqual(['tika', 'yunguo']);
+    // A scan sees every one of them.
+    Object.assign(host.settled, { yunguo: true, isaki: false });
+    Object.assign(host.found, { yunguo: allBut('yunguo', []), isaki: allBut('isaki', []) });
+    await React.act(async () => useNeighborRecord.getState().load());
+    expect(cards()).toEqual(['yunguo']);
+    expect(marked('data-gift-away')!.elements('button').map((name) => name.textContent)).toEqual(['伊佐奇', '鹤玉']);
+    // With one account only, whoever was marked as met since the scan is one of its own.
+    host.accounts = ['CN:100000002'];
+    await React.act(async () => useCuisineRecordStore.getState().load());
+    expect(cards()).toEqual(['tika', 'yunguo']);
+  });
+
+  it('forgets on the next day who was given something', async () => {
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', []) }, sent: { yunguo: { day: '2020-01-01', gift: '30109' } } });
+    await show();
+    expect(card('yunguo')).toBeDefined();
+    expect(marked('data-gift-given')).toBeUndefined();
+  });
+
+  it('gives away no last piece of furniture when that is switched off', async () => {
+    const three = ['isaki', 'tika', 'harpeno'];
+    Object.assign(host, { settled: Object.fromEntries(three.map((id) => [id, true])), found: Object.fromEntries(three.map((id) => [id, allBut(id, ['木制'])])) });
+    const [fence] = Object.keys(host.bag.furniture);
+    useGiftPlanStore.setState({ giveLast: false });
+    await show();
+    const given = [];
+    for (const count of [3, 2, 1]) {
+      host.bag.furniture = { [fence]: count };
+      await React.act(async () => { await loadBagShelves(); });
+      given.push(elements().filter((element) => element.getAttribute('data-gift-from') === 'bag').length);
+    }
+    expect(given).toEqual([2, 1, 0]);
+  });
+
+  it('suggests another thing when asked, and notes a dislike that was tried', async () => {
+    Object.assign(host, { settled: { yunguo: true, tika: true }, found: { yunguo: allBut('yunguo', ['黑色']), tika: allBut('tika', ['木制']) } });
+    await show();
+    expect(gift('tika')).toBe('旷野木栅栏');
+    await click(marked('data-gift-another', undefined, card('tika'))!);
+    expect(gift('tika')).not.toBe('旷野木栅栏');
+    await click(marked('data-gift-tried', undefined, card('yunguo'))!);
+    expect(host.found.yunguo.dislike['#黑色']).toBe(true);
+    expect(marked('data-gift-test')).toBeUndefined();
+  });
+});

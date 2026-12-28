@@ -85,7 +85,10 @@ jobs:
               - 'resource/data/diagnostic_images.json'
               - 'resource/data/living_items.json'
               - 'src/maapetit/agent/no_catch_minutes.json'
+              - 'tests/fixtures/account_choice.json'
               - 'client/src/data/aggregatorWikiIcons.json'
+              - 'client/src/data/bagWikiIcons.json'
+              - 'client/src/data/handbook/neighbors.json'
               - '.github/workflows/ci.yml'
             docs:
               - 'docs/**'

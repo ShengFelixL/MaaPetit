@@ -43,9 +43,9 @@ export interface CuisineInventory {
   updated_at: string | null;
   /** 这次扫描没读全的格子；没有这个字段表示没有 */
   unresolved?: UnresolvedStack[];
-  /** partial：这次扫描没覆盖整个列表；没有这个字段表示覆盖完整（旧记录都是这样） */
+  /** partial：扫描没覆盖整个列表，或者从手动填的几种开始、还没完整扫描过；没有这个字段表示覆盖完整（旧记录都是这样） */
   coverage?: 'full' | 'partial';
-  /** 选料只读过部分星级时，记录每种食材尚未盘点的星级。 */
+  /** 选料盘点或手动填写只涉及部分星级时，记录每种食材尚未盘点的星级；那几级在 items 里先写 0 */
   unread_levels?: Record<string, number[]>;
   /** 覆盖不完整时，这次没看到的星级沿用的旧数量，形状同 items */
   carried?: Record<string, number[]>;
@@ -96,14 +96,17 @@ export interface RecipeStateChange {
   proficiency?: ProficiencyLevel | null;
 }
 
+/** 手动改的一种材料，各星级的数量：某一级是 null 表示没改，保持原样；整个是 null 表示删掉这种材料 */
+export type EnteredCounts = (number | null)[] | null;
+
 export interface CuisineRecordPatch {
   cooking_level?: number | null;
   /** null 表示删掉这道菜的手动记录，回到按等级推算 */
   recipes?: Record<string, RecipeStateChange | null>;
   /** 整份替换已收集食材名单 */
   collected?: Pick<CuisineCollected, 'items' | 'categories' | 'source'> | null;
-  /** 手动改单种材料的库存：材料编号 -> 各星级数量，null 表示删掉这种材料；库存来源记为手动 */
-  inventory_items?: Record<string, number[] | null>;
+  /** 手动改单种材料的库存：材料编号 -> 改过的数量；库存来源记为手动 */
+  inventory_items?: Record<string, EnteredCounts>;
   /** 勾选或取消图鉴收集：菜谱 id -> 是否已收集 */
   collected_recipes?: Record<string, boolean>;
 }

@@ -8,13 +8,13 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { SearchInput } from './ui/SearchInput';
-import type { CuisineInventory } from '@/services/cuisineRecordService';
+import type { CuisineInventory, EnteredCounts } from '@/services/cuisineRecordService';
 import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
 import { cookingItems } from '@/utils/handbookCooking';
 import { cookingMaterialName } from '@/utils/cookingMaterialName';
 import { getMaterialById, type MaterialCategory } from '@/utils/materialPrices';
 import { matchesPinyinQuery } from '@/utils/pinyinSearch';
-import { starSlots } from '@/utils/cuisineInventory';
+import { isPartial, knownCounts, noStock, starSlots, stockLevels, type StockLevels } from '@/utils/cuisineInventory';
 
 const MAX_COUNT = 999_999;
 
@@ -30,45 +30,21 @@ function parseCount(text: string): number | null {
   return value <= MAX_COUNT ? value : null;
 }
 
-function sameCounts(a: readonly number[], b: readonly number[]): boolean {
-  return a.length === b.length && a.every((count, index) => count === b[index]);
-}
-
-/** 输入框里填的是不是 0 而且有旧数量可以提示 */
-function hintedAt(counts: readonly number[], hints: readonly number[], index: number): boolean {
-  return counts[index] === 0 && (hints[index] ?? 0) > 0;
-}
-
 /**
- * 输入框的内容换成要写入的各星级数量；有框填错时返回 null。空着的提示框（部分扫描沿用旧数量的那一级）：
- * 什么都没改时保持原样；改了别的星级时按旧数量一起写入，免得整组提交把它变成 0。
+ * 输入框里填过的数量，没改的和填错的那一级是 null。不知道有几个的那一级（`counts` 里是 null，框空着）
+ * 填了就算，哪怕填的是 0，或者和提示的旧数量一样。
  */
-export function draftsToCounts(drafts: readonly string[], counts: readonly number[], hints: readonly number[] = []): number[] | null {
-  const initial = counts.map((count, index) => (hintedAt(counts, hints, index) ? '' : String(count)));
-  const changed = drafts.some((draft, index) => draft !== initial[index]);
-  const parsed = drafts.map((draft, index) =>
-    draft.trim() === '' && hintedAt(counts, hints, index) ? (changed ? hints[index] : counts[index]) : parseCount(draft),
-  );
-  return parsed.some((value) => value === null) ? null : (parsed as number[]);
-}
-
-/**
- * 提交的数量要不要写入：数量变了，或者在提示框里填了数（哪怕填的是 0 或和旧数量一样），
- * 都算手动确认，写入后这一级不再沿用旧数量。
- */
-export function draftsChangeCounts(
-  drafts: readonly string[],
-  next: readonly number[],
-  counts: readonly number[],
-  hints: readonly number[] = [],
-): boolean {
-  return !sameCounts(next, counts) || drafts.some((draft, index) => hintedAt(counts, hints, index) && draft.trim() !== '');
+export function draftsToCounts(drafts: readonly string[], counts: readonly (number | null)[]): (number | null)[] {
+  return drafts.map((draft, index) => {
+    const count = parseCount(draft);
+    return count === counts[index] ? null : count;
+  });
 }
 
 /**
  * 各星级的数量输入，从上到下 3 星、2 星、1 星，和只读卡片一致；没有星级时只有一个框。
- * 失焦或回车时整组提交，填错的框退回原值。`hints` 是部分扫描沿用的旧数量：这一级没读到时
- * 框是空的，旧数量作为提示显示；不填就保持原样，不会被当成手动确认。
+ * 失焦或回车时提交填过的那几级，填错的框退回原值。不知道有几个的那一级（null）框是空的，
+ * 提示沿用的旧数量（`hints`），没有就写「?」；不填就保持原样，不会被当成手动确认。
  */
 function CountFields({
   name,
@@ -78,30 +54,24 @@ function CountFields({
   onSubmit,
 }: {
   name: string;
-  counts: readonly number[];
+  counts: readonly (number | null)[];
   hints?: readonly number[];
-  /** `changed`：数量变了或在提示框里填了数，要写入 */
-  onCommit: (next: number[], changed: boolean) => void;
-  onSubmit?: (next: number[]) => void;
+  /** 填过的数量，没改的那一级是 null */
+  onCommit: (entered: (number | null)[]) => void;
+  onSubmit?: (entered: (number | null)[]) => void;
 }) {
   const { t } = useTranslation();
-  const hinted = (index: number) => hintedAt(counts, hints, index);
-  const initial = () => counts.map((count, index) => (hinted(index) ? '' : String(count)));
+  const initial = () => counts.map((count) => (count === null ? '' : String(count)));
   const [drafts, setDrafts] = useState(initial);
   const key = `${counts.join(',')}|${hints.join(',')}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => setDrafts(initial()), [key]);
 
   const commit = () => {
-    const next = draftsToCounts(drafts, counts, hints);
-    if (next === null) {
-      setDrafts(initial());
-      return null;
-    }
-    const changed = draftsChangeCounts(drafts, next, counts, hints);
-    setDrafts(changed ? next.map(String) : initial());
-    onCommit(next, changed);
-    return next;
+    const entered = draftsToCounts(drafts, counts);
+    setDrafts(initial().map((draft, index) => String(entered[index] ?? draft)));
+    onCommit(entered);
+    return entered;
   };
 
   const field = (index: number) => (
@@ -111,14 +81,14 @@ function CountFields({
       min={0}
       max={MAX_COUNT}
       value={drafts[index] ?? ''}
-      placeholder={hinted(index) ? String(hints[index]) : undefined}
-      data-mp-tooltip={hinted(index) ? t('cookingWorkbench.inventoryCarriedHint', { count: hints[index] }) : undefined}
+      placeholder={counts[index] === null ? String(hints[index] || '?') : undefined}
+      data-mp-tooltip={counts[index] === null && hints[index] ? t('cookingWorkbench.inventoryCarriedHint', { count: hints[index] }) : undefined}
       onChange={(event) => setDrafts((prev) => prev.map((value, i) => (i === index ? event.target.value : value)))}
       onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
-          const next = commit();
-          if (next) onSubmit?.(next);
+          const entered = commit();
+          onSubmit?.(entered);
         } else if (event.key === 'Escape') {
           setDrafts(initial());
         }
@@ -149,26 +119,34 @@ function CountFields({
   );
 }
 
-/** 库存卡片的编辑状态：数量输入和删除按钮 */
-export function StockItemEditor({ id, name, counts, carried }: { id: string; name: string; counts: number[]; carried?: number[] }) {
+/** 库存卡片的编辑状态：数量输入和删除按钮。`counts` 里不知道有几个的是 null。`onChange` 存填过的数量，不传时存进料理「库存」 */
+export function StockItemEditor({ id, name, counts, carried, onChange, removable = true }: {
+  id: string;
+  name: string;
+  counts: (number | null)[];
+  carried?: number[];
+  onChange?: (id: string, counts: EnteredCounts) => void;
+  removable?: boolean;
+}) {
   const { t } = useTranslation();
   const setInventoryItem = useCuisineRecordStore((state) => state.setInventoryItem);
+  const save = onChange ?? setInventoryItem;
   return (
     <>
       <CountFields
         name={name}
         counts={counts}
         hints={carried}
-        onCommit={(next, changed) => {
-          if (changed) void setInventoryItem(id, next);
+        onCommit={(entered) => {
+          if (entered.some((count) => count !== null)) void save(id, entered);
         }}
       />
       <button
         type="button"
-        onClick={() => void setInventoryItem(id, null)}
+        onClick={() => void save(id, null)}
         aria-label={t('cookingWorkbench.inventoryRemove', { name })}
         data-mp-tooltip=""
-        className="shrink-0 rounded-xs p-0.5 text-text-muted hover:bg-bg-hover hover:text-error"
+        className={clsx('shrink-0 rounded-xs p-0.5 text-text-muted hover:bg-bg-hover hover:text-error', !removable && 'invisible')}
         data-stock-remove={id}
       >
         <Trash2 className="h-3.5 w-3.5" />
@@ -192,9 +170,9 @@ export function AddStockItem({ inventory, onAdded }: { inventory: CuisineInvento
   const ready = useCuisineRecordStore((state) => state.view !== null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<{ id: string; counts: number[] } | null>(null);
+  const [picked, setPicked] = useState<{ id: string; levels: StockLevels } | null>(null);
   // 点「添加」前输入框先失焦提交，这里记下最新填的数量
-  const pickedCounts = useRef<number[]>([]);
+  const pickedCounts = useRef<(number | null)[]>([]);
 
   const candidates = useMemo<Candidate[]>(
     () =>
@@ -222,7 +200,7 @@ export function AddStockItem({ inventory, onAdded }: { inventory: CuisineInvento
 
   const add = (counts = pickedCounts.current) => {
     // 全是 0 的食材不显示在库存里，等填了数量再添加
-    if (!picked || !counts.some((count) => count > 0)) return;
+    if (!picked || !counts.some(Boolean)) return;
     void setInventoryItem(picked.id, counts);
     setPicked(null);
     setQuery('');
@@ -241,10 +219,10 @@ export function AddStockItem({ inventory, onAdded }: { inventory: CuisineInvento
         <span className="min-w-0 truncate text-xs font-semibold text-text-primary">{name}</span>
         <CountFields
           name={name}
-          counts={picked.counts}
+          counts={knownCounts(picked.levels)}
+          hints={picked.levels.carried}
           onCommit={(counts) => {
             pickedCounts.current = counts;
-            setPicked((prev) => (prev ? { ...prev, counts } : prev));
           }}
           onSubmit={add}
         />
@@ -310,9 +288,11 @@ export function AddStockItem({ inventory, onAdded }: { inventory: CuisineInvento
                   key={item.id}
                   type="button"
                   onClick={() => {
-                    const counts = new Array<number>(starSlots(item.id)).fill(0);
-                    pickedCounts.current = counts;
-                    setPicked({ id: item.id, counts });
+                    pickedCounts.current = [];
+                    setPicked({
+                      id: item.id,
+                      levels: stockLevels(inventory).get(item.id) ?? noStock(starSlots(item.id), !inventory || isPartial(inventory)),
+                    });
                     setOpen(false);
                   }}
                   className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-bg-hover"

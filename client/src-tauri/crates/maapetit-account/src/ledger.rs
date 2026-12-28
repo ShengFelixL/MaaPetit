@@ -1,9 +1,10 @@
 //! Statistics files share a UID layout, but retain independent locks and contents.
-use super::account_rules::{account_uid, multi_account_stats_enabled_in, valid_account_key};
+use super::account_rules::{
+    account_uid, multi_account_stats_enabled_in, uid_files, valid_account_key,
+};
 use super::lock::lock_file;
 use maapetit_storage::{read_json, write_atomic};
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
@@ -59,22 +60,7 @@ impl Ledger {
 
     pub(super) fn keys(self, root: &Path) -> Vec<String> {
         let dir = self.dir(root);
-        let mut keys = BTreeSet::new();
-        if let Ok(entries) = fs::read_dir(dir.join("CN")) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|v| v.to_str()) != Some("json") {
-                    continue;
-                }
-                if let Some(uid) = path.file_stem().and_then(|v| v.to_str()) {
-                    let key = format!("CN:{uid}");
-                    if valid_account_key(&key) {
-                        keys.insert(key);
-                    }
-                }
-            }
-        }
-        let mut keys: Vec<_> = keys.into_iter().collect();
+        let mut keys: Vec<_> = uid_files(&dir.join("CN")).into_iter().collect();
         if keys.is_empty() || dir.join("default.json").is_file() {
             keys.push("default".to_string());
         }

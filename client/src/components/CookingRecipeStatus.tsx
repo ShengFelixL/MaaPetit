@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { ChefHat, ChevronDown, Loader2, Lock, Square } from 'lucide-react';
+import { AccountPicker } from './ui/AccountPicker';
 import { SelectDropdown, type SelectDropdownOption } from './ui/SelectDropdown';
 import { HandbookFilterRow } from './handbook/HandbookUI';
 import { DisclosureChevron } from './ui/Disclosure';
@@ -193,33 +194,9 @@ export function CookingAccountBar() {
     if (next !== level) void setCookingLevel(next);
   };
 
-  const accountLabel = (key: string, active: boolean) => {
-    const base = key.startsWith('CN:')
-      ? t('cookingWorkbench.accountUid', { uid: key.slice(3) })
-      : t('cookingWorkbench.accountDefault');
-    return active ? `${base} · ${t('cookingWorkbench.accountActive')}` : base;
-  };
-
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-text-secondary">
-      {view && view.accounts.length > 1 ? (
-        <SelectDropdown
-          value={view.selected_key}
-          options={view.accounts.map((account) => ({ value: account.key, label: accountLabel(account.key, account.is_active) }))}
-          onChange={(key) => void selectAccount(key)}
-          ariaLabel={t('cookingWorkbench.accountLabel')}
-          minMenuWidth={200}
-          align="start"
-          className="w-[200px]"
-          triggerClassName="mp-control-xs"
-        />
-      ) : (
-        view && (
-          <span className="font-medium text-text-primary" data-cooking-account>
-            {accountLabel(view.selected_key, view.selected_key === view.active_key)}
-          </span>
-        )
-      )}
+      {view && <AccountPicker accounts={view.accounts} selected={view.selected_key} onSelect={(key) => void selectAccount(key)} />}
       <label className="inline-flex items-center gap-1.5">
         <span className="font-semibold">{t('cookingWorkbench.cookingLevel')}</span>
         <input
@@ -386,7 +363,6 @@ export function CookingCollectionPanel({
               {owned} / {total} ({percent}%)
             </span>
           </h3>
-          <p className="mt-0.5 text-xs text-text-secondary">{t('cookingWorkbench.collectionHint')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={onMarkZeroRare} className="mp-btn mp-btn-sm mp-btn-ghost">

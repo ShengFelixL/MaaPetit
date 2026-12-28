@@ -28,6 +28,7 @@ export async function runWorkbenchTask({
   signal,
   allowWeb = false,
   pollIntervalMs = 400,
+  onSubmit,
   onStarted,
   onSuccess,
   onError,
@@ -42,6 +43,8 @@ export async function runWorkbenchTask({
   signal: AbortSignal;
   allowWeb?: boolean;
   pollIntervalMs?: number;
+  /** Right before the host gets the task. From then on the task runs with or without this page. */
+  onSubmit?: (runId: string) => void;
   onStarted?: () => void;
   onSuccess?: () => Promise<void>;
   onError?: (message: string, aborted: boolean) => void;
@@ -119,6 +122,7 @@ export async function runWorkbenchTask({
       language: latest.language, maaVersion: latest.maaVersion,
       translations: latest.interfaceTranslations[getInterfaceLangKey(latest.language)] });
     latest.registerEntryTaskName(entry, label);
+    onSubmit?.(runId);
     const ids = await maaService.startTasks(instanceId, [{ entry, task_name: taskName, selected_task_id: instanceId,
       pipeline_override: JSON.stringify([...override, { [entry]: { custom_action_param: params } }]) }],
     normalizeAgentConfigs(pi.agent), latest.basePath, latest.tcpCompatMode, envs, { name: controller.name, type: controller.type }, undefined, runId);
