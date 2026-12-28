@@ -10,15 +10,24 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from maapetit.agent.cuisine_record import CuisineRecordError, apply_recipe_scan, read_record, record_path
-from maapetit.agent.next.l1 import STALE, BasicOps, Command, Observation, Sent
-from maapetit.agent.next.l2 import PENDING, CatalogCard, CatalogPage, CookingCatalogVision, DetectionFailed
-from maapetit.agent.next.l2.cooking_catalog import THUMB_BOTTOM, DishAtlas, DishGuess
-from maapetit.agent.next.l2.cooking_inventory import STALE_LOOKS
-from maapetit.agent.next.l2.cooking_resources import DISH_ATLAS
-from maapetit.agent.next.l2.cooking_catalog import card_tier, parse_count
-from maapetit.agent.next.l3 import MacroFailed, RecipeCatalogMacros, TabReading
-from maapetit.agent.next.l4.cooking_recipe_scan import load_categories, recipe_changes
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import STALE_LOOKS, DetectionFailed
+from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
+from maapetit.agent.cooking.recipes.l2.recipe_list import (
+    PENDING,
+    THUMB_BOTTOM,
+    CatalogCard,
+    CatalogPage,
+    CookingCatalogVision,
+    DishAtlas,
+    DishGuess,
+    card_tier,
+    parse_count,
+)
+from maapetit.agent.cooking.recipes.l3.recipe_list import RecipeCatalogMacros, TabReading
+from maapetit.agent.cooking.recipes.l4.recipe_scan import load_categories, recipe_changes
+from maapetit.agent.cooking.record import CuisineRecordError, apply_recipe_scan, read_record, record_path
+from maapetit.agent.layers.l1 import STALE, BasicOps, Command, Observation, Sent
+from maapetit.agent.shared.item_lists import DISH_ATLAS
 
 CENTER = (200, 200)
 KEY = "CN:12345"
@@ -523,7 +532,7 @@ class CatalogOps:
 
 
 class CatalogScrollTest(unittest.TestCase):
-    MODULE = "maapetit.agent.next.l2.cooking_catalog"
+    MODULE = "maapetit.agent.cooking.recipes.l2.recipe_list"
 
     @staticmethod
     def top_page(*, offset=0, icon=50):
@@ -733,7 +742,7 @@ class CatalogScrollTest(unittest.TestCase):
 
     def test_a_tab_left_of_the_open_one_is_clicked_where_the_row_closes_up(self):
         """Run of 2026-12-20 12:03: 宴客 open, 招牌 sits at 132, not at 282 (宴客's own label)."""
-        from maapetit.agent.next.l2.cooking_catalog import CATALOG_TABS
+        from maapetit.agent.cooking.recipes.l2.recipe_list import CATALOG_TABS
 
         vision = CookingCatalogVision(CatalogOps())  # type: ignore[arg-type]
         self.assertEqual([vision.tab_x(index, 0) for index in range(4)], [tab[2] for tab in CATALOG_TABS])

@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { Grid3X3, Palette, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { DYE_COLORS, DYE_SHADES, getDyeFlower, getDyeResult, getDyeRecipesByTarget, type DyeColor, type DyeRecipe } from './dyeLookup';
+import { DYE_COLORS, DYE_SHADES, getDyeFlower, getDyeResult, getDyeRecipesByTarget, type DyeColor, type DyeRecipe } from '@/catalog/dyeLookup';
 import { DyeFlowerIcon } from './DyeFlowerIcon';
 import { DyeSwatch, swatches } from './DyeSwatch';
 import { useDyeFrames } from './useDyeFrames';

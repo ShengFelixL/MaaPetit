@@ -3,7 +3,7 @@
  * record store, with the host's records and the scan itself played by the test.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CuisineRecord, CuisineRecordPatch, CuisineRecordView } from '@/services/cuisineRecordService';
+import type { CuisineRecord, CuisineRecordPatch, CuisineRecordView } from '@/records/cooking/cookingRecord';
 
 const host = vi.hoisted(() => ({
   records: new Map<string, CuisineRecord>(),
@@ -20,10 +20,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('sonner', () => ({ toast: mocks.toast }));
 vi.mock('@/utils/backendApi', () => ({ apiGet: mocks.apiGet }));
 vi.mock('@/utils/paths', () => ({ isTauri: () => false }));
-vi.mock('../src/services/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
-vi.mock('@/services/hostClient', () => ({ watchJournal: () => () => undefined }));
-vi.mock('@/services/cuisineRecordService', async () => {
-  const { applyPatch } = await import('@/stores/cuisineRecordStore');
+vi.mock('../src/runs/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
+vi.mock('@/utils/hostClient', () => ({ watchJournal: () => () => undefined }));
+vi.mock('@/records/cooking/cookingRecord', async () => {
+  const { applyPatch } = await import('@/records/cooking/cookingRecordStore');
   const empty = (): CuisineRecord => ({ schema_version: 1, cooking_level: null, recipes: {}, inventory: null, updated_at: null });
   const view = (key: string): CuisineRecordView => ({
     selected_key: key,
@@ -47,16 +47,16 @@ vi.mock('@/services/cuisineRecordService', async () => {
 });
 
 import { setLanguage } from '@/i18n';
-import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
-import { applyAlbumChoices, confirmStale, keepStale, startAlbum, useAlbum, type AlbumSyncReport } from '@/services/albumService';
-import { CLOTHING_TABS, FURNITURE_TABS, resolveAlbumItemId, type AlbumResults } from '@/utils/albumProgress';
-import { clothingCatalog } from '@/utils/clothingCatalog';
-import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
+import { useCuisineRecordStore } from '@/records/cooking/cookingRecordStore';
+import { applyAlbumChoices, confirmStale, keepStale, startAlbum, useAlbum, type AlbumSyncReport } from '@/flows/album';
+import { CLOTHING_TABS, FURNITURE_TABS, resolveAlbumItemId, type AlbumResults } from '@/records/album/albumSync';
+import { clothingCatalog } from '@/catalog/clothingCatalog';
+import { CUISINE_RECIPES } from '@/catalog/recipes';
 import { getAllBaseFlowerKeys } from '@/utils/flowerHybrid';
-import { furnitureCatalog } from '@/utils/furnitureCatalog';
-import { creatures } from '@/utils/handbookCreatures';
-import type { LivingCatalog } from '@/utils/livingCatalog';
-import { getMaterialByName } from '@/utils/materialPrices';
+import { furnitureCatalog } from '@/catalog/furnitureCatalog';
+import { creatures } from '@/catalog/handbookCreatures';
+import type { LivingCatalog } from '@/catalog/livingCatalog';
+import { getMaterialByName } from '@/catalog/materialPrices';
 
 const ME = 'CN:500000001';
 const OTHER = 'CN:500000002';

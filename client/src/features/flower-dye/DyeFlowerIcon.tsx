@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { getFlowerIconName } from '@/utils/flowerHybrid';
-import { HandbookItemIcon } from '@/components/handbook/HandbookItemIcon';
-import type { DyeFlower } from './dyeLookup';
+import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
+import type { DyeFlower } from '@/catalog/dyeLookup';
 
 const borders: Record<string, string> = {
   common: 'ring-text-muted/60',

@@ -30,7 +30,7 @@ import {
 } from '@/services/explorationService';
 import { explorationFeatures } from '@/types/exploration';
 import { isTauri } from '@/utils/paths';
-import type { SearchMarket } from './aggregator/ShopSearchButton';
+import type { SearchMarket } from '@/components/items/ShopSearchButton';
 import { useOptionalShell } from './shell/ShellContext';
 import { workbenchDialogStackReducer } from '@/utils/workbenchDialogStack';
 import type { FlowerColorId, FlowerFamilyId } from '@/utils/flowerHybrid';
@@ -40,12 +40,12 @@ import { SwitchTrack } from './ui/SwitchTrack';
 
 const FlowerWorkbenchModal = lazy(() => import('./FlowerWorkbenchModal').then((module) => ({ default: module.FlowerWorkbenchModal })));
 const CropWorkbenchModal = lazy(() => import('./CropWorkbenchModal').then((module) => ({ default: module.CropWorkbenchModal })));
-const CookingWorkbenchModal = lazy(() => import('./CookingWorkbenchModal').then((module) => ({ default: module.CookingWorkbenchModal })));
-const NeighborWorkbenchModal = lazy(() => import('./NeighborWorkbenchModal').then((module) => ({ default: module.NeighborWorkbenchModal })));
-const CreatureWorkbenchModal = lazy(() => import('./CreatureWorkbenchModal').then((module) => ({ default: module.CreatureWorkbenchModal })));
-const FurnitureWorkbenchModal = lazy(() => import('./FurnitureWorkbenchModal').then((module) => ({ default: module.FurnitureWorkbenchModal })));
-const ClothingWorkbenchModal = lazy(() => import('./ClothingWorkbenchModal').then((module) => ({ default: module.ClothingWorkbenchModal })));
-const StarseaWorkbenchModal = lazy(() => import('./StarseaWorkbenchModal').then((module) => ({ default: module.StarseaWorkbenchModal })));
+const CookingWorkbenchModal = lazy(() => import('@/features/cooking/CookingWorkbenchModal').then((module) => ({ default: module.CookingWorkbenchModal })));
+const NeighborWorkbenchModal = lazy(() => import('@/features/neighbors/NeighborWorkbenchModal').then((module) => ({ default: module.NeighborWorkbenchModal })));
+const CreatureWorkbenchModal = lazy(() => import('@/features/creatures/CreatureWorkbenchModal').then((module) => ({ default: module.CreatureWorkbenchModal })));
+const FurnitureWorkbenchModal = lazy(() => import('@/features/furniture-clothing/FurnitureWorkbenchModal').then((module) => ({ default: module.FurnitureWorkbenchModal })));
+const ClothingWorkbenchModal = lazy(() => import('@/features/furniture-clothing/ClothingWorkbenchModal').then((module) => ({ default: module.ClothingWorkbenchModal })));
+const StarseaWorkbenchModal = lazy(() => import('@/features/starsea/StarseaWorkbenchModal').then((module) => ({ default: module.StarseaWorkbenchModal })));
 
 type Workbench =
   | { type: 'flower'; target?: { family: FlowerFamilyId; color: FlowerColorId; openDetail?: boolean } }

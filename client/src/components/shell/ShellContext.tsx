@@ -12,7 +12,7 @@ import {
 import { useAppStore } from '@/stores/appStore';
 import type { PageView } from '@/stores/types';
 import type { CropWorkbenchTab } from '@/components/CropWorkbenchModal';
-import type { SearchMarket } from '@/components/aggregator/ShopSearchButton';
+import type { SearchMarket } from '@/components/items/ShopSearchButton';
 import type { AggregatorChannel } from '@/market/contract';
 import type { FlowerColorId, FlowerFamilyId } from '@/utils/flowerHybrid';
 import { useMediaQuery } from '@/hooks/useIsMobile';

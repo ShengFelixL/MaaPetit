@@ -2,12 +2,12 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
-import type { IngredientGroup, IngredientGroupChange } from '@/services/ingredientGroupService';
+import type { IngredientGroup, IngredientGroupChange } from '@/records/ingredientGroups/ingredientGroupRecord';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 const backend = vi.hoisted(() => ({ groups: [] as { id: string; name: string; items: { id: string; max_stars?: 1 | 2 | 3 }[] }[], fail: false }));
-vi.mock('@/services/hostClient', () => ({ watchJournal: () => () => {} }));
-vi.mock('@/services/ingredientGroupService', () => ({
+vi.mock('@/utils/hostClient', () => ({ watchJournal: () => () => {} }));
+vi.mock('@/records/ingredientGroups/ingredientGroupRecord', () => ({
   fetchIngredientGroups: async () => ({ groups: structuredClone(backend.groups) }),
   updateIngredientGroups: async (changes: Record<string, IngredientGroupChange>) => {
     if (backend.fail) throw new Error('磁盘已满');
@@ -42,12 +42,12 @@ vi.mock('@/components/ConfirmDialog', () => ({
     open ? React.createElement('button', { 'data-confirm': message, onClick: onConfirm }) : null,
 }));
 
-import { IngredientGroupManager } from '@/components/IngredientGroupManager';
-import { useAutoCookPlanStore } from '@/stores/cookingAutoCookPlanStore';
-import { useIngredientGroupStore } from '@/stores/ingredientGroupStore';
-import { dishesUsingGroup, dropPlanGroup, estimateServings, materialShortages, pickLevels, pickStock, resolveSlot, sanitizePlan, slotCandidates } from '@/utils/cookingAutoCookPlan';
-import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
-import { groupMembers, listGroups, newGroupId } from '@/utils/ingredientGroups';
+import { IngredientGroupManager } from '@/features/cooking/IngredientGroupManager';
+import { useAutoCookPlanStore } from '@/records/cookingPlan/cookingAutoCookPlanStore';
+import { useIngredientGroupStore } from '@/records/ingredientGroups/ingredientGroupStore';
+import { dishesUsingGroup, dropPlanGroup, estimateServings, materialShortages, pickLevels, pickStock, resolveSlot, sanitizePlan, slotCandidates } from '@/records/cookingPlan/cookingAutoCookPlan';
+import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { groupMembers, listGroups, newGroupId } from '@/records/ingredientGroups/ingredientGroups';
 
 const soup = CUISINE_RECIPES.find((recipe) => recipe.name === '时鱼汤')!;
 const candidates = slotCandidates(soup)[0];
@@ -61,7 +61,7 @@ describe('ingredient groups in a plan', () => {
     const groups = listGroups(custom);
     expect(groups[0]).toMatchObject({ ref: 'group:u-a', name: '下饭鱼', preset: false });
     const size = (ref: string) => groups.find((group) => group.ref === ref)!.items.length;
-    // The agent sizes them by the same tags (tests/test_cooking_groups_next.py).
+    // The agent sizes them by the same tags (tests/test_cooking_groups.py).
     expect(size('group:any_fish')).toBe(size('group:freshwater_fish') + size('group:sea_fish'));
     expect(groups.every((group) => group.items.length > 0)).toBe(true);
   });

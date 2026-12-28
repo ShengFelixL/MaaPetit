@@ -1,14 +1,14 @@
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Wish, WishChanges } from '@/services/wishlistService';
+import type { Wish, WishChanges } from '@/records/wishlist/wishlistRecord';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), updateWishlist: vi.fn(), toast: { success: vi.fn(), error: vi.fn() }, visit: vi.fn(), tauri: false }));
 vi.mock('@/services/starVisitService', async (original) => ({ ...await original<object>(), startOneClickStarVisit: mocks.visit }));
 vi.mock('@/services/aggregatorService', async (original) => ({ ...await original<object>(), aggregatorFetch: mocks.fetch }));
-vi.mock('@/services/hostClient', async (original) => ({ ...await original<object>(), watchJournal: () => () => {} }));
-vi.mock('@/services/wishlistService', () => ({ fetchWishlist: vi.fn(), updateWishlist: mocks.updateWishlist }));
+vi.mock('@/utils/hostClient', async (original) => ({ ...await original<object>(), watchJournal: () => () => {} }));
+vi.mock('@/records/wishlist/wishlistRecord', () => ({ fetchWishlist: vi.fn(), updateWishlist: mocks.updateWishlist }));
 vi.mock('@/utils/paths', async (original) => ({ ...await original<object>(), isTauri: () => mocks.tauri }));
 vi.mock('sonner', () => ({ toast: mocks.toast }));
 vi.mock('react-i18next', async (original) => ({
@@ -19,17 +19,17 @@ vi.mock('react-i18next', async (original) => ({
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
   }),
 }));
-vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
-import { WishShops } from '@/components/living/WishShops';
+import { WishShops } from '@/features/furniture-clothing/WishShops';
 import { aggregatorWindowKey } from '@/services/aggregatorService';
-import { findShops, markBought, purchasesLeft, setPurchasesLeft, shopDay, skipShop, useWishShops } from '@/services/wishShopsService';
+import { findShops, markBought, purchasesLeft, setPurchasesLeft, shopDay, skipShop, useWishShops } from '@/flows/wishShops';
 import { useAppStore } from '@/stores/appStore';
-import { useNeighborRecord } from '@/stores/neighborRecordStore';
-import { useWishlistStore } from '@/stores/wishlistStore';
-import { clothingCatalog } from '@/utils/clothingCatalog';
-import { furnitureCatalog } from '@/utils/furnitureCatalog';
-import { planShopStops, type ShopOffers } from '@/utils/wishShops';
+import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
+import { useWishlistStore } from '@/records/wishlist/wishlistStore';
+import { clothingCatalog } from '@/catalog/clothingCatalog';
+import { furnitureCatalog } from '@/catalog/furnitureCatalog';
+import { planShopStops, type ShopOffers } from '@/records/wishlist/wishShops';
 
 const offers = (shops: Record<string, string>): ShopOffers => new Map(Object.entries(shops).map(([star, ids]) => [star, new Set(ids)]));
 const wants = (counts: Record<string, number>) => new Map(Object.entries(counts));

@@ -12,14 +12,14 @@ import {
   reserveOptionValue,
   sanitizePlan,
   slotCandidates,
-} from '@/utils/cookingAutoCookPlan';
+} from '@/records/cookingPlan/cookingAutoCookPlan';
 import {
   COOKING_OPTION_MAX_COUNT,
   cookingOptionParams,
   cookingOptionSummary,
   nestedCookingSummaries,
-} from '@/utils/cookingPlanOption';
-import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
+} from '@/records/cookingOption/cookingOption';
+import { CUISINE_RECIPES } from '@/catalog/recipes';
 import { getInputFieldPatternError, validateInstanceInputOptions } from '@/utils/inputOptionValidation';
 
 const cooking = JSON.parse(readFileSync(new URL('../../tasks/Cooking.json', import.meta.url), 'utf8')) as {

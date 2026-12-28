@@ -34,7 +34,7 @@ vi.mock('../src/services/maaService', () => ({
 }));
 
 import { useAppStore } from '@/stores/appStore';
-import { runWorkbenchTask } from '@/services/workbenchTask';
+import { runWorkbenchTask } from '@/runs/workbenchTask';
 
 beforeEach(() => {
   Object.assign(host, { gameOpen: true, calls: [] });

@@ -2,12 +2,12 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { setLanguage } from '@/i18n';
-import type { FoundGifts, GivenGift, NeighborChanges, SentGift } from '@/services/neighborRecordService';
-import { DEFAULT_AUTO_COOK_PLAN, slotCandidates } from '@/utils/cookingAutoCookPlan';
-import { cookingItems, cuisineByName } from '@/utils/handbookCooking';
-import { neighborById } from '@/utils/handbookNeighbors';
-import { loadLivingEntries } from '@/utils/livingLookup';
-import { giftKey } from '@/utils/neighborRecord';
+import type { FoundGifts, GivenGift, NeighborChanges, SentGift } from '@/records/neighbors/neighborRecord';
+import { DEFAULT_AUTO_COOK_PLAN, slotCandidates } from '@/records/cookingPlan/cookingAutoCookPlan';
+import { cookingItems, cuisineByName } from '@/catalog/handbookCooking';
+import { neighborById } from '@/catalog/handbookNeighbors';
+import { loadLivingEntries } from '@/catalog/livingLookup';
+import { giftKey } from '@/records/neighbors/neighborProgress';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 const host = vi.hoisted(() => ({
@@ -30,17 +30,17 @@ const host = vi.hoisted(() => ({
   answers: Promise.resolve(),
   changed: {} as Record<string, (() => void)[]>,
 }));
-vi.mock('@/services/hostClient', async (original) => ({
+vi.mock('@/utils/hostClient', async (original) => ({
   ...await original<object>(), watchJournal: (event: string, refresh: () => void) => { (host.changed[event] ??= []).push(refresh); return () => {}; },
 }));
-vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 vi.mock('@/components/ui/SelectDropdown', async (original) => ({
   ...await original<object>(),
   SelectDropdown: ({ value, options, onChange }: { value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) =>
     React.createElement('div', { 'data-selected': value }, options.map((option) =>
       React.createElement('button', { key: option.value, type: 'button', 'data-option': option.value, onClick: () => onChange(option.value) }, option.label))),
 }));
-vi.mock('@/services/neighborRecordService', () => {
+vi.mock('@/records/neighbors/neighborRecord', () => {
   const view = (key: string | null = null) => structuredClone({
     account_key: key ?? host.neighbors, accounts: host.choices.map((account) => ({ key: account, uid: account.slice(3), is_active: account === host.neighbors })),
     found: host.found, settled: host.settled, sent: host.sent,
@@ -74,7 +74,7 @@ vi.mock('@/services/neighborRecordService', () => {
     },
   };
 });
-vi.mock('@/services/backpackService', () => {
+vi.mock('@/records/inventory/backpackStore', () => {
   const view = () => ({
     selected_key: host.account, active_key: null, ingredients: structuredClone(host.ingredients),
     sections: Object.fromEntries(Object.entries(host.bag).map(([key, items]) => [key, { items: { ...items }, unknown: 0, source: 'scan', updated_at: '2026-12-23T09:00:00Z' }])),
@@ -85,7 +85,7 @@ vi.mock('@/services/backpackService', () => {
     saveBackpackScan: vi.fn(),
   };
 });
-vi.mock('@/services/cuisineRecordService', () => ({
+vi.mock('@/records/cooking/cookingRecord', () => ({
   fetchCuisineRecord: async () => {
     if (!host.accounts.length) throw new Error('none');
     return {
@@ -96,16 +96,16 @@ vi.mock('@/services/cuisineRecordService', () => ({
   updateCuisineRecord: vi.fn(),
 }));
 
-import { NeighborWorkbenchModal } from '@/components/NeighborWorkbenchModal';
-import { loadBagShelves, useBag } from '@/services/bagService';
-import { purchasesLeft, setPurchasesLeft, useWishShops } from '@/services/wishShopsService';
+import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
+import { loadBagShelves, useBag } from '@/flows/backpackScan';
+import { purchasesLeft, setPurchasesLeft, useWishShops } from '@/flows/wishShops';
 import { petitServerDayKey } from '@/stores/accountStateStore';
 import { useAppStore } from '@/stores/appStore';
-import { useAutoCookPlanStore } from '@/stores/cookingAutoCookPlanStore';
-import { useCraftQueueStore } from '@/stores/craftQueueStore';
-import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
-import { useGiftPlanStore } from '@/stores/giftPlanStore';
-import { useNeighborRecord } from '@/stores/neighborRecordStore';
+import { useAutoCookPlanStore } from '@/records/cookingPlan/cookingAutoCookPlanStore';
+import { useCraftQueueStore } from '@/records/craftQueue/craftQueueStore';
+import { useCuisineRecordStore } from '@/records/cooking/cookingRecordStore';
+import { useGiftPlanStore } from '@/records/giftPlan/giftPlanStore';
+import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
 
 /** Everything of a neighbor found out, but for these. */
 function allBut(id: string, hidden: string[]): FoundGifts {

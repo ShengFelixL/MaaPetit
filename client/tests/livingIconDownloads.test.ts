@@ -15,7 +15,7 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
-import { LivingIconDownloads } from '@/components/living/LivingIconDownloads';
+import { LivingIconDownloads } from '@/components/items/LivingIconDownloads';
 import { downloadLivingIcons, fetchLivingIcons, stopLivingIcons, type LivingIcons } from '@/services/livingIconService';
 
 const NONE: LivingIcons = { pack: 'missing', packBytes: 3_801_000, saved: 12, total: 2659, downloading: null, failed: null };

@@ -1,0 +1,44 @@
+What went against the layers and the modules before there were places (below client/src): on the left who uses, on the right what is
+used, or what is touched. Each block is one thing that belongs elsewhere. Whoever gives it a file of its own there turns these imports
+and takes the block out, so lines only leave this list. `client/tests/layers.test.ts` reads it.
+
+The button 「+ 自动做菜」 (PlanButton): what can be done with a dish, so components/items/
+  components/items/RecipePeekCard.tsx -> features/cooking/CookingAutoCookPanel.tsx
+  features/neighbors/GiftPlanPanel.tsx -> features/cooking/CookingAutoCookPanel.tsx
+
+The filter chips (MultiChipGroup): a control, so components/ui/
+  components/items/NeighborGiftFilterRow.tsx -> features/cooking/CookingRecipeStatus.tsx
+
+The card of a thing (HandbookCard), in one file with the controls of the handbook pages: so components/items/
+  components/ui/HandbookUI.tsx -> components/items/CollectIcon.tsx
+  components/ui/HandbookUI.tsx -> components/items/HandbookItemIcon.tsx
+
+How much there is of a material to craft with (craftStock), in one file with which materials there are: so records/inventory/
+  catalog/craftMaterials.ts -> records/cooking/index.ts
+  catalog/craftMaterials.ts -> records/inventory/index.ts
+
+How many there are of an ingredient, as the host tells it (CuisineInventory), in one file with the record of the dishes: so records/inventory/
+  records/inventory/backpackCounts.ts -> records/cooking/index.ts
+  records/inventory/backpackStore.ts -> records/cooking/index.ts
+  records/inventory/inventory.ts -> records/cooking/index.ts
+
+Which accounts there are (CuisineAccount), in one file with the record of the dishes: so records/account/
+  records/neighbors/neighborRecord.ts -> records/cooking/index.ts
+
+The names of furniture and clothing, loaded when they are needed (livingIdResolver), in one file with the album sync: so catalog/
+  records/inventory/backpackCounts.ts -> records/album/index.ts
+
+The marks of what is collected (readKnownProgress), in one file with the names of the game: so records/marks/
+  catalog/gameNames.ts -> localStorage
+
+A hook that looks up furniture and clothing (useLivingEntries): of the page that needs it, so features/neighbors/
+  catalog/livingLookup.ts -> react
+
+What is read and saved in files that otherwise only work something out: so files of their own, whose names end in Store
+  records/album/albumSync.ts -> localStorage
+  records/album/albumSync.ts -> hooks/useSaveWorkbenchProgress.ts
+  records/cooking/collectedRecipes.ts -> localStorage
+  records/cookingPlan/cookingAutoCookPlan.ts -> localStorage
+
+What a task option says (nodeParams of utils/pipelineOverride.ts), in one file with what needs the whole program: so a file of its own in utils/
+  records/cookingOption/cookingOption.ts -> utils/pipelineOverride.ts

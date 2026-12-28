@@ -2,7 +2,7 @@
 
 Copied from the stable auto-cook loop's scenarios (``test_cooking_vision``, 854ebd5e), which the
 refactored loop was first compared with, so these stay when the stable loop is deleted. Two of them
-behave differently on purpose and have tests of their own in ``test_cooking_auto_cook_next``: the Esc
+behave differently on purpose and have tests of their own in ``test_cooking_auto_cook``: the Esc
 after a missed skip (#687, ``UpstreamFixesTest``) and the picture each parking move is aimed from
 (``ParkAfterAdjustingTest``).
 """
@@ -17,7 +17,8 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
-from maapetit.agent.cooking_vision import (
+from maapetit.agent.cooking.stove.l3.stove import slot_block_message
+from maapetit.agent.cooking.vision import (
     CookingSkipController,
     SAFE_CONTINUE_CLICK,
     SLOT_SWATCH_BLUE_BGR,
@@ -26,7 +27,6 @@ from maapetit.agent.cooking_vision import (
     SLOT_SWATCH_PURPLE_BGR,
     normalize_cook_max_quality,
 )
-from maapetit.agent.next.l3.cooking_stove import slot_block_message
 from tests.cooking_stove_screens import (
     FakeStoveRuntime,
     StallScreens,

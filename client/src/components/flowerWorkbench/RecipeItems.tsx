@@ -7,11 +7,11 @@ import {
   flowerKey, getFlowerIconName, type BreedingTreeNode, type FlowerColorId, type FlowerFamilyId, type FlowerRecipe,
 } from '@/utils/flowerHybrid';
 import { getColorName, getFlowerDisplayName } from '@/utils/flowerLabels';
-import { isShopFlower, shopSeedName } from '@/utils/handbookFlowers';
+import { isShopFlower, shopSeedName } from '@/catalog/handbookFlowers';
 import { ColorChip } from '../FlowerColorChip';
-import { ShopSearchButton } from '../aggregator/ShopSearchButton';
-import { HandbookItemIcon } from '../handbook/HandbookItemIcon';
-import { qualityClass } from '../handbook/qualityClass';
+import { ShopSearchButton } from '@/components/items/ShopSearchButton';
+import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
+import { qualityClass } from '@/components/items/qualityClass';
 
 /** 花朵资料里的品质写法 */
 const QUALITY: Readonly<Record<string, number>> = { common: 1, blue: 2, purple: 3, gold: 4 };

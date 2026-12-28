@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { FlowerFamilyId, FlowerColorId } from '@/utils/flowerHybrid';
 import { DyeDetail } from './DyeDetail';
 import { FlowerHairDye } from './FlowerHairDye';
-import { getDyeFlower } from './dyeLookup';
+import { getDyeFlower } from '@/catalog/dyeLookup';
 
 interface Navigation {
   active: boolean;

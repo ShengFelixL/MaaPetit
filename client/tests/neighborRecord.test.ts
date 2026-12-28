@@ -2,10 +2,10 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
-import type { NeighborChanges, NeighborsFound } from '@/services/neighborRecordService';
-import { neighborById, neighbors } from '@/utils/handbookNeighbors';
-import { loadLivingEntries } from '@/utils/livingLookup';
-import { foundCount, giftKey } from '@/utils/neighborRecord';
+import type { NeighborChanges, NeighborsFound } from '@/records/neighbors/neighborRecord';
+import { neighborById, neighbors } from '@/catalog/handbookNeighbors';
+import { loadLivingEntries } from '@/catalog/livingLookup';
+import { foundCount, giftKey } from '@/records/neighbors/neighborProgress';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 type Found = Record<string, Record<string, Record<string, boolean>>>;
@@ -17,14 +17,14 @@ const host = vi.hoisted(() => ({
 }));
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
-vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 vi.mock('@/components/ui/SelectDropdown', async (original) => ({
   ...await original<object>(),
   SelectDropdown: ({ value, options, onChange }: { value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) =>
     React.createElement('div', { 'data-selected': value }, options.map((option) =>
       React.createElement('button', { key: option.value, type: 'button', 'data-option': option.value, onClick: () => onChange(option.value) }, option.label))),
 }));
-vi.mock('@/services/hostClient', async (original) => ({
+vi.mock('@/utils/hostClient', async (original) => ({
   ...await original<object>(),
   query: host.query,
   watchJournal: (event: string, refresh: () => void) => {
@@ -32,7 +32,7 @@ vi.mock('@/services/hostClient', async (original) => ({
     return () => {};
   },
 }));
-vi.mock('@/services/neighborRecordService', () => {
+vi.mock('@/records/neighbors/neighborRecord', () => {
   const view = (key: string) => ({
     account_key: key,
     accounts: Object.keys(host.records).map((account) => ({ key: account, uid: account.slice(3), is_active: account === host.account })),
@@ -62,8 +62,8 @@ vi.mock('@/services/neighborRecordService', () => {
   };
 });
 
-import { NeighborWorkbenchModal } from '@/components/NeighborWorkbenchModal';
-import { useNeighborRecord } from '@/stores/neighborRecordStore';
+import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
+import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
 
 let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;
@@ -299,7 +299,7 @@ describe('whose record the page shows', () => {
   });
 
   it('is asked for by its key, on the desktop and on the web page', async () => {
-    const { fetchNeighborRecord } = await vi.importActual<typeof import('@/services/neighborRecordService')>('@/services/neighborRecordService');
+    const { fetchNeighborRecord } = await vi.importActual<typeof import('@/records/neighbors/neighborRecord')>('@/records/neighbors/neighborRecord');
     await fetchNeighborRecord(OTHER);
     await fetchNeighborRecord();
     expect(host.query.mock.calls).toEqual([

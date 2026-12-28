@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDishScan, planDishes, type DishStack } from '../src/utils/dishPlan';
+import { parseDishScan, planDishes, type DishStack } from '../src/records/dishShop/dishShopPlan';
 
 const stew: DishStack = {
   slot: 14, name: '果香鱼壶', stamina: 70, buff: true, perfect: false,

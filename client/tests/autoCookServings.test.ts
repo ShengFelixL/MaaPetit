@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { CuisineInventory, CuisineRecord, ProficiencyLevel } from '@/services/cuisineRecordService';
-import { autoCookServings, type AutoCookSettings } from '@/utils/autoCookServings';
-import { DEFAULT_AUTO_COOK_PLAN, slotCandidates } from '@/utils/cookingAutoCookPlan';
-import { canCookFromInventory } from '@/utils/cuisineRecipeStatus';
-import { cookingItems, cuisineByName } from '@/utils/handbookCooking';
+import type { CuisineInventory, CuisineRecord, ProficiencyLevel } from '@/records/cooking/cookingRecord';
+import { autoCookServings, type AutoCookSettings } from '@/records/cookingPlan/autoCookServings';
+import { DEFAULT_AUTO_COOK_PLAN, slotCandidates } from '@/records/cookingPlan/cookingAutoCookPlan';
+import { canCookFromInventory } from '@/records/recipeStatus/recipeStatus';
+import { cookingItems, cuisineByName } from '@/catalog/handbookCooking';
 
 // 地三鲜 takes a potato, an eggplant and a pepper; an eggplant has at least purple quality.
 const dish = cuisineByName.get('地三鲜')!;

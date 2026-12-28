@@ -46,9 +46,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from maapetit.agent.img_types import Frame
-from maapetit.agent.next.l2.cooking_resources import ICON_NAMES, PACK_SECTIONS, dish_icons, ingredient_pictures
-from maapetit.agent.next.l2.item_pictures import CELL, COMPARED, DISC_COLOURS, icon_picture
-from maapetit.agent.next.l2.seen_cells import look_difference
+from maapetit.agent.shared.item_lists import ICON_NAMES, PACK_SECTIONS, dish_icons, ingredient_pictures
+from maapetit.agent.shared.item_pictures import CELL, COMPARED, DISC_COLOURS, icon_picture
+from maapetit.agent.shared.seen_cells import look_difference
 
 type Icon = NDArray[np.integer[Any] | np.floating[Any]]
 

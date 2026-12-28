@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@/utils/backendApi', () => ({ apiGet: vi.fn() }));
 vi.mock('@/utils/paths', () => ({ isTauri: () => false }));
-vi.mock('../src/services/backpackService', () => ({
+vi.mock('../src/records/inventory/backpackStore', () => ({
   editBackpack: mocks.editBackpack, fetchBackpack: mocks.fetchBackpack, saveBackpackScan: vi.fn(),
 }));
 vi.mock('sonner', () => ({ toast: mocks.toast }));
@@ -21,17 +21,17 @@ vi.mock('react-i18next', () => ({
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
   }),
 }));
-vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
-import { MaterialStockPanel } from '@/components/living/MaterialStockPanel';
-import type { BackpackSection } from '@/services/backpackService';
-import type { CuisineInventory } from '@/services/cuisineRecordService';
-import { loadBagShelves, setMaterialCount, useBag } from '@/services/bagService';
-import { bagEntry, bagShelves, certainCount, findInBag, heldCount, type BagShelves } from '@/utils/bagLiving';
-import { craftMaterials, craftStock } from '@/utils/craftMaterials';
-import { knownCounts } from '@/utils/cuisineInventory';
-import { furnitureCatalog } from '@/utils/furnitureCatalog';
-import { getMaterialByName } from '@/utils/materialPrices';
+import { MaterialStockPanel } from '@/features/furniture-clothing/MaterialStockPanel';
+import type { BackpackSection } from '@/records/inventory/backpackStore';
+import type { CuisineInventory } from '@/records/cooking/cookingRecord';
+import { loadBagShelves, setMaterialCount, useBag } from '@/flows/backpackScan';
+import { bagEntry, bagShelves, certainCount, findInBag, heldCount, type BagShelves } from '@/records/inventory/backpackCounts';
+import { craftMaterials, craftStock } from '@/catalog/craftMaterials';
+import { knownCounts } from '@/records/inventory/inventory';
+import { furnitureCatalog } from '@/catalog/furnitureCatalog';
+import { getMaterialByName } from '@/catalog/materialPrices';
 import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
 const idOf = (name: string) => String(getMaterialByName(name)!.id);

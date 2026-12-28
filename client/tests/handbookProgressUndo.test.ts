@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeWorkbenchDom } from './stubs/workbenchDom';
-import { useHandbookProgress } from '../src/hooks/useHandbookProgress';
+import { useHandbookProgress } from '../src/records/marks/useHandbookMarks';
 
 const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: mocks.t }) }));
 vi.mock('../src/hooks/useSaveWorkbenchProgress', () => ({
   useSaveWorkbenchProgress: () => false,
 }));
-vi.mock('../src/utils/handbook', () => ({
+vi.mock('../src/catalog/gameNames', () => ({
   readKnownProgress: () => new Set<string>(mocks.initialOwned),
 }));
 

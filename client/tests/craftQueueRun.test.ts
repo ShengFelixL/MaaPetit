@@ -4,10 +4,10 @@
  * storage, so a reload is a new page and a second tab is one more.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { LivingCatalog } from '@/utils/livingCatalog';
+import type { LivingCatalog } from '@/catalog/livingCatalog';
 
-type Task = Parameters<typeof import('@/services/workbenchTask').runWorkbenchTask>[0];
-type Queue = ReturnType<typeof import('@/stores/craftQueueStore').useCraftQueueStore.getState>;
+type Task = Parameters<typeof import('@/runs/workbenchTask').runWorkbenchTask>[0];
+type Queue = ReturnType<typeof import('@/records/craftQueue/craftQueueStore').useCraftQueueStore.getState>;
 interface Line { id: string; name: string; count: number; made: number; state: string; lacking: Record<string, number> }
 
 /** The computer the game runs on: one run at a time, and one report file for all of them. */
@@ -41,7 +41,7 @@ vi.mock('@/utils/backendApi', () => ({
     return host.report && session === host.report.session ? structuredClone(host.report) : null;
   },
 }));
-vi.mock('../src/services/backpackService', () => ({
+vi.mock('../src/records/inventory/backpackStore', () => ({
   fetchBackpack: async () => {
     if (!host.reachable) throw new Error('no answer');
     return { selected_key: host.current ?? 'default', active_key: host.current, sections: {}, ingredients: null };
@@ -55,7 +55,7 @@ vi.mock('../src/services/maaService', () => ({
     stopTask: async (_instance: string, run: string) => { host.stopped.push(run); },
   },
 }));
-vi.mock('../src/services/workbenchTask', () => ({
+vi.mock('../src/runs/workbenchTask', () => ({
   /** Like the real one, as far as the page can tell. */
   runWorkbenchTask: async (task: Task) => {
     if (host.run) return task.onError!('busy', false);
@@ -125,8 +125,8 @@ async function open() {
   const page = new EventTarget();
   windows.push(page);
   vi.stubGlobal('window', page);
-  const { useCraftQueueStore } = await import('@/stores/craftQueueStore');
-  const { resumeCraftQueue, startCraftQueue, stopCraftQueue, useCraftRun } = await import('@/services/craftQueueService');
+  const { useCraftQueueStore } = await import('@/records/craftQueue/craftQueueStore');
+  const { resumeCraftQueue, startCraftQueue, stopCraftQueue, useCraftRun } = await import('@/flows/craftQueue');
   void resumeCraftQueue(catalog);
   await wait(0);
   return {

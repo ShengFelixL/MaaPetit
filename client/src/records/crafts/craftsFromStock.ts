@@ -2,8 +2,8 @@
  * 手头的材料够做几件家具，还差什么。只算不存，也不认识制作队列和礼物推荐，它们都来问这里：别处要写「够做几件」，也来问这里，
  * 不另算一遍，同一份库存在哪个页面上都该是同一个答案。
  */
-import { heldCount, type BagShelves, type HeldCount } from '@/utils/bagLiving';
-import type { LivingItem } from '@/utils/livingCatalog';
+import { heldCount, type BagShelves, type HeldCount } from '@/records/inventory';
+import type { LivingItem } from '@/catalog/livingCatalog';
 
 /** 要做的一种家具 */
 export interface WantedCraft {

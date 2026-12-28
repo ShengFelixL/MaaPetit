@@ -3,14 +3,14 @@ import { ArrowRight, ArrowLeftRight, ChevronDown, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { Segmented } from '@/components/ui/Segmented';
-import { matchesHandbookQuery } from '@/utils/handbook';
-import { flowerPinyin } from '@/utils/handbookFlowers';
+import { matchesHandbookQuery } from '@/catalog/gameNames';
+import { flowerPinyin } from '@/catalog/handbookFlowers';
 import { getFlowerIconName } from '@/utils/flowerHybrid';
 import { getFlowerDisplayName, getFamilyName } from '@/utils/flowerLabels';
 import {
   DYE_COLORS, dyeFlowers, getDyeFlower, getDyeRecipesByTarget, getDyeResultsByFlowers,
   type DyeColor, type DyeFlower, type DyeRecipe,
-} from './dyeLookup';
+} from '@/catalog/dyeLookup';
 import { DyeFlowerList, FlowerRow, type ChooseFlower } from './DyeFlowerList';
 import { DyeSwatch } from './DyeSwatch';
 import { FlowerDyeMatrix } from './FlowerDyeMatrix';

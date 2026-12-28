@@ -8,11 +8,11 @@ import {
   loadLivingNames,
   planAlbumSync,
   type AlbumResults,
-} from '@/utils/albumProgress';
-import { askableMarks, takeMarks } from '@/utils/albumMarks';
-import { clothingCatalog } from '@/utils/clothingCatalog';
-import { furnitureCatalog } from '@/utils/furnitureCatalog';
-import type { LivingCatalog } from '@/utils/livingCatalog';
+} from '@/records/album/albumSync';
+import { askableMarks, takeMarks } from '@/records/album/albumMarksStore';
+import { clothingCatalog } from '@/catalog/clothingCatalog';
+import { furnitureCatalog } from '@/catalog/furnitureCatalog';
+import type { LivingCatalog } from '@/catalog/livingCatalog';
 
 const store = new Map<string, string>();
 const idOf = (catalog: LivingCatalog, name: string) => String(catalog.items.find((item) => item.name === name)!.id);

@@ -584,7 +584,7 @@ pub(crate) fn edit_ingredients(
 }
 
 /// Take ingredients out of the inventory, `{"<material id>": [n per star level]}`, or put them `back`.
-/// This is no new reading, as when cooking uses some up (`consume_inventory` in `cuisine_record.py`):
+/// This is no new reading, as when cooking uses some up (`consume_inventory` in `cooking/record.py`):
 /// the time of the scan stays, and so does what it could not tell. An ingredient that is no longer
 /// listed was used up according to a later scan, and stays so. The caller holds the store lock.
 pub(crate) fn move_ingredients(

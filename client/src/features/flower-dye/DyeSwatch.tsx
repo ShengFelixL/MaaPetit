@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import type { DyeColor } from './dyeLookup';
+import type { DyeColor } from '@/catalog/dyeLookup';
 
 // Use easily distinguished category markers even where two in-game shades look alike.
 export const swatches: Record<DyeColor, string> = {

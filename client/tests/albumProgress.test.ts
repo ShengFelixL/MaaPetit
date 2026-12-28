@@ -8,12 +8,12 @@ import {
   setDishProgressStorage,
   unmarkStale,
   type AlbumResults,
-} from '@/utils/albumProgress';
-import { askableMarks, takeMarks } from '@/utils/albumMarks';
-import { creatures } from '@/utils/handbookCreatures';
+} from '@/records/album/albumSync';
+import { askableMarks, takeMarks } from '@/records/album/albumMarksStore';
+import { creatures } from '@/catalog/handbookCreatures';
 import { CROP_CATALOG } from '@/utils/cropPlantingData';
-import { CUISINE_RECIPES } from '@/utils/cuisineRecipes';
-import { flowerTargets } from '@/utils/handbookFlowers';
+import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { flowerTargets } from '@/catalog/handbookFlowers';
 import { flowerKey, getAllBaseFlowerKeys, getFlowerIconName } from '@/utils/flowerHybrid';
 import {
   useSaveWorkbenchProgress,
@@ -74,7 +74,7 @@ beforeEach(() => {
   storage = new MemoryStorage();
   events = [];
   vi.stubGlobal('localStorage', storage);
-  // 菜品收集实际写进料理记录（见 cuisineRecordStore.test.ts）；这里用同一个内存存储代替
+  // 菜品收集实际写进料理记录（见 cookingRecordStore.test.ts）；这里用同一个内存存储代替
   setDishProgressStorage({
     marks: async () => new Map([[ACCOUNT, storage.getItem('maapetit-cuisine-owned-v1')]]),
     getItem: (key) => storage.getItem(key),

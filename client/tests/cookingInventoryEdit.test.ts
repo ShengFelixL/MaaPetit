@@ -1,4 +1,4 @@
-import type { CuisineInventory, EnteredCounts } from '@/services/cuisineRecordService';
+import type { CuisineInventory, EnteredCounts } from '@/records/cooking/cookingRecord';
 import * as React from 'react';
 import { createElement } from 'react';
 import type { Root } from 'react-dom/client';
@@ -7,10 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { setLanguage } from '@/i18n';
 import { WorkbenchEvent, makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
-import { AddStockItem, StockItemEditor, draftsToCounts, starSlots } from '@/components/CookingInventoryEdit';
-import { CookingInventoryPanel } from '@/components/CookingInventoryPanel';
-import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
-import { cookingItems } from '@/utils/handbookCooking';
+import { AddStockItem, StockItemEditor, draftsToCounts, starSlots } from '@/components/items/StockEdit';
+import { CookingInventoryPanel } from '@/features/cooking/CookingInventoryPanel';
+import { useCuisineRecordStore } from '@/records/cooking/cookingRecordStore';
+import { cookingItems } from '@/catalog/handbookCooking';
 
 beforeEach(() => setLanguage('zh-CN'));
 

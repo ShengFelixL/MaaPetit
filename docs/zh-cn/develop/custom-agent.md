@@ -6,9 +6,9 @@ MaaPetit 的自动化任务由「JSON 入口声明 + Python 自定义动作/识�
 
 ## 新增任务与自定义动作的五步流程
 
-### 第一步：在 `action/` 编写动作类
+### 第一步：编写动作类
 
-步骤多、要反复看画面核对的任务，可以改用分层写法，见下文「步骤多的任务：参考分层框架」。
+先问放哪。是一个要走路、一直按着键、吃东西，或者在后台跑的任务吗？放 `action/`。分层的任务还做不了这些，L1 以后做得了再搬。写法如下。说的是游戏里某一处的别的任务，放那一处自己的包，写法见下文「游戏里某一处的任务：分层框架」。整张单子在[一个新文件放哪](layered-framework.md#一个新文件放哪)。
 
 在 `action/` 下新建模块（或并入职责相近的现有模块，例如领奖类逻辑统一放在 `action/claim_tasks.py`），继承 `CustomAction` 并使用 `maapetit.agent.registration` 提供的 `@agent_action` 装饰器注册名称。
 
@@ -169,23 +169,24 @@ import maapetit.agent.recognition.demo_badge
 2. 在 `resource/i18n/zh_cn.json` 与 `resource/i18n/en_us.json` 中同步补齐所有新增的 `$` 键（`task.claim_demo.label`、`task.claim_demo.description`、`option.Demo_MaxRetries.*`）。遗漏任一语种都会导致 `tests/test_i18n_integrity.py` 单测失败。
 3. 若该任务尚处于实验调测阶段、需要人工预先摆好特定游戏场景，请将其 `group` 设为 `["developer"]` 并加上 `"developer_only": true`，避免误暴露给普通用户或 MCP 自动配置工具。
 
-## 步骤多的任务：参考分层框架
+## 游戏里某一处的任务：分层框架
 
-`src/maapetit/agent/next/` 是智能体的分层框架，重构版的料理扫描、自动做菜和自动探索在上面实现。它把「看画面」「操作」「决定做什么」分开，游戏改了界面只用改识别，流程可以脱离游戏测试。这套写法不强制，简单的任务照上面的步骤写在 `action/` 里就行。
+`src/maapetit/agent/layers/` 是智能体分层框架的公共部分。用它写的功能按游戏里的地方各自成包，层放在包里：`agent/cooking/` 是料理扫描、自动做菜和自动探索，`agent/album/` 是同步万象收藏，`agent/backpack/` 是扫描背包，`agent/crafting/` 是自动制作，`agent/neighbors/` 是扫描喜好，最小，可以照着写。它把「看画面」「操作」「决定做什么」分开，游戏改了界面只用改识别，流程可以脱离游戏测试。
 
 | 层 | 放什么 | 例子（扫描料理库存） |
 | --- | --- | --- |
-| 组装入口 `wiring` | 注册任务，构造下面各层并传给 L4，不写逻辑 | `wiring/cooking_inventory_scan.py` |
-| L4 功能 | 任务流程和策略：先做什么、何时跳过或停止、写哪些记录 | `l4/cooking_inventory_scan.py` |
-| L3 宏 | 一段多步操作，返回做完或失败的原因 | `l3/cooking.py` |
-| L2 识别 | 从一帧画面读出内容，以及对着画面操作单个控件 | `l2/cooking_inventory.py` |
-| L1 基本操作 | 截图、点击、拖动、按键、等待，各任务共用 | `l1/ops.py` |
+| 组装入口 `wiring` | 注册任务，构造下面各层并传给 L4，不写逻辑 | `cooking/wiring/inventory_scan.py` |
+| L4 功能 | 任务流程和策略：先做什么、何时跳过或停止、写哪些记录 | `cooking/ingredients/l4/inventory_scan.py` |
+| L3 宏 | 一段多步操作，返回做完或失败的原因 | `cooking/ingredients/l3/ingredient_list.py` |
+| L2 识别 | 从一帧画面读出内容，以及对着画面操作单个控件 | `cooking/ingredients/l2/ingredient_list.py` |
+| L1 基本操作 | 截图、点击、拖动、按键、等待，各任务共用 | `layers/l1/ops.py` |
 
 写的时候注意：
 
-- 每层只导入本层和下一层，只有 L1 接触 `Runtime`。`tests/test_next_layers.py` 会检查，导入错了测试会失败。
-- 上面的第一步换成在 `l2`、`l3`、`l4` 里写代码，再在 `wiring/` 加一个注册任务的模块；第三步在 `main.py` 里导入这个 `wiring` 模块。其余步骤不变。
-- 测试 L3 和 L4 时用假的下一层，不需要游戏，例子见 `tests/test_cooking_auto_cook_next.py`。
+- 每层只导入本层和下一层，只有 L1 接触 `Runtime`。`tests/test_layers.py` 会检查，导入错了测试会失败。
+- 上面的第一步换成在功能自己的包里建 `l2`、`l3`、`l4` 写代码，再在包的 `wiring/` 加一个注册任务的模块；第三步在 `main.py` 里导入这个 `wiring` 模块。其余步骤不变。
+- 物品（有哪些、叫什么、格子里是哪一样、背包里有几件）、不止一处会出现的画面（例如背包的面板），用 `agent/shared/` 里的模块，不要从别的功能包里导入，也不要另写一份。任务怎么报告，在 `agent/layers/l4/`。
+- 测试 L3 和 L4 时用假的下一层，不需要游戏，例子见 `tests/test_cooking_auto_cook.py`。
 
 完整的约束和各层分工见 [料理功能统一框架](cooking-framework.md#架构)。
 

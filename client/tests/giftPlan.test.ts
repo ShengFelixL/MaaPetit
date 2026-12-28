@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countedAs, dislikeTests, planGifts, type GiftGoal, type GiftLike, type GiftSupply, type MadeGift, type Receiver } from '@/utils/giftPlan';
+import { countedAs, dislikeTests, planGifts, type GiftGoal, type GiftLike, type GiftSupply, type MadeGift, type Receiver } from '@/records/giftPlan/giftPlan';
 
 const like = (name: string, items: string[], more: Partial<GiftLike> = {}): GiftLike =>
   ({ reaction: 'like', key: `#${name}`, name, found: false, items: new Set(items), inferred: new Set(), ...more });

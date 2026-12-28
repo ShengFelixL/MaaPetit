@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from maapetit.agent.cuisine_record import certain_account_key, default_account_key
+from maapetit.agent.cooking.record import certain_account_key, default_account_key
 
 CASES = json.loads((Path(__file__).parent / "fixtures/account_choice.json").read_text(encoding="utf-8"))
 

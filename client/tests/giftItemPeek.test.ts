@@ -2,15 +2,15 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { setLanguage } from '@/i18n';
-import { cuisineByName } from '@/utils/handbookCooking';
-import { giftItem } from '@/utils/handbookGiftItems';
-import { neighbors } from '@/utils/handbookNeighbors';
-import { loadLivingEntries } from '@/utils/livingLookup';
+import { cuisineByName } from '@/catalog/handbookCooking';
+import { giftItem } from '@/catalog/handbookGiftItems';
+import { neighbors } from '@/catalog/handbookNeighbors';
+import { loadLivingEntries } from '@/catalog/livingLookup';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
-vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
-import { NeighborWorkbenchModal } from '@/components/NeighborWorkbenchModal';
+import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
 
 let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;

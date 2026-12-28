@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { motionAllowed } from '@/utils/controlMotion';
 import { getSelectionIndicatorTransforms, type SelectionIndicatorPose } from '@/utils/interfaceMotion';
-import type { DyeColor } from './dyeLookup';
+import type { DyeColor } from '@/catalog/dyeLookup';
 
 // Measure within the scrolling content so horizontal scrolling moves the frames and cells together.
 export function useDyeFrames(cell: string, filter: DyeColor | null) {

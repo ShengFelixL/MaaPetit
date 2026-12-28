@@ -1,7 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getFlowerDisplayName } from '@/utils/flowerLabels';
-import { getFlowersByDyeColor, type DyeColor, type DyeFlower } from './dyeLookup';
+import { getFlowersByDyeColor, type DyeColor, type DyeFlower } from '@/catalog/dyeLookup';
 import { DyeFlowerIcon } from './DyeFlowerIcon';
 import { DyeSwatch } from './DyeSwatch';
 import { useDyeDisclosure } from './useDyeDisclosure';

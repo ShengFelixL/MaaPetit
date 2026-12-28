@@ -8,7 +8,7 @@
  * - BCropTradingCfg / BCropTradingLimitCfg / BCropTradingNumCfg
  */
 import { uiLanguage } from '@/i18n';
-import { isVietnameseLanguage, localizedItemName, localizedPackName, resolveHandbookPackLocale } from './handbook';
+import { isVietnameseLanguage, localizedItemName, localizedPackName, resolveHandbookPackLocale } from '@/catalog/gameNames';
 import {
   EXTRA_COLOR_TAG_LABELS,
   formatExtraMarketAdvice,

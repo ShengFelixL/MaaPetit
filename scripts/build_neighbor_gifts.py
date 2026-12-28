@@ -20,15 +20,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from maapetit.agent.next.l2.cooking_resources import (
-    GIFT_ATLAS,
-    GIFT_KINDS,
-    GIFT_LIST,
-    bag_goods,
-    living_items,
-    living_pack,
-)
-from maapetit.agent.next.l2.item_pictures import ICON_SIZE
+from maapetit.agent.shared.item_lists import GIFT_ATLAS, GIFT_KINDS, GIFT_LIST, bag_goods, living_items, living_pack
+from maapetit.agent.shared.item_pictures import ICON_SIZE
 
 ROOT = Path(__file__).resolve().parents[1]
 HANDBOOK = ROOT / "client/src/data/handbook/neighbors.json"

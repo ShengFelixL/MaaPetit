@@ -1,11 +1,11 @@
 /** How many pieces of furniture the materials give, and what is short: the crafting queue, the gift suggestions and whoever asks next get one answer */
 import { describe, expect, it } from 'vitest';
 import { checkCrafts, craftsFromStock, piecesOf, shortBy, type WantedCraft } from '@/records/crafts/craftsFromStock';
-import type { CuisineInventory } from '@/services/cuisineRecordService';
-import { bagShelves, type BagShelves } from '@/utils/bagLiving';
-import { estimateCrafts } from '@/utils/craftQueue';
-import { furnitureCatalog } from '@/utils/furnitureCatalog';
-import { getMaterialByName } from '@/utils/materialPrices';
+import type { CuisineInventory } from '@/records/cooking/cookingRecord';
+import { bagShelves, type BagShelves } from '@/records/inventory/backpackCounts';
+import { estimateCrafts } from '@/records/craftQueue/craftQueue';
+import { furnitureCatalog } from '@/catalog/furnitureCatalog';
+import { getMaterialByName } from '@/catalog/materialPrices';
 
 const AT = '2026-12-22T07:00:00Z';
 const pieceOf = (name: string) => furnitureCatalog.items.find((item) => item.name === name)!;

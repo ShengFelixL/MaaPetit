@@ -1,14 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { CuisineInventory, CuisineRecord } from '@/services/cuisineRecordService';
-import { loadBagItemIds, type BagItemIds } from '@/utils/bagItemIds';
-import { bagShelves } from '@/utils/bagLiving';
-import { planGifts, type Receiver } from '@/utils/giftPlan';
-import { giftSupply, givenName } from '@/utils/giftSupply';
-import { cuisineByName } from '@/utils/handbookCooking';
-import { giftTagItems } from '@/utils/handbookGiftTags';
-import { neighbors } from '@/utils/handbookNeighbors';
-import { loadLivingEntries, type LivingEntries } from '@/utils/livingLookup';
-import { giftKey } from '@/utils/neighborRecord';
+import type { CuisineInventory, CuisineRecord } from '@/records/cooking/cookingRecord';
+import { loadBagItemIds, type BagItemIds } from '@/catalog/backpackItemIds';
+import { bagShelves } from '@/records/inventory/backpackCounts';
+import { planGifts, type Receiver } from '@/records/giftPlan/giftPlan';
+import { giftSupply, givenName } from '@/records/giftPlan/giftSupply';
+import { cuisineByName } from '@/catalog/handbookCooking';
+import { giftTagItems } from '@/catalog/handbookGiftTags';
+import { neighbors } from '@/catalog/handbookNeighbors';
+import { loadLivingEntries, type LivingEntries } from '@/catalog/livingLookup';
+import { giftKey } from '@/records/neighbors/neighborProgress';
 
 let living: LivingEntries;
 let ids: BagItemIds;

@@ -10,10 +10,10 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@/utils/backendApi', () => ({ apiGet: mocks.apiGet }));
 vi.mock('@/utils/paths', () => ({ isTauri: () => false }));
-vi.mock('../src/services/backpackService', () => ({ fetchBackpack: async () => ({ selected_key: ACCOUNT, active_key: ACCOUNT, sections: {} }) }));
+vi.mock('../src/records/inventory/backpackStore', () => ({ fetchBackpack: async () => ({ selected_key: ACCOUNT, active_key: ACCOUNT, sections: {} }) }));
 vi.mock('../src/services/maaService', () => ({ maaService: { getAllStates: mocks.getAllStates } }));
-vi.mock('@/services/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
-vi.mock('../src/services/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
+vi.mock('@/runs/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
+vi.mock('../src/runs/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
 vi.mock('sonner', () => ({ toast: mocks.toast }));
 vi.mock('@/i18n', () => ({ default: { t: (key: string) => key }, uiLanguage: (language: string) => language }));
 vi.mock('react-i18next', () => ({
@@ -23,21 +23,21 @@ vi.mock('react-i18next', () => ({
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
   }),
 }));
-vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
-vi.mock('@/components/living/LivingHandbook', () => ({ LivingHandbook: () => null }));
+vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/features/furniture-clothing/LivingHandbook', () => ({ LivingHandbook: () => null }));
 
-import { FurnitureWorkbenchModal } from '@/components/FurnitureWorkbenchModal';
-import { CraftQueuePanel } from '@/components/living/CraftQueuePanel';
-import { useBag } from '@/services/bagService';
-import { startCraftQueue, stopCraftQueue, useCraftRun } from '@/services/craftQueueService';
-import { useCraftQueueStore } from '@/stores/craftQueueStore';
-import { useWishlistStore } from '@/stores/wishlistStore';
-import { bagShelves, countBag, type BagShelves, type BagTabResult } from '@/utils/bagLiving';
+import { FurnitureWorkbenchModal } from '@/features/furniture-clothing/FurnitureWorkbenchModal';
+import { CraftQueuePanel } from '@/features/furniture-clothing/CraftQueuePanel';
+import { useBag } from '@/flows/backpackScan';
+import { startCraftQueue, stopCraftQueue, useCraftRun } from '@/flows/craftQueue';
+import { useCraftQueueStore } from '@/records/craftQueue/craftQueueStore';
+import { useWishlistStore } from '@/records/wishlist/wishlistStore';
+import { bagShelves, countBag, type BagShelves, type BagTabResult } from '@/records/inventory/backpackCounts';
 import {
   atLeastCrafts, craftEarnings, craftLines, craftSeen, craftWishes, estimateCrafts, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, moveCraft, sanitizeCraftQueue, takeCrafted,
-} from '@/utils/craftQueue';
-import { furnitureCatalog } from '@/utils/furnitureCatalog';
-import { getMaterialById, getMaterialByName } from '@/utils/materialPrices';
+} from '@/records/craftQueue/craftQueue';
+import { furnitureCatalog } from '@/catalog/furnitureCatalog';
+import { getMaterialById, getMaterialByName } from '@/catalog/materialPrices';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 const ACCOUNT = 'CN:500000001';
@@ -201,7 +201,7 @@ it('knows what was seen as owned, by name, and what was just made', () => {
 });
 
 describe('a run', () => {
-  type Run = Parameters<typeof import('@/services/workbenchTask').runWorkbenchTask>[0];
+  type Run = Parameters<typeof import('@/runs/workbenchTask').runWorkbenchTask>[0];
 
   it('sends the queue by its game names and takes off what was made, once', async () => {
     useCraftQueueStore.getState().atLeast([{ id: chair, count: 3 }, { id: sofa, count: 1 }]);

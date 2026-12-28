@@ -343,6 +343,15 @@
           }
         },
         {
+          "slug": "develop/layered-framework",
+          "file": "develop/layered-framework.md",
+          "title": { "zh-cn": "代码放在哪里", "en-us": "Where Code Goes" },
+          "description": {
+            "zh-cn": "料理、图鉴、家具服饰、友邻和星海的文件放哪，用哪个词，搬家以前开的 PR 怎么带过来。",
+            "en-us": "Where the files of cooking, the handbooks, furniture and outfits, neighbors and starsea go, which word to use, and how to bring a pull request over the move."
+          }
+        },
+        {
           "slug": "develop/cooking-framework",
           "file": "develop/cooking-framework.md",
           "title": { "zh-cn": "料理功能统一框架", "en-us": "Cooking Framework" },

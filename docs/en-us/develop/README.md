@@ -6,12 +6,58 @@ MaaPetit is a desktop assistant for Petit Planet with Windows x64 and experiment
 
 ```text
 MaaPetit/
-├── src/maapetit/           # Python 3.12 package: agent/ (actions, vision, nav, ONNX), mcp/, paths.py
+├── src/maapetit/           # Python 3.12 package: agent/, mcp/, paths.py
+│   └── agent/              # The agent
+│       ├── cooking/ backpack/ album/ crafting/ neighbors/    # one package for each place in the game
+│       ├── action/         # tasks that move the character or hold keys down, Resident Assist
+│       ├── shared/         # items, accounts, screens that show up in more than one place
+│       └── layers/         # how to look at the screen, how to click, how to read through a list
+│   └── agent/              # The agent
+│       ├── cooking/ backpack/ album/ crafting/ neighbors/    # one package for each place in the game
+│       ├── action/         # tasks that move the character or hold keys down, Resident Assist
+│       ├── shared/         # items, accounts, screens that show up in more than one place
+│       └── layers/         # how to look at the screen, how to click, how to read through a list
 ├── ai/                     # Setup skill (skills/maapetit-setup/) & deprecated mcp_server.py shim
 ├── build/                  # runtime.lock.json, resource-models.lock.json, update-mirrors.json
 ├── client/
 │   ├── src/                # React 19 + TypeScript + Zustand UI and offline workbenches
-│   └── src-tauri/          # Rust host (mxu), HDR WGC CustomController, Axum web server
+│   └── src-tauri/          # Rust host
+│       ├── src/            # The desktop program mxu: windows, tray, overlays
+│       └── crates/
+│           ├── maapetit-account/       # player records, statistics, redeem codes
+│           ├── maapetit-aggregator/    # community market
+│           ├── maapetit-app/           # task planning, schedules, results
+│           ├── maapetit-assets/        # images a browser may see
+│           ├── maapetit-config/        # configuration, backups, secrets
+│           ├── maapetit-core/          # start and exit, log export, cleanup
+│           ├── maapetit-daemon/        # maapetitd, the service without a window
+│           ├── maapetit-game-time/     # the time of each game server
+│           ├── maapetit-island/        # Dynamic Island
+│           ├── maapetit-maa/           # game window, running tasks, events
+│           ├── maapetit-notification/  # notifications
+│           ├── maapetit-routes/        # routes drawn by the player
+│           ├── maapetit-telemetry/     # reports and diagnostics
+│           ├── maapetit-update/        # updates and installation
+│           ├── maapetit-web/           # the interface for pages and browsers, pairing
+│           └── system/                 # HDR capture, mouse guard, credential store, file access
+│       ├── src/            # The desktop program mxu: windows, tray, overlays
+│       └── crates/
+│           ├── maapetit-account/       # player records, statistics, redeem codes
+│           ├── maapetit-aggregator/    # community market
+│           ├── maapetit-app/           # task planning, schedules, results
+│           ├── maapetit-assets/        # images a browser may see
+│           ├── maapetit-config/        # configuration, backups, secrets
+│           ├── maapetit-core/          # start and exit, log export, cleanup
+│           ├── maapetit-daemon/        # maapetitd, the service without a window
+│           ├── maapetit-game-time/     # the time of each game server
+│           ├── maapetit-island/        # Dynamic Island
+│           ├── maapetit-maa/           # game window, running tasks, events
+│           ├── maapetit-notification/  # notifications
+│           ├── maapetit-routes/        # routes drawn by the player
+│           ├── maapetit-telemetry/     # reports and diagnostics
+│           ├── maapetit-update/        # updates and installation
+│           ├── maapetit-web/           # the interface for pages and browsers, pairing
+│           └── system/                 # HDR capture, mouse guard, credential store, file access
 ├── docs/                   # Bilingual documentation tree (zh-cn/, en-us/, images/, nav.json)
 ├── licenses/               # Upstream license texts (including MaaFramework LGPL-3.0)
 ├── options/                # Global option definitions (GameKeys.json, Runtime.json)
@@ -46,10 +92,11 @@ MaaPetit/
 2. [Build & Packaging](build.md): Set up a Windows x64 build machine, run `scripts/build.ps1` actions, and hot-sync a compiled `MaaPetit.exe` locally.
 3. [Custom Agent Guide](custom-agent.md): Add a new task, register `@agent_action` or `@agent_recognition` classes, handle `720p` coordinates and cooperative focus pauses, reuse `agent/navigation/`, and run CPU ONNX inference via `ort_ctypes`.
 4. [Game Audio Capture](game-audio.md): Let a task listen to the game with the shared `GameAudioCapture` (process or system loopback), read 20 ms blocks, and understand what their timestamps mean.
-5. [Cooking Framework](cooking-framework.md): The shared structure of the cooking features (account record, workbench, scanning and cooking on the Agent layered framework), what is implemented, and what is planned; read it before working on cooking code or on `agent/next/`.
-6. [Protocol Overview](../protocol/README.md): Look up exact keys in `interface.json`, `resource/pipeline/*.json`, and `src/maapetit/mcp/`.
-7. [Testing, CI & Release](testing-and-ci.md): Run `pytest` and `scripts/release.py check`, inspect GitHub Actions workflows, and review incremental patch generation and mirror speed-testing.
-8. [Contributing & PR Guide](contributing.md), [Permanent Non-Goals Statement](non-goals.md), and [Documentation Guidelines](documentation-guidelines.md): Check permanent project boundaries first, then follow branch scope rules, three-file client version sync, in-game verification requirements, and bilingual doc parity rules.
-9. Read [Notification Architecture](notification-architecture.md) before adding an event or channel. See [External Notification Delivery IPC v2](notification-delivery-ipc.md) for commands, segment results, and delivery history.
-10. [Rhythm Challenge Audio Recognition](rhythm-audio.md): Review how the rhythm assist reads the shared game audio capture, streaming A/W/D sound detection, the chart and beat clock, vision chart alignment, NumPy signal processing, and the recording debug UI.
-11. Before working on the crop planner, see [Crop Planning Data and Open Questions](crop-planning-data.md) for the differences between collection records, usable plants and probability assumptions.
+5. [Agent Layered Framework](layered-framework.md): Where a new file goes, and which word to use. Look here before you change cooking, the handbooks, furniture and outfits, neighbors or starsea, or write a new task of that kind.
+6. [Cooking Framework](cooking-framework.md): The shared structure of the cooking features (account record, workbench, scanning and cooking on the Agent layered framework), what is implemented, and what is planned; read it before working on cooking code or on `agent/layers/`.
+7. [Protocol Overview](../protocol/README.md): Look up exact keys in `interface.json`, `resource/pipeline/*.json`, and `src/maapetit/mcp/`.
+8. [Testing, CI & Release](testing-and-ci.md): Run `pytest` and `scripts/release.py check`, inspect GitHub Actions workflows, and review incremental patch generation and mirror speed-testing.
+9. [Contributing & PR Guide](contributing.md), [Permanent Non-Goals Statement](non-goals.md), and [Documentation Guidelines](documentation-guidelines.md): Check permanent project boundaries first, then follow branch scope rules, three-file client version sync, in-game verification requirements, and bilingual doc parity rules.
+10. Read [Notification Architecture](notification-architecture.md) before adding an event or channel. See [External Notification Delivery IPC v2](notification-delivery-ipc.md) for commands, segment results, and delivery history.
+11. [Rhythm Challenge Audio Recognition](rhythm-audio.md): Review how the rhythm assist reads the shared game audio capture, streaming A/W/D sound detection, the chart and beat clock, vision chart alignment, NumPy signal processing, and the recording debug UI.
+12. Before working on the crop planner, see [Crop Planning Data and Open Questions](crop-planning-data.md) for the differences between collection records, usable plants and probability assumptions.

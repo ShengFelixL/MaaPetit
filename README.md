@@ -103,7 +103,67 @@ Apple Silicon Mac 可使用 **macOS 14+ 运行包**（`MaaPetit-v*-macos-aarch64
 
 ## 参与开发
 
-欢迎提交代码、分享实机截图与使用反馈。提议或开发新功能前请先查阅[功能永久不予实现声明](docs/zh-cn/develop/non-goals.md)；环境准备与构建流程见[本地构建与打包](docs/zh-cn/develop/build.md)，客户端与 Python Agent 协作方式见[系统架构](docs/zh-cn/develop/architecture.md)。
+代码、实机截图和使用反馈都欢迎。这一节带你认识代码：它分成几块，东西放在哪，从哪里下手。
+
+### 三块代码，一次任务怎么走
+
+| 块 | 代码 | 管什么 |
+| --- | --- | --- |
+| 客户端（TypeScript、React） | [`client/src/`](client/src) | 你看到的页面，桌面窗口和浏览器用同一份 |
+| 主机端（Rust、Tauri） | [`client/src-tauri/`](client/src-tauri) | 在你电脑上、页面背后运行的程序：启动任务，替每个游戏账号存记录，回答页面的问题 |
+| 智能体（Python） | [`src/maapetit/agent/`](src/maapetit/agent) | 看游戏画面，再点、按、走。是一段自动操作的程序，不是大模型 |
+
+智能体通过 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 截图和操作游戏。以「扫描背包」为例：
+
+```mermaid
+flowchart LR
+  A["玩家在页面上点开始"]
+  B["主机端叫起智能体"]
+  C["智能体一页页看完背包，写一份报告"]
+  D["页面读到报告，请主机端存进这个账号的记录"]
+  E["页面显示出来"]
+  A --> B --> C --> D --> E
+```
+
+### 东西放在哪
+
+同一类东西只放在一个地方，别处都来问它。下面两张清单里，写在上面的文件夹可以用写在它下面的，反过来不行。放错了，测试会说该放哪。
+
+```text
+客户端 client/src/
+  features/     一个页面一个文件夹（现在有料理、图鉴、家具服饰、友邻和星海，其余的以后再搬）
+  components/   几个页面都用的：按钮，弹窗，一样东西怎么显示
+  flows/        要办成的一件事：扫描背包，按队列做家具
+  runs/         任务怎么开始、怎么停下、完了以后做什么
+  records/      玩家的东西：库存，收集标记，愿望单，和照着它们算的
+  catalog/      游戏的资料：菜谱，物品，友邻喜欢什么
+  其余的文件夹   还是以前的放法，以后再理
+
+智能体 src/maapetit/agent/
+  action/       要走路、一直按着键的任务：钓鱼，砍树，寻路，常驻辅助
+  cooking/  backpack/  album/  crafting/  neighbors/   游戏里的一处一个包，互相不用
+  shared/       物品、账号，不止一处会出现的画面
+  layers/       怎么看画面、怎么点、怎么翻清单
+```
+
+### 从哪里下手
+
+| 你想 | 从这里看起 |
+| --- | --- |
+| 改一个页面 | `client/src/features/` 下它的文件夹；还没搬过来的在 `client/src/components/` |
+| 页面上的数算错了 | `client/src/records/` 里管它的那个模块。页面只显示答案，不自己算 |
+| 游戏更新了，补家具、菜谱、作物 | 资料在 `client/src/data/`、`client/src/catalog/` 和 `resource/data/`。不少是脚本从网上整理出来的，先看 `scripts/` 里有没有对应的 `sync_…`、`build_…`，有就重跑，不手改 |
+| 助手认不出某个画面 | 灶台、背包这些在各自的包里；常驻辅助和别的任务在 `src/maapetit/agent/action/` |
+| 知道一个新文件放哪 | [从上往下问，第一个答「是」的就是](docs/zh-cn/develop/layered-framework.md#一个新文件放哪) |
+
+### 第一次提代码
+
+1. 先看[永久不做的功能](docs/zh-cn/develop/non-goals.md)，再到 [Issue](https://github.com/architect9331/MaaPetit/issues) 和 [PR](https://github.com/architect9331/MaaPetit/pulls) 里看有没有人在做。
+2. Fork 一份，从最新的 `main` 建一个分支，照[本地构建与打包](docs/zh-cn/develop/build.md)装好环境。
+3. 改完跑对应的检查，命令都在 [AGENTS.md](AGENTS.md) 的第 5 节。
+4. 开 PR。模板会提示写什么：改了什么、怎么试的、没试到什么。约定见[参与贡献](docs/zh-cn/develop/contributing.md)。
+
+用 AI 写代码的，先让它读 [AGENTS.md](AGENTS.md)。想看整体设计，读[系统架构](docs/zh-cn/develop/architecture.md)和[设计约定](DESIGN.md)。
 
 ## 交流与反馈
 

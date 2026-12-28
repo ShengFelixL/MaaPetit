@@ -29,7 +29,7 @@ vi.mock('@/utils/backendApi', () => ({
     return { account_key: key, found: (changes as { found: object }).found, settled: {}, sent: {} };
   },
 }));
-vi.mock('@/services/workbenchTask', () => ({
+vi.mock('@/runs/workbenchTask', () => ({
   runWorkbenchTask: async ({ params, poll, onSuccess, failureDetail, onError }: Record<string, (...args: unknown[]) => Promise<string>> & { params: Record<string, unknown> }) => {
     host.params = params;
     await poll();
@@ -38,8 +38,8 @@ vi.mock('@/services/workbenchTask', () => ({
   },
 }));
 
-import { startNeighborScan, useNeighborScan } from '@/services/neighborScanService';
-import { useNeighborRecord } from '@/stores/neighborRecordStore';
+import { startNeighborScan, useNeighborScan } from '@/flows/neighborScan';
+import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
 
 const found = { heyu: { love: { 2289: true, 2010075: false } } };
 const lines = () => useNeighborScan.getState().lines;

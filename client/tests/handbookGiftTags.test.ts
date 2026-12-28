@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { giftTagItems, giftTagSamples, giftTagWikiSource, isGiftable, limitedSizes, NEIGHBOR_SIZES } from '@/utils/handbookGiftTags';
-import { neighbors } from '@/utils/handbookNeighbors';
-import { loadLivingEntries, type LivingEntries } from '@/utils/livingLookup';
+import { giftTagItems, giftTagSamples, giftTagWikiSource, isGiftable, limitedSizes, NEIGHBOR_SIZES } from '@/catalog/handbookGiftTags';
+import { neighbors } from '@/catalog/handbookNeighbors';
+import { loadLivingEntries, type LivingEntries } from '@/catalog/livingLookup';
 
 const tagGifts = neighbors.flatMap((neighbor) =>
   Object.values(neighbor.gifts).flatMap((gifts) => gifts.filter((gift) => gift.kind === 'tag'))

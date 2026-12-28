@@ -6,7 +6,7 @@ MaaPetit executes game automation inside the embedded Python 3.12.10 process (`m
 
 ### 1. Implement an `@agent_action` Handler
 
-A task with many steps that keeps checking the screen can use the layered style instead; see [Tasks with Many Steps](#tasks-with-many-steps-the-layered-framework) below.
+First ask where it goes. Is it a task that has to walk, hold a key down, eat, or run in the background? Then it goes to `action/`. A layered task cannot do these yet; they move once L1 can. It is written as follows. Any other task about one place of the game goes to the package of that place; see [Tasks about One Place of the Game](#tasks-about-one-place-of-the-game-the-layered-framework) below. The whole list is in [Where a new file goes](layered-framework.md#where-a-new-file-goes).
 
 Create a module under `action/` (or add a handler class to an existing domain module). Always decorate with `@agent_action` from `maapetit.agent.registration`, not raw `AgentServer.custom_action`, so your handler inherits profiling, UI status scoping, telemetry summaries, failure snapshot capture, and C-callback exception containment:
 
@@ -79,23 +79,24 @@ Declare the `DirectHit` entry node and its default `custom_action_param` values 
 2. Add matching translation keys to **both** `resource/i18n/zh_cn.json` and `resource/i18n/en_us.json` (`tests/test_i18n_integrity.py` enforces parity).
 3. If the task belongs in a starter queue, update `tasks/Presets.json`.
 
-## Tasks with Many Steps: the Layered Framework
+## Tasks about One Place of the Game: the Layered Framework
 
-`src/maapetit/agent/next/` is a layered framework for the Agent. The refactored cooking scans, Auto-Cooking and Auto-Explore are built on it. It keeps reading the screen, operating the game and deciding what to do apart, so a change to the game's screens only touches the recognition, and the flow can be tested without the game. It is optional: a simple task still goes in `action/` as described above.
+`src/maapetit/agent/layers/` has the shared part of a layered framework for the Agent. Each feature built on it is about one place of the game and a package of its own with its layers inside: `agent/cooking/` for the cooking scans, Auto-Cooking and Auto-Explore, `agent/album/` for Sync Album, `agent/backpack/` for Scan Backpack, `agent/crafting/` for Auto-Craft, and `agent/neighbors/` for Scan Preferences, the smallest and a good one to start from. It keeps reading the screen, operating the game and deciding what to do apart, so a change to the game's screens only touches the recognition, and the flow can be tested without the game.
 
 | Layer | What goes here | Example (Scan Cooking Inventory) |
 | --- | --- | --- |
-| Assembly, `wiring` | Registers the task, builds the layers below and hands them to L4; no logic | `wiring/cooking_inventory_scan.py` |
-| L4 features | The flow and its policy: what comes first, when to skip or stop, what to record | `l4/cooking_inventory_scan.py` |
-| L3 macros | One procedure of several steps that reports done, or why it failed | `l3/cooking.py` |
-| L2 recognition | What one frame shows, and operating a single control while watching it | `l2/cooking_inventory.py` |
-| L1 basic operations | Capture, click, drag, keys and waits, shared by every task | `l1/ops.py` |
+| Assembly, `wiring` | Registers the task, builds the layers below and hands them to L4; no logic | `cooking/wiring/inventory_scan.py` |
+| L4 features | The flow and its policy: what comes first, when to skip or stop, what to record | `cooking/ingredients/l4/inventory_scan.py` |
+| L3 macros | One procedure of several steps that reports done, or why it failed | `cooking/ingredients/l3/ingredient_list.py` |
+| L2 recognition | What one frame shows, and operating a single control while watching it | `cooking/ingredients/l2/ingredient_list.py` |
+| L1 basic operations | Capture, click, drag, keys and waits, shared by every task | `layers/l1/ops.py` |
 
 When you write one:
 
-- Each layer imports only itself and the layer directly below, and only L1 touches `Runtime`. `tests/test_next_layers.py` checks this and fails on a wrong import.
-- In place of step 1 above, write the code in `l2`, `l3` and `l4` and add a module to `wiring/` that registers the task. In step 2, import that `wiring` module in `main.py`. The other steps stay the same.
-- Test L3 and L4 against a fake of the layer below, without the game; see `tests/test_cooking_auto_cook_next.py`.
+- Each layer imports only itself and the layer directly below, and only L1 touches `Runtime`. `tests/test_layers.py` checks this and fails on a wrong import.
+- In place of step 1 above, write the code in `l2`, `l3` and `l4` of the feature's own package and add a module to its `wiring/` that registers the task. In step 2, import that `wiring` module in `main.py`. The other steps stay the same.
+- For the items (which there are, what a name means, what a cell shows, how many are in the backpack) and what shows in more than one place (such as the backpack panel) use the modules in `agent/shared/`; do not import another feature's package or write a second copy. How a task reports is in `agent/layers/l4/`.
+- Test L3 and L4 against a fake of the layer below, without the game; see `tests/test_cooking_auto_cook.py`.
 
 The full rules and what each layer holds are in the [Cooking Framework](cooking-framework.md#architecture).
 

@@ -10,9 +10,9 @@ from unittest.mock import Mock
 import cv2
 import numpy as np
 
+from maapetit.agent import fishing_vision as fv_mod
 from maapetit.agent.daily.exploration import ARROW_ROI, DialogueDetector, Exploration, QUOTE_ROI
 from maapetit.agent.daily.runtime import Runtime
-from maapetit.agent import fishing_vision as fv_mod
 from maapetit.agent.game_view import (
     DisplayProfile,
     GameFrameSizeError,
@@ -620,7 +620,7 @@ class TestUltrawideEndToEnd(unittest.TestCase):
         return capture
 
     def test_cook_start_button_is_detected_and_clicked_at_the_right_pixel(self):
-        from maapetit.agent.cooking_vision import COOK_START_BTN_ROI, CookingVision
+        from maapetit.agent.cooking.vision import COOK_START_BTN_ROI, CookingVision
 
         template = cv2.imdecode(
             np.fromfile(str(ROOT / "resource" / "image" / "cooking" / "cook_start_btn.png"), np.uint8),

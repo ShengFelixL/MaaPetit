@@ -80,7 +80,7 @@ fn accounts_in(root: &Path, folders: &[&str]) -> BTreeSet<String> {
 }
 
 /// The accounts something is recorded for in one of these folders. The agent counts the same ones
-/// (`cuisine_record.py`).
+/// (`cooking/record.py`).
 pub(super) fn known_accounts(root: &Path) -> BTreeSet<String> {
     let mut known = accounts_in(root, &COOKING_FOLDERS);
     known.extend(accounts_in(root, &["neighbors"]));

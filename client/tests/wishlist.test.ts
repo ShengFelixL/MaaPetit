@@ -2,14 +2,14 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
-import type { Wish, WishChanges } from '@/services/wishlistService';
+import type { Wish, WishChanges } from '@/records/wishlist/wishlistRecord';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 const disk = vi.hoisted(() => ({ wishes: {} as Record<string, Wish>, fail: false, writes: [] as unknown[] }));
-vi.mock('@/services/hostClient', async (original) => ({ ...await original<object>(), watchJournal: () => () => {} }));
-vi.mock('@/services/wishlistService', () => ({
+vi.mock('@/utils/hostClient', async (original) => ({ ...await original<object>(), watchJournal: () => () => {} }));
+vi.mock('@/records/wishlist/wishlistRecord', () => ({
   fetchWishlist: async () => ({ account_key: 'CN:1', wishes: structuredClone(disk.wishes) }),
   updateWishlist: async (key: string, changes: WishChanges) => {
     if (disk.fail) throw new Error('磁盘已满');
@@ -29,8 +29,8 @@ vi.mock('react-i18next', async (original) => ({
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
   }),
 }));
-vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
-vi.mock('@/components/handbook/AlbumControls', () => ({ AlbumControls: () => null }));
+vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/components/items/AlbumControls', () => ({ AlbumControls: () => null }));
 vi.mock('@/components/ui/PageFrame', async (original) => ({
   ...await original<object>(),
   PageHeaderTabs: ({ items, onSelect }: { items: { id: string; content: React.ReactNode }[]; onSelect: (id: string) => void }) =>
@@ -42,12 +42,12 @@ vi.mock('@/components/ui/SelectDropdown', () => ({
       React.createElement('button', { key: option.value, 'data-option': option.value, onClick: () => onChange(option.value) }, option.label))),
 }));
 
-import { ClothingWorkbenchModal } from '@/components/ClothingWorkbenchModal';
-import { FurnitureWorkbenchModal } from '@/components/FurnitureWorkbenchModal';
-import { removeWishes, useWishlistStore } from '@/stores/wishlistStore';
-import { furnitureCatalog } from '@/utils/furnitureCatalog';
-import { clothingCatalog } from '@/utils/clothingCatalog';
-import { groupWishes, wishMaterials, wishPrices } from '@/utils/wishlist';
+import { ClothingWorkbenchModal } from '@/features/furniture-clothing/ClothingWorkbenchModal';
+import { FurnitureWorkbenchModal } from '@/features/furniture-clothing/FurnitureWorkbenchModal';
+import { removeWishes, useWishlistStore } from '@/records/wishlist/wishlistStore';
+import { furnitureCatalog } from '@/catalog/furnitureCatalog';
+import { clothingCatalog } from '@/catalog/clothingCatalog';
+import { groupWishes, wishMaterials, wishPrices } from '@/records/wishlist/wishlist';
 
 const byName = (name: string) => furnitureCatalog.items.find((item) => item.name === name)!;
 const id = (name: string) => String(byName(name).id);

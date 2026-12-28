@@ -1,9 +1,9 @@
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clothingCatalog } from '@/utils/clothingCatalog';
-import { furnitureCatalog } from '@/utils/furnitureCatalog';
-import type { LivingCatalog, LivingItem } from '@/utils/livingCatalog';
+import { clothingCatalog } from '@/catalog/clothingCatalog';
+import { furnitureCatalog } from '@/catalog/furnitureCatalog';
+import type { LivingCatalog, LivingItem } from '@/catalog/livingCatalog';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 /** What useDeferredValue still gives, when set. */
@@ -30,27 +30,27 @@ vi.mock('react-i18next', () => ({
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
   }),
 }));
-vi.mock('@/services/backpackService', () => ({
+vi.mock('@/records/inventory/backpackStore', () => ({
   fetchBackpack: async () => ({ selected_key: 'default', active_key: null, sections: {} }),
 }));
-vi.mock('@/services/hostClient', async (original) => ({
-  ...(await original<typeof import('@/services/hostClient')>()),
+vi.mock('@/utils/hostClient', async (original) => ({
+  ...(await original<typeof import('@/utils/hostClient')>()),
   watchJournal: () => () => undefined,
 }));
-vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
-import { FurnitureWorkbenchModal } from '@/components/FurnitureWorkbenchModal';
-import { LivingCard } from '@/components/living/LivingCard';
-import { LivingHandbook } from '@/components/living/LivingHandbook';
-import { LivingDetail } from '@/components/living/LivingDetail';
-import { qualityClass } from '@/components/handbook/qualityClass';
-import { BagControls } from '@/components/living/BagControls';
-import { CreatureCard } from '@/components/handbook/CreatureCard';
-import { useBag } from '@/services/bagService';
-import { useCraftRun } from '@/services/craftQueueService';
-import { useCraftQueueStore } from '@/stores/craftQueueStore';
-import { useWishlistStore } from '@/stores/wishlistStore';
-import { creatures } from '@/utils/handbookCreatures';
+import { FurnitureWorkbenchModal } from '@/features/furniture-clothing/FurnitureWorkbenchModal';
+import { LivingCard } from '@/features/furniture-clothing/LivingCard';
+import { LivingHandbook } from '@/features/furniture-clothing/LivingHandbook';
+import { LivingDetail } from '@/features/furniture-clothing/LivingDetail';
+import { qualityClass } from '@/components/items/qualityClass';
+import { BagControls } from '@/components/items/BackpackControls';
+import { CreatureCard } from '@/features/creatures/CreatureCard';
+import { useBag } from '@/flows/backpackScan';
+import { useCraftRun } from '@/flows/craftQueue';
+import { useCraftQueueStore } from '@/records/craftQueue/craftQueueStore';
+import { useWishlistStore } from '@/records/wishlist/wishlistStore';
+import { creatures } from '@/catalog/handbookCreatures';
 
 const byName = (catalog: LivingCatalog, name: string) => catalog.items.find((item) => item.name === name)!;
 let dom: ReturnType<typeof makeWorkbenchDom>;
@@ -179,7 +179,7 @@ it('marks nothing in bulk while the list has not caught up with the search box',
 it('shows everything again when the account open now has no scanned backpack', async () => {
   const stool = String(byName(furnitureCatalog, '布艺小方凳').id);
   const cards = () => elements().filter((element) => element.getAttribute('data-living-card') !== null).length;
-  const { useBag } = await import('@/services/bagService');
+  const { useBag } = await import('@/flows/backpackScan');
   await render(React.createElement(LivingHandbook, { catalog: furnitureCatalog, title: '家具', browseLabel: '图鉴', pillLabel: '家具', open: true, variant: 'page' }));
   const all = cards();
   await React.act(async () => useBag.setState({ shelves: { furniture: { at: 1, unknown: 0, counts: { [stool]: 2 } } } }));
