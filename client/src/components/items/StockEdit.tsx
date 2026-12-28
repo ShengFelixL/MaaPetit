@@ -1,6 +1,6 @@
 /**
  * 库存手动修改：改一种食材各星级的数量、删掉一种，或添加库存里没有的食材。
- * 每次只改一种食材，写进当前账号的料理记录，来源记为手动。
+ * 每次只改一种，写进页面上那个账号的背包，来源记为手动。
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
@@ -8,20 +8,17 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { HandbookItemIcon } from './HandbookItemIcon';
 import { SearchInput } from '@/components/ui/SearchInput';
-import type { Inventory, EnteredCounts } from '@/records/cooking';
-import { useCookingRecordStore } from '@/records/cooking/store';
+import { setMaterialCount } from '@/records/inventory/store';
 import { cookingItems } from '@/catalog/handbookCooking';
 import { cookingMaterialName } from '@/catalog/cookingMaterialName';
 import { getMaterialById, type MaterialCategory } from '@/catalog/materialPrices';
 import { matchesPinyinQuery } from '@/utils/pinyinSearch';
-import { isPartial, knownCounts, noStock, starSlots, stockLevels, type StockLevels } from '@/records/inventory';
+import { knownCounts, shownItem, type EnteredCounts, type Inventory, type ShownItem } from '@/records/inventory';
 
 const MAX_COUNT = 999_999;
 
 /** 添加列表的分组顺序（只有能做菜的食材） */
 const PICK_ORDER: (MaterialCategory | 'other')[] = ['aquatic', 'coastal', 'crop', 'flower', 'forage', 'material', 'other'];
-
-export { starSlots };
 
 function parseCount(text: string): number | null {
   const trimmed = text.trim();
@@ -119,24 +116,24 @@ function CountFields({
   );
 }
 
-/** 库存卡片的编辑状态：数量输入和删除按钮。`counts` 里不知道有几个的是 null。`onChange` 存填过的数量，不传时存进料理「库存」 */
-export function StockItemEditor({ id, name, counts, carried, onChange, removable = true }: {
+/** 库存卡片的编辑状态：数量输入和删除按钮。`counts` 里不知道有几个的是 null。`onChange` 存填过的数量，不传时照填的存 */
+export function StockItemEditor({ id, name, counts, old, onChange, removable = true }: {
   id: string;
   name: string;
   counts: (number | null)[];
-  carried?: number[];
+  /** 以前的旧数量，填的时候作提示；没有时是 0 */
+  old?: number[];
   onChange?: (id: string, counts: EnteredCounts) => void;
   removable?: boolean;
 }) {
   const { t } = useTranslation();
-  const setInventoryItem = useCookingRecordStore((state) => state.setInventoryItem);
-  const save = onChange ?? setInventoryItem;
+  const save = onChange ?? setMaterialCount;
   return (
     <>
       <CountFields
         name={name}
         counts={counts}
-        hints={carried}
+        hints={old}
         onCommit={(entered) => {
           if (entered.some((count) => count !== null)) void save(id, entered);
         }}
@@ -163,14 +160,12 @@ interface Candidate {
 }
 
 /** 添加食材：搜索或展开列表挑一种库存里没有的，填好数量再添加 */
-export function AddStockItem({ inventory, onAdded }: { inventory: Inventory | null; onAdded?: () => void }) {
+export function AddStockItem({ inventory, onAdded }: { inventory: Inventory; onAdded?: () => void }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const setInventoryItem = useCookingRecordStore((state) => state.setInventoryItem);
-  const ready = useCookingRecordStore((state) => state.view !== null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<{ id: string; levels: StockLevels } | null>(null);
+  const [picked, setPicked] = useState<{ id: string; shown: ShownItem } | null>(null);
   // 点「添加」前输入框先失焦提交，这里记下最新填的数量
   const pickedCounts = useRef<(number | null)[]>([]);
 
@@ -189,9 +184,8 @@ export function AddStockItem({ inventory, onAdded }: { inventory: Inventory | nu
   );
 
   const groups = useMemo(() => {
-    const stocked = (id: string) => (inventory?.items[id] ?? []).some((count) => count > 0);
     // 和库存搜索一样：中文名、当前语言的名字，以及中文名的全拼、首字母和中拼混输
-    const matches = candidates.filter((item) => !stocked(item.id) && matchesPinyinQuery(query, item.zhName, item.name));
+    const matches = candidates.filter((item) => !knownCounts(inventory, item.id).some(Boolean) && matchesPinyinQuery(query, item.zhName, item.name));
     return PICK_ORDER.map((category) => ({
       category,
       items: matches.filter((item) => item.category === category).sort((a, b) => a.name.localeCompare(b.name)),
@@ -201,26 +195,26 @@ export function AddStockItem({ inventory, onAdded }: { inventory: Inventory | nu
   const add = (counts = pickedCounts.current) => {
     // 全是 0 的食材不显示在库存里，等填了数量再添加
     if (!picked || !counts.some(Boolean)) return;
-    void setInventoryItem(picked.id, counts);
+    void setMaterialCount(picked.id, counts);
     setPicked(null);
     setQuery('');
     onAdded?.();
   };
 
   if (picked) {
-    const item = cookingItems[picked.id];
-    const name = cookingMaterialName(picked.id, item?.name ?? picked.id, language);
+    const zhName = cookingItems[picked.id]?.name;
+    const name = cookingMaterialName(picked.id, zhName ?? picked.id, language);
     return (
       <div
         className="mp-surface flex w-full flex-wrap items-center gap-2 px-2 py-1.5 sm:w-auto"
         data-stock-add-draft={picked.id}
       >
-        <HandbookItemIcon name={item?.name ?? name} size={28} />
+        <HandbookItemIcon name={zhName ?? name} size={28} />
         <span className="min-w-0 truncate text-xs font-semibold text-text-primary">{name}</span>
         <CountFields
           name={name}
-          counts={knownCounts(picked.levels)}
-          hints={picked.levels.carried}
+          counts={picked.shown.counts}
+          hints={picked.shown.hints}
           onCommit={(counts) => {
             pickedCounts.current = counts;
           }}
@@ -249,7 +243,6 @@ export function AddStockItem({ inventory, onAdded }: { inventory: Inventory | nu
           className="min-w-0 flex-1"
           type="text"
           value={query}
-          disabled={!ready}
           onFocus={() => setOpen(true)}
           onChange={(value) => {
             setQuery(value);
@@ -264,7 +257,6 @@ export function AddStockItem({ inventory, onAdded }: { inventory: Inventory | nu
         />
         <button
           type="button"
-          disabled={!ready}
           onClick={() => setOpen((value) => !value)}
           aria-label={t('cookingWorkbench.inventoryAddBrowse')}
           aria-expanded={open}
@@ -274,7 +266,7 @@ export function AddStockItem({ inventory, onAdded }: { inventory: Inventory | nu
           <ChevronDown className={clsx('h-4 w-4 transition-transform', open && 'rotate-180')} />
         </button>
       </div>
-      {open && ready && (
+      {open && (
         <div className="absolute left-0 right-0 top-9 z-20 max-h-[360px] overflow-auto rounded-md border border-border bg-bg-elevated py-1 text-left shadow-lg">
           {groups.length === 0 && <p className="px-3 py-2 text-xs text-text-secondary">{t('cookingWorkbench.noMatch')}</p>}
           {groups.map((group) => (
@@ -289,10 +281,7 @@ export function AddStockItem({ inventory, onAdded }: { inventory: Inventory | nu
                   type="button"
                   onClick={() => {
                     pickedCounts.current = [];
-                    setPicked({
-                      id: item.id,
-                      levels: stockLevels(inventory).get(item.id) ?? noStock(starSlots(item.id), !inventory || isPartial(inventory)),
-                    });
+                    setPicked({ id: item.id, shown: shownItem(inventory, item.id) });
                     setOpen(false);
                   }}
                   className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-bg-hover"

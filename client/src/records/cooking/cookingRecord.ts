@@ -1,12 +1,12 @@
 /**
- * 按账号的料理记录（烹饪等级、每道菜的状态、库存、图鉴收集的菜）。
+ * 按账号的料理记录里有什么：烹饪等级、每道菜的状态、图鉴收集的菜。怎么读和存见 `cookingRecordStore.ts`。
  *
  * 存储在应用数据目录 `config/cuisine/CN/<uid>.json`，还没有识别到游戏账号时用
- * `config/cuisine/default.json`。库存单独存在同一账号的背包文件 `config/backpack/` 里，读的时候合在一起。
- * 桌面端、局域网 Web 和智能体扫描读写同一份文件。
+ * `config/cuisine/default.json`。桌面端、局域网 Web 和智能体扫描读写同一份文件。
+ * 食材有几个不在这里，问 `records/inventory`。
+ *
+ * 这个模块只说记了什么、怎么改。照着它算出来的在上面：一道菜解锁没有、够不够做一份，在 `records/recipeStatus`。
  */
-import { command, query } from '@/utils/hostClient';
-
 export type RecipeState = 'locked' | 'unlocked';
 /** 游戏里的熟练度档位：0 待掌握（还没做过）、1 入门、2 掌握、3 熟练、4 完美（只有已解锁的菜才有） */
 export type ProficiencyLevel = 0 | 1 | 2 | 3 | 4;
@@ -19,76 +19,19 @@ export interface RecipeRecordEntry {
   updated_at: string | null;
 }
 
-/**
- * 扫描看到了、但没读全的一格：没认出图标、没读清数量，或两屏读到的不一样。
- * 数量未知，既不当成 0，也不当成有货。
- */
-export interface UnreadStack {
-  /** 格子底色给出的品质：0 白、1 蓝、2 紫、3 金；null 表示这个位置漏检了，连品质也不知道 */
-  rank: 0 | 1 | 2 | 3 | null;
-  /** 格子上的星级，0 表示没看到星级 */
-  stars: number;
-  /** 格子上的数量，null 表示没读清 */
-  count: number | null;
-  /** 认出了是哪种食材、只是数量没读清时的材料编号 */
-  material?: string;
-  /** 认出了名字、但材料表里没有这个编号时的名字 */
-  name?: string;
-}
-
-export interface Inventory {
-  /** 材料编号 -> 各星级数量；没有星级的材料只有一个数 */
-  items: Record<string, number[]>;
-  source: RecordSource;
-  updated_at: string | null;
-  /** 这次扫描没读全的格子；没有这个字段表示没有 */
-  unresolved?: UnreadStack[];
-  /** partial：扫描没覆盖整个列表，或者从手动填的几种开始、还没完整扫描过；没有这个字段表示覆盖完整（旧记录都是这样） */
-  coverage?: 'full' | 'partial';
-  /** 选料盘点或手动填写只涉及部分星级时，记录每种食材尚未盘点的星级；那几级在 items 里先写 0 */
-  unread_levels?: Record<string, number[]>;
-  /** 覆盖不完整时，这次没看到的星级沿用的旧数量，形状同 items */
-  carried?: Record<string, number[]>;
-  /** carried 里最早的数量是什么时候读到的 */
-  carried_at?: string | null;
-}
-
-/** 万象收藏里已收集的食材；categories 是这份名单覆盖的材料分类，没覆盖的分类视为未知 */
-export interface CuisineCollected {
-  items: string[];
-  categories: ('aquatic' | 'coastal' | 'crop' | 'flower')[];
-  source: 'album' | 'manual';
-  updated_at: string | null;
-}
-
 /** 图鉴里已收集的菜（菜谱 id）：工作台手动勾选或「同步万象收藏」写入；旧记录没有这个字段 */
 export interface CollectedRecipes {
   items: string[];
+  /** 菜谱 id → 从什么时候起标着；以前版本存的没有 */
+  since?: Record<string, string | null>;
   updated_at: string | null;
 }
 
 export interface CookingRecord {
-  schema_version: 1;
   cooking_level: number | null;
   recipes: Record<string, RecipeRecordEntry>;
-  inventory: Inventory | null;
-  collected?: CuisineCollected | null;
   /** null 或没有这个字段表示这个账号还没有记录过图鉴收集 */
   collected_recipes?: CollectedRecipes | null;
-  updated_at: string | null;
-}
-
-export interface RecordAccount {
-  key: string;
-  uid: string | null;
-  is_active: boolean;
-}
-
-export interface CuisineRecordView {
-  selected_key: string;
-  active_key: string | null;
-  accounts: RecordAccount[];
-  record: CookingRecord;
 }
 
 export interface RecipeStateChange {
@@ -96,29 +39,11 @@ export interface RecipeStateChange {
   proficiency?: ProficiencyLevel | null;
 }
 
-/** 手动改的一种材料，各星级的数量：某一级是 null 表示没改，保持原样；整个是 null 表示删掉这种材料 */
-export type EnteredCounts = (number | null)[] | null;
-
+/** 给哪几样改哪几样 */
 export interface CookingChanges {
   cooking_level?: number | null;
   /** null 表示删掉这道菜的手动记录，回到按等级推算 */
   recipes?: Record<string, RecipeStateChange | null>;
-  /** 整份替换已收集食材名单 */
-  collected?: Pick<CuisineCollected, 'items' | 'categories' | 'source'> | null;
-  /** 手动改单种材料的库存：材料编号 -> 改过的数量；库存来源记为手动 */
-  inventory_items?: Record<string, EnteredCounts>;
   /** 勾选或取消图鉴收集：菜谱 id -> 是否已收集 */
   collected_recipes?: Record<string, boolean>;
-}
-
-export function fetchCuisineRecord(accountKey: string | null): Promise<CuisineRecordView> {
-  const search = accountKey ? `?accountKey=${encodeURIComponent(accountKey)}` : '';
-  return query<CuisineRecordView>('get_cuisine_record', `/cuisine-record${search}`, { accountKey });
-}
-
-export function updateCuisineRecord(
-  accountKey: string | null,
-  patch: CookingChanges,
-): Promise<CuisineRecordView> {
-  return command<CuisineRecordView>('update_cuisine_record', '/cuisine-record', { accountKey, patch });
 }

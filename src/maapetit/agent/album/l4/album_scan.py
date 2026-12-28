@@ -13,16 +13,25 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-import re
 from typing import Any
 
-from maapetit.agent.album.l3.album import ALBUM_SECTIONS, AlbumMacros, AlbumReading, AlbumSection, AlbumTab, AlbumTitle
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
-from maapetit.agent.cooking.record import knows_other_accounts
-from maapetit.agent.layers.l4.task_report import TaskReport, run_task, scan_account
+from maapetit.agent.album.l3.album import (
+    ALBUM_SECTIONS,
+    AlbumMacros,
+    AlbumReading,
+    AlbumSection,
+    AlbumTab,
+    AlbumTitle,
+)
+from maapetit.agent.layers.l3.coverage import Covered, Part, Whole
+from maapetit.agent.layers.l3.failure import MacroFailed
+from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
+from maapetit.agent.layers.l4.task_report import run_task
 from maapetit.agent.message_log import write_message
 from maapetit.agent.runtime_paths import cache_path
-from maapetit.agent.shared.kept_pictures import pictures_for, save_pictures
+from maapetit.agent.shared.current_account import RunAccount
+from maapetit.agent.shared.kept_pictures import album_file, pictures_for, save_pictures
+from maapetit.agent.shared.l4.reading import AccountReport
 
 LABEL = "图鉴同步"
 TITLE_READS = 5  # readings of a tab's title before its count is given up as unclear
@@ -30,13 +39,7 @@ ALL_TABS = tuple(tab.key for section in ALBUM_SECTIONS for tab in section.tabs)
 
 
 def report_path() -> Path:
-    """Where the client looks (``read_album_sync`` in ``account_state.rs``)."""
     return cache_path("album-sync.json")
-
-
-def album_file(tab: str) -> Path:
-    """The pictures kept of the collected items of a 家具 or 服饰 tab, for the backpack scan."""
-    return cache_path("album-pictures", f"{tab}.npz")
 
 
 @dataclass(frozen=True)
@@ -51,9 +54,8 @@ class AlbumPlan:
 
     @classmethod
     def parse(cls, params: Mapping[str, Any]) -> "AlbumPlan":
-        session = str(params.get("session", ""))
-        if not re.fullmatch(r"[a-f0-9]{32}", session):
-            raise ValueError("图鉴同步缺少有效的会话编号。")
+        session = read_session(params, LABEL)
+        refuse_unknown(params, ("session", "tabs", "speed", "known_counts"))
         tabs = params.get("tabs")
         chosen = frozenset(tabs if isinstance(tabs, list) else ()) & frozenset(ALL_TABS)
         if not chosen:
@@ -76,16 +78,12 @@ class AlbumPlan:
         return title.clear and self.known.get(tab.key) == (title.collected, title.total)
 
 
-class AlbumReport(TaskReport):
-    """What the album scan reports: whose album it is, as far as could be told, and whether that is certain
-    (``_look_at_account``); whether this computer knows other accounts too, which is only looked up once it is;
-    names per tab, with the counts of its title; and the tabs it skipped."""
+class AlbumReport(AccountReport):
+    """What the album scan reports: whose album it is, as far as could be told; names per tab, with the counts of its
+    title; and the tabs it skipped."""
 
     def __init__(self, plan: AlbumPlan, path: Path | None = None):
         super().__init__(LABEL, plan.session, path or report_path())
-        self.account: str | None = None
-        self.account_certain = False
-        self.other_accounts = True
         self._results: dict[str, dict[str, Any]] = {}
         self._skipped: dict[str, int] = {}
 
@@ -94,12 +92,18 @@ class AlbumReport(TaskReport):
         """Whether no tab was read."""
         return not self._results
 
-    def found(self) -> dict[str, Any]:
-        return {"account": self.account, "account_certain": self.account_certain,
-                "other_accounts": self.other_accounts, "results": self._results, "skipped": self._skipped}
+    def certain(self, whose: RunAccount) -> bool:
+        """The client adds to an account that was only assumed, but takes nothing off it. For that a second page has to show the
+        UID as well: the pages of the album stand still, so that two looks at one of them see one picture."""
+        return whose.confirmed
 
-    def read(self, tab: AlbumTab, reading: AlbumReading, text: str) -> None:
-        self._results[tab.key] = {"count": reading.count, "total": reading.total, "names": reading.names}
+    def found(self) -> dict[str, Any]:
+        return {**super().found(), "results": self._results, "skipped": self._skipped}
+
+    def read(self, tab: AlbumTab, covered: Covered[AlbumReading], text: str) -> None:
+        """``whole`` goes with the names: whether all that is collected was read the client could only guess from how many there are."""
+        reading, whole = (covered.seen, False) if isinstance(covered, Part) else (covered.all, True)
+        self._results[tab.key] = {"count": reading.count, "total": reading.total, "names": reading.names, "whole": whole}
         self.publish(text, required=True)
 
     def skip(self, tab: AlbumTab, count: int, text: str) -> None:
@@ -110,10 +114,7 @@ class AlbumReport(TaskReport):
 def scan_album(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport) -> None:
     """Run the plan, one tab after the other. Raises ``MacroFailed``; what was read before stays reported."""
     report.note("正在连接万象收藏…")
-    try:
-        report.account = scan_account(macros, report.note)
-    except MacroFailed:  # it could be any of several accounts: what is read can still be added
-        report.note("没有读清游戏右下角的 UID，结果会存到客户端当前的账号。")
+    report.settle_account(macros.task, unread="nobody")  # it could be any of several accounts: what is read can still be added
     sections = plan.sections()
     left_out: list[str] = []
     for index, (section, tabs) in enumerate(sections):
@@ -121,7 +122,8 @@ def scan_album(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport) -> Non
         for tab in tabs:
             if not _scan_tab(macros, plan, report, section, tab):
                 left_out.append(tab.title)
-            _look_at_account(macros, report)
+            if not report.account_certain:
+                report.look_again()  # at the end of the list of this tab no item stands behind the UID
         if index + 1 < len(sections):
             macros.leave_section()
     if not report.account_certain and not report.empty:
@@ -131,22 +133,6 @@ def scan_album(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport) -> Non
         if report.empty:
             raise MacroFailed(text)
         report.note(text)
-
-
-def _look_at_account(macros: AlbumMacros, report: AlbumReport) -> None:
-    """Make certain of ``report.account``: the client adds to an account that was only assumed, but takes
-    nothing off it. The UID has to say so on a tab as well: the pages of the album stand still, so that two
-    looks at one of them see one picture. An account other than the one so far has to read the same twice
-    before the next tab can make it certain. Looked at once a tab was read: at the end of its list no item
-    stands behind the UID."""
-    if report.account_certain:
-        return
-    shown = macros.account_key()
-    if shown is not None and shown == report.account:
-        report.account_certain, report.other_accounts = True, knows_other_accounts(shown)
-    elif shown is not None and macros.account_key() == shown:
-        report.account = shown
-        report.note("读到了游戏右下角的 UID，结果会存到这个账号。")
 
 
 def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, section: AlbumSection, tab: AlbumTab) -> bool:
@@ -170,10 +156,11 @@ def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, section
         report.note(f"{tab.title} · 标题里的收集数量认不清（{title.text}），跳过，本地进度不变")
         return False
     if title.collected == 0:
-        report.read(tab, AlbumReading(0, title.total), f"{tab.title} · 当前未收集，已跳过滚动。")
+        report.read(tab, Whole(AlbumReading(0, title.total)), f"{tab.title} · 当前未收集，已跳过滚动。")
         return True
     report.note(f"开始扫描 {tab.title} · 已收集 {title.collected}")
-    reading = macros.read_tab(plan.speed, report.note)
+    covered = macros.read_tab(plan.speed, report.note)
+    reading = covered.seen if isinstance(covered, Part) else covered.all
     if reading.overcounted:
         report.note(f"{tab.title} · 认出 {len(reading.names)} 件已收集，标题写着 {reading.count} 件，这一栏没有采用，请重新同步")
         return False
@@ -182,16 +169,14 @@ def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, section
             save_pictures(album_file(tab.key), reading.pictures.items(), reading.count)
         except OSError as error:  # the names are what was asked for
             write_message(f"{LABEL} · {tab.title}的图标没有存下来：{error}", None)
-    report.read(tab, reading, _summary(tab, reading))
+    report.read(tab, covered, _summary(tab, covered))
     return True
 
 
-def _summary(tab: AlbumTab, reading: AlbumReading) -> str:
+def _summary(tab: AlbumTab, covered: Covered[AlbumReading]) -> str:
+    reading, missing = (covered.seen, f"。{covered.missing}") if isinstance(covered, Part) else (covered.all, "")
     read = sum(bool(name) for name in reading.names)
-    text = f"{tab.title} · 已缓存识别结果（读出 {read} / 已收集 {len(reading.names)} / 图鉴 {reading.count}）"
-    if reading.seen is not None and reading.seen != reading.total:
-        text += f"。列表里数到 {reading.seen} 件，标题写着 {reading.total} 件"
-    return text
+    return f"{tab.title} · 已缓存识别结果（读出 {read} / 已收集 {len(reading.names)} / 图鉴 {reading.count}）{missing}"
 
 
 def album_scan_task(macros: AlbumMacros, params: Mapping[str, Any]) -> bool:
@@ -199,7 +184,7 @@ def album_scan_task(macros: AlbumMacros, params: Mapping[str, Any]) -> bool:
     try:
         plan = AlbumPlan.parse(params)
     except ValueError as error:
-        macros.log(f"{LABEL}未开始：{error}")
+        macros.task.log(f"{LABEL}未开始：{error}")
         return False
     report = AlbumReport(plan)
 
@@ -207,7 +192,7 @@ def album_scan_task(macros: AlbumMacros, params: Mapping[str, Any]) -> bool:
         scan_album(macros, plan, report)
         return "扫描完成，正在匹配手册。"
 
-    return run_task(macros, report, scan)
+    return run_task(macros.task, report, scan)
 
 
-__all__ = ["ALL_TABS", "AlbumPlan", "AlbumReport", "album_scan_task", "album_file", "report_path", "scan_album"]
+__all__ = ["ALL_TABS", "AlbumPlan", "AlbumReport", "album_scan_task", "report_path", "scan_album"]

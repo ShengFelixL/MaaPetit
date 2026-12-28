@@ -10,7 +10,7 @@ import { HandbookItemIcon } from './HandbookItemIcon';
 /** 生物的图标：底色是品质，亮着是已收集、点它切换，右下角是背包里的件数。大小由 `className` 定 */
 export function CreatureThumb({ item, checked, onToggle, className = 'size-[72px] p-1', plain = false }: {
   item: Creature;
-  checked: boolean;
+  checked: boolean | null;
   onToggle: () => void;
   className?: string;
   /** 图鉴的简洁卡片：不要底色和边框 */

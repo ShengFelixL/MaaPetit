@@ -44,7 +44,6 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
 from maapetit.agent.cooking.slots.l3.slots import (
     BudgetKey,
     Part,
@@ -68,6 +67,7 @@ from maapetit.agent.cooking.text import CookingText
 from maapetit.agent.cooking.vision import CookStartButton, HighQualityWarningHit, normalize_cook_max_quality
 from maapetit.agent.layers.l2 import Observation
 from maapetit.agent.layers.l3.checkpoint import Requirement, Verdict, checkpoint
+from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.task_control import TaskStopped
 
 SLOT_MAX_RETRIES = 2
@@ -252,7 +252,7 @@ class StoveMacros:
 
     def __init__(self, stove: CookingStoveVision, timings: StoveTimings = StoveTimings(), *,
                  slots: SlotMacros | Callable[[], SlotMacros | None] | None = None):
-        self._stove = stove
+        self._stove, self.task = stove, stove.task
         self._slots = slots
         self.t = timings
 
@@ -276,13 +276,6 @@ class StoveMacros:
 
     def log(self, text: str) -> None:
         self._stove.log(text)
-
-    def overlay(self):
-        """Floating progress next to the game window."""
-        return self._stove.overlay()
-
-    def account_key(self) -> str | None:
-        return self._stove.account_key(self._stove.observe())
 
     def shown_slots(self, names: Sequence[Sequence[str]] | None = None) -> list[SlotShown]:
         """Each slot's ingredient on the cooking screen now (``SlotMacros.shown``); empty without

@@ -3,43 +3,32 @@ import { Fragment, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { Check, Pencil } from 'lucide-react';
-import type { EnteredCounts } from '@/records/cooking';
-import { knownCounts, type StockLevels } from '@/records/inventory';
+import { isStocked, shownItem, type EnteredCounts, type Inventory, type ShownItem, type ShownLevel } from '@/records/inventory';
 import type { MaterialQuality } from '@/catalog/materialPrices';
 import { StockItemEditor } from './StockEdit';
 import { HandbookItemIcon } from './HandbookItemIcon';
 import { qualityClass } from './qualityClass';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { Segmented } from '@/components/ui/Segmented';
+import { timeText } from '@/utils/uiText';
 
-/** 库存里的一张卡片 */
-export interface StockRow {
+interface StockThing {
   id: string;
   /** 中文名，搜索时也按它的拼音和首字母匹配 */
   zhName: string;
   name: string;
   quality: MaterialQuality;
-  levels: StockLevels;
-  /** 这次读到的数量（各星级加起来） */
-  total: number;
-  /** counted：这次读到了；carried：只有不在这次覆盖范围内的旧数量；unknown：只有没读清数量的格子 */
+}
+
+/** 库存里的一张卡片 */
+export interface StockRow extends StockThing, ShownItem {
+  /** counted：有读到或填的数量；carried：只有上次查看以前的旧数量；unknown：只有没读清数量的格子 */
   state: 'counted' | 'carried' | 'unknown';
-  /** 沿用的旧数量是什么时候读到的 */
-  carriedAt: string;
 }
 
-function sum(values: number[]): number {
-  return values.reduce((total, value) => total + value, 0);
-}
-
-export function stockRow(item: Omit<StockRow, 'total' | 'state'>): StockRow {
-  const total = sum(item.levels.counts);
-  return { ...item, total, state: total > 0 ? 'counted' : sum(item.levels.carried) > 0 ? 'carried' : 'unknown' };
-}
-
-/** 有，或者可能有：读到了数量、沿用着旧数量，或者没读清 */
-export function isStocked({ total, levels }: StockRow): boolean {
-  return total > 0 || sum(levels.carried) > 0 || levels.unknown.some(Boolean) || levels.unknownStars;
+export function stockRow(inventory: Inventory | null, thing: StockThing): StockRow {
+  const shown = shownItem(inventory, thing.id);
+  return { ...thing, ...shown, state: shown.total > 0 ? 'counted' : shown.hints.some(Boolean) ? 'carried' : 'unknown' };
 }
 
 /** 库存卡片排序：品质从金到白（默认），或数量从多到少（各星级加起来） */
@@ -58,44 +47,38 @@ export function compareStock(sort: StockSort, editing: boolean) {
 }
 
 /**
- * 一个星级的数量，四种状态：这次读到的数量；这次没读清（×?）；不在这次覆盖范围内，
- * 显示以前的数量（斜体变淡）；从没盘点过（变淡的 ×?）。读到了数量、同一级还有没读清的格子时写成「×5+?」。
+ * 一个星级的数量，四种状态：读到或填的数量；没读清（×?）；最后一次查看没看到、又说不准用完没有的，
+ * 显示以前的数量（斜体变淡）；没人看过（变淡的 ×?）。读到了数量、同一级还有没读清的格子时写成「×5+?」。
  */
-function LevelCount({ count, carried, unknown, unread, carriedAt }: {
-  count: number;
-  carried: number;
-  unknown: boolean;
-  unread: boolean;
-  carriedAt: string;
-}) {
+function LevelCount({ level }: { level: ShownLevel }) {
   const { t } = useTranslation();
-  if (count > 0) {
+  if (level.is === 'counted') {
     return (
       <span>
-        ×{count}
-        {unknown && <span className="text-warning" data-mp-tooltip={t('cookingWorkbench.inventoryUnknownCount')}>+?</span>}
+        ×{level.count}
+        {level.more && <span className="text-warning" data-mp-tooltip={t('cookingWorkbench.inventoryUnknownCount')}>+?</span>}
       </span>
     );
   }
-  if (unknown) {
+  if (level.is === 'unread' || (level.is === 'old' && level.count === null)) {
     return <span className="text-warning" data-mp-tooltip={t('cookingWorkbench.inventoryUnknownCount')} data-stock-level="unknown">×?</span>;
   }
-  if (carried > 0) {
+  if (level.is === 'old') {
     return (
       <span
         className="italic underline decoration-dotted underline-offset-2"
-        data-mp-tooltip={t('cookingWorkbench.inventoryCarried', { time: carriedAt })}
+        data-mp-tooltip={t('cookingWorkbench.inventoryCarried', { time: timeText(level.at) })}
         data-stock-level="carried"
       >
-        ×{carried}
+        ×{level.count}
       </span>
     );
   }
-  if (unread) return <span className="opacity-45" data-stock-level="unread">×?</span>;
+  if (level.is === 'open') return <span className="opacity-45" data-stock-level="unread">×?</span>;
   return <span className="opacity-45">×0</span>;
 }
 
-/** 一类材料：类名、种数和卡片。`onChange` 存改过的数量，不传时存进料理「库存」 */
+/** 一类材料：类名、种数和卡片。`onChange` 存改过的数量，不传时照填的存 */
 export function StockGroup({ label, rows, editing, onChange }: {
   label: string;
   rows: readonly StockRow[];
@@ -131,30 +114,24 @@ export function StockGroup({ label, rows, editing, onChange }: {
               <StockItemEditor
                 id={row.id}
                 name={row.name}
-                counts={knownCounts(row.levels)}
-                carried={row.levels.carried}
+                counts={row.counts}
+                old={row.hints}
                 onChange={onChange}
                 removable={!onChange || isStocked(row)}
               />
-            ) : row.levels.counts.length > 1 ? (
+            ) : row.levels.length > 1 ? (
               // 星级从上到下 3 星、2 星、1 星，竖着排不会撑出卡片
               <div className="grid shrink-0 grid-cols-[auto_auto] items-center gap-x-1 text-caption leading-[14px] text-text-secondary tabular-nums">
-                {row.levels.counts
-                  .map((count, index) => ({
-                    count,
-                    carried: row.levels.carried[index] ?? 0,
-                    unknown: row.levels.unknown[index] ?? false,
-                    unread: row.levels.unread[index] ?? false,
-                    stars: index + 1,
-                  }))
+                {row.levels
+                  .map((level, index) => ({ level, stars: index + 1 }))
                   .reverse()
-                  .map(({ count, carried, unknown, unread, stars }) => (
+                  .map(({ level, stars }) => (
                     <Fragment key={stars}>
-                      <span className={clsx('text-right tracking-[-1px]', count === 0 && !unknown && 'opacity-45')}>{'★'.repeat(stars)}</span>
-                      <LevelCount count={count} carried={carried} unknown={unknown} unread={unread} carriedAt={row.carriedAt} />
+                      <span className={clsx('text-right tracking-[-1px]', level.is !== 'counted' && level.is !== 'unread' && 'opacity-45')}>{'★'.repeat(stars)}</span>
+                      <LevelCount level={level} />
                     </Fragment>
                   ))}
-                {row.levels.unknownStars && (
+                {row.starless && (
                   <>
                     <span className="text-right text-warning" data-mp-tooltip={t('cookingWorkbench.inventoryUnknownStars')}>★?</span>
                     <span className="text-warning" data-mp-tooltip={t('cookingWorkbench.inventoryUnknownStars')}>×?</span>
@@ -163,13 +140,7 @@ export function StockGroup({ label, rows, editing, onChange }: {
               </div>
             ) : (
               <span className="shrink-0 text-caption text-text-secondary tabular-nums">
-                <LevelCount
-                  count={row.total}
-                  carried={row.levels.carried[0] ?? 0}
-                  unknown={row.levels.unknown[0] ?? false}
-                  unread={row.levels.unread[0] ?? false}
-                  carriedAt={row.carriedAt}
-                />
+                <LevelCount level={row.levels[0]} />
               </span>
             )}
           </div>

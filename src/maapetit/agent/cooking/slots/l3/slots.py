@@ -20,15 +20,15 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     VIEW_BOTTOM,
     VIEW_TOP,
     IngredientListVision,
-    DetectionFailed,
 )
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
 from maapetit.agent.cooking.slots.l2.picker import IngredientPicker, ListCell, SlotIcon
 from maapetit.agent.cooking.stock import NO_RESERVE, Reserve, Stack, Stock, carry_over, consumed, read_stock, slot_share
 from maapetit.agent.cooking.stove.l2.stove import MAX_BATCH, Batch
 from maapetit.agent.cooking.text import CookingText
 from maapetit.agent.cooking.vision import CookStartButton, SlotSafetyReport
 from maapetit.agent.layers.l2 import Observation
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed
+from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.task_control import TaskStopped
 
 MAX_PICKER_PAGES = 30

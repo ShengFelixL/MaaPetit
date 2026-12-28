@@ -30,7 +30,12 @@ def _client_locale_values(locale: str) -> dict[str, str]:
         module = ROOT / f"client/src/i18n/locales/notifications/{locale}.ts"
         fields = module.read_text(encoding="utf-8").strip().removeprefix("export default {").removesuffix("};")
         source = source.replace("...notifications,", fields)
-    return _locale_fields(source)
+    values = _locale_fields(source)
+    # The texts of a newer page: ``locales/<page>/<language>.ts``.
+    for module in sorted((ROOT / "client/src/i18n/locales").glob(f"*/{locale}.ts")):
+        if module.parent.name not in ("chrome", "notifications"):
+            values |= {f"{module.parent.name}.{key}": text for key, text in _locale_fields(module.read_text(encoding="utf-8")).items()}
+    return values
 
 
 def _locale_fields(source: str) -> dict[str, str]:

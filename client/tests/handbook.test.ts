@@ -13,7 +13,7 @@ import { RECIPES, filterRecipes, getApplianceLabel, getBuffFamilyLabel, getCateg
 import { FLOWER_FAMILIES, FLOWER_RECIPES, getFamilyColorTiers, getFamilyRecipes, getFlowerIconName } from '@/utils/flowerHybrid';
 import { getColorName, getFamilyName, getFlowerDisplayName } from '@/utils/flowerLabels';
 import { daysUntilBirthday, handbookCreatureDescription, handbookName, handbookRecipeDescription, localizedItemName, matchesHandbookQuery, neighborBondUnlock, neighborText, vietnameseName } from '@/catalog/gameNames';
-import { readKnownProgress } from '@/records/marks/handbookMarksStore';
+import { marksOf } from '@/records/marks/handbookMarks';
 import { cookingDetails, cookingItems, recipeByName, recipeUsesItem } from '@/catalog/handbookCooking';
 import { creatures, creatureSets } from '@/catalog/handbookCreatures';
 import { filterCreatures, type CreatureFilters } from '@/records/creaturePlan/creatureFilters';
@@ -174,12 +174,10 @@ describe('handbook catalog integration', () => {
     expect(getIsletTiers(isletById.get('fjord')!)).toEqual([55, 35, 8, 2]);
   });
 
-  it('filters malformed storage and computes birthdays using calendar days', () => {
-    const getItem = vi.fn(() => '["manna", 11, "unknown", "manna", null]');
-    vi.stubGlobal('localStorage', { getItem });
-    expect([...readKnownProgress('key', new Set(['manna']))]).toEqual(['manna']);
-    getItem.mockReturnValueOnce('{');
-    expect(readKnownProgress('key', new Set(['manna'])).size).toBe(0);
+  it('counts only the marks of what it has, and computes birthdays using calendar days', () => {
+    const at = '2026-01-01T00:00:00Z';
+    const met = (marks: Record<string, string>) => [...marksOf({ marks: { neighbor: marks }, whole: { neighbor: true } }, { id: 'neighbor', ids: new Set(['manna']) }).marked];
+    expect([met({ manna: at, unknown: at }), met({})]).toEqual([['manna'], []]);
     expect(daysUntilBirthday(2, 22, new Date(2026, 1, 22, 22))).toBe(0);
     expect(daysUntilBirthday(1, 1, new Date(2026, 11, 31))).toBe(1);
     expect(daysUntilBirthday(2, 29, new Date(2027, 11, 31))).toBe(60);
@@ -266,12 +264,12 @@ describe('Vietnamese handbook names', () => {
     }
     for (const [name, detail] of Object.entries(cookingDetails)) {
       expect(detail.description, name).toBeTruthy();
-      const viDesc = handbookRecipeDescription(name, detail.description, 'vi-VN');
+      const viDesc = handbookRecipeDescription(name, detail.description!, 'vi-VN');
       expect(viDesc, name).toBeTruthy();
-      expect(viDesc, name).not.toBe(detail.description.en);
+      expect(viDesc, name).not.toBe(detail.description!.en);
       expect(viDesc, name).not.toMatch(han);
-      expect(handbookRecipeDescription(name, detail.description, 'en-US')).toBe(detail.description.en);
-      expect(handbookRecipeDescription(name, detail.description, 'zh-CN')).toBe(detail.description['zh-CN']);
+      expect(handbookRecipeDescription(name, detail.description!, 'en-US')).toBe(detail.description!.en);
+      expect(handbookRecipeDescription(name, detail.description!, 'zh-CN')).toBe(detail.description!['zh-CN']);
     }
   });
 

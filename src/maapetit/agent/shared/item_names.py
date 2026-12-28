@@ -1,4 +1,4 @@
-"""L2: which item a name means that OCR read, on the card of a cell or in the album.
+"""Which item a name means that OCR read, on the card of a cell or in the album.
 
 A name counts only when it is read in full, but for a stray letter at one end and characters OCR takes
 for each other: any other difference can be another item, new to the game.
@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Container, Sequence
 import re
 
-from .item_lists import ListedItems
+from maapetit.agent.shared.item_lists import ListedItems
 
 # What the name of an item looks like on its card.
 A_NAME = re.compile(r"[\u4e00-\u9fff][\u4e00-\u9fff0-9A-Za-z·：（）“”-]{1,15}")

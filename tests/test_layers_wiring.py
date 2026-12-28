@@ -11,31 +11,29 @@
 
 import contextlib
 import unittest
+from functools import cached_property, wraps
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
 
-from maapetit.agent.album.wiring import album_scan
-from maapetit.agent.backpack.wiring import backpack_scan as bag_scan
 from maapetit.agent.cooking import ingredient_pictures
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision, DetectionFailed
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision
 from maapetit.agent.cooking.recipes.l2.recipe_list import RecipeCard, RecipePage, RecipeListVision
 from maapetit.agent.cooking.stove.l3.stove import PREPARE_REQUIRES
 from maapetit.agent.cooking.wiring import (
-    auto_cook as cooking_auto_cook,
     inventory_scan as cooking_inventory_scan,
     recipe_scan as cooking_recipe_scan,
 )
-from maapetit.agent.crafting.wiring import craft_queue
 from maapetit.agent.layers.l1 import Command, Observation, Sent
 from maapetit.agent.layers.l1 import runtime_adapter
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed
 from maapetit.agent.layers.l3.checkpoint import Requirement, checkpoint
-from maapetit.agent.neighbors.wiring import neighbor_scan
 from maapetit.agent.shared import item_icons
 from maapetit.agent.task_control import TaskStopped
+from tests._packages import NO_SETTING, registered_tasks, start
 
 FRAME = np.zeros((720, 1280, 3), np.uint8)
 
@@ -84,65 +82,56 @@ class FakeRuntime:
         pass
 
 
-class RecordingOps:
-    """A fake L1 that fails the test on any use: assembly must only construct."""
+class OnlyLogs:
+    """A fake L1 that a task can do nothing with but say something: any other use fails the test."""
 
     def __init__(self):
-        self.used = []
+        self.said = []
+
+    def log(self, text):
+        self.said.append(text)
 
     def __getattr__(self, name):
-        def record(*args, **kwargs):
-            self.used.append(name)
-            raise AssertionError(f"assembly used L1: {name}")
-        return record
-
-
-def _adapters(root, seen=None, depth=0):
-    """Every L1 adapter reachable from ``root`` through instance attributes."""
-    seen = set() if seen is None else seen
-    found = []
-    if id(root) in seen or depth > 6:
-        return found
-    seen.add(id(root))
-    if isinstance(root, RecordingOps):
-        return [root]
-    for value in vars(root).values() if hasattr(root, "__dict__") else ():
-        if isinstance(value, RecordingOps):
-            found.append(value)
-        elif hasattr(value, "__dict__") and type(value).__module__.startswith("maapetit.agent."):
-            found.extend(_adapters(value, seen, depth + 1))
-    return found
+        raise AssertionError(f"used L1 before the task had begun: {name}")
 
 
 class AssemblyTest(unittest.TestCase):
-    ENTRIES = {
-        "inventory scan": cooking_inventory_scan.assemble,
-        "recipe scan": cooking_recipe_scan.assemble,
-        "auto cook": cooking_auto_cook.assemble,
-        "album scan": album_scan.assemble,
-        "backpack scan": bag_scan.assemble,
-        "neighbor scan": neighbor_scan.assemble,
-        "craft queue": craft_queue.assemble,
-    }
 
-    def test_each_callback_builds_one_adapter_and_uses_nothing_while_assembling(self):
-        for name, assemble in self.ENTRIES.items():
-            with self.subTest(name), patch.object(runtime_adapter, "runtime_ops") as factory, \
-                    patch("maapetit.agent.cooking.record.replace_inventory", side_effect=AssertionError), \
-                    patch("maapetit.agent.cooking.record.apply_recipe_scan", side_effect=AssertionError):
-                ops = RecordingOps()
-                factory.return_value = ops
-                built = assemble(object())
-                self.assertEqual(factory.call_count, 1)
-                self.assertEqual(ops.used, [])
-                adapters = _adapters(built)
-                self.assertTrue(adapters)
-                self.assertTrue(all(adapter is ops for adapter in adapters))
+    def test_each_callback_builds_one_adapter_and_uses_nothing_before_the_task_begins(self):
+        """Started with a setting that it does not know, a task ends before it begins: what was done until then is putting it
+        together. It looks at nothing and writes nothing, and does so for every callback anew."""
+        for name, action in registered_tasks().items():
+            with self.subTest(name), \
+                    patch("maapetit.agent.shared.account_files.LockedFiles.save", side_effect=AssertionError):
+                for ops in (OnlyLogs(), OnlyLogs()):
+                    # 自动做菜 goes on without a setting that it does not know. A list that does not read ends it as early.
+                    wrong = {"plan": "["} if name == "maapetit.next.auto_cook" else {NO_SETTING: True}
+                    self.assertEqual(start(action, wrong, ops), (False, 1))
+                    self.assertEqual(len(ops.said), 1)
 
-    def test_callbacks_do_not_share_adapters(self):
-        with patch.object(runtime_adapter, "runtime_ops", side_effect=lambda context: RecordingOps()):
-            first, second = cooking_recipe_scan.assemble(object()), cooking_recipe_scan.assemble(object())
-        self.assertIsNot(_adapters(first)[0], _adapters(second)[0])
+    def test_an_adapter_too_many_and_a_look_too_early_are_seen(self):
+        """A second adapter does not hear of the clicks of the first one, and what is looked at before the task began was not asked for.
+        Which functions put a task together, and which parts wait until they are needed, is up to the feature."""
+        def begins_right(run):
+            action = type("Action", (), {"run": wraps(run)(lambda *_: None)})
+            return start(action, {NO_SETTING: True}, OnlyLogs()) == (False, 1)
+
+        def task(ops, argv):
+            ops.log(f"认不出的设置「{[*argv.custom_action_param][0]}」")
+            return False
+
+        class LaterOn:
+            def __init__(self, ops):
+                self.log, self._ops = ops.log, ops
+
+            @cached_property
+            def menu(self):
+                return self._ops.observe()
+
+        self.assertTrue(begins_right(lambda self, context, argv: task(LaterOn(runtime_adapter.runtime_ops(context)), argv)))
+        self.assertFalse(begins_right(lambda self, context, argv: task([runtime_adapter.runtime_ops(context) for _ in range(2)][0], argv)))
+        with self.assertRaisesRegex(AssertionError, "used L1 before the task had begun: observe"):
+            begins_right(lambda self, context, argv: task(runtime_adapter.runtime_ops(context).observe(), argv))
 
 
 class KitchenOnDemandTest(unittest.TestCase):
@@ -189,34 +178,38 @@ class KitchenOnDemandTest(unittest.TestCase):
 
 class CommandTest(unittest.TestCase):
     def test_three_states(self):
-        sent = RuntimeOps(FakeRuntime(click=True)).click(1, 2)
+        ops = RuntimeOps(FakeRuntime(click=True))
+        sent = ops.click(1, 2, basis=ops.observe())
         self.assertEqual(sent.state, Sent.SENT)
         self.assertTrue(sent.sent)
-        uncertain = RuntimeOps(FakeRuntime(click=False)).click(1, 2)
+        ops = RuntimeOps(FakeRuntime(click=False))
+        uncertain = ops.click(1, 2, basis=ops.observe())
         self.assertEqual(uncertain.state, Sent.UNCERTAIN)
         # It may have reached the game: callers look before retrying.
         self.assertEqual((uncertain.sent, uncertain.uncertain, uncertain.not_sent), (False, True, False))
-        not_sent = RuntimeOps(SimpleNamespace(stopped=False)).drag((0, 0), (1, 1), duration_ms=100)
+        ops = RuntimeOps(SimpleNamespace(stopped=False, capture=lambda: FRAME))
+        not_sent = ops.drag((0, 0), (1, 1), duration_ms=100, basis=ops.observe())
         self.assertEqual(not_sent.state, Sent.NOT_SENT)
         self.assertTrue(not_sent.not_sent)
 
     def test_a_drag_reports_its_release(self):
-        runtime = SimpleNamespace(stopped=False, swipe=lambda *a, **k: True)
-        self.assertIs(RuntimeOps(runtime).drag((0, 0), (1, 1), duration_ms=100).released, True)
+        runtime = SimpleNamespace(stopped=False, capture=lambda: FRAME, swipe=lambda *a, **k: True)
+        ops = RuntimeOps(runtime)
+        self.assertIs(ops.drag((0, 0), (1, 1), duration_ms=100, basis=ops.observe()).released, True)
         runtime.swipe = lambda *a, **k: False
-        self.assertIsNone(RuntimeOps(runtime).drag((0, 0), (1, 1), duration_ms=100).released)
+        self.assertIsNone(ops.drag((0, 0), (1, 1), duration_ms=100, basis=ops.observe()).released)
 
     def test_a_stop_raises_before_anything_is_sent(self):
         runtime = FakeRuntime(stopped=True)
         with self.assertRaises(TaskStopped):
-            RuntimeOps(runtime).click(1, 2)
+            RuntimeOps(runtime).click(1, 2, basis=Observation(FRAME))
         self.assertEqual(runtime.sent, [])
 
     def test_a_command_that_raises_still_makes_observations_stale(self):
         ops = RuntimeOps(FakeRuntime(click=RuntimeError("lost")))
         observation = ops.observe()
         with self.assertRaises(RuntimeError):
-            ops.click(1, 2)
+            ops.click(1, 2, basis=observation)
         self.assertFalse(ops.is_current(observation))
 
     def test_command_values(self):
@@ -263,7 +256,8 @@ class RepeatClickTest(unittest.TestCase):
 
     def test_a_refused_click_ends_the_run_uncertain(self):
         runtime = FakeRuntime(click=[True, False, True, True])
-        command = RuntimeOps(runtime).click_repeat(5, 6, times=4)
+        ops = RuntimeOps(runtime)
+        command = ops.click_repeat(5, 6, times=4, basis=ops.observe())
         self.assertEqual((command.state, command.focus_lost), (Sent.UNCERTAIN, False))
         self.assertEqual(len(runtime.sent), 2)  # nothing after the refused one
 
@@ -286,7 +280,7 @@ class RepeatClickTest(unittest.TestCase):
     def test_a_stop_before_the_first_click_raises_and_one_midway_raises_too(self):
         runtime = FakeRuntime(stopped=True)
         with self.assertRaises(TaskStopped):
-            RuntimeOps(runtime).click_repeat(5, 6, times=3)
+            RuntimeOps(runtime).click_repeat(5, 6, times=3, basis=Observation(FRAME))
         self.assertEqual(runtime.sent, [])
         runtime = FakeRuntime()
 
@@ -297,7 +291,7 @@ class RepeatClickTest(unittest.TestCase):
         ops = RuntimeOps(runtime)
         seen = ops.observe()
         with self.assertRaises(TaskStopped):
-            ops.click_repeat(5, 6, times=5)
+            ops.click_repeat(5, 6, times=5, basis=seen)
         self.assertEqual(len(runtime.sent), 2)
         self.assertFalse(ops.is_current(seen))
 
@@ -305,7 +299,7 @@ class RepeatClickTest(unittest.TestCase):
         ops = RuntimeOps(FakeRuntime(click=[True, RuntimeError("lost")]))
         seen = ops.observe()
         with self.assertRaises(RuntimeError):
-            ops.click_repeat(5, 6, times=3)
+            ops.click_repeat(5, 6, times=3, basis=seen)
         self.assertFalse(ops.is_current(seen))
 
 
@@ -372,8 +366,8 @@ class ValidityTest(unittest.TestCase):
     def test_not_sent_leaves_observations_current(self):
         ops = RuntimeOps(SimpleNamespace(stopped=False, capture=lambda: FRAME))
         seen = ops.observe()
-        ops.drag((0, 0), (1, 1), duration_ms=100)
-        ops.move(1, 1)
+        ops.drag((0, 0), (1, 1), duration_ms=100, basis=seen)
+        ops.move(1, 1, basis=seen)
         self.assertTrue(ops.is_current(seen))
 
     def test_a_focus_change_makes_observations_stale(self):
@@ -455,7 +449,7 @@ class StaleBasisTest(unittest.TestCase):
                 with self.subTest(name):
                     self.assertTrue(send().stale)
         self.assertEqual((self.runtime.sent, native.call_count, panel.call_count), ([], 0, 0))
-        self.assertFalse(self.ops.click(1, 2).stale)  # no basis: sent as before
+        self.assertFalse(self.ops.click(1, 2, basis=self.ops.observe()).stale)
         self.assertTrue(self.ops.press(27).sent)  # aims at nothing
 
     def test_a_stop_still_raises_before_the_basis_is_looked_at(self):
@@ -485,7 +479,7 @@ class SharedResourceTest(unittest.TestCase):
             opened.append(Path(file).name)
             return load(file, *args, **kwargs)
 
-        with patch.object(runtime_adapter, "runtime_ops", side_effect=lambda context: RecordingOps()), \
+        with patch.object(runtime_adapter, "runtime_ops", side_effect=lambda context: OnlyLogs()), \
                 patch("numpy.load", side_effect=counting):
             (inventory, catalog), first = self.build(), list(opened)
             (inventory2, catalog2), second = self.build(), opened[len(first):]

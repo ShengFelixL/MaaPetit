@@ -8,19 +8,18 @@ sent, sent or uncertain (``Command``). Higher layers decide on ``Command.state``
 they re-observe after anything but "not sent", and ask L1 (``BasicOps.is_current``)
 whether an observation still holds instead of comparing numbers themselves.
 
-Inputs aimed at a place (``AIMED``: ``click``, ``click_repeat``, ``click_panel``, ``native_click``,
+Inputs aimed at a place (``click``, ``click_repeat``, ``click_panel``, ``native_click``,
 ``wheel``, ``native_wheel``, ``drag``, ``move``) take ``basis``, the observation their coordinates and
 the decision to send them came from. When it is no longer current (an input through any component
-of the callback, a focus change, unseen work), L1 sends nothing and returns a "not sent" command
+of the callback, or by the task itself through its ``Runtime``, a focus change, unseen work), L1 sends nothing and returns a "not sent" command
 that is also ``stale``: the picture is out of date, so look again and aim anew from the new
 picture; never resend the same coordinates. A plain "not sent" keeps its meaning. ``press``
 aims at nothing and takes no basis. ``click_repeat`` clicks one place several times at a fixed short
 interval on one basis, checked once before the first click: a run of ``+`` presses decided on one
-picture, read once afterwards. L2 passes ``basis`` on every aimed input
-(``tests/test_layers.py``).
+picture, read once afterwards. ``basis`` has no default, so the type check refuses an aimed input without it.
 
-The adapter over the stable edition's ``Runtime`` lives in ``runtime_adapter`` and
-is constructed only by the ``wiring`` of each package; it is not re-exported here.
+The adapter over a ``Runtime`` lives in ``runtime_adapter`` and is not re-exported here. In a feature's
+package only its ``wiring`` constructs it.
 """
 
 from __future__ import annotations
@@ -31,12 +30,13 @@ from itertools import count
 from pathlib import Path
 import re
 import unicodedata
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
+from maapetit.agent.layers.task import Task
 from maapetit.agent.zh_text import normalize_zh_ocr
 
 _SEQUENCE = count(1)
@@ -78,8 +78,11 @@ class Command:
     focus_lost: bool = False
     stale: bool = False
 
-    def __bool__(self) -> bool:
-        raise TypeError("Command has no truth value: use .sent, .uncertain or .not_sent")
+    if TYPE_CHECKING:
+        __bool__: ClassVar[None]  # so that the type check refuses ``if command`` wherever it stands
+    else:
+        def __bool__(self) -> bool:
+            raise TypeError("Command has no truth value: use .sent, .uncertain or .not_sent")
 
     @property
     def sent(self) -> bool:
@@ -100,8 +103,6 @@ class Command:
 
 NOT_SENT = Command(Sent.NOT_SENT)
 STALE = Command(Sent.NOT_SENT, stale=True)
-# The commands aimed at a place: each takes ``basis`` (the observation it was aimed from).
-AIMED = frozenset({"click", "click_repeat", "click_panel", "native_click", "wheel", "native_wheel", "drag", "move"})
 # The pause after each click of a ``click_repeat`` run unless the caller gives one: the stable
 # edition's pace for the batch ``+`` (``action/cooking.py``, ``QUANTITY_PLUS_CLICK_DELAY_SEC``).
 REPEAT_INTERVAL = 0.12
@@ -111,14 +112,29 @@ REPEAT_INTERVAL = 0.12
 class Observation:
     """One 1280x720 capture plus the residual squeeze of edge HUD elements.
 
-    ``validity`` is the L1 token it was taken under (host focus generation, invalidation
-    version of the callback's adapter); only L1 interprets it (``BasicOps.is_current``)."""
+    ``validity`` is the L1 token it was taken under (host focus generation, inputs that went out,
+    invalidation version of the adapter); only L1 interprets it (``BasicOps.is_current``)."""
 
     frame: Frame
     scales: tuple[float, float] = (1.0, 1.0)
     seq: int = field(default_factory=lambda: next(_SEQUENCE))
     _panel: Frame | None = field(default=None, repr=False)
     validity: Any = field(default=None, repr=False)
+    _uniform: Frame | None = field(default=None, repr=False)
+
+    def uniform(self) -> Frame:
+        """The capture without its squeeze: one unit is the same length both ways, whatever the window's shape."""
+        if self._uniform is None:
+            sx, sy = self.scales
+            height, width = self.frame.shape[:2]
+            size = (max(width, round(width / sx)), max(height, round(height / sy)))
+            self._uniform = self.frame if size == (width, height) else cv2.resize(self.frame, size, interpolation=cv2.INTER_LINEAR)
+        return self._uniform
+
+    def uniform_point(self, x: float, y: float) -> tuple[int, int]:
+        """Map a place on ``uniform()`` to a frame coordinate."""
+        sx, sy = self.scales
+        return round(x * sx), round(y * sy)
 
     def panel(self) -> Frame:
         """The left-hand panel restored to reference geometry (420x720).
@@ -154,16 +170,14 @@ def text_key(text: str) -> str:
     return normalize_zh_ocr(re.sub(r"[^\w]", "", unicodedata.normalize("NFKC", text)).casefold())
 
 
-class BasicOps(Protocol):
-    """What L2 may use. Tests replace it with a fake.
+class BasicOps(Task, Protocol):
+    """What L2 may use: the ``Task``, which it hands on to the layers above, and the looks and commands below, which it keeps
+    to itself. Tests replace it with a fake.
 
     Commands (click to move) return a ``Command``; once stopped they raise ``TaskStopped``
     instead of returning. Any command that may have reached the game, and anything L1
     cannot see (``invalidate``), makes earlier observations stale. An aimed command given a
     ``basis`` that is no longer current sends nothing and returns ``STALE``."""
-
-    @property
-    def stopped(self) -> bool: ...
 
     def observe(self) -> Observation: ...
 
@@ -171,10 +185,10 @@ class BasicOps(Protocol):
 
     def invalidate(self) -> None: ...
 
-    def click(self, x: int, y: int, *, post_delay: float = 0.45, basis: Observation | None = None) -> Command: ...
+    def click(self, x: int, y: int, *, post_delay: float = 0.45, basis: Observation) -> Command: ...
 
     def click_repeat(self, x: int, y: int, *, times: int, interval: float = REPEAT_INTERVAL,
-                     basis: Observation | None = None) -> Command:
+                     basis: Observation) -> Command:
         """Click one place ``times`` times, each click followed by ``interval``. ``basis`` is checked
         once, before the first click (stale: nothing is sent). Sent only when every click went out
         with no focus change; a click that fails or a focus change stops the run, and it is
@@ -183,29 +197,25 @@ class BasicOps(Protocol):
         ...
 
     def click_panel(self, x: int, y: int, *, post_delay: float = 0.45,
-                    basis: Observation | None = None) -> Command: ...
+                    basis: Observation) -> Command: ...
 
     def press(self, key: int | str, *, post_delay: float = 0.08) -> Command:
         """A key by its code, or by its name in the player's key settings (``game_keys``)."""
         ...
 
-    def native_click(self, x: int, y: int, *, basis: Observation | None = None) -> Command: ...
+    def native_click(self, x: int, y: int, *, basis: Observation) -> Command: ...
 
-    def wheel(self, x: int, y: int, *, dy: int, ticks: int, basis: Observation | None = None) -> Command: ...
+    def wheel(self, x: int, y: int, *, dy: int, ticks: int, basis: Observation) -> Command: ...
 
-    def native_wheel(self, x: int, y: int, *, delta: int, basis: Observation | None = None) -> Command: ...
+    def native_wheel(self, x: int, y: int, *, delta: int, basis: Observation) -> Command: ...
 
     def drag(self, start: tuple[int, int], end: tuple[int, int], *, duration_ms: int,
-             end_hold_ms: int = 0, post_delay: float = 0.22, basis: Observation | None = None) -> Command: ...
+             end_hold_ms: int = 0, post_delay: float = 0.22, basis: Observation) -> Command: ...
 
     @property
     def can_move(self) -> bool: ...
 
-    def move(self, x: int, y: int, *, basis: Observation | None = None) -> Command: ...
-
-    def wait(self, seconds: float) -> None: ...
-
-    def now(self) -> float: ...
+    def move(self, x: int, y: int, *, basis: Observation) -> Command: ...
 
     def read(self, image: Frame, roi: tuple[int, int, int, int], *, zoom: float = 1.0,
              width_scale: float = 1.0, min_score: float = 0.75, anchor: str = "world") -> list[TextHit]: ...
@@ -214,8 +224,6 @@ class BasicOps(Protocol):
 
     def diagnostic(self, category: str, reason: str, observation: Observation, details: dict[str, Any]) -> None: ...
 
-    def account_key(self, observation: Observation) -> str | None: ...
-
-    def log(self, text: str) -> None: ...
-
-    def overlay(self) -> Any: ...
+    def account_key(self, observation: Observation | None = None) -> str | None:
+        """The account whose UID is on this picture, or on a new one."""
+        ...

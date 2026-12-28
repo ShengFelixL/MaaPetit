@@ -1,14 +1,22 @@
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Wish, WishChanges } from '@/records/wishlist/wishlistRecord';
+import type { Wish, WishChanges } from '@/records/wishlist/wishlist';
+import { readRecord } from './stubs/accountRecord';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), updateWishlist: vi.fn(), toast: { success: vi.fn(), error: vi.fn() }, visit: vi.fn(), tauri: false }));
 vi.mock('@/services/starVisitService', async (original) => ({ ...await original<object>(), startOneClickStarVisit: mocks.visit }));
 vi.mock('@/services/aggregatorService', async (original) => ({ ...await original<object>(), aggregatorFetch: mocks.fetch }));
-vi.mock('@/utils/hostClient', async (original) => ({ ...await original<object>(), watchJournal: () => () => {} }));
-vi.mock('@/records/wishlist/wishlistRecord', () => ({ fetchWishlist: vi.fn(), updateWishlist: mocks.updateWishlist }));
+vi.mock('@/utils/hostClient', async (original) => {
+  const real = await original<typeof import('@/utils/hostClient')>();
+  return {
+    ...real,
+    watchJournal: () => () => {},
+    command: async (name: string, path: string, body: { record?: string; accountKey: string; changes: WishChanges }) =>
+      (body.record === 'wishlist' ? mocks.updateWishlist(body.accountKey, body.changes) : real.command(name, path, body)),
+  };
+});
 vi.mock('@/utils/paths', async (original) => ({ ...await original<object>(), isTauri: () => mocks.tauri }));
 vi.mock('sonner', () => ({ toast: mocks.toast }));
 vi.mock('react-i18next', async (original) => ({
@@ -25,7 +33,7 @@ import { WishShops } from '@/features/furniture-clothing/WishShops';
 import { aggregatorWindowKey } from '@/services/aggregatorService';
 import { findShops, markBought, purchasesLeft, setPurchasesLeft, shopDay, skipShop, useWishShops } from '@/flows/wishShops';
 import { useAppStore } from '@/stores/appStore';
-import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
+import { useNeighborRecord, type NeighborRecord } from '@/records/neighbors/neighborRecordStore';
 import { useWishlistStore } from '@/records/wishlist/wishlistStore';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
@@ -87,16 +95,17 @@ const BOTH = furnitureCatalog.items.find((item) => item.glenn !== undefined && i
 const [ONE, TWO, THREE] = ['AAAA1111', 'BBBB2222', 'CCCC3333'];
 const listing = (name: string, star_code: string, more = {}) => ({ id: `${name}${star_code}`, item_name: name, star_code, status: 'active', ...more });
 const answer = (items: object[], more = {}) => ({ data: { items }, stale: false, windowKey: aggregatorWindowKey('shop_items'), ...more });
-const wish = (wishes: Record<string, Wish>) => useWishlistStore.setState({ accountKey: 'CN:1', wishes, failed: false });
+const wish = (wishes: Record<string, Wish>) => useWishlistStore.setState({ record: readRecord({ wishes }) });
+const neighbors = (sent: NeighborRecord['sent']) => useNeighborRecord.setState({ record: readRecord({ found: {}, settled: {}, sent }) });
 const search = () => useWishShops.getState().search!;
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.tauri = false;
-  mocks.updateWishlist.mockImplementation(async (key: string, _changes: WishChanges) => ({ account_key: key, wishes: useWishlistStore.getState().wishes }));
+  mocks.updateWishlist.mockImplementation(async (key: string, _changes: WishChanges) => ({ account_key: key, accounts: [], wishes: useWishlistStore.getState().record!.wishes }));
   useWishShops.setState({ progress: null, search: null, skipped: new Set(), quota: { day: '', left: 5 } });
   useAppStore.setState({ gameServer: 'cn' });
-  useNeighborRecord.setState({ sent: {} });
+  neighbors({});
   wish({ [CHAIR.id]: { count: 1 }, [LAMP.id]: { count: 2 }, [COAT.id]: { count: 1 } });
 });
 afterEach(() => vi.useRealTimers());
@@ -130,7 +139,7 @@ describe('looking for the shops', () => {
 
   it('counts what was bought off the wishlist and off the day', () => {
     markBought([{ id: String(CHAIR.id), count: 1 }, { id: String(LAMP.id), count: 1 }]);
-    expect(useWishlistStore.getState().wishes).toEqual({ [LAMP.id]: { count: 1 }, [COAT.id]: { count: 1 } });
+    expect(useWishlistStore.getState().record!.wishes).toEqual({ [LAMP.id]: { count: 1 }, [COAT.id]: { count: 1 } });
     expect(purchasesLeft(useWishShops.getState())).toBe(3);
     // The next day there are five again.
     useWishShops.setState({ quota: { day: '2020-01-01', left: 0 } });
@@ -141,7 +150,7 @@ describe('looking for the shops', () => {
 
   it('counts what was bought for a neighbor off the day as well', () => {
     const today = shopDay();
-    const sent = (...gifts: object[]) => useNeighborRecord.setState({ sent: Object.fromEntries(gifts.map((gift, n) => [`n${n}`, { day: today, gift: '1101', ...gift }])) });
+    const sent = (...gifts: object[]) => neighbors(Object.fromEntries(gifts.map((gift, n) => [`n${n}`, { day: today, gift: '1101', ...gift }])));
     sent({ bought: true }, { bought: true }, {}, { bought: true, day: '2020-01-01' });
     expect(purchasesLeft(useWishShops.getState())).toBe(3);
     markBought([{ id: String(CHAIR.id), count: 1 }]);
@@ -221,7 +230,7 @@ describe('the list of shops', () => {
     await click('data-wish-shops-find');
     await click('data-wish-shop-bought');
     expect(shops()).toEqual([TWO]);
-    expect(useWishlistStore.getState().wishes).toEqual({ [COAT.id]: { count: 1 } });
+    expect(useWishlistStore.getState().record!.wishes).toEqual({ [COAT.id]: { count: 1 } });
     await React.act(async () => setPurchasesLeft(0));
     expect(at('data-wish-shops-summary')!.textContent).toBe('handbook.living.shops.usedUp');
   });

@@ -2,12 +2,14 @@ import { SortControl } from '@/components/ui/SortControl';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
+import { AccountPicker } from '@/components/ui/AccountPicker';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import clsx from 'clsx';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { BookOpen, Pin, RotateCcw, Target } from 'lucide-react';
-import { marksKeyOf } from '@/records/marks';
+import { countMarked, isMarked } from '@/records/marks';
 import { useHandbookMarks } from '@/records/marks/store';
+import { together, useRecordNotice } from '@/records/account/store';
 import { creatureCardInfo } from '@/components/items/creatureCardInfo';
 import { CreatureThumb, CreatureWhen } from '@/components/items/CreatureThumb';
 import { ProgressSummary } from '@/components/ui/StatusBadge';
@@ -16,8 +18,9 @@ import { CreatureAlbum } from './CreatureAlbum';
 import { albumKindLabel, albumKinds, compareAlbumSlots } from '@/catalog/creatureAlbum';
 import { AlbumControls } from '@/components/items/AlbumControls';
 import { BackpackControls, BackpackLine, useBackpackEntry } from '@/components/items/BackpackControls';
-import { loadBackpack } from '@/flows/backpackScan';
+import { loadBackpack, useBackpack } from '@/records/inventory/store';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
+import { countText } from '@/utils/uiText';
 import { handbookCreatureDescription, handbookName, isVietnameseLanguage } from '@/catalog/gameNames';
 import {
   creatureAreaFilters,
@@ -40,13 +43,10 @@ import { creatureGiftReactions, usesWikiCreatures } from '@/catalog/giftReaction
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { countGifts, EMPTY_NEIGHBOR_GIFT_FILTER, matchesGiftFilter } from '@/catalog/neighborGifts';
 import { getIsletCreatureIds, isletById, islets, isletsForCreature } from '@/catalog/handbookStarsea';
+import { createDefaultCreatureFilters, filterCreatures, type CreatureFilters, type CreatureSortMode } from '@/records/creaturePlan';
 import {
   buildPlanFromFilters,
-  createDefaultCreatureFilters,
-  filterCreatures,
   summarizeCreaturePool,
-  type CreatureFilters,
-  type CreatureSortMode,
   type FarmingPlan,
 } from '@/records/creaturePlan';
 import { DialogFrame } from '@/components/ui/DialogFrame';
@@ -182,15 +182,15 @@ export function CreatureWorkbenchModal({
   const [plannerArea, setPlannerArea] = useState<CreatureAreaFilter>('all');
   const [targetIds, setTargetIds] = useState<string[]>([]);
   const [pinnedPlans, setPinnedPlans] = useState<FarmingPlan[]>([]);
-  const { owned, toggle, mark, saveFailed } = useHandbookMarks(
-    marksKeyOf(creatureHandbook.id),
-    creatureHandbook.ids,
+  const { marked: owned, toggle, mark, notice, otherAccount } = useHandbookMarks(
+    creatureHandbook,
     open,
     (creatureId) => {
       const creature = creatureById.get(creatureId);
       return creature ? handbookName(creature.names, language) : undefined;
     },
   );
+  const backpackNotice = useRecordNotice(useBackpack);
 
   const [filters, setFilters] = useState<CreatureFilters>(() => {
     const target = initialCreatureId ? creatureById.get(initialCreatureId) : undefined;
@@ -327,8 +327,9 @@ export function CreatureWorkbenchModal({
   const set = creature?.set ? creatureSets.get(creature.set) : undefined;
   const members = set ? creatures.filter((item) => item.set === set.id) : [];
   if (inAlbum) members.sort(compareAlbumSlots);
-  const collected = members.filter((item) => owned.has(item.id)).length;
+  const collected = countMarked(owned, members.map((item) => item.id));
   const encounterIslets = creature ? isletsForCreature(creature.id) : [];
+  const isOwned = creature ? isMarked(owned, creature.id) : null;
   const isCreatureTargeted = creature ? targetIds.includes(creature.id) : false;
   const inBag = useBackpackEntry(creature?.id ?? null);
   useEffect(() => {
@@ -394,7 +395,9 @@ export function CreatureWorkbenchModal({
     <SelectDropdown
       key={key}
       ariaLabel={key === 'progress' ? t('handbook.progress') : label(key)}
-      value={filters[key]}
+      // 还不知道收集了哪些时，这一项不起作用
+      disabled={key === 'progress' && !owned}
+      value={key === 'progress' && !owned ? 'all' : filters[key]}
       onChange={(val) => change(key, val as CreatureFilters[typeof key])}
       align="start"
       minMenuWidth={132}
@@ -420,7 +423,7 @@ export function CreatureWorkbenchModal({
         thumb={(
           <CreatureThumb
             item={creature}
-            checked={owned.has(creature.id)}
+            checked={isOwned}
             onToggle={() => toggle(creature.id, handbookName(creature.names, language))}
             className="size-20 p-1"
           />
@@ -445,10 +448,11 @@ export function CreatureWorkbenchModal({
           <button
             type="button"
             onClick={() => toggle(creature.id, handbookName(creature.names, language))}
-            aria-pressed={owned.has(creature.id)}
+            aria-pressed={isOwned ?? undefined}
+            disabled={isOwned === null}
             className="mp-btn mp-btn-sm"
           >
-            {t(owned.has(creature.id) ? 'handbook.labels.owned' : 'handbook.markOwned')}
+            {t(isOwned ? 'handbook.labels.owned' : 'handbook.markOwned')}
           </button>
           <button
             type="button"
@@ -523,7 +527,7 @@ export function CreatureWorkbenchModal({
                 active={item.id === id}
                 onClick={() => setId(item.id)}
               >
-                {handbookName(item.names, language)} {owned.has(item.id) && '✓'}
+                {handbookName(item.names, language)} {isMarked(owned, item.id) && '✓'}
               </HandbookLink>
             ))}
           </div>
@@ -584,14 +588,15 @@ export function CreatureWorkbenchModal({
       navigationBack={navigationBack}
       onBack={!isPage && creature ? () => setId(null) : undefined}
       title={t('handbook.creatures')}
-      saveFailed={saveFailed}
+      notices={together([notice, backpackNotice])}
       tabKey={mode}
       navigation={isPage ? modeNavigation : undefined}
+      account={otherAccount && <AccountPicker {...otherAccount} />}
       context={
         isPage ? (
           <HandbookProgressPill
             label={t('handbook.creatureCollectionPill', '生物收集')}
-            current={owned.size}
+            current={owned && owned.size}
             total={creatures.length}
           />
         ) : undefined
@@ -602,6 +607,7 @@ export function CreatureWorkbenchModal({
         detailContent
       ) : (
         <div className="flex-1 flex flex-col gap-4">
+          {!isPage && otherAccount && <AccountPicker {...otherAccount} />}
           {!isPage && modeChoice}
 
           {mode === 'planner' ? (
@@ -845,7 +851,7 @@ export function CreatureWorkbenchModal({
                   <p className="text-text-secondary tabular-nums">
                     {t('handbook.poolSummary', {
                       total: poolSummary.totalCount,
-                      missing: poolSummary.missingCount,
+                      missing: countText(poolSummary.missingCount),
                       rare: poolSummary.rareCount,
                       avgPrice: poolSummary.avgPrice,
                     })}
@@ -861,7 +867,7 @@ export function CreatureWorkbenchModal({
                       ]}
                     />
                   )}
-                  <p className="text-text-secondary" data-collect-icon-hint>{t('handbook.collectIconHint', { state: label('owned') })}</p>
+                  {owned && <p className="text-text-secondary" data-collect-icon-hint>{t('handbook.collectIconHint', { state: label('owned') })}</p>}
                 </div>
               </div>
 
@@ -903,7 +909,7 @@ export function CreatureWorkbenchModal({
                             <div className="flex items-center gap-4 @[940px]:gap-3 min-w-0">
                               <CreatureThumb
                                 item={item}
-                                checked={owned.has(item.id)}
+                                checked={isMarked(owned, item.id)}
                                 onToggle={() => toggle(item.id, displayName)}
                                 className="size-[72px] p-1 @[940px]:size-[50px] @[1120px]:size-[54px] @[1400px]:size-[58px] @[940px]:p-[3px]"
                               />
@@ -953,7 +959,7 @@ export function CreatureWorkbenchModal({
                       <CreatureCard
                         key={item.id}
                         item={item}
-                        checked={owned.has(item.id)}
+                        checked={isMarked(owned, item.id)}
                         onOpen={setId}
                         onToggle={(creatureId) => toggle(creatureId, handbookName(item.names, language))}
                       />

@@ -29,6 +29,7 @@ from maapetit.agent.neighbors.l2.neighbors import Mark, NeighborVision
 from maapetit.agent.neighbors.l3.neighbors import NeighborMacros, found_out
 from maapetit.agent.neighbors.l4 import neighbor_scan
 from maapetit.agent.neighbors.l4.neighbor_scan import neighbor_scan_task
+from maapetit.agent.shared import current_account
 from maapetit.agent.stats_accounts import compute_uid_ocr_roi
 from maapetit.agent.task_control import TaskStopped
 
@@ -295,7 +296,7 @@ class Refused(RuntimeOps):
 def report(tmp_path, monkeypatch):
     monkeypatch.setattr(neighbor_scan, "report_path", lambda: tmp_path / "neighbor-scan.json")
     monkeypatch.setattr(task_report, "write_message", lambda *_: None)
-    monkeypatch.setattr(task_report, "certain_account_key", lambda: "CN:500000001")
+    monkeypatch.setattr(current_account, "certain_account_key", lambda: "CN:500000001")
     return lambda: json.loads((tmp_path / "neighbor-scan.json").read_text(encoding="utf-8"))
 
 
@@ -609,7 +610,7 @@ def test_a_page_that_never_stands_still_ends_the_scan(report):
 
 
 def test_does_not_start_without_knowing_the_account(report, monkeypatch):
-    monkeypatch.setattr(task_report, "certain_account_key", lambda: None)
+    monkeypatch.setattr(current_account, "certain_account_key", lambda: None)
     game = Stars([Person("友甲")])
     assert scan(game) is False and not game.keys and not game.clicks
     game.uid = "500000002"

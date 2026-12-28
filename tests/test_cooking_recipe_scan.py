@@ -1,17 +1,17 @@
-"""扫描料理菜谱（重构版）: card tiers, header counts, the L3 tab walk and record writing."""
+"""扫描料理菜谱（重构版）: card tiers, header counts, the L3 tab walk and the report."""
 
+from contextlib import nullcontext
 import json
-import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import patch
 
 import cv2
 import numpy as np
+import pytest
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import STALE_LOOKS, DetectionFailed
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
 from maapetit.agent.cooking.recipes.l2.recipe_list import (
     PENDING,
     THUMB_BOTTOM,
@@ -23,14 +23,17 @@ from maapetit.agent.cooking.recipes.l2.recipe_list import (
     card_proficiency,
     parse_count,
 )
-from maapetit.agent.cooking.recipes.l3.recipe_list import RecipeListMacros, TabReading
-from maapetit.agent.cooking.recipes.l4.recipe_scan import load_categories, recipe_changes
-from maapetit.agent.cooking.record import CookingRecordError, apply_recipe_scan, read_record, record_path
+from maapetit.agent.cooking.recipes.l3.recipe_list import RECIPE_TABS, RecipeListMacros, TabReading
+from maapetit.agent.cooking.recipes.l4 import recipe_scan
+from maapetit.agent.cooking.recipes.l4.recipe_scan import load_categories, recipe_changes, recipe_scan_task
 from maapetit.agent.layers.l1 import STALE, BasicOps, Command, Observation, Sent
+from maapetit.agent.layers.l2.closed_loop import STALE_LOOKS, DetectionFailed
+from maapetit.agent.layers.l3.coverage import Part, Whole
+from maapetit.agent.layers.l3.failure import MacroFailed
+from maapetit.agent.layers.l4 import task_report
 from maapetit.agent.shared.item_icons import DISH_ATLAS
 
 CENTER = (200, 200)
-KEY = "CN:12345"
 
 
 def card_frame(paint):
@@ -126,22 +129,23 @@ class TabReadingTest(unittest.TestCase):
     def test_complete_needs_the_header_and_every_name(self):
         reading = TabReading(0, "简单", "simple", (2, 44), {"甲": 1, "乙": 4, "丙": PENDING}, ended=True)
         self.assertEqual(reading.mastered, 2)
-        self.assertTrue(reading.complete)
+        self.assertIsNone(reading.unread)
         reading.missed = 1
-        self.assertFalse(reading.complete)
-        self.assertFalse(TabReading(3, "秘制", "secret", None, {"甲": 1}).complete)
-        self.assertFalse(TabReading(0, "简单", "simple", (3, 44), {"甲": 1, "乙": 2}, ended=True).complete)
+        self.assertEqual(reading.unread, "已掌握 2/2，有 1 张没读出菜名")
+        self.assertIsNotNone(TabReading(3, "秘制", "secret", None, {"甲": 1}).unread)
+        self.assertIsNotNone(TabReading(0, "简单", "simple", (3, 44), {"甲": 1, "乙": 2}, ended=True).unread)
 
     def test_a_matching_count_without_the_end_is_not_complete(self):
         # The count leaves out 待掌握 cards: a walk that stopped early may not have reached them.
         reading = TabReading(0, "简单", "simple", (2, 44), {"甲": 1, "乙": 4})
-        self.assertFalse(reading.complete)
+        self.assertEqual(reading.unread, "没有翻到列表底部")
 
     def test_secret_tab_lists_only_learned_recipes_so_reading_it_to_the_end_completes_it(self):
-        self.assertTrue(TabReading(3, "秘制", "secret", None, {"甲": 1}, ended=True).complete)
-        self.assertFalse(TabReading(3, "秘制", "secret", None, {"甲": 1}, missed=1, ended=True).complete)
-        self.assertFalse(TabReading(3, "秘制", "secret", None, {"甲": 1}, padlocks=True, ended=True).complete)
-        self.assertFalse(TabReading(0, "简单", "simple", None, {"甲": 1}, ended=True).complete)
+        self.assertIsNone(TabReading(3, "秘制", "secret", None, {"甲": 1}, ended=True).unread)
+        for reading in (TabReading(3, "秘制", "secret", None, {"甲": 1}, missed=1, ended=True),
+                        TabReading(3, "秘制", "secret", None, {"甲": 1}, padlocks=True, ended=True),
+                        TabReading(0, "简单", "simple", None, {"甲": 1}, ended=True)):
+            self.assertEqual(reading.unread, "没有显示收集数")
 
 
 class RecipeChangesTest(unittest.TestCase):
@@ -149,8 +153,8 @@ class RecipeChangesTest(unittest.TestCase):
 
     def test_complete_tab_locks_the_unread_and_pending_is_tier_zero(self):
         readings = [
-            TabReading(0, "简单", "simple", (2, 4), {"甲": 1, "乙": None, "丙": PENDING}, ended=True),
-            TabReading(3, "秘制", "secret", None, {"戊": 4}),
+            Whole(TabReading(0, "简单", "simple", (2, 4), {"甲": 1, "乙": None, "丙": PENDING}, ended=True)),
+            Part(TabReading(3, "秘制", "secret", None, {"戊": 4}), "没有翻到列表底部"),
         ]
         unlocked, locked, notes = recipe_changes(readings, self.CATEGORIES)
         self.assertEqual(unlocked, {"甲": 1, "乙": None, "丙": 0, "戊": 4})
@@ -159,22 +163,16 @@ class RecipeChangesTest(unittest.TestCase):
         self.assertIn("秘制", notes[0])
 
     def test_secret_tab_read_to_the_end_locks_the_rest(self):
-        readings = [TabReading(3, "秘制", "secret", None, {"戊": 4}, ended=True)]
+        readings = [Whole(TabReading(3, "秘制", "secret", None, {"戊": 4}, ended=True))]
         unlocked, locked, notes = recipe_changes(readings, self.CATEGORIES)
         self.assertEqual((unlocked, locked, notes), ({"戊": 4}, ["己"], []))
 
-    def test_incomplete_tab_leaves_the_unread_alone(self):
-        readings = [TabReading(0, "简单", "simple", (3, 4), {"甲": 1, "乙": 2}, missed=1, ended=True)]
-        unlocked, locked, notes = recipe_changes(readings, self.CATEGORIES)
-        self.assertEqual(unlocked, {"甲": 1, "乙": 2})
-        self.assertEqual(locked, [])
-        self.assertIn("2/3", notes[0])
-
-    def test_a_tab_not_read_to_its_end_locks_nothing(self):
-        readings = [TabReading(0, "简单", "simple", (2, 4), {"甲": 1, "乙": 2})]
-        unlocked, locked, notes = recipe_changes(readings, self.CATEGORIES)
+    def test_a_tab_seen_in_part_leaves_the_unread_alone_and_says_why(self):
+        # The count alone is not enough: it leaves out 待掌握 cards, which a walk that stopped early may not have reached.
+        seen = TabReading(0, "简单", "simple", (2, 4), {"甲": 1, "乙": 2})
+        unlocked, locked, notes = recipe_changes([Part(seen, "没有翻到列表底部")], self.CATEGORIES)
         self.assertEqual((unlocked, locked), ({"甲": 1, "乙": 2}, []))
-        self.assertIn("没有翻到列表底部", notes[0])
+        self.assertEqual(notes, ["「简单」没有翻到列表底部，未读到的菜不改记录"])
 
     def test_categories_match_the_tab_counts(self):
         categories = load_categories()
@@ -182,46 +180,11 @@ class RecipeChangesTest(unittest.TestCase):
                          {"simple": 44, "signature": 43, "banquet": 32, "secret": 25})
 
 
-class ApplyRecipeScanTest(unittest.TestCase):
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
-
-    def tearDown(self):
-        self._tmp.cleanup()
-
-    def test_writes_tiers_locks_and_level(self):
-        path = record_path(KEY, self.root)
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({
-            "schema_version": 1, "cooking_level": 3, "updated_at": None, "inventory": None,
-            "recipes": {"乙": {"state": "unlocked", "proficiency": 3, "source": "manual", "updated_at": None},
-                        "庚": {"state": "unlocked", "proficiency": 2, "source": "manual", "updated_at": None}},
-        }), encoding="utf-8")
-        apply_recipe_scan(KEY, {"甲": 0, "乙": None, "丙": None}, ["丁", "甲"], 8, root=self.root)
-        record = read_record(KEY, self.root)
-        recipes = record["recipes"]
-        self.assertEqual(record["cooking_level"], 8)
-        self.assertEqual((recipes["甲"]["state"], recipes["甲"]["proficiency"]), ("unlocked", 0))
-        self.assertEqual(recipes["乙"]["proficiency"], 3)  # an unclear card keeps the recorded tier
-        self.assertIsNone(recipes["丙"]["proficiency"])
-        self.assertEqual(recipes["丁"]["state"], "locked")
-        self.assertEqual(recipes["庚"]["source"], "manual")  # recipes the scan did not touch stay
-        self.assertEqual({recipes[name]["source"] for name in "甲乙丙丁"}, {"scan"})
-
-    def test_rejects_bad_tiers_and_ignores_a_bad_level(self):
-        with self.assertRaises(CookingRecordError):
-            apply_recipe_scan(KEY, {"甲": 5}, [], None, root=self.root)
-        with self.assertRaises(CookingRecordError):
-            apply_recipe_scan(KEY, {"\x07": 1}, [], None, root=self.root)
-        self.assertFalse(record_path(KEY, self.root).exists())
-        apply_recipe_scan(KEY, {"甲": 1}, [], 300, root=self.root)
-        self.assertIsNone(read_record(KEY, self.root)["cooking_level"])
-
-
 class FakeRecipeList:
     """Pages of named cards; overlap knows the cards already read by their position.
     ``pictures`` maps a card's dish to what its picture is taken for (absent: not sure)."""
+
+    task = property(lambda self: self)
 
     def __init__(self, pages, counts, *, unreadable=(), pictures=None):
         self.pages = pages  # list of [(center, name, tier)]
@@ -321,6 +284,7 @@ class TitleLagTest(unittest.TestCase):
         titles = iter(["甲", "甲", "乙"])
         waits = []
         catalog = type("Catalog", (), {
+            "task": property(lambda self: self),
             "select": lambda self, observation, card: observation,
             "selected_name": lambda self, observation, names: next(titles),
             "wait": lambda self, seconds: waits.append(seconds),
@@ -340,25 +304,25 @@ class ReadTabTest(unittest.TestCase):
 
     def test_a_springy_short_tab_ends_after_two_scrolls_without_new_dishes(self):
         catalog = SpringyCatalog(self.PAGES, (4, 44))
-        reading = RecipeListMacros(catalog, None).read_tab(3, {"甲", "乙", "丙", "丁"}, lambda reading: None)
-        self.assertEqual(reading.tiers, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
+        covered = RecipeListMacros(catalog, None).read_tab(3, {"甲", "乙", "丙", "丁"}, lambda reading: None)
+        assert isinstance(covered, Part)  # it stopped without seeing the bottom: nothing is locked from it
+        self.assertEqual((covered.seen.proficiencies, covered.missing), ({"甲": 1, "乙": PENDING, "丙": 4, "丁": 2}, "没有翻到列表底部"))
         self.assertEqual(catalog.drags, 3)
-        self.assertFalse(reading.ended)  # it stopped without seeing the bottom: nothing is locked from it
 
     def test_a_short_tab_whose_bottom_shows_ends_there(self):
         catalog = SpringyCatalog(self.PAGES[:1], (2, 44))
         catalog.end_shown = True
-        reading = RecipeListMacros(catalog, None).read_tab(3, {"甲", "乙", "丙"}, lambda reading: None)
-        self.assertEqual((reading.ended, catalog.drags), (True, 0))
+        covered = RecipeListMacros(catalog, None).read_tab(3, {"甲", "乙", "丙"}, lambda reading: None)
+        self.assertEqual((type(covered), catalog.drags), (Whole, 0))
 
     def test_each_card_is_clicked_once_and_the_tab_is_complete(self):
         catalog = FakeRecipeList(self.PAGES, (3, 44))
         catalog.index = 1  # the tab opens where it was left; the walk starts from the top
         progress = []
-        reading = RecipeListMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, progress.append)
-        self.assertEqual(reading.tiers, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
+        covered = RecipeListMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, progress.append)
+        assert isinstance(covered, Whole)
+        self.assertEqual(covered.all.proficiencies, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
         self.assertEqual(len(catalog.clicked), 4)
-        self.assertTrue(reading.complete)
         self.assertEqual(len(progress), 4)
 
     def test_each_click_on_a_page_is_aimed_from_the_picture_the_click_before_took(self):
@@ -382,17 +346,17 @@ class ReadTabTest(unittest.TestCase):
 
     def test_an_unread_name_keeps_the_tab_incomplete(self):
         catalog = FakeRecipeList(self.PAGES, (3, 44), unreadable={"丁"})
-        reading = RecipeListMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda reading: None)
-        self.assertEqual(reading.missed, 1)
-        self.assertFalse(reading.complete)
+        covered = RecipeListMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda reading: None)
+        assert isinstance(covered, Part)
+        self.assertEqual((covered.seen.missed, covered.missing), (1, "已掌握 2/3，有 1 张没读出菜名"))
 
     def test_pictures_name_cards_after_one_checked_click(self):
         names = {"甲", "乙", "丙", "丁"}
         catalog = FakeRecipeList(self.PAGES, (3, 44), pictures={name: name for name in names})
-        reading = RecipeListMacros(catalog, None).read_tab(0, names, lambda reading: None)
-        self.assertEqual(reading.tiers, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
+        covered = RecipeListMacros(catalog, None).read_tab(0, names, lambda reading: None)
+        assert isinstance(covered, Whole)
+        self.assertEqual(covered.all.proficiencies, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
         self.assertEqual(len(catalog.clicked), 1)  # only the first, to check the pictures
-        self.assertTrue(reading.complete)
 
     def test_a_wrong_picture_switches_back_to_clicking(self):
         names = {"甲", "乙", "丙", "丁"}
@@ -400,7 +364,7 @@ class ReadTabTest(unittest.TestCase):
         macros = RecipeListMacros(catalog, None)
         reading = macros.read_tab(0, names, lambda reading: None)
         self.assertFalse(macros.trust_pictures)
-        self.assertEqual(reading.tiers, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
+        self.assertEqual(reading.all.proficiencies, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
         self.assertEqual(len(catalog.clicked), 4)
 
     def test_a_dish_claimed_twice_on_a_page_is_clicked(self):
@@ -409,7 +373,7 @@ class ReadTabTest(unittest.TestCase):
         macros = RecipeListMacros(catalog, None)
         reading = macros.read_tab(0, names, lambda reading: None)
         self.assertTrue(macros.trust_pictures)
-        self.assertEqual(reading.tiers, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
+        self.assertEqual(reading.all.proficiencies, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
         self.assertEqual(catalog.clicked, [(80, 170), (190, 170), (80, 400)])
 
     def test_select_dish_clicks_only_the_dish_it_looks_for(self):
@@ -472,9 +436,9 @@ class ReadTabTest(unittest.TestCase):
                 return None
 
         catalog = Flicker(self.PAGES, (3, 44))
-        reading = RecipeListMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda r: None)
-        self.assertFalse(reading.ended)
-        self.assertFalse(reading.complete)
+        covered = RecipeListMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda r: None)
+        assert isinstance(covered, Part)
+        self.assertEqual(covered.missing, "没有翻到列表底部")
 
     def test_stop_propagates_and_is_not_read_as_a_failure(self):
         from maapetit.agent.task_control import TaskStopped
@@ -757,6 +721,63 @@ class CatalogScrollTest(unittest.TestCase):
             vision.open_tab(1)
         self.assertEqual([point for _, point, _ in ops.aims], [(132, 50)])
         self.assertEqual(vision._open_tab, 1)
+
+
+# ── the task, and what it reports ───────────────────────────────────────
+CASE = json.loads((Path(__file__).parent / "fixtures/tasks/recipe_scan.json").read_text(encoding="utf-8"))
+SIMPLE = load_categories()["simple"]
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch):
+    """Runs the task on what each tab reads. Its report, what it said and what stood beside the game."""
+    monkeypatch.setattr(recipe_scan, "report_path", lambda: tmp_path / "recipe-scan.json")
+    monkeypatch.setattr(task_report, "write_message", lambda *_: None)
+
+    def run(read_tab, params=CASE["params"]):
+        logs, shown = [], []
+        task = SimpleNamespace(account_key=lambda: "CN:500000001", stopped=False, log=logs.append,
+                               overlay=lambda: nullcontext(lambda text, images=(): shown.append(text)))
+        done = recipe_scan_task(SimpleNamespace(task=task, enter_recipe_list=lambda: 12, read_tab=read_tab), params)  # type: ignore[arg-type]
+        file = tmp_path / "recipe-scan.json"
+        return done, json.loads(file.read_text(encoding="utf-8")) if file.exists() else None, logs, shown
+    return run
+
+
+def test_the_report_says_which_dishes_are_unlocked_and_which_are_not(run):
+    """A tab that was read whole says it of all its dishes, another one only of those that it showed."""
+    said = CASE["runs"][0]["report"]
+    read = {name: PENDING if proficiency == 0 else proficiency for name, proficiency in said["unlocked"].items()}
+
+    def read_tab(index, names, progress):
+        assert names == set(load_categories()[RECIPE_TABS[index][1]])
+        reading = TabReading(index, *RECIPE_TABS[index], (len(read) - 1, 44), read if index == 0 else {})
+        progress(reading)
+        return Whole(reading) if index == 0 else Part(reading, "没有翻到列表底部")
+
+    done, report, logs, shown = run(read_tab)
+    assert done and [report[name] for name in ("account", "account_certain", "status", "kept")] == ["CN:500000001", True, "succeeded", None]
+    assert (report["cooking_level"], report["unlocked"]) == (12, said["unlocked"])
+    assert set(report["locked"]) == set(SIMPLE) - set(read)
+    # Nothing is saved yet, and nobody says that it is.
+    assert logs[-1].startswith("菜谱扫描完成：烹饪能力 12 级，已解锁 6 道") and "接着存进当前账号的料理记录" in logs[-1] and "没有翻到列表底部" in logs[-1]
+    assert logs[-1] == report["lines"][-1] and logs[-1].startswith(shown[-1])
+
+
+def test_a_scan_that_does_not_get_through_all_tabs_has_nothing_for_the_record(run):
+    def read_tab(index, names, progress):
+        if index == 2:
+            raise MacroFailed("「宴客」没能回到列表顶部。")
+        return Whole(TabReading(index, *RECIPE_TABS[index], (1, 44), {SIMPLE[0]: 1}))
+
+    done, report, logs, shown = run(read_tab)
+    assert not done and (report["status"], report["cooking_level"], report["unlocked"], report["locked"]) == ("failed", None, {}, [])
+    assert logs == ["菜谱扫描失败：「宴客」没能回到列表顶部。"] and shown[-1] == "菜谱扫描未完成\n「宴客」没能回到列表顶部。"
+
+
+def test_a_scan_does_not_start_without_a_session(run):
+    assert run(None, {}) == (False, None, ["菜谱扫描未开始：菜谱扫描缺少有效的会话编号。"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

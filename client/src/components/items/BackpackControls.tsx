@@ -3,15 +3,19 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import clsx from 'clsx';
 import { Backpack } from 'lucide-react';
-import { presetBackpackSection, startBackpackScan, stopBackpackScan, toggleBackpackSection, useBackpackScan } from '@/flows/backpackScan';
+import { lastRead } from '@/records/account';
+import { useRecordNotice } from '@/records/account/store';
+import { useBackpack } from '@/records/inventory/store';
+import { presetBackpackSection, resumeBackpackScan, startBackpackScan, stopBackpackScan, toggleBackpackSection, useBackpackScan } from '@/flows/backpackScan';
 import { BACKPACK_SECTIONS, INGREDIENT_SECTIONS, type BackpackSectionId } from '@/catalog/backpackTabs';
-import { findInBag, type Entry, type BagShelf, type BagShelves } from '@/records/inventory';
+import { entryOf, everScanned, type Entry, type LastScan as Scan } from '@/records/inventory';
 import { timeText } from '@/utils/uiText';
 import { ScanControls } from './ScanControls';
 import { LivingIconDownloads } from './LivingIconDownloads';
+import { RecordLine } from './RecordLine';
 
 /** 按游戏背包的页签叫：那里是「服装」，图鉴和万象收藏里是「服饰」 */
-export const SECTION_LABELS: Readonly<Record<keyof BagShelves, string>> = {
+export const SECTION_LABELS: Readonly<Record<BackpackSectionId | 'ingredients', string>> = {
   ingredients: 'bag.ingredients',
   consumables: 'bag.tabConsumables',
   planting: 'bag.tabPlanting',
@@ -25,18 +29,16 @@ export const SECTION_LABELS: Readonly<Record<keyof BagShelves, string>> = {
 const COLLECTED_SECTIONS: readonly BackpackSectionId[] = ['creatures', 'clothing', 'furniture'];
 
 /** 一个页签上次扫描的结果，写成一行 */
-function LastScan({ section, shelf }: { section: keyof BagShelves; shelf: BagShelf }) {
+function LastScan({ section, scan: { at, whole, unknown, found, unread, old } }: { section: keyof typeof SECTION_LABELS; scan: Scan }) {
   const { t } = useTranslation();
-  const counts = Object.values(shelf.counts);
-  const unread = counts.filter((count) => count === null).length;
-  const carried = Object.keys(shelf.carried?.counts ?? {}).length;
   return (
     <div className="flex flex-wrap items-baseline gap-x-2" data-bag-summary={section}>
-      <span className="font-medium text-text-primary">{t('bag.found', { section: t(SECTION_LABELS[section]), count: counts.length })}</span>
-      {shelf.unknown > 0 && <span className="text-warning">{t('bag.unknown', { count: shelf.unknown })}</span>}
+      <span className="font-medium text-text-primary">{t('bag.found', { section: t(SECTION_LABELS[section]), count: found })}</span>
+      {whole === false && <span className="text-warning" data-mp-tooltip={t('bag.partialNote')}>{t('bag.partial')}</span>}
+      {unknown > 0 && <span className="text-warning">{t('bag.unknown', { count: unknown })}</span>}
       {unread > 0 && <span className="text-text-secondary">{t('bag.unread', { count: unread })}</span>}
-      {carried > 0 && <span className="text-text-secondary" data-mp-tooltip={t('bag.carriedNote')}>{t('bag.carried', { count: carried })}</span>}
-      <span className="ml-auto tabular-nums text-text-muted">{timeText(shelf.at)}</span>
+      {old > 0 && <span className="text-text-secondary" data-mp-tooltip={t('bag.carriedNote')}>{t('bag.carried', { count: old })}</span>}
+      <span className="ml-auto tabular-nums text-text-muted">{timeText(at)}</span>
     </div>
   );
 }
@@ -45,16 +47,16 @@ function LastScan({ section, shelf }: { section: keyof BagShelves; shelf: BagShe
 export function BackpackControls({ section }: { section: BackpackSectionId | readonly BackpackSectionId[] }) {
   const { t } = useTranslation();
   const progress = useBackpackScan();
-  const { busy, sections, shelves, loadFailed } = progress;
+  const { busy, sections } = progress;
+  const inventory = useBackpack(lastRead)?.inventory;
+  const notice = useRecordNotice(useBackpack);
 
   /** 选了会读到食材的页签，食材记在料理「库存」 */
   const readsIngredients = sections.some((key) => INGREDIENT_SECTIONS.includes(key));
-  const rows: (keyof BagShelves)[] = [...(readsIngredients ? ['ingredients'] as const : []), ...sections];
-  // 食材也可能是扫描库存读到的；扫过背包才列在这里
-  const everScanned = BACKPACK_SECTIONS.some((key) => shelves[key] && !shelves[key].manual);
-  const last = everScanned ? rows.flatMap((key) => {
-    const shelf = shelves[key];
-    return shelf && !shelf.manual ? [<LastScan key={key} section={key} shelf={shelf} />] : [];
+  const rows: (keyof typeof SECTION_LABELS)[] = [...(readsIngredients ? ['ingredients'] as const : []), ...sections];
+  const last = inventory && everScanned(inventory) ? rows.flatMap((key) => {
+    const scan = inventory.looks[key];
+    return scan ? [<LastScan key={key} section={key} scan={scan} />] : [];
   }) : [];
 
   return (
@@ -65,6 +67,7 @@ export function BackpackControls({ section }: { section: BackpackSectionId | rea
       progress={progress}
       onOpen={() => presetBackpackSection(section)}
       onStart={startBackpackScan}
+      onResume={resumeBackpackScan}
       onStop={stopBackpackScan}
     >
       <div className="space-y-1.5">
@@ -93,7 +96,7 @@ export function BackpackControls({ section }: { section: BackpackSectionId | rea
         {readsIngredients && <li>{t('bag.ingredientNote')}</li>}
       </ul>
       <LivingIconDownloads />
-      {loadFailed && <p className="text-error" data-bag-load-failed>{t('bag.loadFailed')}</p>}
+      <RecordLine notice={notice} />
       {last.length > 0 && (
         <div className="space-y-1.5">
           <div className="font-medium text-text-secondary">{t('bag.lastScan')}</div>
@@ -110,8 +113,8 @@ function bagCountText({ count, old }: Entry, t: TFunction): string {
   return t(old ? 'bag.countOld' : 'bag.count', { count });
 }
 
-function readAt({ at, edited }: Entry, t: TFunction): string {
-  return t(edited ? 'bag.editedAt' : 'bag.scannedAt', { time: timeText(at) });
+function readAt({ at, typed }: Entry, t: TFunction): string {
+  return t(typed ? 'bag.editedAt' : 'bag.scannedAt', { time: timeText(at) });
 }
 
 /** 卡片上的件数；不在背包里什么都不显示。`compact` 用在窄的清单里，只写「×2」，整句放在提示里 */
@@ -161,8 +164,8 @@ export function BackpackLine({ entry }: { entry: Entry | null }) {
   );
 }
 
-/** 按物品 id 在整个背包里找。页面打开时要先 `loadBackpack` */
+/** 按物品 id 在整个背包里找，写在卡片上。页面打开时要先 `loadBackpack`；读不出来时是以前的，和上面的窗口一样 */
 export function useBackpackEntry(id: string | null): Entry | null {
-  const shelves = useBackpackScan((state) => state.shelves);
-  return id === null ? null : findInBag(shelves, id);
+  const inventory = useBackpack((state) => lastRead(state)?.inventory ?? null);
+  return id === null ? null : entryOf(inventory, id);
 }

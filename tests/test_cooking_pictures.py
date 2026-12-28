@@ -18,6 +18,7 @@ import numpy as np
 
 from maapetit.agent.cooking.catalog import INVENTORY_TABS
 from maapetit.agent.cooking.ingredient_pictures import ingredient_pictures
+from maapetit.agent.cooking.names import recipe_key
 from maapetit.agent.cooking.vision.ingredients import (
     SWATCHES,
     IngredientAtlas,
@@ -35,7 +36,6 @@ from maapetit.agent.cooking.vision.recipe_cards import (
     recipe_thumb,
     dish_title_roi,
     locked_rows,
-    recipe_key,
 )
 from maapetit.agent.game_view import GameViewport
 from maapetit.agent.layers.l1.native_input import native_input

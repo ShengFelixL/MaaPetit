@@ -16,6 +16,7 @@
  * 这时可能不是绝对最优，但不会把材料算给两个人。
  */
 
+import type { HeldCount } from '@/records/inventory';
 import type { GiftKey } from '@/records/neighbors';
 import type { ItemId } from '@/catalog/backpackItemIds';
 
@@ -64,13 +65,9 @@ export interface MadeGift {
   untried?: boolean;
 }
 
-/** 背包里能送的一样东西 */
-export interface HeldGift {
+/** 背包里能送的一样东西，和有几件 */
+export interface HeldGift extends HeldCount {
   id: string;
-  /** 一共几件；没看清时是 null */
-  count: number | null;
-  /** 没看清一共几件时，其中读到了几件；一件也没读到的，至少有一件 */
-  read?: number;
   /** 一件能卖多少碎钱，友邻服饰是买价；查不到时是 null */
   value: number | null;
   /** 最后一件留着不送 */
@@ -176,7 +173,7 @@ function options(receiver: Receiver, supply: GiftSupply): Option[] {
       found.push({ id: supply.ids.get(name) ?? null, name, source, cost, match, fresh, doubtful, untried, count, value });
     };
     const held = supply.bag.get(name);
-    if (held) add('bag', held.value, (held.count ?? held.read ?? 1) - (held.keepLast ? 1 : 0), false, held.outfit && fresh ? 0 : held.value);
+    if (held) add('bag', held.value, held.known - (held.keepLast ? 1 : 0), false, held.outfit && fresh ? 0 : held.value);
     const made = supply.made.get(name);
     if (made) add(made.source, made.value, Math.min(...[...made.materials].map(([id, count]) => Math.floor((supply.materials.get(id) ?? 0) / count)), Infinity), made.untried);
     const price = supply.shop.get(name);

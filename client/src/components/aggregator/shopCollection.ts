@@ -4,10 +4,8 @@
  * 图鉴里没有的物品（种子、杂货、路面等）判断不了，不算没收集。
  */
 import { useEffect, useMemo, useState } from 'react';
-import { WORKBENCH_PROGRESS_RELOAD_EVENT } from '@/hooks/useSaveWorkbenchProgress';
 import type { AggregatorItem } from '@/market/contract';
-import { marksKeyOf } from '@/records/marks';
-import { readKnownProgress } from '@/records/marks/store';
+import { useMarks } from '@/records/marks/store';
 import type { LivingCatalog, LivingCatalogId } from '@/catalog/livingCatalog';
 
 export interface ShopCollection {
@@ -19,13 +17,13 @@ export interface ShopCollection {
 
 type Catalog = Pick<LivingCatalog, 'id' | 'items' | 'ids'>;
 
-export function readShopCollection(catalogs: readonly Catalog[]): ShopCollection {
+/** 每本图鉴，和里面标着的 */
+export function shopCollection(catalogs: readonly (readonly [Catalog, ReadonlySet<string>])[]): ShopCollection {
   const missing = new Set<string>();
   const unmarked: LivingCatalogId[] = [];
-  for (const { id, items, ids } of catalogs) {
-    const owned = readKnownProgress(marksKeyOf(id), ids);
-    if (!owned.size) unmarked.push(id);
-    for (const item of items) if (!owned.has(String(item.id))) missing.add(item.name);
+  for (const [catalog, owned] of catalogs) {
+    if (!owned.size) unmarked.push(catalog.id);
+    for (const item of catalog.items) if (!owned.has(String(item.id))) missing.add(item.name);
   }
   return { missing, unmarked };
 }
@@ -34,10 +32,11 @@ export function isUncollected(item: AggregatorItem, collection: ShopCollection):
   return collection.missing.has(String(item.item_name ?? '').trim());
 }
 
-/** 打开开关时才加载两份物品表；加载完之前是 null。收集记录变了会跟着更新 */
+/** 打开开关时才加载两份物品表；它们和收集记录都读到之前是 null。收集记录变了会跟着更新 */
 export function useShopCollection(enabled: boolean): ShopCollection | null {
-  const [catalogs, setCatalogs] = useState<readonly Catalog[] | null>(null);
-  const [revision, setRevision] = useState(0);
+  const [catalogs, setCatalogs] = useState<readonly Catalog[]>([]);
+  const [furniture, clothing] = enabled ? catalogs : [];
+  const [furnished, dressed] = [useMarks(furniture), useMarks(clothing)];
 
   useEffect(() => {
     if (!enabled) return;
@@ -46,19 +45,11 @@ export function useShopCollection(enabled: boolean): ShopCollection | null {
       .then(([{ furnitureCatalog }, { clothingCatalog }]) => {
         if (active) setCatalogs([furnitureCatalog, clothingCatalog]);
       });
-    const reload = () => setRevision((value) => value + 1);
-    window.addEventListener(WORKBENCH_PROGRESS_RELOAD_EVENT, reload);
-    window.addEventListener('storage', reload);
-    return () => {
-      active = false;
-      window.removeEventListener(WORKBENCH_PROGRESS_RELOAD_EVENT, reload);
-      window.removeEventListener('storage', reload);
-    };
+    return () => { active = false; };
   }, [enabled]);
 
   return useMemo(
-    () => (enabled && catalogs ? readShopCollection(catalogs) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- revision 表示收集记录变了，要重新读
-    [enabled, catalogs, revision],
+    () => (furnished && dressed ? shopCollection([[furniture, furnished], [clothing, dressed]]) : null),
+    [furniture, clothing, furnished, dressed],
   );
 }

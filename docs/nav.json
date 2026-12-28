@@ -347,8 +347,8 @@
           "file": "develop/layered-framework.md",
           "title": { "zh-cn": "代码放在哪里", "en-us": "Where Code Goes" },
           "description": {
-            "zh-cn": "料理、图鉴、家具服饰、友邻和星海的文件放哪，用哪个词，搬家以前开的 PR 怎么带过来。",
-            "en-us": "Where the files of cooking, the handbooks, furniture and outfits, neighbors and starsea go, which word to use, and how to bring a pull request over the move."
+            "zh-cn": "用分层框架写的功能共同遵守的约束，一个新文件放哪，要改的事归谁，以及搬家以前开的 PR 怎么带过来。",
+            "en-us": "Rules shared by every feature built in layers, where a new file goes, who decides what, and how to bring a pull request over the move."
           }
         },
         {
@@ -358,6 +358,15 @@
           "description": {
             "zh-cn": "料理功能共用的账号记录、工作台，以及在 Agent 分层框架上实现的扫描和做菜（部分仍是计划）；附采用重构版后可以删除的旧代码清单。",
             "en-us": "The account record and workbench the cooking features share, and scanning and cooking on the Agent layered framework (partly still planned), with a list of the old code that can go once it is adopted."
+          }
+        },
+        {
+          "slug": "develop/handbook-tasks",
+          "file": "develop/handbook-tasks.md",
+          "title": { "zh-cn": "图鉴任务", "en-us": "Handbook Tasks" },
+          "description": {
+            "zh-cn": "扫描背包、同步万象收藏和家具自动制作在分层框架上的实现：各层放什么，怎样才算认准物品、做成家具。",
+            "en-us": "How Scan Backpack, Sync Album and furniture Auto-Craft are built on the layered framework: what each layer holds, and when an item or a result counts as certain."
           }
         },
         {

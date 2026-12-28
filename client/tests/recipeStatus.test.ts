@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import sample from './fixtures/cuisine-record-sample.json';
-import type { CookingRecord, CuisineRecordView } from '@/records/cooking/cookingRecord';
-import { withChanges } from '@/records/cooking/cookingRecordStore';
+import type { CookingRecord } from '@/records/cooking/cookingRecord';
+import { inventoryOf, partlyKnown } from './stubs/inventory';
 import { RECIPES } from '@/catalog/recipes';
 import { cookingDetails } from '@/catalog/handbookCooking';
 import {
@@ -16,14 +16,12 @@ import {
 
 const recipe = (name: string) => RECIPES.find((entry) => entry.name === name)!;
 const record = (overrides: Partial<CookingRecord> = {}): CookingRecord => ({
-  schema_version: 1,
   cooking_level: null,
   recipes: {},
   inventory: null,
-  updated_at: null,
   ...overrides,
 });
-const stock = (items: Record<string, number[]>) => ({ items, source: 'manual' as const, updated_at: null });
+const stock = (items: Record<string, number[]>) => inventoryOf(items);
 
 describe('recipe status', () => {
   it('prefers the record, then the collection, then the cooking level, else unknown', () => {
@@ -69,25 +67,24 @@ describe('cooking from inventory', () => {
   it('counts an unread stack neither as none nor as stock', () => {
     const soup = recipe('时鱼汤'); // two fish slots
     // One fish read; a white stack whose icon was not read could be the second one.
-    const unread = { ...stock({ 41002: [1, 0, 0] }), unresolved: [{ rank: 0 as const, stars: 1, count: 3 }] };
+    const unread = inventoryOf({ 41002: [{ count: 1, sure: true, maybe: true }, 0, 0] }, { unknown: { 41006: [1] } });
     expect(hasIngredientsFor(soup, unread)).toBeNull();
+    expect(hasIngredientsFor(soup, { ...unread, unknown: {} })).toBeNull();
     // No fish the soup takes is blue, so a blue stack cannot help: the soup is short for sure.
-    const blue = { ...stock({ 41002: [1, 0, 0] }), unresolved: [{ rank: 1 as const, stars: 1, count: 3 }] };
+    const blue = inventoryOf({ 41002: [1, 0, 0] }, { unknown: { 30215: [0] } });
     expect(hasIngredientsFor(soup, blue)).toBe(false);
     // Enough was read: unread stacks do not matter.
-    expect(hasIngredientsFor(soup, { ...unread, items: { 41002: [2, 0, 0] } })).toBe(true);
-    // A missed slot could be anything; a named stack with no count could hold any number.
-    const missed = { ...stock({ 41002: [1, 0, 0] }), unresolved: [{ rank: null, stars: 0, count: null }] };
-    expect(hasIngredientsFor(soup, missed)).toBeNull();
-    const uncounted = { ...stock({ 41002: [1, 0, 0] }), unresolved: [{ rank: 0 as const, stars: 2, count: null, material: '41002' }] };
+    expect(hasIngredientsFor(soup, { ...unread, ...inventoryOf({ 41002: [2, 0, 0] }) })).toBe(true);
+    // A named stack with no count could hold any number.
+    const uncounted = inventoryOf({ 41002: [1, { unread: true }, 0] });
     expect(hasIngredientsFor(soup, uncounted)).toBeNull();
   });
 
   it('never calls a dish short when the scan did not cover the whole list', () => {
     const soup = recipe('时鱼汤');
-    const partial = { ...stock({ 41002: [1, 0, 0] }), coverage: 'partial' as const, carried: { 41006: [5] }, carried_at: null };
-    expect(hasIngredientsFor(soup, partial)).toBeNull(); // carried counts are not stock either
-    expect(hasIngredientsFor(soup, { ...partial, items: { 41002: [2, 0, 0] } })).toBe(true);
+    const partial = partlyKnown({ 41002: [1, 0, 0], 41006: [{ old: 5 }, null, null] });
+    expect(hasIngredientsFor(soup, partial)).toBeNull(); // old counts are not stock either
+    expect(hasIngredientsFor(soup, partlyKnown({ 41002: [2, 0, 0] }))).toBe(true);
   });
 
   it('gives up at once when one slot has nothing, without trying the other slots first', () => {
@@ -114,15 +111,15 @@ describe('cooking from inventory', () => {
   });
 
   it('reads the sample record format', () => {
-    const data = sample as unknown as CookingRecord;
+    const { inventory: stored, ...data } = sample as unknown as CookingRecord & { schema_version: number; inventory: { items: Record<string, number[]> } };
     expect(data.schema_version).toBe(1);
-    for (const [id, counts] of Object.entries(data.inventory!.items)) {
+    for (const [id, counts] of Object.entries(stored.items)) {
       expect(id).toMatch(/^\d+$/);
       expect(counts.length).toBeGreaterThanOrEqual(1);
       expect(counts.length).toBeLessThanOrEqual(3);
     }
-    expect(hasIngredientsFor(recipe('菌菇汤'), data.inventory)).toBe(true);
-    expect(getRecipeStatus(recipe('菌菇汤'), data)).toMatchObject({ status: 'unlocked', proficiency: 2 });
+    expect(hasIngredientsFor(recipe('菌菇汤'), stock(stored.items))).toBe(true);
+    expect(getRecipeStatus(recipe('菌菇汤'), data as CookingRecord)).toMatchObject({ status: 'unlocked', proficiency: 2 });
   });
 });
 
@@ -205,20 +202,5 @@ describe('not cooked', () => {
     expect(matchesStatusFilters(f, tier(3), null, true, true)).toBe(false);
     expect(matchesStatusFilters({ ...f, proficiency: [3] }, tier(3), null, false, true)).toBe(true);
     expect(matchesStatusFilters(EMPTY_STATUS_FILTERS, tier(3), null, true, true)).toBe(true);
-  });
-});
-
-describe('optimistic patch', () => {
-  it('sets, clears and drops proficiency outside the unlocked state', () => {
-    const view: CuisineRecordView = { selected_key: 'default', active_key: null, accounts: [], record: record() };
-    const next = withChanges(view, {
-      cooking_level: 5,
-      recipes: { a: { state: 'locked', proficiency: 3 }, b: { state: 'unlocked', proficiency: 2 } },
-    });
-    expect(next.record.cooking_level).toBe(5);
-    expect(next.record.recipes.a.proficiency).toBeNull();
-    expect(next.record.recipes.b.proficiency).toBe(2);
-    expect(view.record.recipes).toEqual({});
-    expect(withChanges(next, { recipes: { a: null } }).record.recipes.a).toBeUndefined();
   });
 });

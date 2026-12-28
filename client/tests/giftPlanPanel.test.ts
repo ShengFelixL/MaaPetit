@@ -2,12 +2,16 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { setLanguage } from '@/i18n';
-import type { FoundGifts, GivenGift, NeighborChanges, SentGift } from '@/records/neighbors/neighborRecord';
+import { giftKey } from '@/records/neighbors/neighborProgress';
+import type { FoundGifts, GivenGift, NeighborChanges, SentGift } from '@/records/neighbors/neighborRecordStore';
 import { DEFAULT_AUTO_COOK_PLAN, slotCandidates } from '@/records/cookingPlan/cookingAutoCookPlan';
 import { cookingItems, recipeByName } from '@/catalog/handbookCooking';
 import { neighborById } from '@/catalog/handbookNeighbors';
 import { loadLivingEntries } from '@/catalog/livingLookup';
-import { giftKey } from '@/records/neighbors/neighborProgress';
+import { forget } from './stubs/accountRecord';
+import { told } from './stubs/inventory';
+import { freshMarks } from './stubs/marks';
+import { marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 const host = vi.hoisted(() => ({
@@ -15,23 +19,20 @@ const host = vi.hoisted(() => ({
   settled: {} as Record<string, boolean>,
   sent: {} as Record<string, SentGift & { taken?: Record<string, Record<string, number>> }>,
   bag: {} as Record<string, Record<string, number | null>>,
-  /** Whose the backpack and the neighbor record are, and the accounts the cooking record knows. */
+  /** Who is in use, the accounts there are to choose from, and what the others have in the backpack. All else is the same for everybody */
   account: 'default',
-  neighbors: 'default',
   accounts: [] as string[],
-  /** The accounts the neighbor page lets one choose from. */
-  choices: [] as string[],
+  otherBag: {} as Record<string, Record<string, number | null>>,
+  /** Whether there is a cooking record. */
+  cooks: false,
   recipes: {} as Record<string, object>,
-  ingredients: null as { items: Record<string, number[]> } | null,
+  ingredients: null as Record<string, number[]> | null,
   /** What was asked to be noted, and for which account. */
   asked: [] as [string, NeighborChanges][],
   broken: false,
   /** How long it takes to answer: until this is there. */
   answers: Promise.resolve(),
   changed: {} as Record<string, (() => void)[]>,
-}));
-vi.mock('@/utils/hostClient', async (original) => ({
-  ...await original<object>(), watchJournal: (event: string, refresh: () => void) => { (host.changed[event] ??= []).push(refresh); return () => {}; },
 }));
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 vi.mock('@/components/ui/SelectDropdown', async (original) => ({
@@ -40,9 +41,13 @@ vi.mock('@/components/ui/SelectDropdown', async (original) => ({
     React.createElement('div', { 'data-selected': value }, options.map((option) =>
       React.createElement('button', { key: option.value, type: 'button', 'data-option': option.value, onClick: () => onChange(option.value) }, option.label))),
 }));
-vi.mock('@/records/neighbors/neighborRecord', () => {
-  const view = (key: string | null = null) => structuredClone({
-    account_key: key ?? host.neighbors, accounts: host.choices.map((account) => ({ key: account, uid: account.slice(3), is_active: account === host.neighbors })),
+/** The records as the host keeps them; of these only that of the neighbors is changed here. */
+vi.mock('@/utils/hostClient', async (original) => {
+  const { toldRecord, withRecords } = await import('./stubs/accountRecord');
+  const { withMarks } = await import('./stubs/marksHost');
+  const { afterScans } = await import('./stubs/inventory');
+  const view = (account: string) => structuredClone({
+    account_key: account, accounts: host.accounts.map((key) => ({ key, uid: key.slice(3), is_active: key === host.account })),
     found: host.found, settled: host.settled, sent: host.sent,
   });
   const put = (target: Record<string, unknown>, changes: Readonly<Record<string, unknown>> = {}) => {
@@ -61,49 +66,40 @@ vi.mock('@/records/neighbors/neighborRecord', () => {
     const taken = Object.fromEntries(Object.entries(host.bag).map(([section, items]) => [section, Object.fromEntries(Object.entries(uses ?? {}).filter(([item]) => items[item]))]));
     effect(host.sent[id] = { ...sent, taken }, -1);
   };
-  return {
-    fetchNeighborRecord: async (key: string | null = null) => { if (host.broken) throw new Error('unreadable'); return view(key); },
-    updateNeighborRecord: async (account: string, changes: NeighborChanges) => {
+  return withMarks(withRecords({
+    watch: (event, refresh) => { (host.changed[event] ??= []).push(refresh); },
+    read: (record, asked) => {
+      const account = asked ?? host.account;
+      if (record === 'backpack') return toldRecord(account, { inventory: afterScans(account === host.account ? host.bag : host.otherBag, host.ingredients) });
+      if (record === 'cooking') {
+        if (!host.cooks) throw new Error('none');
+        return toldRecord(account, { cooking_level: null, recipes: host.recipes });
+      }
+      if (host.broken) throw new Error('unreadable');
+      return view(account);
+    },
+    change: async (_record, account, changes: NeighborChanges) => {
       host.asked.push([account, structuredClone(changes)]);
       put(host.settled, changes.settled);
       for (const [id, given] of Object.entries(changes.sent ?? {})) note(id, given);
       for (const [id, kinds] of Object.entries(changes.found ?? {})) for (const [kind, names] of Object.entries(kinds)) put((host.found[id] ??= {})[kind] ??= {}, names);
       const answer = view(account);
       await host.answers;
+      for (const refresh of host.changed['account-record-changed'] ?? []) refresh(); // for whoever shows any record, right before it answers
       return answer;
     },
-  };
+  }, await original<object>()));
 });
-vi.mock('@/records/inventory/backpackStore', () => {
-  const view = () => ({
-    selected_key: host.account, active_key: null, ingredients: structuredClone(host.ingredients),
-    sections: Object.fromEntries(Object.entries(host.bag).map(([key, items]) => [key, { items: { ...items }, unknown: 0, source: 'scan', updated_at: '2026-12-23T09:00:00Z' }])),
-  });
-  return {
-    fetchBackpack: async () => view(),
-    editBackpack: vi.fn(),
-    saveBackpackScan: vi.fn(),
-  };
-});
-vi.mock('@/records/cooking/cookingRecord', () => ({
-  fetchCuisineRecord: async () => {
-    if (!host.accounts.length) throw new Error('none');
-    return {
-      selected_key: host.account, active_key: host.account, accounts: host.accounts.map((key) => ({ key, uid: key.startsWith('CN:') ? key.slice(3) : null, is_active: key === host.account })),
-      record: { schema_version: 1, cooking_level: null, recipes: host.recipes, inventory: null, updated_at: null },
-    };
-  },
-  updateCuisineRecord: vi.fn(),
-}));
 
 import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
-import { loadBackpack, useBackpackScan } from '@/flows/backpackScan';
+import { loadBackpack, useBackpack } from '@/records/inventory/backpackStore';
 import { purchasesLeft, setPurchasesLeft, useWishShops } from '@/flows/wishShops';
 import { petitServerDayKey } from '@/stores/accountStateStore';
 import { useAppStore } from '@/stores/appStore';
 import { useAutoCookPlanStore } from '@/records/cookingPlan/cookingAutoCookPlanStore';
 import { useCraftQueueStore } from '@/records/craftQueue/craftQueueStore';
 import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
+import { giftPlanOptions } from '@/records/giftPlan/giftPlanOptionsStore';
 import { useGiftPlanStore } from '@/records/giftPlan/giftPlanStore';
 import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
 
@@ -115,18 +111,23 @@ function allBut(id: string, hidden: string[]): FoundGifts {
 
 let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;
+/** The day in the game */
+const today = () => petitServerDayKey(Date.now(), useAppStore.getState().gameServer);
+
 beforeEach(async () => {
   setLanguage('zh-CN');
   // 竹子 ×2, 旷野木栅栏 ×3, 安全护栏 ×1 (black and yellow)
-  Object.assign(host, { found: {}, settled: {}, sent: {}, asked: [], account: 'default', neighbors: 'default', accounts: [], choices: [], recipes: {}, broken: false, answers: Promise.resolve(), ingredients: null, bag: { planting: { 30109: 2 }, furniture: {} } });
+  Object.assign(host, { found: {}, settled: {}, sent: {}, asked: [], account: 'default', otherBag: {}, accounts: [], cooks: false, recipes: {}, broken: false, answers: Promise.resolve(), ingredients: null, bag: { planting: { 30109: 2 }, furniture: {} } });
   for (const [name, count] of [['旷野木栅栏', 3], ['安全护栏', 1]] as const) host.bag.furniture[String((await loadLivingEntries()).get(name)!.item.id)] = count;
-  useNeighborRecord.setState(useNeighborRecord.getInitialState(), true);
-  useBackpackScan.setState({ account: null, shelves: {}, ingredients: null });
-  useCookingRecordStore.setState({ view: null, loading: false, error: null });
+  forget(useNeighborRecord);
+  forget(useBackpack);
+  forget(useCookingRecordStore);
+  freshMarks();
+  Object.assign(marksHost, { active: null, accounts: ['default'] });
   useWishShops.setState({ quota: { day: '', left: 5 } });
   useCraftQueueStore.setState({ entries: [] });
   useAutoCookPlanStore.setState({ plan: DEFAULT_AUTO_COOK_PLAN });
-  useGiftPlanStore.setState({ goal: 'cost', giveLast: true, skipped: { day: '', items: {} } });
+  useGiftPlanStore.setState({ skipped: { day: '', items: {} } });
   dom = makeWorkbenchDom();
   const store = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -167,7 +168,7 @@ async function show() {
 
 describe('what to give today', () => {
   it('has a card for whoever moved in, and only names the others', async () => {
-    localStorage.setItem('maapetit-neighbor-met-v1', JSON.stringify(['harpeno']));
+    marksHost.mark('neighbor', ['harpeno']);
     Object.assign(host, { settled: { yunguo: true, harpeno: false }, found: { yunguo: allBut('yunguo', ['竹子', '黑色']) } });
     await show();
     expect(gift('yunguo')).toBe('竹子');
@@ -189,15 +190,15 @@ describe('what to give today', () => {
     Object.assign(host, { settled: { yunguo: true, harpeno: false }, found: { yunguo: { like: { '#绿色': false } }, harpeno: { like: { '#木制': false } } } });
     await show();
     expect([card('yunguo') !== undefined, marked('data-gift-away')!.textContent]).toEqual([true, expect.stringContaining('哈佩诺')]);
-    expect(localStorage.getItem('maapetit-neighbor-met-v1')).toBeNull(); // that list is shared by all accounts
+    expect(marksHost.asked).toEqual([]); // the record of the neighbors says it, nobody marks it
   });
 
   it('does not count someone as met again only because of a click on "not moved in"', async () => {
-    localStorage.setItem('maapetit-neighbor-met-v1', JSON.stringify(['yunguo']));
+    marksHost.mark('neighbor', ['yunguo']);
     host.settled = { harpeno: false }; // marked as met by mistake, and then taken off that list
     await show();
     expect(marked('data-gift-away')).toBeUndefined();
-    expect(JSON.parse(localStorage.getItem('maapetit-neighbor-met-v1')!)).toEqual(['yunguo']);
+    expect(marksHost.marked('neighbor')).toEqual(['yunguo']);
   });
 
   it('lets a click on who has not moved in be taken back', async () => {
@@ -213,7 +214,7 @@ describe('what to give today', () => {
   });
 
   it('says that the backpack was not scanned, whatever the cooking page or the player filled in', async () => {
-    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', []) }, bag: {}, ingredients: { items: { 30161: [2] } } });
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', []) }, bag: {}, ingredients: { 30161: [2] } });
     await show();
     expect(marked('data-gift-no-bag')!.textContent).toBe('背包还没扫描过，推荐可能不全。');
     host.bag = { furniture: {} };
@@ -222,7 +223,7 @@ describe('what to give today', () => {
   });
 
   it('lists the outfits to prepare on their own, also for whoever got a gift today', async () => {
-    const day = petitServerDayKey(Date.now(), useAppStore.getState().gameServer);
+    const day = today();
     Object.assign(host, {
       settled: { manna: true, yunguo: true }, sent: { manna: { day, gift: null } },
       found: { manna: allBut('manna', ['拖鞋']), yunguo: allBut('yunguo', []) },
@@ -237,13 +238,44 @@ describe('what to give today', () => {
     // Whether the player has it is marked right here, in the same list the outfit handbook uses.
     const own = () => marked('data-gift-own', undefined, marked('data-gift-later', '拖鞋'))!;
     const id = own().getAttribute('data-gift-own');
-    const collected = () => JSON.parse(localStorage.getItem('maapetit-clothing-owned-v1') ?? '[]') as string[];
+    const collected = () => marksHost.marked('clothing');
     expect([own().getAttribute('aria-pressed'), own().textContent]).toEqual(['false', '普通款未收集']);
     await click(own());
     expect(collected()).toEqual([id]);
     expect([own().getAttribute('data-gift-own'), own().getAttribute('aria-pressed'), own().textContent]).toEqual([id, 'true', '普通款已收集']);
     await click(own());
     expect(collected()).toEqual([]);
+  });
+
+  it('stops saying that a piece may be one the player cannot make once its card marks it as collected', async () => {
+    const { item } = (await loadLivingEntries()).get('灿烂月亮椅')!;
+    host.bag = { planting: { ...item.craft }, furniture: {} };
+    setPurchasesLeft(0);
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', []) } });
+    await show();
+    expect([gift('yunguo'), card('yunguo').textContent]).toEqual([item.name, expect.stringContaining('不一定会做')]);
+    await click(elements(card('yunguo')).find((element) => element.localName === 'button' && element.textContent.startsWith(item.name))!);
+    const peek = () => marked('data-living-peek', String(item.id));
+    await click(marked('data-collect-icon', 'no', peek())!);
+    expect(marksHost.marked('furniture')).toEqual([String(item.id)]);
+    await React.act(async () => dom.document.escape());
+    expect(peek()).toBeUndefined();
+    expect([gift('yunguo'), card('yunguo').textContent]).toEqual([item.name, expect.not.stringContaining('不一定会做')]);
+  });
+
+  it('keeps an outfit that was marked on a card over the plan when another one is marked in the plan', async () => {
+    const { item } = (await loadLivingEntries()).get(neighborById.get('manna')!.bestieOutfit!.names['zh-CN'])!;
+    Object.assign(host, { settled: { manna: true }, found: { manna: allBut('manna', ['拖鞋']) } });
+    await show();
+    // Coming from another page, a neighbor opens over the tab that was open.
+    await React.act(async () => root.render(React.createElement(NeighborWorkbenchModal, { open: true, variant: 'page', onClose: vi.fn(), onSearchAggregator: vi.fn(), initialNeighborId: 'manna', jumpSeq: 1 })));
+    await click(elements().find((element) => element.localName === 'button' && element.textContent.includes(item.name))!);
+    await click(marked('data-collect-icon', 'no', marked('data-living-peek', String(item.id)))!);
+    await React.act(async () => dom.document.escape());
+    await React.act(async () => dom.document.escape());
+    const own = marked('data-gift-own', undefined, marked('data-gift-later', '拖鞋'))!;
+    await click(own);
+    expect(marksHost.marked('clothing').sort()).toEqual([String(item.id), own.getAttribute('data-gift-own')].sort());
   });
 
   it('gives the Neighbor outfit that was bought before anything that costs something', async () => {
@@ -263,17 +295,28 @@ describe('what to give today', () => {
     const living = await loadLivingEntries();
     const id = (name: string) => String(living.get(name)!.item.id);
     Object.assign(host, { settled: { dorjelang: true }, found: { dorjelang: allBut('dorjelang', ['浪漫']) } });
-    localStorage.setItem('maapetit-clothing-owned-v1', JSON.stringify([id('星野之境礼服裙'), id('眠月睡袍')]));
+    marksHost.mark('clothing', [id('星野之境礼服裙'), id('眠月睡袍')]);
     await show();
     const row = marked('data-gift-later', '浪漫')!;
     expect(row.textContent).toContain('眠月睡袍');
     expect(row.textContent).toContain(`友邻版 ${living.get('眠月睡袍')!.item.neighborPrice} 碎钱`);
   });
 
+  it('picks no outfit to prepare before anybody knows which ones the player has, for it keeps to the one it picked', async () => {
+    const own = (await loadLivingEntries()).get('眠月睡袍')!.item;
+    Object.assign(host, { settled: { dorjelang: true }, found: { dorjelang: allBut('dorjelang', ['浪漫']) } });
+    marksHost.mark('clothing', [own.id]);
+    marksHost.unreadable = 'offline';
+    await show();
+    expect([card('dorjelang') !== undefined, marked('data-gift-later')]).toEqual([true, undefined]);
+    await React.act(async () => marksHost.elsewhere(() => { marksHost.unreadable = null; }));
+    expect(marked('data-gift-own', undefined, marked('data-gift-later', '浪漫'))!.getAttribute('data-gift-own')).toBe(String(own.id));
+  });
+
   it('asks for slippers that do not count as something found out before', async () => {
     const living = await loadLivingEntries();
     const black = living.get('黑色暖绒拖鞋')!.item.id;
-    localStorage.setItem('maapetit-clothing-owned-v1', JSON.stringify([String(black)]));
+    marksHost.mark('clothing', [black]);
     // The version for Neighbors is even there, but it counts as black.
     host.bag.clothing = { [black + 1100000]: 1 };
     Object.assign(host, { settled: { manna: true }, found: { manna: allBut('manna', ['拖鞋']) } });
@@ -289,7 +332,7 @@ describe('what to give today', () => {
     const slippers = [...(await loadLivingEntries()).values()].filter(({ catalog, item }) => catalog.id === 'clothing' && item.name.endsWith('暖绒拖鞋'));
     const ids = slippers.map(({ item }) => String(item.id));
     expect(ids.length).toBeGreaterThan(1);
-    localStorage.setItem('maapetit-clothing-owned-v1', JSON.stringify(ids));
+    marksHost.mark('clothing', ids);
     Object.assign(host, { settled: { manna: true }, found: { manna: allBut('manna', ['拖鞋']) } });
     await show();
     const own = () => marked('data-gift-own', undefined, marked('data-gift-later', '拖鞋'))!;
@@ -336,7 +379,7 @@ describe('what to give today', () => {
     host.answers = new Promise((done) => { answer = done; });
     // The page still shows three of them at the second click.
     for (const id of two) await click(marked('data-gift-give', undefined, card(id))!);
-    expect(useBackpackScan.getState().shelves.furniture!.counts[fence]).toBe(3);
+    expect(told(useBackpack.getState().record?.inventory)!.items[fence].levels[0].count).toBe(3);
     await React.act(async () => { answer(); await new Promise((done) => setTimeout(done, 0)); });
     expect(host.bag.furniture[fence]).toBe(1);
     expect(two.map((id) => marked('data-gift-given', id) !== undefined)).toEqual([true, true]);
@@ -382,9 +425,9 @@ describe('what to give today', () => {
     const dish = recipeByName.get('地三鲜')!;
     const purple = slotCandidates(dish).map((slot) => slot.find((id) => cookingItems[id].quality === 2)!);
     Object.assign(host, {
-      settled: { heyu: true }, found: { heyu: allBut('heyu', ['地三鲜']) }, bag: { furniture: {} }, accounts: ['default'],
+      settled: { heyu: true }, found: { heyu: allBut('heyu', ['地三鲜']) }, bag: { furniture: {} }, cooks: true,
       recipes: { [dish.id]: { state: 'unlocked', proficiency: 4, source: 'scan', updated_at: null } },
-      ingredients: { items: Object.fromEntries(purple.map((id) => [id, [1]])) },
+      ingredients: Object.fromEntries(purple.map((id) => [id, [1]])),
     });
     await show();
     const from = () => marked('data-gift-from', undefined, card('heyu'))!;
@@ -451,47 +494,41 @@ describe('what to give today', () => {
     expect([host.found.isaki.like['#黄色'], host.found.isaki.like['#木制']]).toEqual([false, false]);
   });
 
-  it('leaves out the backpack of another account, and says so', async () => {
-    Object.assign(host, { account: 'CN:100000002', settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
-    await show();
-    expect(marked('data-gift-other-account')!.textContent).toContain('另一个账号');
-    expect(gift('yunguo')).not.toBe('竹子');
-    expect(marked('data-gift-no-bag')).toBeUndefined();
-  });
-
   it('goes on with the account that a task was run for while the page is open', async () => {
     Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
     await show();
-    Object.assign(host, { account: 'CN:100000002', neighbors: 'CN:100000002', settled: { yunguo: true, tika: true }, found: { yunguo: allBut('yunguo', []) } });
+    Object.assign(host, { account: 'CN:100000002', settled: { yunguo: true, tika: true }, found: { yunguo: allBut('yunguo', []) } });
+    Object.assign(marksHost, { active: 'CN:100000002', accounts: ['CN:100000002'] });
     // This is all that says so.
-    await React.act(async () => { for (const refresh of host.changed['cuisine-record-changed']) refresh(); await new Promise((done) => setTimeout(done, 0)); });
+    await React.act(async () => { for (const refresh of host.changed['records-written']) refresh(); await new Promise((done) => setTimeout(done, 0)); });
     expect(card('tika')).toBeDefined();
-    expect(marked('data-gift-other-account')).toBeUndefined();
     await click(marked('data-gift-sent', undefined, card('yunguo'))!);
     expect(host.asked.map(([account]) => account)).toEqual(['CN:100000002']);
   });
 
-  it('keeps to the account chosen on the page, also after a task, and leaves out the backpack of the other', async () => {
+  it('keeps to the account chosen on the page, also after a task, and goes by the backpack of that one', async () => {
     const [mine, other] = ['CN:100000001', 'CN:100000002'];
-    Object.assign(host, { account: mine, neighbors: mine, choices: [mine, other], settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
+    Object.assign(host, { account: mine, accounts: [mine, other], settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
+    Object.assign(marksHost, { active: mine, accounts: [mine, other] });
+    host.otherBag = { furniture: { [String((await loadLivingEntries()).get('深绿街心栅栏')!.item.id)]: 1 } };
     await show();
     expect([marked('data-selected')!.getAttribute('data-selected'), gift('yunguo')]).toEqual([mine, '竹子']);
     await click(marked('data-option', other)!);
-    await React.act(async () => { for (const refresh of host.changed['cuisine-record-changed']) refresh(); await new Promise((done) => setTimeout(done, 0)); });
+    await React.act(async () => { for (const refresh of host.changed['records-written']) refresh(); await new Promise((done) => setTimeout(done, 0)); });
     expect(marked('data-selected')!.getAttribute('data-selected')).toBe(other);
-    expect(marked('data-gift-other-account')).toBeDefined();
-    expect(gift('yunguo')).not.toBe('竹子');
+    expect([gift('yunguo'), marked('data-gift-from', undefined, card('yunguo'))!.getAttribute('data-gift-from')]).toEqual(['深绿街心栅栏', 'bag']);
     await click(marked('data-gift-sent', undefined, card('yunguo'))!);
     expect(host.asked.map(([account]) => account)).toEqual([other]);
   });
 
   it('says so when the record cannot be read, instead of offering what it could not save', async () => {
-    localStorage.setItem('maapetit-neighbor-met-v1', JSON.stringify(['yunguo']));
+    marksHost.mark('neighbor', ['yunguo']);
     host.broken = true;
     await show();
     const unreadable = () => {
-      expect(marked('data-gift-plan-empty')!.textContent).toContain('读不出友邻记录');
-      expect([marked('data-gift-other-account'), marked('data-gift-sent')]).toEqual([undefined, undefined]);
+      expect(elements().map((element) => element.getAttribute('data-gift-for')).filter(Boolean)).toEqual([]);
+      expect(marked('data-gift-plan-empty')).toBeUndefined();
+      expect(marked('data-gift-sent')).toBeUndefined();
     };
     unreadable();
     host.broken = false;
@@ -504,11 +541,13 @@ describe('what to give today', () => {
   });
 
   it('gives nothing to neighbors that only another account has met', async () => {
-    localStorage.setItem('maapetit-neighbor-met-v1', JSON.stringify(['yunguo', 'tika', 'heyu']));
-    Object.assign(host, { account: 'CN:100000002', neighbors: 'CN:100000002', accounts: ['CN:100000002', 'CN:100000001'] });
+    // Each got a copy of the marks from when all accounts shared them.
+    Object.assign(marksHost, { active: 'CN:100000002', accounts: ['CN:100000002', 'CN:100000001'] });
+    marksHost.mark('neighbor', ['yunguo', 'tika', 'heyu']);
+    Object.assign(host, { account: 'CN:100000002', accounts: ['CN:100000002', 'CN:100000001'] });
     const cards = () => elements().map((element) => element.getAttribute('data-gift-for')).filter(Boolean).sort();
     await show();
-    // As long as nothing says whom this account has met, the marks shared by all have to do.
+    // As long as nothing says whom this account has met, those marks have to do.
     expect(cards()).toEqual(['heyu', 'tika', 'yunguo']);
     await click(marked('data-gift-not-settled', undefined, card('heyu'))!);
     expect(cards()).toEqual(['tika', 'yunguo']);
@@ -520,7 +559,7 @@ describe('what to give today', () => {
     expect(marked('data-gift-away')!.elements('button').map((name) => name.textContent)).toEqual(['伊佐奇', '鹤玉']);
     // With one account only, whoever was marked as met since the scan is one of its own.
     host.accounts = ['CN:100000002'];
-    await React.act(async () => useCookingRecordStore.getState().load());
+    await React.act(async () => useNeighborRecord.getState().load());
     expect(cards()).toEqual(['tika', 'yunguo']);
   });
 
@@ -531,11 +570,23 @@ describe('what to give today', () => {
     expect(marked('data-gift-given')).toBeUndefined();
   });
 
+  it('keeps on this device what was chosen, in the form it always had', async () => {
+    localStorage.setItem('maapetit-gift-plan-v1', '{"goal":"visits","giveLast":"?"}');
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', []) } });
+    await show();
+    const chosen = () => [marked('data-gift-goal', 'visits')!, marked('data-gift-last')!].map((button) => button.getAttribute('aria-pressed'));
+    expect(chosen()).toEqual(['true', 'true']);
+    await click(marked('data-gift-goal', 'cost')!);
+    await click(marked('data-gift-last')!);
+    expect(chosen()).toEqual(['false', 'false']);
+    expect(localStorage.getItem('maapetit-gift-plan-v1')).toBe('{"goal":"cost","giveLast":false}');
+  });
+
   it('gives away no last piece of furniture when that is switched off', async () => {
     const three = ['isaki', 'tika', 'harpeno'];
     Object.assign(host, { settled: Object.fromEntries(three.map((id) => [id, true])), found: Object.fromEntries(three.map((id) => [id, allBut(id, ['木制'])])) });
     const [fence] = Object.keys(host.bag.furniture);
-    useGiftPlanStore.setState({ giveLast: false });
+    giftPlanOptions.change((now) => ({ ...now, giveLast: false }));
     await show();
     const given = [];
     for (const count of [3, 2, 1]) {

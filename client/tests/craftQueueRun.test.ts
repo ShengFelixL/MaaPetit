@@ -1,13 +1,13 @@
 /**
  * Runs of 「自动制作」 and the pages that watch them. The host works on a run whether or not the page that
- * started it is still there. A page here is the store and the service loaded anew over the same browser
+ * started it is still there. A page here is the store and the flow loaded anew over the same browser
  * storage, so a reload is a new page and a second tab is one more.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LivingCatalog } from '@/catalog/livingCatalog';
+import { marksHost } from './stubs/marksHost';
 
 type Task = Parameters<typeof import('@/runs/workbenchTask').runWorkbenchTask>[0];
-type Queue = ReturnType<typeof import('@/records/craftQueue/craftQueueStore').useCraftQueueStore.getState>;
 interface Line { id: string; name: string; count: number; made: number; state: string; lacking: Record<string, number> }
 
 /** The computer the game runs on: one run at a time, and one report file for all of them. */
@@ -22,9 +22,8 @@ const host = vi.hoisted(() => ({
   /** The orders of every run it was given. */
   starts: [] as Record<string, number>[],
   report: null as { session: string; status: string; lines: string[]; account: string | null; queue: Line[] } | null,
-  /** Who is logged in to the game, as far as the agent can tell, and the client's current account. */
+  /** Who is logged in to the game, as far as the agent can tell */
   account: null as string | null,
-  current: null as string | null,
   /** The runs it was told to stop. */
   stopped: [] as string[],
   /** Tells the page that started the run what became of it. */
@@ -41,12 +40,7 @@ vi.mock('@/utils/backendApi', () => ({
     return host.report && session === host.report.session ? structuredClone(host.report) : null;
   },
 }));
-vi.mock('../src/records/inventory/backpackStore', () => ({
-  fetchBackpack: async () => {
-    if (!host.reachable) throw new Error('no answer');
-    return { selected_key: host.current ?? 'default', active_key: host.current, sections: {}, ingredients: null };
-  },
-}));
+vi.mock('@/utils/hostClient', async () => (await import('./stubs/marksHost')).withMarks({}));
 vi.mock('../src/services/maaService', () => ({
   maaService: {
     getAllStates: async () => (host.reachable
@@ -55,7 +49,7 @@ vi.mock('../src/services/maaService', () => ({
     stopTask: async (_instance: string, run: string) => { host.stopped.push(run); },
   },
 }));
-vi.mock('../src/runs/workbenchTask', () => ({
+vi.mock('@/runs/workbenchTask', () => ({
   /** Like the real one, as far as the page can tell. */
   runWorkbenchTask: async (task: Task) => {
     if (host.run) return task.onError!('busy', false);
@@ -88,22 +82,18 @@ const catalog = {
 } as unknown as LivingCatalog;
 
 const stored = new Map<string, string>();
-/** How many more times the browser saves something before its storage is full. */
-let room = Infinity;
 let windows: EventTarget[] = [];
 
 beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(host, { reachable: true, readable: true, writes: true, run: null, starts: [], report: null, stopped: [] });
-  Object.assign(host, { account: ANNA, current: ANNA });
+  host.account = ANNA;
+  marksHost.reset();
   stored.clear();
-  room = Infinity;
   windows = [];
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => {
-      if (room <= 0) throw new Error('full');
-      room -= 1;
       stored.set(key, value);
       // A browser tells only the other pages; the one that wrote reads back what it has.
       queueMicrotask(() => windows.forEach((page) => page.dispatchEvent(Object.assign(new Event('storage'), { key }))));
@@ -130,15 +120,14 @@ async function open() {
   void resumeCraftQueue(catalog);
   await wait(0);
   return {
-    change: (update: (queue: Queue) => void) => update(useCraftQueueStore.getState()),
     add: (id: string, count: number) => useCraftQueueStore.getState().atLeast([{ id, count }]),
     queue: () => Object.fromEntries(useCraftQueueStore.getState().entries.map(({ id, count }) => [id, count])),
     run: () => {
       const { busy, lines, progress } = useCraftRun.getState();
       return { busy, last: lines.at(-1), made: Object.fromEntries(progress.map(({ id, made, state }) => [id, [made, state]])) };
     },
-    /** Whether it says that nothing was marked because of the account. */
-    otherAccount: () => useCraftRun.getState().otherAccount,
+    /** What it says of the account in whose handbook the pieces were marked. */
+    whose: () => useCraftRun.getState().whose,
     stop: stopCraftQueue,
     /** Presses 开始制作. */
     start: async () => {
@@ -148,7 +137,7 @@ async function open() {
   };
 }
 
-/** Time for the pages to look at the host once more. The service loads parts of itself when it needs them. */
+/** Time for the pages to look at the host once more. The flow loads parts of itself when it needs them. */
 async function wait(ms = POLL_MS): Promise<void> {
   await vi.dynamicImportSettled();
   await vi.advanceTimersByTimeAsync(ms);
@@ -400,69 +389,43 @@ it('a change in a second tab does not bring back what the first one has made', a
   second.add(BED, 1);
   await wait();
   expect([first.queue(), second.queue()]).toEqual([{ [BED]: 1 }, { [BED]: 1 }]);
-  expect(JSON.parse(stored.get('maapetit-craft-queue-v1')!)).toEqual({ entries: [{ id: BED, count: 1 }], unsettled: null });
+  expect(JSON.parse(stored.get('maapetit-craft-queue-v1')!)).toMatchObject({ entries: [{ id: BED, count: 1 }], unsettled: null });
 });
 
-// How many are left and how many were taken off change together. With one of the two saved and the other not, a piece is made again or left out.
-it.each([0, 1])('takes a piece off once when only %s more writes are saved before the page is reloaded', async (writes) => {
-  const before = await open();
-  before.add(CHAIR, 3);
-  await before.start();
-  room = writes;
-  await crafts(CHAIR, 1);
-  expect(before.queue()).toEqual({ [CHAIR]: 2 });
-  room = Infinity;
-  const page = await reload();
-  await wait();
-  expect(page.queue()).toEqual({ [CHAIR]: 2 });
-});
-
-it('goes on with a queue that could not be saved, and saves all of it as soon as that is possible', async () => {
+// The queue and what was taken off it for this run were saved one after the other. With one of the two missing, a page
+// that was opened again had three left, or one.
+it.each([1, 2, 3])('has two of three left when one was made, whichever save after that did not go through: no. %i', async (failing) => {
   const page = await open();
-  room = 0;
-  page.add(CHAIR, 5);
-  page.add(BED, 1);
-  expect(page.queue()).toEqual({ [CHAIR]: 5, [BED]: 1 });
-  room = Infinity;
-  page.add(BED, 2);
-  expect((await reload()).queue()).toEqual({ [CHAIR]: 5, [BED]: 2 });
+  page.add(CHAIR, 3);
+  await page.start();
+  const { setItem } = localStorage;
+  let saves = 0;
+  localStorage.setItem = (key: string, value: string) => {
+    if (++saves === failing) throw new Error('no room');
+    setItem(key, value);
+  };
+  await crafts(CHAIR, 1);
+  const again = await reload();
+  await wait();
+  expect(again.queue()).toEqual({ [CHAIR]: 2 });
 });
 
-const made: (queue: Queue) => void = ({ take }) => take('s', [{ id: CHAIR, made: 1 }]);
-it.each<[string, string, (queue: Queue) => void, (queue: Queue) => void, Record<string, number>]>([
-  ['adds a piece', 'wants more of another', ({ atLeast }) => atLeast([{ id: BED, count: 1 }]), ({ atLeast }) => atLeast([{ id: CHAIR, count: 7 }]), { [CHAIR]: 7, [BED]: 1 }],
-  ['adds a piece', 'empties the queue', ({ atLeast }) => atLeast([{ id: BED, count: 1 }]), ({ clear }) => clear(), { [BED]: 1 }],
-  ['adds a piece', 'empties the queue and takes that back', ({ atLeast }) => atLeast([{ id: BED, count: 1 }]), ({ clear }) => clear()(), { [CHAIR]: 5, [BED]: 1 }],
-  ['wants more of a piece', 'takes off what was made of it', ({ atLeast }) => atLeast([{ id: CHAIR, count: 7 }]), made, { [CHAIR]: 6 }],
-  ['takes off what was made', 'does so, too', made, made, { [CHAIR]: 4 }],
-])('keeps both changes when one tab %s and another %s before it has heard of that', async (_one, _other, one, other, both) => {
-  const first = await open();
-  first.add(CHAIR, 5);
-  host.run = 'r';
-  first.change(({ begin }) => begin('s', 'r'));
-  const second = await open();
-  windows = [];
-  first.change(one);
-  second.change(other);
-  expect((await reload()).queue()).toEqual(both);
-});
-
-// The marks of the handbook are not kept per account.
+// The marks go to the account that made the pieces, whoever the client has open.
 it.each([
-  ['the account the client has open', ANNA, ANNA, true],
-  ['a client that knows no current account', BEN, null, true],
-  ['another account', BEN, ANNA, false],
-  ['an account nobody could make out', null, ANNA, false],
-  ['an account nobody could make out, in a client without a current one', null, null, false],
-])('marks as collected what was made for %s: %s in the game, %s in the client', async (_, account, current, marked) => {
-  Object.assign(host, { account, current });
+  ['the account the client has open', ANNA, ANNA, null],
+  ['a client that knows no current account', BEN, null, null],
+  ['another account', BEN, ANNA, 'other'],
+  ['an account nobody could make out', null, ANNA, 'unknown'],
+])('marks as collected what was made for %s: %s in the game, %s in the client', async (_, account, current, whose) => {
+  host.account = account;
+  Object.assign(marksHost, { active: current, accounts: [ANNA, BEN] });
   const page = await open();
   page.add(CHAIR, 1);
   await page.start();
   await crafts(CHAIR, 1);
   await ends('succeeded');
-  expect(JSON.parse(stored.get('maapetit-furniture-owned-v1') ?? '[]')).toEqual(marked ? [CHAIR] : []);
-  expect(page.otherAccount()).toBe(!marked);
+  expect([ANNA, BEN].map((key) => marksHost.marked('furniture', key))).toEqual([ANNA, BEN].map((key) => (key === account ? [CHAIR] : [])));
+  expect(page.whose()).toBe(whose);
   expect(page.queue()).toEqual({}); // it was made all the same
   await page.start();
 });

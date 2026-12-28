@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Play, RefreshCw, Square, type LucideIcon } from 'lucide-react';
@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 
 /** 从游戏扫描的按钮和窗口（「扫描背包」「扫描喜好」共用）：开始、停止和日志。`children` 是窗口里自己的内容 */
-export function ScanControls({ name, texts, icon: Icon, progress, onOpen, onStart, onStop, children }: {
+export function ScanControls({ name, texts, icon: Icon, progress, onOpen, onStart, onResume, onStop, children }: {
   /** 测试用的标记前缀 */
   name: string;
   /** 界面文字所在的一段，里面有 trigger、running、tip、title、instructions、start */
@@ -16,12 +16,15 @@ export function ScanControls({ name, texts, icon: Icon, progress, onOpen, onStar
   progress: RunProgress;
   onOpen?: () => void;
   onStart: () => Promise<void>;
+  /** 这个页面打开以前就开始了的，接着显示 */
+  onResume: () => Promise<void>;
   onStop: () => void;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const { busy, stopping, lines } = progress;
+  useEffect(() => void onResume(), [onResume]);
   const label = t(`${texts}.${busy ? 'running' : 'trigger'}`);
   return (
     <>

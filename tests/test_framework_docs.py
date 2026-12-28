@@ -2,7 +2,8 @@
 
 Newcomers follow these names. After a file moved or a table got another name, the old one on a page sends them astray,
 and nothing else notices. The same goes for a row that was changed in one language only, for the questions where a new
-file goes, which ``AGENTS.md`` and the page on new tasks repeat.
+file goes, which ``AGENTS.md`` and the page on new tasks repeat. (The example there runs in ``test_layers_coverage.py``: this
+file needs nothing but pytest.)
 """
 
 import re
@@ -14,7 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = [ROOT / "docs" / locale / "develop" / f"{page}.md"
-         for locale in ("zh-cn", "en-us") for page in ("layered-framework", "cooking-framework")]
+         for locale in ("zh-cn", "en-us") for page in ("layered-framework", "cooking-framework", "handbook-tasks")]
 CODE = ("src/maapetit", "tests", "client/src", "client/tests", "client/src-tauri", "resource/pipeline", "resource/tasks")
 WRITTEN = ("cache/", "config/", "debug/")  # what the program writes on the player's computer
 
@@ -54,7 +55,7 @@ def tables(locale: str, page: str) -> list[list[str]]:
     return [table.splitlines()[2:] for table in re.findall(r"(?:^\|.*\n)+", text, re.MULTILINE)]
 
 
-@pytest.mark.parametrize("page", ["layered-framework", "cooking-framework"])
+@pytest.mark.parametrize("page", ["layered-framework", "cooking-framework", "handbook-tasks"])
 def test_a_row_names_the_same_in_both_languages(page):
     names = [[sorted(re.findall(r"`([^`]+)`", row)) for table in tables(locale, page) for row in table] for locale in ("zh-cn", "en-us")]
     different = [(chinese, english) for chinese, english in zip(*names) if chinese != english]

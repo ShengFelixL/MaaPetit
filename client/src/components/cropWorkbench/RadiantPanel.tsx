@@ -8,6 +8,7 @@ import {
 } from '@/utils/cropPlanting';
 import type { FlowerColorId, FlowerFamilyId } from '@/utils/flowerHybrid';
 import { getFlowerDisplayName } from '@/utils/flowerLabels';
+import { countMarked, isMarked, type Marked } from '@/records/marks';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { SelectDropdown } from '../ui/SelectDropdown';
 import { handbookControl, handbookSelected } from '@/components/ui/HandbookUI';
@@ -62,7 +63,7 @@ export function RadiantPanel({
   inputs, ownedFruits, pityCount, onPityChange, onDetail, onJumpToFlower,
 }: {
   inputs: ReturnType<typeof useRadiantInputs>;
-  ownedFruits: ReadonlySet<number>;
+  ownedFruits: Marked<number>;
   pityCount: number;
   onPityChange: (count: number) => void;
   onDetail: (seedId: number) => void;
@@ -79,7 +80,7 @@ export function RadiantPanel({
     crop,
     name: cropName(crop),
     cycle: crop.singleDay ? t('cropWorkbench.tag1Day') : t('cropWorkbench.tagMulti'),
-    owned: crop.mutants.filter(mutant => ownedFruits.has(mutant.fruitId)).length,
+    owned: countMarked(ownedFruits, crop.mutants.map(mutant => mutant.fruitId)),
   }));
 
   const radiantEval = useMemo(
@@ -160,7 +161,7 @@ export function RadiantPanel({
                 >
                   {cycle}
                 </span>
-                {owned > 0 && (
+                {Boolean(owned) && (
                   <span className="text-micro font-mono text-text-secondary">
                     {owned}/{crop.mutants.length}
                   </span>
@@ -235,7 +236,7 @@ export function RadiantPanel({
             <div className="grid grid-cols-1 gap-2.5 @[600px]:grid-cols-2">
               {radiantEval.entries.map((entry, idx) => {
                 const isSelected = idx === selectedMutantIdx;
-                const isOwned = ownedFruits.has(entry.mutant.fruitId);
+                const isOwned = isMarked(ownedFruits, entry.mutant.fruitId);
                 return (
                   <div
                     key={entry.mutant.fruitId}

@@ -1,0 +1,140 @@
+[
+  {
+    "asked": [
+      [
+        "update_account_record", "POST /account-record",
+        { "record": "marks", "accountKey": "CN:500000001", "changes": { "ticked": { "creature": { "41002": true, "41006": true } } } }
+      ],
+      ["get_account_record", "GET /account-record?record=marks", { "record": "marks", "accountKey": null }],
+      ["get_account_record", "GET /account-record?record=marks&accountKey=CN%3A500000001", { "record": "marks", "accountKey": "CN:500000001" }]
+    ],
+    "answers": {
+      "account_key": "CN:500000001",
+      "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
+      "marks": { "creature": { "41002": "2026-12-25T00:00:00Z", "41006": "2026-12-25T00:00:00Z" } },
+      "whole": { "creature": true }
+    },
+    "tells": ["account-record-changed"]
+  },
+  {
+    "asked": [
+      [
+        "update_account_record", "POST /account-record",
+        {
+          "record": "marks",
+          "accountKey": "CN:500000001",
+          "changes": { "seen": { "crop": ["30214"], "flower": ["daisy:yellow"], "furniture": ["1128"] }, "whole": { "crop": true, "flower": true } }
+        }
+      ]
+    ],
+    "answers": {
+      "account_key": "CN:500000001",
+      "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
+      "marks": {
+        "creature": { "41002": "2026-12-25T00:00:00Z", "41006": "2026-12-25T00:00:00Z" },
+        "crop": { "30214": "2026-12-25T00:00:00Z" },
+        "flower": { "daisy:yellow": "2026-12-25T00:00:00Z" },
+        "furniture": { "1128": "2026-12-25T00:00:00Z" }
+      },
+      "whole": { "creature": true, "crop": true, "flower": true, "furniture": false }
+    },
+    "tells": ["account-record-changed"]
+  },
+  {
+    "asked": [
+      [
+        "update_account_record", "POST /account-record",
+        { "record": "marks", "accountKey": "CN:500000001", "changes": { "ticked": { "flower": { "daisy:yellow": false } } } }
+      ]
+    ],
+    "answers": {
+      "account_key": "CN:500000001",
+      "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
+      "marks": {
+        "creature": { "41002": "2026-12-25T00:00:00Z", "41006": "2026-12-25T00:00:00Z" },
+        "crop": { "30214": "2026-12-25T00:00:00Z" },
+        "furniture": { "1128": "2026-12-25T00:00:00Z" }
+      },
+      "whole": { "creature": true, "crop": true, "flower": true, "furniture": false }
+    },
+    "tells": ["account-record-changed"],
+    "stored": [
+      "config/marks/CN/500000001.json",
+      {
+        "schema_version": 1,
+        "marks": {
+          "creature": { "41002": "2026-12-25T00:00:00Z", "41006": "2026-12-25T00:00:00Z" },
+          "crop": { "30214": "2026-12-25T00:00:00Z" },
+          "furniture": { "1128": "2026-12-25T00:00:00Z" }
+        },
+        "whole": { "creature": true, "crop": true, "flower": true, "furniture": false },
+        "updated_at": "2026-12-25T00:00:00Z"
+      }
+    ]
+  },
+  {
+    "asked": [
+      [
+        "update_account_record", "POST /account-record",
+        { "record": "marks", "accountKey": "CN:500000001", "changes": { "whole": { "creature/fish": false } } }
+      ]
+    ],
+    "answers": {
+      "account_key": "CN:500000001",
+      "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
+      "marks": {
+        "creature": { "41002": "2026-12-25T00:00:00Z", "41006": "2026-12-25T00:00:00Z" },
+        "crop": { "30214": "2026-12-25T00:00:00Z" },
+        "furniture": { "1128": "2026-12-25T00:00:00Z" }
+      },
+      "whole": { "creature": true, "creature/fish": false, "crop": true, "flower": true, "furniture": false }
+    },
+    "tells": ["account-record-changed"],
+    "stored": [
+      "config/marks/CN/500000001.json",
+      {
+        "schema_version": 1,
+        "marks": {
+          "creature": { "41002": "2026-12-25T00:00:00Z", "41006": "2026-12-25T00:00:00Z" },
+          "crop": { "30214": "2026-12-25T00:00:00Z" },
+          "furniture": { "1128": "2026-12-25T00:00:00Z" }
+        },
+        "whole": { "creature": true, "creature/fish": false, "crop": true, "flower": true, "furniture": false },
+        "updated_at": "2026-12-25T00:00:00Z"
+      }
+    ]
+  },
+  {
+    "found": [
+      "config/marks/CN/500000001.json",
+      {
+        "schema_version": 1,
+        "marks": { "creature": { "41002": { "since": "as a later version says it" }, "of a later version": "2026-12-25T00:00:00Z" } },
+        "whole": { "creature": true },
+        "updated_at": "2026-12-25T00:00:00Z"
+      }
+    ],
+    "asked": [
+      ["update_account_record", "POST /account-record", { "record": "marks", "accountKey": "CN:500000001", "changes": { "ticked": { "creature": { "41010": true } } } }]
+    ],
+    "answers": {
+      "account_key": "CN:500000001",
+      "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
+      "marks": { "creature": { "41010": "2026-12-25T00:00:00Z", "of a later version": "2026-12-25T00:00:00Z" } },
+      "whole": { "creature": true },
+      "left_out": 1
+    },
+    "tells": ["account-record-changed"],
+    "stored": [
+      "config/marks/CN/500000001.json",
+      {
+        "schema_version": 1,
+        "marks": {
+          "creature": { "41002": { "since": "as a later version says it" }, "41010": "2026-12-25T00:00:00Z", "of a later version": "2026-12-25T00:00:00Z" }
+        },
+        "whole": { "creature": true },
+        "updated_at": "2026-12-25T00:00:00Z"
+      }
+    ]
+  }
+]

@@ -25,8 +25,10 @@ import {
   toggleCreatureTab,
   useAlbum,
 } from '@/flows/album';
-import { ALBUM_SECTIONS, CREATURE_TABS, resolveAlbumItemId, type AlbumSectionKey } from '@/records/album';
-import { clearCorrections, correctionCount, readCreatureCounts } from '@/records/album/store';
+import { ALBUM_SECTIONS, CREATURE_TABS, creatureCounts, readNothing, resolveAlbumItemId, type AlbumSectionKey } from '@/records/album';
+import { clearCorrections, correctionCount } from '@/records/album/store';
+import { useMarks } from '@/records/marks/store';
+import { creatureHandbook } from '@/catalog/handbookCreatures';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Button } from '@/components/ui/Button';
 
@@ -34,7 +36,6 @@ import { Button } from '@/components/ui/Button';
 export function AlbumControls({ section }: { section?: AlbumSectionKey }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [memoryError, setMemoryError] = useState(false);
   const saved = open ? correctionCount() : 0;
   const staleRef = useRef<HTMLDivElement>(null);
   const {
@@ -51,7 +52,8 @@ export function AlbumControls({ section }: { section?: AlbumSectionKey }) {
     review,
     saving,
   } = useAlbum();
-  const counts = open && sections.includes('creature') ? readCreatureCounts() : null;
+  const caught = useMarks(open ? creatureHandbook : undefined);
+  const counts = caught && creatureCounts(caught);
   const choices = [t('album.safe'), t('album.normal'), t('album.fast'), t('album.turbo')];
   const sectionLabels: Record<AlbumSectionKey, string> = {
     creature: t('album.sectionCreature'),
@@ -62,16 +64,12 @@ export function AlbumControls({ section }: { section?: AlbumSectionKey }) {
   };
 
   useEffect(() => {
-    if (!open) setMemoryError(false);
-  }, [open]);
-
-  useEffect(() => {
     if (open && pendingStale) staleRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [open, pendingStale]);
 
   const allUnmatched = lastPlan ? lastPlan.summaries.flatMap((s) => s.unmatched) : [];
   const missingCount = lastPlan ? lastPlan.totalMissing : 0;
-  const summaryIsWarning = Boolean(lastPlan && lastPlan.totalMatched === 0 && missingCount > 0);
+  const summaryIsWarning = lastPlan !== null && readNothing(lastPlan);
   const controlsLocked = busy || saving || !!pendingStale;
 
   const triggerLabel = busy
@@ -190,7 +188,7 @@ export function AlbumControls({ section }: { section?: AlbumSectionKey }) {
                 );
               })}
             </div>
-            {counts && (
+            {sections.includes('creature') && (
               <div className="rounded-md border border-border bg-bg-canvas p-3 space-y-2">
                 <div className="flex flex-wrap gap-x-4 gap-y-2">
                   {CREATURE_TABS.map((tab) => (
@@ -202,9 +200,11 @@ export function AlbumControls({ section }: { section?: AlbumSectionKey }) {
                         onChange={() => toggleCreatureTab(tab)}
                       />
                       {t(`album.${tab}`)}
-                      <span className="text-text-muted tabular-nums">
-                        {counts[tab].owned}/{counts[tab].total}
-                      </span>
+                      {counts && (
+                        <span className="text-text-muted tabular-nums">
+                          {counts[tab].owned}/{counts[tab].total}
+                        </span>
+                      )}
                     </label>
                   ))}
                 </div>
@@ -250,17 +250,10 @@ export function AlbumControls({ section }: { section?: AlbumSectionKey }) {
               <span>{t('album.memoryCount', { count: saved })}</span>
               <button type="button" className="mp-btn mp-btn-sm" disabled={controlsLocked}
                 onClick={() => {
-                  try {
-                    clearCorrections();
-                    setMemoryError(false);
-                    useAlbum.setState({ review: null, lines: [...lines, t('album.memoryCleared')] });
-                  } catch {
-                    setMemoryError(true);
-                  }
+                  if (clearCorrections()) useAlbum.setState({ review: null, lines: [...lines, t('album.memoryCleared')] });
                 }}>
                 {t('album.clearMemory')}
               </button>
-              {memoryError && <span role="alert">{t('album.memoryFailed')}</span>}
             </div>
           )}
 

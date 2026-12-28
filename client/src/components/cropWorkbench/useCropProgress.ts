@@ -1,20 +1,14 @@
 import { useState } from 'react';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
-import { marksKeyOf } from '@/records/marks';
-import { readKnownProgress } from '@/records/marks/store';
+import { ticked, useEditableMarks } from '@/records/marks/store';
 import { cropHandbook } from '@/catalog/handbookCrops';
 import { CROP_CATALOG } from '@/utils/cropPlanting';
 
-const CROP_OWNED_KEY = marksKeyOf(cropHandbook.id);
 const CROP_META_KEY = 'maapetit-crop-meta-v1';
 
 interface StoredCropMeta {
   plantingLevel: number;
   pityCount: number;
-}
-
-function loadOwnedFruits(): Set<number> {
-  return readKnownProgress(CROP_OWNED_KEY, cropHandbook.ids);
 }
 
 function loadCropMeta(): StoredCropMeta {
@@ -35,58 +29,36 @@ function loadCropMeta(): StoredCropMeta {
 
 export function useCropProgress(open: boolean) {
   const [codexPanel, setCodexPanel] = useState<'forms' | 'levels' | null>(null);
-  const [ownedFruits, setOwnedFruits] = useState(loadOwnedFruits);
-  const [confirmedClear, setConfirmedClear] = useState<Set<number> | null>(null);
+  const { marked: ownedFruits, setMarked: setOwnedFruits, notice, otherAccount } = useEditableMarks(cropHandbook, open);
   const [meta, setMeta] = useState(loadCropMeta);
-  const saveFailed = useSaveWorkbenchProgress(CROP_OWNED_KEY, ownedFruits, open, undefined, {
-    load: loadOwnedFruits,
-    apply: setOwnedFruits,
-  });
   const metaSaveFailed = useSaveWorkbenchProgress(CROP_META_KEY, meta, open, JSON.stringify, {
     load: loadCropMeta,
     apply: setMeta,
   });
   const toggleOwnedFruit = (fruitId: number) => {
-    setOwnedFruits((prev) => {
-      const next = new Set(prev);
-      if (next.has(fruitId)) next.delete(fruitId);
-      else next.add(fruitId);
-      return next;
-    });
+    setOwnedFruits((prev) => ticked(prev, [fruitId], !prev.has(fruitId)));
   };
 
   const toggleWholeCropOwned = (seedId: number, markAll: boolean) => {
     const crop = CROP_CATALOG.find(c => c.seedId === seedId);
     if (!crop) return;
-    setOwnedFruits((prev) => {
-      const next = new Set(prev);
-      for (const f of crop.fruits) {
-        if (markAll) next.add(f.id);
-        else next.delete(f.id);
-      }
-      return next;
-    });
-  };
-
-  // 只有已确认的清空写入失败后才能直接重试。勾选、取消或重新加载都会换成新集合。
-  const canRetryClear = saveFailed && ownedFruits === confirmedClear;
-  const clearOwned = () => {
-    const empty = new Set<number>();
-    setConfirmedClear(empty);
-    setOwnedFruits(empty);
+    setOwnedFruits((prev) => ticked(prev, crop.fruits.map(({ id }) => id), markAll));
   };
 
   return {
     codexPanel,
     togglePanel: (id: 'forms' | 'levels') => setCodexPanel(panel => panel === id ? null : id),
+    /** 收集了哪些果实；null 是还不知道 */
     ownedFruits,
     totalFruitsCount: cropHandbook.ids.size,
     plantingLevel: meta.plantingLevel,
     pityCount: meta.pityCount,
-    saveFailed: saveFailed || metaSaveFailed,
+    notice,
+    metaSaveFailed,
+    otherAccount,
     toggleOwnedFruit,
     toggleWholeCropOwned,
-    clearOwned: ownedFruits.size > 0 || canRetryClear ? clearOwned : undefined,
+    clearOwned: ownedFruits?.size ? () => setOwnedFruits(new Set()) : undefined,
     setLevel: (plantingLevel: number) => setMeta(prev => ({ ...prev, plantingLevel })),
     setPity: (pityCount: number) => setMeta(prev => ({ ...prev, pityCount })),
   };

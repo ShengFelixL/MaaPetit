@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Download, RefreshCw, Square } from 'lucide-react';
-import { toast } from 'sonner';
 import {
   downloadLivingIcons,
   fetchLivingIcons,
@@ -10,6 +9,7 @@ import {
   type LivingIconSource,
 } from '@/services/livingIconService';
 import { loggers } from '@/utils/logger';
+import { notifyToast } from '@/utils/notifyToast';
 
 const POLL_MS = 1000;
 
@@ -56,7 +56,7 @@ export function LivingIconDownloads() {
       running.current = true;
     } catch (error) {
       loggers.app.warn('图标下载操作失败:', error);
-      toast.error(t('bag.icons.actionFailed'));
+      notifyToast('error', t('bag.icons.actionFailed'));
     }
     setSending(false);
     setRound((value) => value + 1);

@@ -173,6 +173,25 @@ import maapetit.agent.recognition.demo_badge
 
 `src/maapetit/agent/layers/` 是智能体分层框架的公共部分。用它写的功能按游戏里的地方各自成包，层放在包里：`agent/cooking/` 是料理扫描、自动做菜和自动探索，`agent/album/` 是同步万象收藏，`agent/backpack/` 是扫描背包，`agent/crafting/` 是自动制作，`agent/neighbors/` 是扫描喜好，最小，可以照着写。它把「看画面」「操作」「决定做什么」分开，游戏改了界面只用改识别，流程可以脱离游戏测试。
 
+写在 `action/` 里的任务也能用 `agent/layers/` 和 `agent/shared/` 里现成的，例如翻完一份清单、打开背包的一个页签。把自己的 `Runtime` 交给 `RuntimeOps` 就行，自己照常用 `Runtime` 点和按。输入丢了、翻页没有反应，这些怎么处理已经在里面，没看全会说没看全：
+
+```python
+from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
+from maapetit.agent.layers.l3.coverage import ListReader, Part
+from maapetit.agent.shared.backpack_grid import BackpackCells
+from maapetit.agent.shared.backpack_tabs import BACKPACK_TABS
+from maapetit.agent.shared.l2.backpack_panel import BackpackPanel
+
+tab = BACKPACK_TABS[0]  # 消耗品
+panel = BackpackPanel(RuntimeOps(runtime))
+seen, opened = panel.open_tab(tab, panel.open())  # 玩家自己开着的那一页可能停在中间
+reader = ListReader(panel, seen, "背包的「消耗品」", opened=opened)
+reader.read()
+cells = reader.of(BackpackCells(reader.rows.views).cells())
+if isinstance(cells, Part):
+    runtime.log(f"只看到一部分：{cells.missing}")
+```
+
 | 层 | 放什么 | 例子（扫描料理库存） |
 | --- | --- | --- |
 | 组装入口 `wiring` | 注册任务，构造下面各层并传给 L4，不写逻辑 | `cooking/wiring/inventory_scan.py` |
@@ -181,14 +200,14 @@ import maapetit.agent.recognition.demo_badge
 | L2 识别 | 从一帧画面读出内容，以及对着画面操作单个控件 | `cooking/ingredients/l2/ingredient_list.py` |
 | L1 基本操作 | 截图、点击、拖动、按键、等待，各任务共用 | `layers/l1/ops.py` |
 
-写的时候注意：
+写分层的任务时注意：
 
 - 每层只导入本层和下一层，只有 L1 接触 `Runtime`。`tests/test_layers.py` 会检查，导入错了测试会失败。
 - 上面的第一步换成在功能自己的包里建 `l2`、`l3`、`l4` 写代码，再在包的 `wiring/` 加一个注册任务的模块；第三步在 `main.py` 里导入这个 `wiring` 模块。其余步骤不变。
-- 物品（有哪些、叫什么、格子里是哪一样、背包里有几件）、不止一处会出现的画面（例如背包的面板），用 `agent/shared/` 里的模块，不要从别的功能包里导入，也不要另写一份。任务怎么报告，在 `agent/layers/l4/`。
+- 物品（有哪些、叫什么、格子里是哪一样）、当前账号、不止一处会出现的画面（跳过提示、「获得物品」页、背包的面板），用 `agent/shared/` 里的模块，不要从别的功能包里导入，也不要另写一份。任务怎么报告、怎么结束，在 `agent/layers/l4/`。
 - 测试 L3 和 L4 时用假的下一层，不需要游戏，例子见 `tests/test_cooking_auto_cook.py`。
 
-完整的约束和各层分工见 [料理功能统一框架](cooking-framework.md#架构)。
+完整的约束见[智能体分层框架](layered-framework.md)，各层分工的例子见[料理功能统一框架](cooking-framework.md#架构)和[图鉴任务](handbook-tasks.md)。
 
 ## 运行期工程规范
 

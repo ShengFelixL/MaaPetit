@@ -16,7 +16,8 @@ import { SearchInput } from '@/components/ui/SearchInput';
 import { CookingMaterialPicker } from './CookingMaterialPicker';
 import { CookingSlotIngredients } from './CookingSlotIngredients';
 import { useProficiencyLabel } from './CookingRecipeStatus';
-import type { Inventory } from '@/records/cooking';
+import { lastRead } from '@/records/account';
+import { hasGaps, type Inventory } from '@/records/inventory';
 import { kindLabel } from '@/catalog/ingredientKinds';
 import {
   AUTO_COOK_CATEGORIES,
@@ -274,7 +275,7 @@ function SlotIngredientRow({ recipe, entry, inventory, limits, possible, onSet, 
 }) {
   const { t } = useTranslation();
   const itemName = useItemName();
-  const custom = useIngredientGroupStore((state) => state.groups);
+  const custom = useIngredientGroupStore((state) => lastRead(state)?.groups ?? null);
   const slots = slotCandidates(recipe);
   if (!slots.length) return null;
   const measured = (pick: SlotPick) => hasStockReading(inventory, pick, limits);
@@ -350,7 +351,7 @@ export function AutoCookPlanList({
   limits,
   onChange,
   emptyText,
-  showStockUnknown = true,
+  noStock = false,
   disabled = false,
   explore = false,
   onExplore,
@@ -362,8 +363,8 @@ export function AutoCookPlanList({
   limits: StockLimits;
   onChange: (entries: AutoCookPlanEntry[]) => void;
   emptyText: string;
-  /** 估算不出份数时（没有库存记录或没有槽位资料）显示「没有库存记录」；false 时什么都不显示 */
-  showStockUnknown?: boolean;
+  /** 还没有库存记录，估算不出份数时就这么写；不写时什么都不显示 */
+  noStock?: boolean;
   disabled?: boolean;
   /** 自动探索的清单：每道菜都只探索，不显示份数 */
   explore?: boolean;
@@ -382,7 +383,7 @@ export function AutoCookPlanList({
   ]);
   const servingsByRecipe = useMemo(() => {
     const servings = new Map<string, { known: number | null; possible: number | null }>();
-    const partial = inventory?.coverage === 'partial' || inventory?.unresolved?.length;
+    const partial = inventory !== null && hasGaps(inventory);
     for (const entry of entries) {
       const recipe = recipeById.get(entry.recipe);
       if (!recipe) continue;
@@ -440,7 +441,7 @@ export function AutoCookPlanList({
                 )}
               </span>
             )}
-            {(servings !== null || (showStockUnknown && !inventory)) && (
+            {(servings !== null || noStock) && (
               <div className={clsx('shrink-0 text-caption tabular-nums', short ? 'text-warning' : 'text-text-secondary')}>
                 {servings === null
                   ? t('cookingWorkbench.autoCookStockUnknown')
@@ -589,6 +590,7 @@ function ReserveRow({
   id,
   value,
   inventory,
+  noStock,
   limits,
   onChange,
   onRemove,
@@ -597,6 +599,7 @@ function ReserveRow({
   id: string;
   value: ReserveValue;
   inventory: Inventory | null;
+  noStock: boolean;
   limits: StockLimits;
   onChange: (level: ReserveLevel, count: number) => void;
   onRemove: () => void;
@@ -687,7 +690,7 @@ function ReserveRow({
         >
           {visible
             ? t('cookingWorkbench.autoCookReserveUsable', { count: stock.usable })
-            : !group && !inventory && t('cookingWorkbench.autoCookStockUnknown')}
+            : !group && noStock && t('cookingWorkbench.autoCookStockUnknown')}
         </span>
         <button
           type="button"
@@ -724,6 +727,7 @@ export function AutoCookReserveList({
   entries,
   reserve,
   inventory,
+  noStock = false,
   limits = {},
   onChange,
   label,
@@ -733,6 +737,8 @@ export function AutoCookReserveList({
   entries: readonly AutoCookPlanEntry[];
   reserve: Readonly<Record<string, ReserveValue>>;
   inventory: Inventory | null;
+  /** 还没有库存记录：不知道还能用几个时就这么写 */
+  noStock?: boolean;
   limits?: Pick<StockLimits, 'maxQuality' | 'maxStars'>;
   onChange: (reserve: Record<string, ReserveValue>) => void;
   /** 行首的标题；不给时不显示（任务选项里由选项名充当） */
@@ -796,6 +802,7 @@ export function AutoCookReserveList({
               id={id}
               value={reserve[id]}
               inventory={inventory}
+              noStock={noStock}
               limits={{ ...limits, reserve }}
               disabled={disabled}
               onRemove={() => onChange(removeReserve(reserve, id))}

@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed
+from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.neighbors.gifts import Gifts, NeighborGifts
 from maapetit.agent.neighbors.l2.neighbors import Mark, NeighborVision, Profile
 
@@ -49,23 +49,10 @@ class NeighborMacros:
     pages came up so far."""
 
     def __init__(self, vision: NeighborVision, neighbors: Mapping[str, NeighborGifts]):
-        self._vision = vision
+        self._vision, self.task = vision, vision.task
         self._neighbors = neighbors
         self._read: list[str] = []
 
-    # ── passthroughs for the layer above ────────────────────────────────
-    @property
-    def stopped(self) -> bool:
-        return self._vision.stopped
-
-    def log(self, text: str) -> None:
-        self._vision.log(text)
-
-    def account_key(self) -> str | None:
-        """The account the game shows (``NeighborVision.account_key``)."""
-        return self._vision.account_key()
-
-    # ── macros ──────────────────────────────────────────────────────────
     def first(self) -> NeighborReading:
         """Open 资料 of the first neighbor and read it."""
         try:

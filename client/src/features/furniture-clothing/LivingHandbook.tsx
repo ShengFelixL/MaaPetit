@@ -8,12 +8,14 @@ import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from '
 import clsx from 'clsx';
 import { RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { marksKeyOf } from '@/records/marks';
+import { lastRead } from '@/records/account';
+import { together, useRecordNotice } from '@/records/account/store';
+import { countMarked, isMarked, type Marked } from '@/records/marks';
 import { useHandbookMarks } from '@/records/marks/store';
-import { loadBackpack, useBackpackScan } from '@/flows/backpackScan';
+import { loadBackpack, useBackpack } from '@/records/inventory/store';
 import { useWishlistStore } from '@/records/wishlist/store';
 import type { BackpackSectionId } from '@/catalog/backpackTabs';
-import { entryOf, type BagShelf } from '@/records/inventory';
+import { entryOf, type Inventory } from '@/records/inventory';
 import { livingGiftReactions } from '@/catalog/giftReactions';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { countGifts, EMPTY_NEIGHBOR_GIFT_FILTER, type NeighborGiftFilter } from '@/catalog/neighborGifts';
@@ -27,6 +29,7 @@ import {
   type LivingFilters,
   type LivingSort,
 } from '@/records/living';
+import { AccountPicker } from '@/components/ui/AccountPicker';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
@@ -48,6 +51,7 @@ import { BackpackControls } from '@/components/items/BackpackControls';
 import { LivingCard, LivingListHead } from './LivingCard';
 import { LivingDetail } from './LivingDetail';
 import { livingWayLabel, pressed } from '@/components/items/livingCardInfo';
+import { countText } from '@/utils/uiText';
 import { Wishlist } from './Wishlist';
 
 const PAGE_SIZE = 48;
@@ -101,8 +105,9 @@ export function LivingHandbook({
 }) {
   const { t } = useTranslation();
   const isPage = variant === 'page';
-  const { owned, saveFailed, toggle, mark } = useHandbookMarks(marksKeyOf(catalog.id), catalog.ids, open);
-  const bag = useBackpackScan(({ shelves }) => shelves[catalog.id]);
+  const { marked: owned, notice, toggle, mark, otherAccount } = useHandbookMarks(catalog, open);
+  // 读不出来时件数照以前的写，页头下面说
+  const inventory = useBackpack((state) => lastRead(state)?.inventory ?? null);
   useEffect(() => {
     if (open) void loadBackpack();
   }, [open]);
@@ -110,11 +115,13 @@ export function LivingHandbook({
   const [view, setView] = useState<LivingView>(START_VIEW);
   const [itemId, setItemId] = useState<string | null>(null);
   const item = itemId ? catalog.byId.get(itemId) ?? null : null;
-  const { wishes, failed: wishesFailed, load: loadWishes } = useWishlistStore();
+  const { load: loadWishes, ...wishState } = useWishlistStore();
+  const wishlist = lastRead(wishState);
+  const [wishNotice, backpackNotice] = [useRecordNotice(useWishlistStore), useRecordNotice(useBackpack)];
   useEffect(() => {
     if (open) void loadWishes();
   }, [open, loadWishes]);
-  const wanted = Object.keys(wishes).filter((id) => catalog.ids.has(id)).length;
+  const wanted = wishlist ? Object.keys(wishlist.wishes).filter((id) => catalog.ids.has(id)).length : undefined;
   const tabs: readonly Pick<LivingTab, 'id' | 'label' | 'count'>[] = [
     { id: BROWSE, label: browseLabel },
     ...extraTabs.filter(({ beforeWishlist }) => beforeWishlist),
@@ -128,7 +135,7 @@ export function LivingHandbook({
       item={item}
       named={isPage}
       owned={owned}
-      bag={bag}
+      inventory={inventory}
       onToggle={toggle}
       onOpen={setItemId}
       onSearchAggregator={onSearchAggregator}
@@ -147,7 +154,7 @@ export function LivingHandbook({
       navigationBack={navigationBack}
       onBack={!isPage && item ? () => setItemId(null) : undefined}
       title={title}
-      saveFailed={saveFailed || wishesFailed}
+      notices={together([notice, wishNotice, backpackNotice])}
       tabKey={tab}
       navigation={isPage ? (
         <PageHeaderTabs
@@ -159,14 +166,14 @@ export function LivingHandbook({
           onSelect={setTab}
         />
       ) : undefined}
-      context={isPage ? (
-        <HandbookProgressPill label={pillLabel} current={owned.size} total={catalog.items.length} />
-      ) : undefined}
+      account={otherAccount && <AccountPicker {...otherAccount} />}
+      context={isPage ? <HandbookProgressPill label={pillLabel} current={owned && owned.size} total={catalog.items.length} /> : undefined}
       actions={isPage ? <><BackpackControls section={extraTab?.bagSections ?? catalog.id} /><AlbumControls section={catalog.id} /></> : undefined}
     >
-      {!isPage && detail ? detail : tab === WISHLIST ? (
+      {!isPage && detail ? detail : tab === WISHLIST ? wishlist && (
         <Wishlist
           catalog={catalog}
+          wishes={wishlist.wishes}
           browseLabel={browseLabel}
           owned={owned}
           onOpen={setItemId}
@@ -179,7 +186,7 @@ export function LivingHandbook({
             view={view}
             onView={(change) => setView((previous) => ({ ...previous, ...change }))}
             owned={owned}
-            bag={bag}
+            inventory={inventory}
             onToggle={toggle}
             onMark={mark}
             onOpen={setItemId}
@@ -212,14 +219,14 @@ const START_VIEW: LivingView = {
 };
 
 /** 图鉴页签：搜索和筛选、卡片、翻页 */
-function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, onOpen, onSearchAggregator }: {
+function LivingBrowser({ catalog, view, onView, owned, inventory, onToggle, onMark, onOpen, onSearchAggregator }: {
   catalog: LivingCatalog;
   view: LivingView;
   onView: (change: Partial<LivingView>) => void;
-  owned: ReadonlySet<string>;
-  bag: BagShelf | undefined;
+  owned: Marked;
+  inventory: Inventory | null;
   onToggle: (id: string) => void;
-  onMark: (ids: readonly string[], checked: boolean) => void;
+  onMark: (ids: readonly string[], checked: boolean) => Promise<boolean>;
   onOpen: (id: string) => void;
   onSearchAggregator?: (query: string) => void;
 }) {
@@ -235,10 +242,12 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
   }
 
   // 换到没扫描过背包的账号时，「背包里有」没有意义，当作不筛选
-  const progress = filters.progress === 'bag' && !bag ? 'all' : filters.progress;
+  const scanned = Boolean(inventory?.looks[catalog.id]);
+  // 不知道收集了哪些时，收集没收集也一样
+  const progress = filters.progress === 'bag' ? (scanned ? 'bag' : 'all') : owned ? filters.progress : 'all';
   const visible = useMemo(
-    () => filterLiving(catalog, { ...filters, progress, query }, owned, language, gifts, (id) => entryOf(bag, id) !== null),
-    [catalog, filters, progress, query, owned, language, gifts, bag],
+    () => filterLiving(catalog, { ...filters, progress, query }, owned, language, gifts, (id) => entryOf(inventory, id) !== null),
+    [catalog, filters, progress, query, owned, language, gifts, inventory],
   );
   const options = useMemo(() => {
     const group = catalog.groups.find(({ id }) => id === filters.group);
@@ -259,7 +268,7 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
   const maxPage = Math.max(0, Math.ceil(visible.length / PAGE_SIZE) - 1);
   const shownPage = Math.min(page, maxPage);
 
-  const missing = visible.reduce((sum, item) => sum + Number(!owned.has(String(item.id))), 0);
+  const missing = owned && visible.filter((item) => !owned.has(String(item.id))).length;
   const moreCount = Number(gifts.neighbor !== null)
     + MORE_FILTERS.filter((key) => filters[key] !== DEFAULT_LIVING_FILTERS[key]).length;
   const changed = gifts.neighbor !== null
@@ -324,10 +333,9 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
             triggerClassName={SELECT_CLASS}
             options={[
               { value: 'all', label: `${t('handbook.progress')}：${t('handbook.labels.all')}` },
-              { value: 'missing', label: t('handbook.labels.missing') },
-              { value: 'owned', label: t('handbook.labels.owned') },
+              ...(owned ? [{ value: 'missing', label: t('handbook.labels.missing') }, { value: 'owned', label: t('handbook.labels.owned') }] : []),
               // 扫描过背包才有这一项
-              ...(bag ? [{ value: 'bag', label: t('bag.inBag') }] : []),
+              ...(scanned ? [{ value: 'bag', label: t('bag.inBag') }] : []),
             ]}
           />
           {catalog.id === 'clothing' && (
@@ -363,9 +371,9 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
           )}
           <p className="ml-auto flex flex-wrap gap-x-3 text-caption tabular-nums text-text-secondary">
             {visible.length < catalog.items.length && (
-              <span data-living-found>{t('handbook.living.summary', { total: visible.length, missing })}</span>
+              <span data-living-found>{t('handbook.living.summary', { total: visible.length, missing: countText(missing) })}</span>
             )}
-            <span data-collect-icon-hint>{t('handbook.collectIconHint', { state: t('handbook.labels.owned') })}</span>
+            {owned && <span data-collect-icon-hint>{t('handbook.collectIconHint', { state: t('handbook.labels.owned') })}</span>}
           </p>
         </div>
         {moreOpen && (
@@ -381,7 +389,7 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
                 { value: ANY, label: `${t('handbook.living.set')}：${t('handbook.labels.any')}` },
                 ...[...catalog.sets].map(([name, items]) => ({
                   value: name,
-                  label: `${text(name)} (${items.filter((item) => owned.has(String(item.id))).length}/${items.length})`,
+                  label: `${text(name)} (${countText(countMarked(owned, items.map((item) => String(item.id))))}/${items.length})`,
                 })),
               ]}
             />
@@ -411,8 +419,8 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
               key={item.id}
               catalog={catalog}
               item={item}
-              checked={owned.has(String(item.id))}
-              bag={bag}
+              checked={isMarked(owned, String(item.id))}
+              inventory={inventory}
               layout={layout}
               onOpen={onOpen}
               onToggle={onToggle}

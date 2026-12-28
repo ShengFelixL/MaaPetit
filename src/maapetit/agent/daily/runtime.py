@@ -180,6 +180,7 @@ class Runtime:
     frame_viewport: GameViewport | None = None
     _viewport_generation: int | None = None
     passive_frame_poll: Callable[[Frame], bool] | None = None
+    inputs = 0  # sent so far (``_count_input``)
 
     def __init__(self, context, *, allow_background: bool = False):
         self.context = context
@@ -219,7 +220,13 @@ class Runtime:
         if session is not None:
             session.set_allow_background(self.allow_background)
 
+    def _count_input(self) -> None:
+        """Before every input, and once more when one that was held is let go of: whoever keeps a picture sees by
+        ``inputs`` that the game may look different by now."""
+        self.inputs += 1
+
     def _foreground_guard(self, *, require_foreground: bool = False) -> None:
+        self._count_input()
         session = active_session()
         if session is not None:
             session.set_allow_background(self.allow_background)
@@ -418,6 +425,7 @@ class Runtime:
                             raise RuntimeError("无法取消拖动预览，请检查游戏。")
             finally:
                 adapter.release_mouse(0)
+                self._count_input()
         self.sleep(.55)
         return commit
 
@@ -772,6 +780,7 @@ class Runtime:
         return succeeded
 
     def hold_key(self, target: str, seconds: float) -> bool:
+        self._count_input()
         self._sync_session_background()
         duration = float(seconds)
         if duration <= 0:
@@ -798,8 +807,12 @@ class Runtime:
         """Hold multiple logical actions; yield the input adapter for focus-aware waits."""
         self._sync_session_background()
         adapter = self._foreground_input()
-        with adapter.pressed_many(keys):
-            yield adapter
+        self._count_input()
+        try:
+            with adapter.pressed_many(keys):
+                yield adapter
+        finally:
+            self._count_input()
 
     def ocr(
         self,

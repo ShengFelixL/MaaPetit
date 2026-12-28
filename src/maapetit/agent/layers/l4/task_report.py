@@ -1,24 +1,23 @@
-"""The file a scan reports to, which the client reads while the task runs.
+"""How a task reports: the file that the page which started it reads while it runs.
 
 ``session`` tells the runs apart, ``status`` is ``running`` until one of ``succeeded``, ``failed``
-and ``stopped``, ``lines`` is the progress shown to the player. What was found depends on the scan.
+and ``stopped``, ``lines`` is the progress shown to the player. What else is in it each task says itself (``found``).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
-from maapetit.agent.cooking.record import certain_account_key
 from maapetit.agent.file_io import write_json
+from maapetit.agent.layers.l3.failure import MacroFailed
+from maapetit.agent.layers.task import Task
 from maapetit.agent.message_log import write_message
 from maapetit.agent.navigation.models import GameWindowClosed
 from maapetit.agent.task_control import TaskStopped
 
 MAX_LINES = 120
-UID_LOOKS = 5
 
 
 class TaskReport:
@@ -32,7 +31,7 @@ class TaskReport:
         self._lines: list[str] = []
 
     def found(self) -> dict[str, Any]:
-        """What this scan has found so far."""
+        """What this task has found or done so far."""
         return {}
 
     def note(self, text: str) -> None:
@@ -54,42 +53,8 @@ class TaskReport:
                 raise
 
 
-class Macros(Protocol):
-    @property
-    def stopped(self) -> bool: ...
-
-    def log(self, text: str) -> None: ...
-
-
-class AccountMacros(Protocol):
-    def account_key(self) -> str | None: ...
-
-
-def scan_account(macros: AccountMacros, note: Callable[[str], None]) -> str:
-    """Whose game a scan reads, settled before it starts: what it finds goes there whatever the client
-    has open when it is saved. The UID the game shows, or without any the account the client treats as
-    current, and then ``note`` says so.
-
-    A UID that is not the current account's has to read the same twice: one digit read wrong must not
-    start a record of its own. When it does not, nothing is scanned: somebody else may be logged in,
-    and what is theirs must not go into the current account's record."""
-    current = certain_account_key()
-    seen: set[str] = set()
-    for _ in range(UID_LOOKS):
-        shown = macros.account_key()
-        if shown is None:
-            continue
-        if shown == current or shown in seen:
-            return shown
-        seen.add(shown)
-    if seen or current is None:
-        raise MacroFailed("不知道现在登录的是哪个账号：没有读清游戏右下角的 UID。请回到主界面，让 UID 露出来，再扫描一次。")
-    note("没有读到游戏右下角的 UID，结果会存到客户端当前的账号。")
-    return current
-
-
-def run_task(macros: Macros, report: TaskReport, scan: Callable[[], str]) -> bool:
-    """Run ``scan``, which returns the last line of a run that worked, and leave a final state
+def run_task(task: Task, report: TaskReport, work: Callable[[], str]) -> bool:
+    """Do the ``work`` of a task, which returns the last line of a run that worked, and leave a final state
     whatever happens: the client waits for one."""
     label = report.label
 
@@ -100,23 +65,23 @@ def run_task(macros: Macros, report: TaskReport, scan: Callable[[], str]) -> boo
             write_message(f"{label}终态写入失败：{error}", None)
 
     try:
-        report.finish("succeeded", scan())
+        report.finish("succeeded", work())
         return True
     except TaskStopped as error:
         finish("stopped", str(error).strip() or f"{label}已停止。")
         raise
     except Exception as error:
         # A closed window and a lost connection end here too.
-        if not isinstance(error, (GameWindowClosed, MacroFailed)) and _stopped(macros):
+        if not isinstance(error, (GameWindowClosed, MacroFailed)) and _stopped(task):
             finish("stopped", f"{label}已停止。")
             raise TaskStopped(f"{label}已停止。") from error
         finish("failed", str(error))
-        macros.log(f"{label}失败：{error}")
+        task.log(f"{label}失败：{error}")
         return False
 
 
-def _stopped(macros: Macros) -> bool:
+def _stopped(task: Task) -> bool:
     try:
-        return macros.stopped
+        return task.stopped
     except Exception:  # the connection that would tell is the one that broke
         return False

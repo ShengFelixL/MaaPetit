@@ -3,16 +3,17 @@
  *
  * 和「食材够不够」（`hasIngredientsFor`）是两个问题：食材够的菜里，有很多自动做菜按设置不做，默认只用到蓝色食材。
  */
-import { type CookingRecord, hasCuisineAlbumData, collectedRecipeIds } from '@/records/cooking';
+import { type CookingRecord, wholeRecipeMarks } from '@/records/cooking';
 import { estimateServings, isUnlearned, type AutoCookPlan } from './cookingAutoCookPlan';
 import type { Recipe } from '@/catalog/recipes';
 import { getRecipeStatus } from '@/records/recipeStatus';
 import type { GroupMembers } from '@/records/ingredientGroups';
+import type { Inventory } from '@/records/inventory';
 
 /** 「自动做菜」页签的设置，和里面用到的食材组 */
 export interface AutoCookSettings {
   plan: Pick<AutoCookPlan, 'entries' | 'maxQuality' | 'maxStars' | 'reserve'>;
-  groups: GroupMembers;
+  groups: GroupMembers | null;
 }
 
 export interface AutoCookServings {
@@ -22,12 +23,11 @@ export interface AutoCookServings {
   servings: number | null;
 }
 
-export function autoCookServings(recipe: Recipe, record: CookingRecord | null, { plan, groups }: AutoCookSettings): AutoCookServings {
+export function autoCookServings(recipe: Recipe, record: CookingRecord | null, inventory: Inventory | null, { plan, groups }: AutoCookSettings): AutoCookServings {
   const { entries, maxQuality, maxStars, reserve } = plan;
-  const owned = collectedRecipeIds(record);
-  const collected = hasCuisineAlbumData(record, owned) ? owned.has(recipe.id) : null;
+  const collected = wholeRecipeMarks(record)?.has(recipe.id) ?? null;
   return {
-    learned: !isUnlearned(getRecipeStatus(recipe, record, owned.has(recipe.id)), recipe, collected),
-    servings: estimateServings(recipe, record?.inventory ?? null, { maxQuality, maxStars, reserve, groups }, entries.find((entry) => entry.recipe === recipe.id)?.materials),
+    learned: !isUnlearned(getRecipeStatus(recipe, record, collected === true), recipe, collected),
+    servings: estimateServings(recipe, inventory, { maxQuality, maxStars, reserve, groups }, entries.find((entry) => entry.recipe === recipe.id)?.materials),
   };
 }

@@ -35,6 +35,8 @@ mod account;
 mod aggregator;
 pub use aggregator::publication;
 mod assets;
+#[cfg(test)]
+mod cases;
 mod credentials;
 mod diagnostics;
 mod frontend;
@@ -715,21 +717,12 @@ protected_routes! {
     get "/living-icons" => living_icons::get_status,
     post "/living-icons/download" => living_icons::start,
     post "/living-icons/stop" => living_icons::cancel,
-    get "/backpack" => account::get_backpack,
-    post "/backpack/scan" => account::save_backpack_scan,
-    post "/backpack/edit" => account::edit_backpack,
     get "/redeem-codes" => account::get_redeem_codes_state,
     post "/redeem-codes/status" => account::set_redeem_code_status,
-    get "/cuisine-record" => account::get_cuisine_record,
-    post "/cuisine-record" => account::update_cuisine_record,
     get "/fertilizer-timer" => account::get_fertilizer_timer,
     post "/fertilizer-timer/clear" => account::clear_fertilizer_timer,
-    get "/ingredient-groups" => account::get_ingredient_groups,
-    post "/ingredient-groups" => account::update_ingredient_groups,
     get "/account-record" => account::get_account_record,
     post "/account-record" => account::update_account_record,
-    get "/wishlist" => account::get_wishlist,
-    post "/wishlist" => account::update_wishlist,
     get "/fishing-stats" => account::get_fishing_stats,
     post "/fishing-stats/clear" => account::clear_fishing_stats,
     post "/fishing/flick-calibration/reset" => account::reset_flick_calibration,

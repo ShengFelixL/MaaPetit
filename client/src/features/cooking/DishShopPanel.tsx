@@ -1,17 +1,20 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCheck, ChevronRight, Coins, Info, RefreshCw, RotateCcw, ScanLine, Square, Utensils, Zap } from 'lucide-react';
-import { dishScanAvailable, scanDishes, selectDishes, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
-import { planDishes, type DishScan } from '@/records/dishShop';
+import { stopCookingRun, useCookingRun } from '@/flows/cookingRun';
+import { dishScanAvailable, scanDishes, selectDishes, useDishShop } from '@/flows/dishShop';
+import type { DishScan } from '@/records/dishShop';
 import { recipeById } from '@/catalog/handbookCooking';
 import { getRecipeName } from '@/catalog/recipes';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { SwitchTrack } from '@/components/ui/SwitchTrack';
 import { Segmented } from '@/components/ui/Segmented';
+import { planDishes } from '@/records/dishShop';
 
 export function DishShopPanel() {
   const { t } = useTranslation();
-  const { food, kind, messageKind, message, stopping } = useCookingRun();
+  const { food } = useDishShop();
+  const { kind, messageKind, message, stopping } = useCookingRun();
   const available = dishScanAvailable();
   const active = kind === 'foodScan' || kind === 'foodSelect';
   const scan = active ? (
@@ -52,7 +55,7 @@ function Planner({ food, disabled, scan }: { food: DishScan; disabled: boolean; 
   const [emptyKey, setEmptyKey] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const { t } = useTranslation();
-  const { draft: { mode, values, buff, perfect, edits }, editPlan } = useCookingRun();
+  const { draft: { mode, values, buff, perfect, edits }, editPlan } = useDishShop();
   const protectedSlots = useMemo(() => new Set(food.dishes.filter(
     d => (d.buff && buff) || (d.perfect && perfect),
   ).map(d => d.slot)), [food, buff, perfect]);

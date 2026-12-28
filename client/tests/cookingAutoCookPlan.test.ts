@@ -40,6 +40,7 @@ import {
   usableStock,
   type AutoCookPlanEntry,
 } from '@/records/cookingPlan/cookingAutoCookPlan';
+import { inventoryOf, itemOfLevels, partlyKnown } from './stubs/inventory';
 
 const values = new Map<string, string>();
 
@@ -54,14 +55,13 @@ beforeEach(() => {
 });
 
 const recipe = (name: string) => RECIPES.find((entry) => entry.name === name)!;
-const stock = (items: Record<string, number[]>) => ({ items, source: 'manual' as const, updated_at: null });
+const stock = (items: Record<string, number[]>) => inventoryOf(items);
 
 describe('stock that was not read', () => {
   it('only shows a zero for a star level actually read by the picker', () => {
     const soup = recipe('时鱼汤');
     const [id] = slotCandidates(soup)[0];
-    const read = { ...stock({ [id]: [0, 0, 0] }), coverage: 'partial' as const,
-      unread_levels: { [id]: [2, 3] } };
+    const read = partlyKnown({ [id]: [0, null, null] });
     expect(hasStockReading(read, id)).toBe(false);
     expect(hasStockReading(read, id, { maxStars: 1 })).toBe(true);
     expect(reserveStock(read, id, undefined)?.levels.map((level) => level.level)).toEqual([1]);
@@ -72,14 +72,14 @@ describe('stock that was not read', () => {
   it('uses group star limits for confirmed zero and counts shared partial stocks only once', () => {
     const soup = recipe('时鱼汤');
     const [id, other] = slotCandidates(soup)[0];
-    const read = { ...stock({ [id]: [4, 0, 0] }), coverage: 'partial' as const, unread_levels: { [id]: [2, 3] } };
+    const read = partlyKnown({ [id]: [4, null, null] });
     const group = 'group:fish';
     const limits = { groups: new Map([[group, [{ id, max_stars: 1 as const }]]]) };
     expect(estimateServings(soup, read, limits, [group, group])).toBe(2);
     expect(estimateServings(soup, read, limits, [group, group], 999, 'possible')).toBe(2);
     expect(estimateServings(soup, read, limits, [group, [id, other]])).toBe(2);
     expect(estimateServings(soup, read, limits, [group, [id, other]], 999, 'possible')).toBe(4);
-    read.items[id][0] = 0;
+    read.items[id] = itemOfLevels(0, null, null);
     expect(estimateServings(soup, read, limits, [group, id])).toBe(0);
     expect(estimateServings(soup, read, limits, [id, [id, other]])).toBeNull();
   });
@@ -87,7 +87,7 @@ describe('stock that was not read', () => {
   it('distinguishes an unscanned fish from a confirmed zero in a partial inventory', () => {
     const soup = recipe('时鱼汤');
     const [a, b] = slotCandidates(soup)[0];
-    const read = { ...stock({ [a]: [0, 0, 0] }), coverage: 'partial' as const };
+    const read = partlyKnown({ [a]: [0, 0, 0] });
     expect(reserveStock(read, b, undefined)).toBeNull();
     expect(reserveStock(read, a, undefined)?.usable).toBe(0);
     expect(estimateServings(soup, read, {}, [b, b])).toBeNull();
@@ -99,11 +99,10 @@ describe('stock that was not read', () => {
     const full = stock({});
     expect(hasStockReading(full, id)).toBe(true);
     expect(reserveStock(full, id, undefined)?.levels.map(({ have }) => have)).toEqual([0, 0, 0]);
-    const missed = { ...full, unresolved: [{ material: id, stars: 1, count: null, rank: null }] };
+    const missed = inventoryOf({ [id]: [{ unread: true }, 0, 0] });
     expect(hasStockReading(missed, id)).toBe(false);
     expect(reserveStock(missed, id, undefined)?.levels.map(({ level }) => level)).toEqual([2, 3]);
-    const partial = { ...stock({ [id]: [34, 0, 0] }), coverage: 'partial' as const,
-      carried: { [id]: [0, 10, 0] }, unread_levels: { [id]: [2, 3] } };
+    const partial = partlyKnown({ [id]: [34, { old: 10 }, null] });
     expect(reserveStock(partial, id, undefined)?.usable).toBe(34);
     expect(hasStockReading(partial, id)).toBe(false);
     expect(hasStockReading(partial, id, { maxStars: 1 })).toBe(true);
@@ -112,13 +111,9 @@ describe('stock that was not read', () => {
   it('estimates servings from the counts read only', () => {
     const soup = recipe('时鱼汤');
     const read = stock({ 41002: [2, 0, 0] });
-    const unsure = {
-      ...read,
-      coverage: 'partial' as const,
-      carried: { 41002: [0, 9, 0], 41006: [9] },
-      carried_at: null,
-      unresolved: [{ rank: 0 as const, stars: 1, count: null }, { rank: 0 as const, stars: 2, count: 4, material: '41002' }],
-    };
+    const unsure = partlyKnown({
+      41002: [{ count: 2, sure: true, maybe: true }, { old: 9, unread: true }, 0], 41006: [{ old: 9, maybe: true }],
+    });
     expect(estimateServings(soup, unsure)).toBe(estimateServings(soup, read));
     expect(usableStock(unsure, '41002')).toBe(2);
     expect(usableStock(unsure, '41006')).toBe(0);

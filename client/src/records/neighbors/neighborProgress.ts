@@ -1,6 +1,8 @@
 /** 友邻记录里的送礼偏好：解锁了几条、这一条解锁了没有 */
-import type { FoundGifts, GiftKey, NeighborRecord, NeighborsFound } from './neighborRecord';
-import type { Gift, neighbors } from '@/catalog/handbookNeighbors';
+import type { RecordAccount } from '@/records/account';
+import type { Marked } from '@/records/marks';
+import type { FoundGifts, GiftKey, NeighborRecord, NeighborsFound } from './neighborRecordStore';
+import { neighborHandbook, type Gift, type neighbors } from '@/catalog/handbookNeighbors';
 import { GIFT_REACTIONS, type GiftReaction } from '@/catalog/neighborGifts';
 
 type Neighbor = (typeof neighbors)[number];
@@ -26,13 +28,52 @@ export const metByRecord = (found: NeighborsFound, settled: Readonly<Record<stri
 ];
 
 /**
- * 标了已结识的里面，哪些是这个账号的友邻。标记不分账号，所以知道有几个账号（`several`）时，扫描过喜好的只看它自己的记录：
- * 扫描会看到它的每一位友邻，没看到的是别的账号结识的
+ * 标了已结识的里面，哪些是这个账号的友邻。标记以前不分账号，有几个账号时每个都抄了一份，里面可能有别的账号结识的。扫描过喜好的就只看它自己的
+ * 记录：扫描会看到它的每一位友邻，没看到的不是它的
  */
-export function ownNeighbors<T extends { id: string }>(marked: readonly T[], { found, settled, sent }: Pick<NeighborRecord, 'found' | 'settled' | 'sent'>, several: boolean): readonly T[] {
+export function ownNeighbors<T extends { id: string }>(
+  marked: readonly T[],
+  { accounts, found, settled, sent }: NeighborRecord & { accounts: readonly RecordAccount[] },
+): readonly T[] {
+  const several = accounts.filter(({ uid }) => uid).length > 1;
   // 既有喜好又知道已经入住的，是扫描读到的
   if (!several || !Object.keys(found).some((id) => settled[id])) return marked;
   return marked.filter(({ id }) => id in found || id in settled || id in sent);
+}
+
+/** 已经结识了哪些友邻 */
+export interface MetNeighbors {
+  /** 标了的和肯定结识的；还不知道标了哪些时是 null */
+  readonly met: Marked;
+  /** 友邻记录里肯定结识的，不能取消；没读到记录时没有 */
+  readonly certain: ReadonlySet<string>;
+  /** 一共几位；两份有一份没读到就说不准，是 null */
+  readonly count: number | null;
+}
+
+/** 这个账号标了的，加上它的友邻记录里肯定结识的。两边各存各的，只在这里合起来；没读到的那边是 null */
+export function metNeighbors(marked: Marked, record: Pick<NeighborRecord, 'found' | 'settled'> | null): MetNeighbors {
+  const certain = new Set((record ? metByRecord(record.found, record.settled) : []).filter((id) => neighborHandbook.ids.has(id)));
+  const met = marked && new Set([...marked, ...certain]);
+  return { met, certain, count: met && record ? met.size : null };
+}
+
+/** 今天给谁送礼 */
+export interface GiftDay<T> {
+  /** 已经入住的，没记过的也当作是；下面两栏合起来就是它 */
+  housed: readonly T[];
+  waiting: readonly T[];
+  given: readonly T[];
+  /** 还没入住，不能送 */
+  away: readonly T[];
+}
+
+/** `met` 是已结识的，`day` 是游戏里的今天 */
+export function giftDay<T extends { id: string }>(met: readonly T[], record: NeighborRecord & { accounts: readonly RecordAccount[] }, day: string): GiftDay<T> {
+  const own = ownNeighbors(met, record);
+  const housed = own.filter(({ id }) => record.settled[id] !== false);
+  const isGiven = ({ id }: T) => record.sent[id]?.day === day;
+  return { housed, waiting: housed.filter((neighbor) => !isGiven(neighbor)), given: housed.filter(isGiven), away: own.filter(({ id }) => record.settled[id] === false) };
 }
 
 /** 这一天有几件礼物是在别人店里买的 */

@@ -56,6 +56,7 @@ vi.mock('react', async importOriginal => ({
   useEffect: (effect: () => () => void) => { host.cleanup = effect(); },
 }));
 vi.mock('@/utils/logger', () => ({ loggers: { app: { warn: vi.fn() } } }));
+vi.mock('@/utils/hostClient', async () => (await import('./stubs/marksHost')).withMarks({}));
 vi.mock('@/utils/paths', () => ({ isTauri: () => true }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: host.request }));
 vi.mock('@/services/aggregatorService', async importOriginal => ({

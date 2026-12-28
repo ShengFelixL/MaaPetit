@@ -7,6 +7,8 @@ import type { FlowerColorId, FlowerFamilyId } from '@/utils/flowerHybrid';
 import { PageFrame, PageHeader, PageHeaderTabs } from './ui/PageFrame';
 import { useModalFocusTrap } from './ui/Modal';
 import { WorkbenchModalShell } from './ui/WorkbenchModalShell';
+import { AccountPicker } from './ui/AccountPicker';
+import { PageNotices } from './ui/PageNotices';
 import { DialogFrame } from './ui/DialogFrame';
 import { AlbumControls } from '@/components/items/AlbumControls';
 import { CropHandbookDetail } from '@/components/cropWorkbench/CropHandbookDetail';
@@ -68,7 +70,7 @@ export function CropWorkbenchModal({
   const market = useMarketInputs();
   const cropProgress = useCropProgress(open);
   const {
-    ownedFruits, totalFruitsCount, plantingLevel, pityCount, saveFailed, toggleOwnedFruit, setLevel, setPity,
+    ownedFruits, totalFruitsCount, plantingLevel, pityCount, notice, metaSaveFailed, toggleOwnedFruit, setLevel, setPity, otherAccount,
   } = cropProgress;
 
   const lastJump = useRef(0);
@@ -113,9 +115,8 @@ export function CropWorkbenchModal({
       onSelect={selectTab}
     />
   );
-  const progress = (
-    <HandbookProgressPill label={t('handbook.fruitIndexPill')} current={ownedFruits.size} total={totalFruitsCount} />
-  );
+  const account = otherAccount && <AccountPicker {...otherAccount} />;
+  const progress = <HandbookProgressPill label={t('handbook.fruitIndexPill')} current={ownedFruits && ownedFruits.size} total={totalFruitsCount} />;
   const detail = detailCrop && (
     <CropHandbookDetail
       key={detailCrop.seedId}
@@ -138,6 +139,7 @@ export function CropWorkbenchModal({
           backBanner={backBanner}
           navigation={navigation}
           context={progress}
+          account={account}
           actions={<AlbumControls />}
         />
       ) : (
@@ -148,7 +150,7 @@ export function CropWorkbenchModal({
             <h2 className="min-w-0 flex-1 truncate text-base font-bold text-text-primary">
               {t('cropWorkbench.title')}
             </h2>
-            <div className="hidden sm:flex">{progress}</div>
+            <div className="hidden sm:flex">{account}{progress}</div>
             <button type="button" onClick={onClose} aria-label={t('cropWorkbench.closeAria')}
               className="rounded-lg p-2 text-text-secondary hover:bg-bg-hover hover:text-text-primary">
               <X className="h-5 w-5" />
@@ -157,11 +159,9 @@ export function CropWorkbenchModal({
           {navigation}
         </header>
       )}
-      {saveFailed && (
-        <p role="alert" className="shrink-0 border-b border-warning/30 bg-warning/10 px-6 py-2 text-sm text-text-primary">
-          {t('common.workbenchSaveFailed')}
-        </p>
-      )}
+      {/* 种植等级和保底次数只在这台设备上 */}
+      <PageNotices notices={[notice, metaSaveFailed ? { tone: 'warning', text: t('common.deviceSaveFailed') } : null]}
+        className={isPage ? undefined : 'px-6 text-sm'} />
       <div ref={body} className={clsx(
         isPage ? 'grow shrink-0' : 'flex-1 min-h-0 overflow-y-auto',
         'min-w-0 px-[var(--mp-page-gutter,24px)] py-4',

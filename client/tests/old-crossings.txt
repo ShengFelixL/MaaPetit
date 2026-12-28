@@ -13,19 +13,5 @@ The card of a thing (HandbookCard), in one file with the controls of the handboo
   components/ui/HandbookUI.tsx -> components/items/CollectIcon.tsx
   components/ui/HandbookUI.tsx -> components/items/HandbookItemIcon.tsx
 
-How many there are of an ingredient, as the host tells it (Inventory), in one file with the record of the dishes: so records/inventory/
-  records/inventory/backpackCounts.ts -> records/cooking/index.ts
-  records/inventory/backpackStore.ts -> records/cooking/index.ts
-  records/inventory/inventory.ts -> records/cooking/index.ts
-
-Which accounts there are (RecordAccount), in one file with the record of the dishes: so records/account/
-  records/neighbors/neighborRecord.ts -> records/cooking/index.ts
-
-Which piece of furniture or clothing a name means (livingIdResolver), in one file with the album sync: so catalog/
-  records/inventory/backpackCounts.ts -> records/album/index.ts
-
 What is read and saved in files that otherwise only work something out: so files of their own, whose names end in Store
-  records/album/albumSync.ts -> localStorage
-  records/album/albumSync.ts -> hooks/useSaveWorkbenchProgress.ts
-  records/cooking/collectedRecipes.ts -> localStorage
   records/cookingPlan/cookingAutoCookPlan.ts -> localStorage

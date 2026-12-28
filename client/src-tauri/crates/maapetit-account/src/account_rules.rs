@@ -1,7 +1,7 @@
-//! Account identity and selection shared by the local journals: what a key looks like, which
-//! accounts are known, which one is in use, and whether statistics are kept per account.
+//! Account identity shared by the local journals: what a key looks like, which account is in use, and whether statistics are
+//! kept per account. Which accounts are known, and whose record is shown, follows from the records there are (`account_files`).
 use maapetit_storage::read_json;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -25,7 +25,7 @@ pub(super) fn parse_key(key: &str) -> Result<String, String> {
     Ok(key.to_string())
 }
 
-/// Legacy cuisine and redemption records can also contain a bare UID.
+/// Legacy cooking and redemption records can also contain a bare UID.
 pub(super) fn normalize_account_key(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed == DEFAULT_KEY {
@@ -69,74 +69,11 @@ pub(super) fn uid_files(dir: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// The folders whose accounts the cooking record and the backpack are opened for.
-const COOKING_FOLDERS: [&str; 3] = ["accounts", "cuisine", "backpack"];
-
-fn accounts_in(root: &Path, folders: &[&str]) -> BTreeSet<String> {
+/// The accounts with a file in one of these folders of `config`.
+pub(super) fn accounts_in(root: &Path, folders: &[&str]) -> BTreeSet<String> {
     folders
         .iter()
         .flat_map(|folder| uid_files(&root.join("config").join(folder).join("CN")))
-        .collect()
-}
-
-/// The accounts something is recorded for in one of these folders. The agent counts the same ones
-/// (`cooking/record.py`).
-pub(super) fn known_accounts(root: &Path) -> BTreeSet<String> {
-    let mut known = accounts_in(root, &COOKING_FOLDERS);
-    known.extend(accounts_in(root, &["neighbors"]));
-    known
-}
-
-/// Whether there is a cooking record or a backpack that was made without an account.
-pub(super) fn default_cooking_record(root: &Path) -> bool {
-    let file = |folder: &str| root.join("config").join(folder).join("default.json");
-    file("cuisine").is_file() || file("backpack").is_file()
-}
-
-/// The account the player uses: the active one, or the only one there is. `None` before any is
-/// known, and when several are and none is active.
-pub(super) fn certain_key(root: &Path) -> Option<String> {
-    active_key(root).or_else(|| {
-        let mut known = known_accounts(root).into_iter();
-        known.next().filter(|_| known.next().is_none())
-    })
-}
-
-/// The account a request for the cooking record or the backpack is about, and the active one. A
-/// request that names none is about the active account, or the first one with such a record. An
-/// account that only other records know comes after a default record: no account takes that over, so
-/// it would seem gone.
-pub(super) fn select_key(
-    root: &Path,
-    requested: Option<&str>,
-) -> Result<(String, Option<String>), String> {
-    let active = active_key(root);
-    let selected = match requested.map(str::trim).filter(|key| !key.is_empty()) {
-        Some(key) => parse_key(key)?,
-        None => active
-            .clone()
-            .or_else(|| accounts_in(root, &COOKING_FOLDERS).pop_first())
-            .or_else(|| known_accounts(root).pop_first().filter(|_| !default_cooking_record(root)))
-            .unwrap_or_else(|| DEFAULT_KEY.to_string()),
-    };
-    Ok((selected, active))
-}
-
-/// The accounts a client can switch between: the active one first, then the other known ones, then
-/// what was recorded without an account, if there is such a record or nothing else. The selected one
-/// is always listed; it may have no file yet.
-pub(super) fn listed_accounts(root: &Path, selected: &str, default_record: bool) -> Vec<Value> {
-    let active = active_key(root);
-    let mut keys: Vec<String> = active.iter().cloned().collect();
-    keys.extend(known_accounts(root).into_iter().filter(|key| Some(key) != active.as_ref()));
-    if keys.is_empty() || default_record {
-        keys.push(DEFAULT_KEY.to_string());
-    }
-    if !keys.iter().any(|key| key == selected) {
-        keys.push(selected.to_string());
-    }
-    keys.iter()
-        .map(|key| json!({ "key": key, "uid": account_uid(key), "is_active": Some(key) == active.as_ref() }))
         .collect()
 }
 
@@ -157,33 +94,6 @@ pub(super) fn read_multi_account_stats(root: &Path) -> Result<bool, String> {
 mod tests {
     use super::*;
     use crate::make_temp_root;
-
-    #[test]
-    fn the_client_chooses_the_account_the_agent_does() {
-        // `tests/test_account_choice.py` reads the same cases.
-        let cases: Vec<Value> = serde_json::from_str(include_str!(
-            "../../../../../tests/fixtures/account_choice.json"
-        ))
-        .unwrap();
-        for case in cases {
-            let root = make_temp_root("choice");
-            let write = |name: &str, text: &str| {
-                let path = root.join("config").join(name);
-                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                std::fs::write(path, text).unwrap();
-            };
-            for name in case["files"].as_array().unwrap() {
-                write(&format!("{}.json", name.as_str().unwrap()), "{}");
-            }
-            if let Some(uid) = case.get("current_uid") {
-                write("account_state.json", &json!({ "current_uid": uid }).to_string());
-            }
-            let certain = case["certain"].as_str().filter(|key| *key != DEFAULT_KEY);
-            assert_eq!(select_key(&root, None).unwrap().0, case["opened"], "{}", case["about"]);
-            assert_eq!(certain_key(&root).as_deref(), certain, "{}", case["about"]);
-            let _ = std::fs::remove_dir_all(&root);
-        }
-    }
 
     #[test]
     fn multi_account_stats_enabled_defaults_true_and_honors_false() {

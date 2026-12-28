@@ -3,9 +3,12 @@
 - the things of the game: which there are and where their icons are (``item_lists``, ``item_icons``), what is counted as a
   material and where all of it can be seen (``materials``), which thing a name means that was read (``item_names``), and
   which one a cell shows (``item_cell``, ``item_pictures``, ``item_matching``, ``seen_cells``, ``kept_pictures``);
-- what shows in more than one place: the backpack panel (``l2.backpack_panel``, ``backpack_grid``);
-- what an account has in the backpack (``backpack_record``).
+- what shows in more than one place: the skip badge (``cutscene``), the page 获得物品 (``reward_page``) and the backpack
+  panel (``l2.backpack_panel``, ``backpack_tabs``, ``backpack_grid``);
+- whose game it is (``current_account``), how a task reports what it has read of theirs (``l4.reading``), where their records
+  are (``account_files``), what they have of each ingredient (``inventory``, in the file of ``backpack_record``), and what they have
+  marked as collected (``marks``).
 
-Any task of the agent uses these. They know no feature. The modules right in here say what is known, or what a picture shows,
-and use no layer; those in a layer use ``maapetit.agent.layers``.
+Any task of the agent uses these. They know no feature. The modules right in here say what is known, or what a picture
+shows, and use no layer; those in a layer use ``maapetit.agent.layers``.
 """

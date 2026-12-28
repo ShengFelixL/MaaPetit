@@ -1,4 +1,4 @@
-"""L3 macros for the recipe list: reach it, open each tab, and read every unlocked card's name and tier."""
+"""L3 macros for the recipe list: reach it, open each tab, and read every unlocked card's name and proficiency."""
 
 from __future__ import annotations
 
@@ -6,10 +6,13 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision, DetectionFailed
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import STALE_FAILURE, MacroFailed
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision
+from maapetit.agent.cooking.ingredients.l3.ingredient_list import STALE_FAILURE
 from maapetit.agent.cooking.recipes.l2.recipe_list import LIST_TABS, PENDING, RecipeCard, RecipeListVision
 from maapetit.agent.layers.l2 import Observation
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed
+from maapetit.agent.layers.l3.coverage import Covered, Part, Whole
+from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.task_control import TaskStopped
 
 MAX_PAGES = 40
@@ -25,7 +28,7 @@ class TabReading:
     label: str
     category: str
     counts: tuple[int, int] | None  # (mastered, total) from the header; 秘制 shows none
-    tiers: dict[str, int | str | None] = field(default_factory=dict)  # name → tier (1-4, PENDING, None)
+    proficiencies: dict[str, int | str | None] = field(default_factory=dict)  # name → proficiency (1-4, PENDING, None)
     missed: int = 0  # unlocked cards whose name could not be read
     padlocks: bool = False  # level-locked cards were seen
     found: bool = False  # a search stopped on the card it looked for
@@ -33,29 +36,32 @@ class TabReading:
 
     @property
     def mastered(self) -> int:
-        return sum(1 for tier in self.tiers.values() if tier != PENDING)
+        return sum(1 for proficiency in self.proficiencies.values() if proficiency != PENDING)
 
     @property
-    def complete(self) -> bool:
-        """Every card that is not level-locked was read: the walk went from the top to a seen
-        end, no name was missed and the header's mastered count matches. Only then may the
+    def unread(self) -> str | None:
+        """Why a card that is not level-locked may be missing here, for the player. None when none is: the walk went
+        from the top to a seen end, every name was read, and the header has as many mastered. Only then may the
         rest of the tab be recorded as locked. The count alone is not enough: it leaves out
         the 待掌握 cards, which a walk that stopped early may not have reached.
 
         The Secret tab has no count, but it lists only the secret recipes already learned (no
-        locked cards): read to a seen end with no name missed, it is complete too."""
-        if self.missed or not self.ended:
-            return False
+        locked cards): read to a seen end with no name missed, none is missing there either."""
+        if not self.ended:
+            return "没有翻到列表底部"
         if self.counts is None:
-            return self.category == "secret" and not self.padlocks
-        return self.mastered == self.counts[0]
+            whole = self.category == "secret" and not self.padlocks and not self.missed
+            return None if whole else "没有显示收集数"
+        if self.mastered == self.counts[0] and not self.missed:
+            return None
+        return f"已掌握 {self.mastered}/{self.counts[0]}，有 {self.missed} 张没读出菜名"
 
 
 class RecipeListMacros:
     """L3 for the recipe list. Holds only L2 visions."""
 
     def __init__(self, catalog: RecipeListVision, stove: IngredientListVision):
-        self._catalog = catalog
+        self._catalog, self.task = catalog, catalog.task
         self._stove = stove
         # Card pictures name the cards without clicks. The first card named that way in a run
         # is also clicked once; if its title disagrees, every card is clicked from then on.
@@ -70,12 +76,6 @@ class RecipeListMacros:
 
     def log(self, text: str) -> None:
         self._catalog.log(text)
-
-    def overlay(self):
-        return self._stove.overlay()
-
-    def account_key(self) -> str | None:
-        return self._stove.account_key(self._stove.observe())
 
     # ── macros ──────────────────────────────────────────────────────────
     def enter_recipe_list(self) -> int | None:
@@ -105,7 +105,8 @@ class RecipeListMacros:
             raise MacroFailed(STALE_FAILURE)
         raise MacroFailed("没有找到菜谱列表。请在灶台打开菜谱列表或自由烹饪后再运行。")
 
-    def read_tab(self, index: int, names: Collection[str], progress: Callable[[TabReading], None]) -> TabReading:
+    def read_tab(self, index: int, names: Collection[str],
+                 progress: Callable[[TabReading], None]) -> Covered[TabReading]:
         """Open tab ``index``, go to its top and name each unlocked card once.
 
         A card is named from its picture when the dish atlas is sure; otherwise it is clicked
@@ -113,12 +114,13 @@ class RecipeListMacros:
         selection or the scroll thumb's travel. Level-locked cards are not clicked.
         """
         def visit(reading: TabReading, card: RecipeCard, name: str) -> bool:
-            if name not in reading.tiers:
-                reading.tiers[name] = card.tier
+            if name not in reading.proficiencies:
+                reading.proficiencies[name] = card.tier
                 progress(reading)
             return False
 
-        return self._walk(index, names, visit)
+        reading = self._walk(index, names, visit)
+        return Whole(reading) if reading.unread is None else Part(reading, reading.unread)
 
     def select_dish(self, name: str, category: str, names: Collection[str], *, pending: bool = False) -> bool:
         """Open the dish's tab and select cards from the top until ``name`` is the selected dish.

@@ -6,7 +6,7 @@ check when it was crafted before and a small bag when one is in the backpack. Th
 says what was made and how many, and leads back to the list with 继续制作.
 
 All three carry their own words, so a page is read whole, once, and everything on it is found from
-its text. Places are on the uniform picture (``album.uniform_picture``): one unit is the same length
+its text. Places are on the uniform picture (``Observation.uniform``): one unit is the same length
 both ways, whatever the window's shape.
 
 The quantity is set with − and +, never by dragging the bar: the most it allows changes with the
@@ -22,11 +22,12 @@ import re
 import cv2
 import numpy as np
 
-from maapetit.agent.album.l2.album import STABLE_DELTA, list_difference, uniform_picture
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed, StaleBudget
-from maapetit.agent.cooking.vision import CookingVision
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget
+from maapetit.agent.layers.l2.paging import Settled, picture_change, until_still
+from maapetit.agent.layers.task import Task
+from maapetit.agent.shared.cutscene import SkipBadge
 from maapetit.agent.shared.item_names import MISREAD
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.zh_text import normalize_zh_ocr
@@ -77,6 +78,11 @@ BUBBLE_INSIDE = 6, 2, 22  # its edge left out at the sides and the top, and the 
 COUNT_RUN = 30   # clicks in a row before the number is read again
 COUNT_RUNS = 10
 COUNT_LOOKS = 8  # for one number that reads the same twice
+
+# Where the list is compared to see whether it stands still, and what it may differ by then. Measured on the album's list,
+# which the game draws alike.
+STILL_MARGINS = {"left": 90, "top": 100, "right": 100, "foot": 110}
+STILL_DELTA = 2.5
 
 # Dragging the list, in the gap between two columns.
 GAP_X = 787
@@ -157,26 +163,13 @@ class CraftTableVision:
 
     def __init__(self, ops: BasicOps, names: Iterable[str], materials: Iterable[str] = ()):
         self._ops = ops
+        self.task: Task = ops
         self._names = {_key(name): name for name in names}
         self._materials = {_key(name): name for name in materials}
         self._scales = (1.0, 1.0)
-        self._cutscene = CookingVision(horizontal_scale_fn=lambda: self._scales[0],
-                                       vertical_scale_fn=lambda: self._scales[1])
+        self._cutscene = SkipBadge(horizontal_scale_fn=lambda: self._scales[0],
+                                   vertical_scale_fn=lambda: self._scales[1])
         self._read: tuple[int, CraftPage | None] | None = None
-
-    # ── passthroughs for the layer above ────────────────────────────────
-    @property
-    def stopped(self) -> bool:
-        return self._ops.stopped
-
-    def log(self, text: str) -> None:
-        self._ops.log(text)
-
-    def wait(self, seconds: float) -> None:
-        self._ops.wait(seconds)
-
-    def now(self) -> float:
-        return self._ops.now()
 
     def observe(self) -> Observation:
         self.check()
@@ -186,25 +179,11 @@ class CraftTableVision:
         if self._ops.stopped:
             raise TaskStopped("家具制作已停止。")
 
-    def account_key(self) -> str | None:
-        """The account whose UID the game shows now, or None."""
-        return self._ops.account_key(self.observe())
-
     def keep(self, reason: str, observation: Observation, details: dict[str, object]) -> None:
         """Keep the picture of a page this does not know, for a later look at it."""
         self._ops.diagnostic("craft_queue", reason, observation, details)
 
     # ── detections ──────────────────────────────────────────────────────
-    @staticmethod
-    def _picture(observation: Observation) -> Frame:
-        return uniform_picture(observation.frame, observation.scales)
-
-    @staticmethod
-    def _aim(observation: Observation, x: float, y: float) -> tuple[int, int]:
-        """A place of the uniform picture, in the capture's coordinates."""
-        sx, sy = observation.scales
-        return round(x * sx), round(y * sy)
-
     def _texts(self, observation: Observation) -> list[_Text]:
         height, width = observation.frame.shape[:2]
         sx, sy = observation.scales
@@ -251,7 +230,7 @@ class CraftTableVision:
         return crafted, carried
 
     def _list(self, texts: list[_Text], observation: Observation) -> CraftList:
-        picture = self._picture(observation)
+        picture = observation.uniform()
         foot = picture.shape[0] - LIST_FOOT
         tab = next((text.text for text in sorted(texts, key=lambda text: text.left)
                     if text.y < HEAD and text.text != TABLE), "")
@@ -286,7 +265,7 @@ class CraftTableVision:
         named = sum(re.search(r"[\u4e00-\u9fff]", row.text) is not None for row in rows)
         if name is None or not materials or named != len(materials):
             return None
-        picture = self._picture(observation)
+        picture = observation.uniform()
         x, y = round(confirm.x + PILL_X), round(confirm.y)
         pill = picture[y - 2:y + 3, x - 2:x + 3]
         enabled = pill.size > 0 and float(np.median(cv2.cvtColor(pill, cv2.COLOR_BGR2GRAY))) <= PILL_DARK
@@ -301,8 +280,8 @@ class CraftTableVision:
             if (abs(text.y - line) < NAME_HALF and abs(text.left - heading.left) < NAME_BEGINS
                     and text.text in self._names):
                 return self._names[text.text]
-        left, top = (max(0, at) for at in self._aim(observation, heading.left - 8, line - NAME_HALF))
-        right, bottom = self._aim(observation, heading.left + NAME_WIDTH, line + NAME_HALF)
+        left, top = (max(0, at) for at in observation.uniform_point(heading.left - 8, line - NAME_HALF))
+        right, bottom = observation.uniform_point(heading.left + NAME_WIDTH, line + NAME_HALF)
         # The picture is squeezed: L1 undoes the width of ultrawide screens itself, not the height of 16:10.
         hits = self._ops.read(observation.frame, (left, top, right - left, bottom - top), zoom=2.0,
                               width_scale=observation.scales[1], min_score=MIN_TEXT)
@@ -325,7 +304,7 @@ class CraftTableVision:
 
     def count(self, observation: Observation, detail: CraftDetail) -> int | None:
         """The number in the bubble over the quantity bar; None when it is not clear."""
-        picture = self._picture(observation)
+        picture = observation.uniform()
         left, top = (round(detail.confirm[axis] + BUBBLE[axis]) for axis in (0, 1))
         band = picture[top:top + BUBBLE[3], left:left + BUBBLE[2]]
         if band.size == 0:
@@ -348,7 +327,7 @@ class CraftTableVision:
 
     def has_bar(self, observation: Observation, detail: CraftDetail) -> bool:
         """Whether something of the quantity bar shows: its − or + button, dark or greyed out."""
-        picture = self._picture(observation)
+        picture = observation.uniform()
         for dx, dy in (MINUS, PLUS):
             x, y = round(detail.confirm[0] + dx), round(detail.confirm[1] + dy)
             ring = picture[y + 7:y + 9, x - 3:x + 4]  # below the sign, inside the disc
@@ -389,7 +368,7 @@ class CraftTableVision:
         """Click ``place`` of ``page`` once. Aimed again from a new picture, and only while the same
         page still shows, when L1 refused the old one unsent."""
         looks = StaleBudget(self._ops, what)
-        while self._ops.click(*self._aim(observation, *place), post_delay=0.3, basis=observation).stale:
+        while self._ops.click(*observation.uniform_point(*place), post_delay=0.3, basis=observation).stale:
             observation = looks.look_again()
             again = self.page(observation)
             if again is None or not self._same(again, page):
@@ -400,7 +379,7 @@ class CraftTableVision:
         for _ in range(3):
             if page.tab == ALL:
                 return observation, page
-            middle = self._picture(observation).shape[1] / 2
+            middle = observation.uniform().shape[1] / 2
             self._press("切换到「全部」", observation, (middle + ALL_TAB[0], ALL_TAB[1]), page)
             self.settle()
             observation, seen = self.find_page(CraftList)
@@ -415,7 +394,7 @@ class CraftTableVision:
         while True:
             y = card.y - CARD_ABOVE
             place = card.x, y if y > LIST_TOP + 10 else card.y
-            if not self._ops.click(*self._aim(observation, *place), post_delay=0.3, basis=observation).stale:
+            if not self._ops.click(*observation.uniform_point(*place), post_delay=0.3, basis=observation).stale:
                 break
             observation = looks.look_again()
             again = self.page(observation)
@@ -425,7 +404,7 @@ class CraftTableVision:
             card = found
         if self._ops.can_move:  # the amounts of the materials are where the last column of cards was
             observation = self.observe()
-            self._ops.move(*self._aim(observation, *PARK), basis=observation)
+            self._ops.move(*observation.uniform_point(*PARK), basis=observation)
         observation, detail = self.find_page(CraftDetail, tries=20)
         if not isinstance(detail, CraftDetail):
             raise DetectionFailed(f"「{card.name}」的详情没有打开，或者没有读清。")
@@ -434,7 +413,7 @@ class CraftTableVision:
     def leave_detail(self, observation: Observation, detail: CraftDetail) -> tuple[Observation, CraftList]:
         """Back from a detail to the list. The same place closes the table from the list, so it is
         pressed once, and only while the detail shows."""
-        right = self._picture(observation).shape[1]
+        right = observation.uniform().shape[1]
         self._press("返回列表", observation, (right - CLOSE_FROM_RIGHT, CLOSE_Y), detail)
         return self._list_again()
 
@@ -474,7 +453,7 @@ class CraftTableVision:
                 break
             dx, dy = PLUS if target > count else MINUS
             command = self._ops.click_repeat(
-                *self._aim(observation, detail.confirm[0] + dx, detail.confirm[1] + dy),
+                *observation.uniform_point(detail.confirm[0] + dx, detail.confirm[1] + dy),
                 times=min(COUNT_RUN, abs(target - count)), basis=observation)
             if command.stale:
                 looks.look_again()  # counts it; the number is read again below
@@ -486,7 +465,7 @@ class CraftTableVision:
     def confirm(self, observation: Observation, detail: CraftDetail) -> Command:
         """Press 确认制作, which uses the materials up. Stale: nothing was sent, so read the quantity
         again before deciding anew."""
-        return self._ops.click(*self._aim(observation, *detail.confirm), post_delay=0.2, basis=observation)
+        return self._ops.click(*observation.uniform_point(*detail.confirm), post_delay=0.2, basis=observation)
 
     def skip(self) -> None:
         self._ops.press(VK_ESCAPE, post_delay=0.4)
@@ -503,7 +482,7 @@ class CraftTableVision:
         for _ in range(2):
             while True:
                 self.check()
-                command = self._ops.drag(self._aim(observation, x, ys[0]), self._aim(observation, x, ys[1]),
+                command = self._ops.drag(observation.uniform_point(x, ys[0]), observation.uniform_point(x, ys[1]),
                                          duration_ms=380, end_hold_ms=160, post_delay=0.1, basis=observation)
                 if not command.stale:
                     break
@@ -514,13 +493,11 @@ class CraftTableVision:
             observation = self._ops.observe()
         raise DetectionFailed("拖动失败，请确认游戏窗口在前台。")
 
-    def settle(self) -> Observation:
+    def settle(self) -> Settled:
         """Wait until the list stands still."""
-        before = self.observe()
-        for _ in range(16):
-            self._ops.wait(0.12)
-            latest = self.observe()
-            if list_difference(self._picture(before), self._picture(latest)) < STABLE_DELTA:
-                return latest
-            before = latest
-        return before
+        return until_still(self.observe(), self._next_look, Observation.uniform,
+                           lambda before, after: picture_change(before, after, **STILL_MARGINS) < STILL_DELTA, most=16)
+
+    def _next_look(self) -> Observation:
+        self._ops.wait(0.12)
+        return self.observe()

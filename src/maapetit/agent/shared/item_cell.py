@@ -1,4 +1,7 @@
-"""L2 for the number at the lower right of a backpack cell. Every stack of two or more shows one, a single item none.
+"""One cell of the game's item lists: the number at the lower right of its disc and the stars at the upper left.
+
+The game draws these cells alike wherever it lists items, so this is no part of one page and sends no input.
+Every stack of two or more shows a number, a single item none.
 
 ``digits`` finds all that looks like a digit there, by its shape and its colours. ``read_number`` then
 decides, in this order:
@@ -9,7 +12,7 @@ decides, in this order:
    drawn larger, and some artwork has the shape of a digit.
 
 What stays open is None, never a guess. A cursor over the number is for the caller to notice, by
-comparing several pictures of a cell (``BackpackPanel.count``).
+comparing several pictures of a cell (``BackpackPanel.count`` of ``l2.backpack_panel``).
 """
 
 from __future__ import annotations
@@ -21,11 +24,14 @@ import re
 import cv2
 import numpy as np
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import shown_count
 from maapetit.agent.img_types import Frame, MaskBool
 
-from .item_pictures import CELL
+CELL = 64  # a cell's picture, its disc's centre in the middle
 
+# The most units one stack shows. The recorded lists have many stacks at 99 (several
+# ingredients) and none above; one unit shows no number at all, so a count drawn on a stack
+# is 2 to 99 without a leading zero.
+MAX_STACK = 99
 # Digits as the game draws them on a stack: 9x13 px in 16 shades, 0 darkest.
 GLYPHS = {
     "0": "ccccccccdcc988acceda31129dfc505505cfa13ab22bf905bc30ae805bc40ae914bb31afb317704cfd811119efdc9669dffdeeeeefffeffffffff",
@@ -68,6 +74,13 @@ SURE_READ = 0.95     # its score of a number, on both looks, when the digits see
 # like one is seen. Numbers of selected items were read with 0.69 or more, most artwork with 0.53 or less.
 DOUBTFUL_READ = 0.9, 0.6
 EDGES = " -–—*"      # what it makes of the edge of an item next to the number
+
+
+def shown_count(text: str) -> int | None:
+    """The count a stack's number says, or None when the game never draws that number."""
+    if text.isascii() and text.isdecimal() and not text.startswith("0") and 2 <= int(text) <= MAX_STACK:
+        return int(text)
+    return None
 
 
 def _glyph(shades: str) -> Frame:
@@ -204,3 +217,43 @@ def read_number(cell: Frame, read: Callable[[Frame, tuple[int, int, int, int]], 
     # "1" speaks against a single item as well: the game never shows that one.
     doubtful = DOUBTFUL_READ[bool(line)]
     return None if any(re.search(r"\d", text) and score >= doubtful for text, score in looks) else 1
+
+
+# ── stars ───────────────────────────────────────────────────────────────
+# The stars of a creature, from the first on, and how many of the 25 pixels there are cream when one
+# is: 11 or more for 517 stars on a recording, 2 at most without one. They may stand a little off.
+STARS = ((-17, -23), (-23, -17), (-10, -26))
+STAR_STEPS = (-1.0, -0.5, 0.0, 0.5, 1.0)
+MIN_STAR = 7
+RING_SHOWN = 0.6  # of the ring round a selected cell; the cursor may cover some
+_ringed = np.hypot(*np.mgrid[-CELL // 2:CELL // 2, -CELL // 2:CELL // 2])
+_SELECTED_CELL = (_ringed > 30.5) & (_ringed < 32.0)  # what a cell's picture shows of the ring
+
+
+def star_mask(patch, *, detail=False):
+    """The list and the detail card share the cream star colour. On the card
+    also accept tone-mapped highlights. Shape and area are checked there."""
+    cream = cv2.inRange(patch, np.array((183, 238, 238), np.uint8), np.array((244, 255, 255), np.uint8))
+    if not detail:
+        return cream
+    # A lower exposure moves all three channels together. Keep the blue deficit
+    # of a cream highlight and reject blue sky and saturated yellow decorations.
+    blue, green, red = cv2.split(patch.astype(np.int16))
+    pale = ((green >= 180) & (red >= 180) & (np.abs(green - red) <= 22)
+            & (blue >= np.minimum(green, red) - 75) & (blue <= np.minimum(green, red) + 3))
+    return cv2.bitwise_or(cream, pale.astype(np.uint8) * 255)
+
+
+def stars(cell: Frame) -> int:
+    """How many stars the cell shows, 1 to 3; 0 when that is not certain, as for a selected cell,
+    whose ring has the colour of the stars and passes through them."""
+    if star_mask(cell)[_SELECTED_CELL].mean() >= 255 * RING_SHOWN:
+        return 0
+    pixels, middle = cell.astype(np.float32), CELL // 2
+    for count, (x, y) in enumerate(STARS):
+        shown = max(cv2.countNonZero(star_mask(
+            cv2.getRectSubPix(pixels, (5, 5), (middle + x + dx, middle + y + dy)).round().astype(np.uint8)))
+            for dx in STAR_STEPS for dy in STAR_STEPS)
+        if shown < MIN_STAR:
+            return count
+    return len(STARS)

@@ -41,11 +41,11 @@ from typing import Literal
 
 from maapetit.agent.cooking.catalog import INVENTORY_TABS
 from maapetit.agent.cooking.free.l2.free import APPLIANCES, FreeCookingVision, Sent
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import STALE_LOOKS, DetectionFailed
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
 from maapetit.agent.cooking.stock import KEEP_ALL, NO_RESERVE, Reserve
 from maapetit.agent.cooking.vision import CookStartButton
 from maapetit.agent.layers.l2 import Observation
+from maapetit.agent.layers.l2.closed_loop import STALE_LOOKS, DetectionFailed
+from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.task_control import TaskStopped
 
 SLOT_LIMIT = 4  # the tray takes four units, in free cooking as on a dish's 探索菜肴 page

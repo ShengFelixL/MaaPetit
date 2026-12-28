@@ -13,7 +13,7 @@ const SIZES = { 48: 'size-12', 56: 'size-14', 72: 'size-[72px]', 80: 'size-20' }
 export function LivingThumb({ item, size, checked, onToggle, bag = null }: {
   item: LivingItem;
   size: keyof typeof SIZES;
-  checked: boolean;
+  checked: boolean | null;
   onToggle: () => void;
   bag?: Entry | null;
 }) {

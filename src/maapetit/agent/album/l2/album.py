@@ -9,6 +9,8 @@ top left. Two kinds of list are read:
 - *plain* (家具, 服饰): one grid without headings. Every name shows; an item not collected is a
   grey shape with a ``?`` at the lower right of its disc. The first tab lists sets, not items.
 
+``AlbumList`` is either of them for the walk through it (``layers.l3.coverage``), and ``AlbumStrip`` joins its pages.
+
 Everything is measured on a *uniform* picture: the 1280x720 capture stretched back so that one
 unit is the same length both ways (1280x800 at 16:10, wider than 1280 on ultrawide screens). The
 lists keep their 16:9 distances from the top left on it; wider screens show more columns.
@@ -17,17 +19,19 @@ lists keep their 16:9 distances from the top left on it; wider screens show more
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 
 import cv2
 import numpy as np
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed, StaleBudget
+from maapetit.agent.album.pictures import PAPER, album_crop
 from maapetit.agent.creature_catalog import lookup_creature
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation
-from maapetit.agent.shared.item_pictures import album_crop
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget, text_place
+from maapetit.agent.layers.l2.paging import Fit, Move, PagedList, Settled, Sign, Way, picture_change, push
+from maapetit.agent.layers.task import Task
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.zh_text import normalize_zh_ocr, normalize_zh_recipe_name, to_simplified
 
@@ -103,6 +107,7 @@ MAX_TAB_STEPS = 6  # clicks and drags of the bar for one tab
 # The lists. The collection badge and the sort button cover LIST_FOOT at the bottom.
 LIST_HEAD, LIST_FOOT = 90, 110
 LIST_RIGHT = 110
+BARE, PAPER_DELTA = 100, 8  # between the names of a row and the discs of the next one there are 45 px
 STABLE_DELTA = 2.5
 MIN_OVERLAP = 0.85
 OVERLAP_BAND = 140
@@ -174,24 +179,9 @@ class AlbumItem:
 
 
 # ── pictures ────────────────────────────────────────────────────────────
-def uniform_picture(frame: Frame, scales: tuple[float, float] = (1.0, 1.0)) -> Frame:
-    """Undo the capture's squeeze (``Observation.scales``)."""
-    sx, sy = scales
-    height, width = frame.shape[:2]
-    size = (max(width, round(width / sx)), max(height, round(height / sy)))
-    return frame if size == (width, height) else cv2.resize(frame, size, interpolation=cv2.INTER_LINEAR)
-
-
 def list_difference(a: Frame, b: Frame) -> float:
-    """The median change over 30 bands of the list; small when the page stands still."""
-    if a.shape != b.shape:
-        raise DetectionFailed("扫描期间游戏窗口尺寸发生变化，请保持窗口大小稳定后重试。")
-    rows, right = 30, a.shape[1] - 100
-    trim = (a.shape[0] - LIST_FOOT - 100) // rows * rows
-    if trim <= 0 or right <= 90:
-        return float(cv2.absdiff(a, b).mean())
-    diff = cv2.absdiff(a[100:100 + trim, 90:right, 1], b[100:100 + trim, 90:right, 1])
-    return float(np.median(diff.reshape(rows, trim // rows, -1).mean(axis=(1, 2))))
+    """How much the list differs; small when the page stands still."""
+    return picture_change(a, b, left=90, top=100, right=100, foot=LIST_FOOT)
 
 
 def same_page(previous: Frame, current: Frame) -> bool:
@@ -204,13 +194,62 @@ def same_page(previous: Frame, current: Frame) -> bool:
     return int(np.count_nonzero(markers > 60)) < 140
 
 
-class AlbumStrip:
-    """The pages of one list joined into one tall picture, top to bottom.
+def went_down(previous: Frame, page: Frame) -> int | None:
+    """How far the list went down between two pages: 0 when it did not, or only sprang back at its end, None when
+    they show nothing in common.
 
-    Each page is placed by the bottom band of the page before it (or the band above that when the
+    The later page is placed by the bottom band of the one before it (or the band above that when the
     bottom one is blank). Rows of ``???`` look alike, so a tie takes the smaller movement, and a
-    movement by whole rows is not taken for a page that stood still. A page that springs back at
-    the end of the list adds nothing."""
+    movement by whole rows is not taken for a page that stood still."""
+    foot, right = page.shape[0] - LIST_FOOT, page.shape[1] - LIST_RIGHT
+    reach = foot - LIST_HEAD
+    area = page[LIST_HEAD:foot, 90:right]
+    best_score, best_shift = -1.0, 0
+    still: list[float] = []  # per band looked at, how well "did not move forward" fits
+    for bottom in (foot, foot - OVERLAP_BAND):
+        top = bottom - OVERLAP_BAND
+        band = previous[top:bottom, 90:right]
+        if top < LIST_HEAD or float(band.std()) < 3.5:
+            continue
+        still.append(-1.0)
+        scores = cv2.matchTemplate(area, band, cv2.TM_CCOEFF_NORMED)
+        score, y = _last_best(scores)
+        shift = top - LIST_HEAD - y
+        if 3 <= shift < reach:
+            if score > best_score:
+                best_score, best_shift = score, shift
+            if score >= 0.90:
+                break
+        elif -120 <= shift <= 2:
+            still[-1] = score
+            ahead = top - LIST_HEAD - 2
+            if shift >= 0 and ahead > 0:
+                forward, y = _last_best(scores[:ahead])
+                moved = top - LIST_HEAD - y
+                if (3 <= moved < reach and forward >= max(MIN_OVERLAP, score - 0.03)
+                        and forward > best_score):
+                    best_score, best_shift = forward, moved
+                    if forward >= 0.90:
+                        break
+    if best_score >= MIN_OVERLAP and 3 <= best_shift < reach:
+        return best_shift
+    # The upper band decides when it was looked at: something fixed over the lower one (a
+    # tooltip, the cursor) must not pass a page off as one that stood still.
+    rest = still[-1] if still else -1.0
+    if rest >= 0.93 or (rest >= MIN_OVERLAP and list_difference(previous, page) < STABLE_DELTA * 2):
+        return 0
+    return None
+
+
+def ends_above(page: Frame) -> bool:
+    """Whether bare paper is all that a plain list shows above the foot of the page, more of it than between two rows."""
+    foot = page.shape[0] - LIST_FOOT
+    left = page[foot - BARE:foot, 90:page.shape[1] - LIST_RIGHT].astype(np.int16)
+    return bool(np.mean(np.abs(left - PAPER).max(axis=2) <= PAPER_DELTA) > 0.99)
+
+
+class AlbumStrip:
+    """The pages of one list joined into one tall picture, top to bottom. A page that is no further down adds nothing."""
 
     def __init__(self, first: Frame):
         self._previous = first
@@ -218,61 +257,16 @@ class AlbumStrip:
         self._parts = [first[:self._bottom]]
 
     def add(self, page: Frame) -> None:
-        previous = self._previous
-        if page.shape != previous.shape:
-            raise DetectionFailed("扫描期间游戏窗口尺寸发生变化，请保持窗口大小稳定后重试。")
-        if same_page(previous, page):
-            return
-        shift = self._shift(previous, page)
-        if shift is None:
-            return
-        self._parts.append(page[self._bottom - shift:self._bottom])
-        self._previous = page
+        went = 0 if same_page(self._previous, page) else went_down(self._previous, page)
+        if went is None:
+            raise DetectionFailed("画面重叠不足，请降低拖动速度并保持默认分组。")
+        if went:
+            self._parts.append(page[self._bottom - went:self._bottom])
+            self._previous = page
 
     def image(self) -> Frame:
         """The whole list, with the covered foot of the last page below it."""
         return np.vstack([*self._parts, self._previous[self._bottom:]])
-
-    def _shift(self, previous: Frame, page: Frame) -> int | None:
-        """How far the list moved up; None for a page that only sprang back."""
-        reach = self._bottom - LIST_HEAD
-        right = page.shape[1] - LIST_RIGHT
-        area = page[LIST_HEAD:self._bottom, 90:right]
-        best_score, best_shift = -1.0, 0
-        still: list[float] = []  # per band looked at, how well "did not move forward" fits
-        for bottom in (self._bottom, self._bottom - OVERLAP_BAND):
-            top = bottom - OVERLAP_BAND
-            band = previous[top:bottom, 90:right]
-            if top < LIST_HEAD or float(band.std()) < 3.5:
-                continue
-            still.append(-1.0)
-            scores = cv2.matchTemplate(area, band, cv2.TM_CCOEFF_NORMED)
-            score, y = _last_best(scores)
-            shift = top - LIST_HEAD - y
-            if 3 <= shift < reach:
-                if score > best_score:
-                    best_score, best_shift = score, shift
-                if score >= 0.90:
-                    break
-            elif -120 <= shift <= 2:
-                still[-1] = score
-                ahead = top - LIST_HEAD - 2
-                if shift >= 0 and ahead > 0:
-                    forward, y = _last_best(scores[:ahead])
-                    moved = top - LIST_HEAD - y
-                    if (3 <= moved < reach and forward >= max(MIN_OVERLAP, score - 0.03)
-                            and forward > best_score):
-                        best_score, best_shift = forward, moved
-                        if forward >= 0.90:
-                            break
-        if best_score >= MIN_OVERLAP and 3 <= best_shift < reach:
-            return best_shift
-        # The upper band decides when it was looked at: something fixed over the lower one (a
-        # tooltip, the cursor) must not pass a page off as one that stood still.
-        rest = still[-1] if still else -1.0
-        if rest >= 0.93 or (rest >= MIN_OVERLAP and list_difference(previous, page) < STABLE_DELTA * 2):
-            return None
-        raise DetectionFailed("画面重叠不足，请降低拖动速度并保持默认分组。")
 
 
 def _last_best(scores: Frame) -> tuple[float, int]:
@@ -428,9 +422,12 @@ class Pace:
 # Slowest first. A plain grid shows a name in every cell, so its pages join on a smaller overlap.
 GROUPED_PACES = (Pace(650, 1.0, 176), Pace(500, 0.72, 176), Pace(350, 0.42, 148), Pace(200, 0.20, 108))
 PLAIN_PACES = (Pace(900, 1.0, 300), Pace(700, 0.72, 300), Pace(560, 0.42, 240), Pace(300, 0.20, 160))
+TO_TOP = 315  # nothing is read on the way up
 # Past the end of a list, with no pause: it springs back within a fifth of a second of the release.
 END_PULL = Pace(560, 0.0, 300)
 END_LOOKS = 3
+# Looks until a list stands still, and from how many on it was dragged too fast.
+MOST_LOOKS, RESTLESS = 18, 13
 
 
 class AlbumVision:
@@ -438,40 +435,16 @@ class AlbumVision:
 
     def __init__(self, ops: BasicOps):
         self._ops = ops
-        self._picture: tuple[int, Frame] | None = None
-
-    # ── passthroughs for the layer above ────────────────────────────────
-    @property
-    def stopped(self) -> bool:
-        return self._ops.stopped
-
-    def log(self, text: str) -> None:
-        self._ops.log(text)
-
-    def wait(self, seconds: float) -> None:
-        self._ops.wait(seconds)
+        self.task: Task = ops
 
     def check(self) -> None:
         if self._ops.stopped:
             raise TaskStopped("图鉴同步已停止。")
 
-    def account_key(self) -> str | None:
-        """The account whose UID the game shows now, or None."""
-        self.check()
-        return self._ops.account_key(self._ops.observe())
-
     # ── detections ──────────────────────────────────────────────────────
     def picture(self, observation: Observation) -> Frame:
         """The uniform picture of ``observation``; every place below is on it."""
-        if self._picture is None or self._picture[0] != observation.seq:
-            self._picture = observation.seq, uniform_picture(observation.frame, observation.scales)
-        return self._picture[1]
-
-    @staticmethod
-    def _aim(observation: Observation, x: float, y: float) -> tuple[int, int]:
-        """A place on the uniform picture, in the capture's coordinates."""
-        sx, sy = observation.scales
-        return round(x * sx), round(y * sy)
+        return observation.uniform()
 
     def _centred(self, observation: Observation, x: float, y: float) -> tuple[float, float]:
         """A place of the centred 16:9 band, on the uniform picture."""
@@ -510,10 +483,6 @@ class AlbumVision:
         a, b = crop(before), crop(after)
         return a.shape == b.shape and float(cv2.absdiff(a, b).mean()) <= 20.0
 
-    def moved(self, before: Observation, after: Observation) -> bool:
-        """Whether the list moved between two pictures of the same page."""
-        return not same_page(self.picture(before), self.picture(after))
-
     def _popup(self, observation: Observation) -> bool:
         def shows(words: Sequence[str], roi: tuple[int, int, int, int]) -> bool:
             texts = [normalize_zh_ocr(hit.text.replace(" ", ""))
@@ -529,7 +498,7 @@ class AlbumVision:
             self.check()
             if not self._popup(observation):
                 break
-            x, y = self._aim(observation, *self._centred(observation, *POPUP_CLOSE))
+            x, y = observation.uniform_point(*self._centred(observation, *POPUP_CLOSE))
             self._ops.click(x, y, post_delay=0.65, basis=observation)
             observation = self._ops.observe()  # sent, uncertain or stale: the next look decides
         return observation
@@ -566,7 +535,7 @@ class AlbumVision:
         while presses < 3:
             self.check()
             width = self.picture(observation).shape[1]
-            command = self._ops.click(*self._aim(observation, width - BACK_FROM_RIGHT, TOP_BUTTON_Y),
+            command = self._ops.click(*observation.uniform_point(width - BACK_FROM_RIGHT, TOP_BUTTON_Y),
                                       post_delay=1.0, basis=observation)
             if command.stale:
                 observation = looks.look_again()
@@ -599,11 +568,8 @@ class AlbumVision:
         x, y = section.label
         reach_x, reach_y = LABEL_REACH
         roi = (max(0, x - reach_x), y - reach_y, 2 * reach_x, 2 * reach_y)
-        for hit in self._ops.read(observation.frame, roi, min_score=0.0, anchor="auto"):
-            if hit.box is not None and section.title in normalize_zh_ocr(hit.text.replace(" ", "")):
-                left, top, width, height = hit.box
-                return left + width // 2, top + height // 2
-        return self._aim(observation, *self._centred(observation, x, y))
+        return (text_place(self._ops, observation, section.title, roi, anchor="auto")
+                or observation.uniform_point(*self._centred(observation, x, y)))
 
     def open_tab(self, section: AlbumSection, tab: AlbumTab, observation: Observation,
                  title: AlbumTitle) -> tuple[Observation, AlbumTitle]:
@@ -637,7 +603,7 @@ class AlbumVision:
         the open tab's disc in view when the bar is dragged after that. None: drag the bar first."""
         if section.buttons:
             x, _ = self._centred(observation, section.buttons[section.tabs.index(tab)], 0)
-            return tab.title, self._aim(observation, x, BAR_Y)
+            return tab.title, observation.uniform_point(x, BAR_Y)
         disc = open_tab_x(self.picture(observation))
         current = self._current(section, title)
         if disc is None or current is None:
@@ -647,7 +613,7 @@ class AlbumVision:
         for index in range(target, current, -1 if target > current else 1):
             x = disc + (index - current) * TAB_PITCH
             if abs(x - middle) <= BAR_HALF - 18:
-                return section.bar[index], self._aim(observation, x, BAR_Y)
+                return section.bar[index], observation.uniform_point(x, BAR_Y)
         return None
 
     @staticmethod
@@ -664,7 +630,7 @@ class AlbumVision:
         if open_tab_x(self.picture(observation)) is None and current is not None:
             later = current > len(section.bar) // 2
         ends = (760, 540) if later else (540, 760)
-        start, end = (self._aim(observation, self._centred(observation, x, 0)[0], BAR_Y) for x in ends)
+        start, end = (observation.uniform_point(self._centred(observation, x, 0)[0], BAR_Y) for x in ends)
         self._drag(observation, start, end, Pace(500, 0.6, 220))
         return self._look()
 
@@ -672,28 +638,19 @@ class AlbumVision:
         return self._ops.drag(start, end, duration_ms=pace.duration_ms, end_hold_ms=60, post_delay=pace.pause,
                               basis=observation)
 
-    def scroll(self, section: AlbumSection, observation: Observation, pace: Pace, *, upward: bool) -> None:
+    def scroll(self, section: AlbumSection, observation: Observation, pace: Pace, *, upward: bool) -> Move:
         """Drag the list once, in the gap between two columns. The caller looks where it ended."""
-        if section.grouped:
-            x, start = 810, 450
-        else:
-            x, start = 787, 540
-        ys = (200, 515) if upward else (start, start - pace.length)
-        looks = StaleBudget(self._ops, "拖动列表")
-        for attempt in range(2):
-            while True:
-                self.check()
-                command = self._drag(observation, self._aim(observation, x, ys[0]),
-                                     self._aim(observation, x, ys[1]), pace)
-                if not command.stale:
-                    break
-                observation = looks.look_again()
-            if command.sent:
-                return
-            if attempt == 0:
-                self._ops.wait(0.25)
-                observation = self._ops.observe()
-        raise DetectionFailed("拖动失败，请确认游戏窗口在前台。")
+        x, foot = (810, 450) if section.grouped else (787, 540)
+        ys = (200, 200 + pace.length) if upward else (foot, foot - pace.length)
+
+        def drag(seen: Observation) -> Command:
+            self.check()
+            return self._drag(seen, seen.uniform_point(x, ys[0]), seen.uniform_point(x, ys[1]), pace)
+
+        # A little of a drag is lost at its start, and after a short hold the list glides on. How far was not measured.
+        least, most = 0.8 * pace.length - 15, 2.0 * pace.length
+        way = Way(drag, Move(-pace.length, -most, -least) if upward else Move(pace.length, least, most))
+        return push(self._ops, observation, (way, way), action="拖动列表")
 
     def pull_past_end(self, section: AlbumSection, observation: Observation, strip: AlbumStrip) -> Observation:
         """Drag a list that is at its end further up, and add what shows before it springs back.
@@ -707,25 +664,26 @@ class AlbumVision:
                 strip.add(page)
             except DetectionFailed:
                 continue  # caught in the middle of a movement: the next picture may do
-        return self.settle()[0]
+        return self.settle().latest
 
-    def settle(self) -> tuple[Observation, bool]:
-        """Wait until the list stands still: the picture, and whether it kept moving for long."""
+    def settle(self) -> Settled:
+        """Wait until the list stands still.
+
+        Not ``paging.until_still``: a drag hardly held at its end lets this list glide, at times past
+        every look. Then the picture that differs least from the one before serves."""
         previous = self._ops.observe()
-        best, chosen, restless = float("inf"), previous, False
-        for attempt in range(18):
+        best, chosen = float("inf"), previous
+        for looks in range(1, MOST_LOOKS + 1):
             self.check()
             self._ops.wait(0.15)
             current = self._ops.observe()
-            delta = list_difference(uniform_picture(previous.frame, previous.scales),
-                                    uniform_picture(current.frame, current.scales))
+            delta = list_difference(previous.uniform(), current.uniform())
             if delta < STABLE_DELTA:
-                return current, restless
-            if attempt >= 6 and delta < best:
+                return Settled(current, True, looks)
+            if looks > 6 and delta < best:
                 best, chosen = delta, current
-            restless = restless or attempt >= 11
             previous = current
-        return chosen, restless
+        return Settled(chosen, False, MOST_LOOKS)
 
     def read_name(self, tab: str, item: AlbumItem, scales: tuple[float, float]) -> str:
         """The name on ``item``'s picture, in simplified characters; empty when nothing was read."""
@@ -736,3 +694,48 @@ class AlbumVision:
         # already is, so it is handed over squeezed.
         hits = self._ops.read(item.name, (0, 0, width, height), zoom=3.0, width_scale=scales[0], min_score=0.0)
         return canonical_name(tab, "".join(hit.text for hit in hits))
+
+
+class AlbumList(PagedList[Frame]):
+    """The list of the open tab, a page at a time. A page is its picture: what two of them share tells how far the list went
+    between them."""
+
+    def __init__(self, album: AlbumVision, section: AlbumSection, tab: AlbumTab, seen: Observation, speed: int):
+        """``seen``: a picture of the tab, opened a moment ago. ``speed``: 0 slowest to 3 fastest."""
+        self._album, self._section, self._tab = album, section, tab
+        self._title, self._opened = seen, album.picture(seen)
+        self.speed = speed
+        self.restless = False  # it went on moving for long after the last drag: a lower speed is better
+        # So many may not show at its end: the last row of 家具 rests under the foot of the page (``pull_past_end``).
+        self.hidden = 0 if section.grouped else len(grid_columns(self._opened.shape[1]))
+
+    def scroll(self, seen: Observation, *, upward: bool, other_way: bool, half: bool) -> Move:
+        pace = (GROUPED_PACES if self._section.grouped else PLAIN_PACES)[self.speed]
+        length = pace.length // 2 if half else TO_TOP if upward else pace.length
+        return self._album.scroll(self._section, seen, replace(pace, length=length), upward=upward)
+
+    def settle(self) -> Settled:
+        settled = self._album.settle()
+        self.restless = settled.looks >= RESTLESS
+        if self._album.same_title(self._title, settled.latest):
+            return settled
+        # A popup, or another page: go on only when the same tab still shows.
+        self._title, _ = self._album.find_title((self._tab.title,))
+        return replace(settled, latest=self._title)
+
+    def page(self, seen: Observation) -> Frame:
+        return self._album.picture(seen)
+
+    def fits(self, before: Frame, after: Frame) -> tuple[Fit, ...]:
+        if same_page(before, after):
+            return (Fit(0, 0.0, still=True),)
+        down, up = went_down(before, after), went_down(after, before)
+        if down or up:  # both, where rows look alike
+            return tuple(Fit(round(went / ROW_PITCH), went) for went in (down, -up if up else None) if went)
+        return () if down is None and up is None else (Fit(0, 0.0, still=True),)
+
+    def sign(self, seen: Observation, page: Frame, *, top: bool) -> Sign:
+        if not self._section.grouped and ends_above(page):
+            return Sign.PROOF
+        # As the tab was opened, and tabs open at their top. How many the title says there are tells the end (``AlbumMacros``).
+        return Sign.CHANCE if top and same_page(self._opened, page) else Sign.NONE

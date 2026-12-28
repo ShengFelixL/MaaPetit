@@ -20,12 +20,14 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     ROW_PITCH,
     Cell,
     IngredientListVision,
-    DetectionFailed,
     TrayNotEmpty,
     grid_column,
     grid_row,
 )
 from maapetit.agent.layers.l2 import Observation
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed
+from maapetit.agent.layers.l3.coverage import Covered, Part, Whole
+from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.task_control import TaskStopped
 
 ALL_CATEGORY = "全部"
@@ -34,10 +36,6 @@ MOVED = 4  # px a page has to move up before it counts as another page
 STALE_FAILURE = "切换烹饪模式时画面一再过期（游戏窗口失焦后恢复，或有别的操作），没有按旧画面继续操作。请保持游戏在前台后重试。"
 LIST_COLUMNS = len(COLUMN_X)
 MAX_UNREAD = 4  # cards in a row without a known name: the card is not where it is expected
-
-
-class MacroFailed(RuntimeError):
-    """A macro stopped short. The message says why, for the task log."""
 
 
 @dataclass(frozen=True)
@@ -212,6 +210,10 @@ class ListWalk:
         self.complete = False
         self.reason: str | None = None
 
+    def of[What](self, read: What) -> Covered[What]:
+        """What the pages came to: all of the list, or a part of it."""
+        return Whole(read) if self.complete else Part(read, self.reason or "")
+
     def __iter__(self) -> Iterator[PageReading]:
         try:
             yield from self._walk()
@@ -367,7 +369,7 @@ class IngredientListMacros:
     """L3 for the cooking screens. Holds only the L2 ``IngredientListVision``."""
 
     def __init__(self, vision: IngredientListVision):
-        self._vision = vision
+        self._vision, self.task = vision, vision.task
 
     # ── passthroughs for the layer above ────────────────────────────────
     @property
@@ -377,9 +379,6 @@ class IngredientListMacros:
     def log(self, text: str) -> None:
         self._vision.log(text)
 
-    def overlay(self):
-        return self._vision.overlay()
-
     def expect_ingredients(self, candidates: Mapping[int, Collection[str]] | None) -> None:
         """Ingredient names a stack of each background rank can be, for a second look at unnamed icons."""
         self._vision.set_candidates(candidates)
@@ -387,11 +386,6 @@ class IngredientListMacros:
     def read_count(self, image) -> int | None:
         """Second read of a stack OCR could not count, using digits this scan read cleanly."""
         return self._vision.read_count(image)
-
-    # ── states ──────────────────────────────────────────────────────────
-    def account_key(self) -> str | None:
-        """``CN:<uid>`` read from the bottom-right HUD, or None. The UID is never logged."""
-        return self._vision.account_key(self._vision.observe())
 
     # ── macros ──────────────────────────────────────────────────────────
     def enter_free_cooking(self) -> None:
@@ -429,6 +423,6 @@ class IngredientListMacros:
         """Rewind the 全部 list to the top, then read it one page at a time down to the end. With
         ``names`` (background rank → names), stacks no picture named are named by their cards.
 
-        Iterate the result for the pages; then its ``complete`` and ``reason`` say whether the
-        pages cover the whole list."""
+        Iterate the result for the pages; what was read of them is handed on through its ``of``,
+        which says whether they cover the whole list."""
         return ListWalk(self._vision, names)

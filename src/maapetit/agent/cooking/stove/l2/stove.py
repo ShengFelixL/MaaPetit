@@ -33,9 +33,10 @@ import numpy as np
 
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.layers.l1 import NOT_SENT, REPEAT_INTERVAL, BasicOps, Command, Observation, Sent
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import STALE_LOOKS
-from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.layers.l1.ops import text_key
+from maapetit.agent.layers.l2.closed_loop import STALE_LOOKS
+from maapetit.agent.layers.task import Task
+from maapetit.agent.task_control import TaskStopped
 
 VK_ESCAPE = 27
 # Short upper-centre toast, visible during the animation even when the menu is gone.
@@ -125,6 +126,7 @@ class CookingStoveVision:
 
     def __init__(self, ops: BasicOps, vision: CookingVision | None = None):
         self._ops = ops
+        self.task: Task = ops
         self._scales = (1.0, 1.0)
         self.vision = vision or CookingVision(
             horizontal_scale_fn=lambda: self._scales[0],
@@ -157,14 +159,6 @@ class CookingStoveVision:
 
     def log(self, text: str) -> None:
         self._ops.log(text)
-
-    def overlay(self):
-        """Floating progress next to the game window (``BasicOps.overlay``)."""
-        return self._ops.overlay()
-
-    def account_key(self, observation: Observation) -> str | None:
-        """The account the UID on ``observation`` names (``BasicOps.account_key``)."""
-        return self._ops.account_key(observation)
 
     # ── detections ──────────────────────────────────────────────────────
     def _use(self, observation: Observation) -> None:

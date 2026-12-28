@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from maa.custom_action import CustomAction
 
+from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.cooking.ingredients.l4.inventory_scan import inventory_scan_task
 from maapetit.agent.cooking.wiring import kitchen as cooking
 from maapetit.agent.layers.l1 import runtime_adapter
@@ -17,4 +18,5 @@ def assemble(context):
 @agent_action("maapetit.next.cooking_inventory_scan")
 class CookingInventoryScanAction(CustomAction):
     def run(self, context, argv):
-        return inventory_scan_task(assemble(context))
+        params = parse_custom_param(argv.custom_action_param, "库存扫描参数")
+        return inventory_scan_task(assemble(context), params)

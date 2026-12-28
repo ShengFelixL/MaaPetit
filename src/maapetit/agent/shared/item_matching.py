@@ -1,7 +1,7 @@
-"""L2 matching of backpack cells with 家具 and 服饰, and with the icons there are of other goods.
+"""Which item a cell shows: 家具 and 服饰, and the other goods there are icons of.
 
-The backpack shows no names, only a picture on a disc whose colour is the item's quality. It is
-compared with the items' icons from ``shared.item_lists.living_items``: of every item when the icon
+The game shows no names there, only a picture on a disc whose colour is the item's quality. It is
+compared with the items' icons (``item_lists``): of every item when the icon
 pack is installed, otherwise of those the client has downloaded. Pictures taken in the game
 (``item_pictures``) come on top of them: what the album scan kept, and cells of the backpack whose
 name was read on their card before. All are used side by side: the game's own picture is closer for
@@ -32,10 +32,10 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
-
-from .item_lists import ListedItems
-from .item_names import album_name
-from .item_pictures import CELL, COMPARED, DISC_COLOURS, SHIMMER, ItemPicture, cell_disc, icon_picture, moved, softened
+from maapetit.agent.shared.item_lists import ListedItems
+from maapetit.agent.shared.item_names import album_name
+from maapetit.agent.shared.item_pictures import CELL, COMPARED, DISC_COLOURS, SHIMMER, cell_disc, icon_picture, moved, softened
+from maapetit.agent.shared.kept_pictures import ItemPicture
 
 REACH = 4            # how far an item may stand from its picture's place, in pixels: hats stand 4 lower
 MIN_COMPARED = 600   # pixels

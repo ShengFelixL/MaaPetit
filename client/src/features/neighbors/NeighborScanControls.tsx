@@ -1,5 +1,5 @@
 import { ScanHeart } from 'lucide-react';
-import { startNeighborScan, stopNeighborScan, useNeighborScan } from '@/flows/neighborScan';
+import { resumeNeighborScan, startNeighborScan, stopNeighborScan, useNeighborScan } from '@/flows/neighborScan';
 import { ScanControls } from '@/components/items/ScanControls';
 
 /** 友邻手册里的「扫描喜好」 */
@@ -11,6 +11,7 @@ export function NeighborScanControls() {
       icon={ScanHeart}
       progress={useNeighborScan()}
       onStart={startNeighborScan}
+      onResume={resumeNeighborScan}
       onStop={stopNeighborScan}
     />
   );

@@ -2,7 +2,7 @@
  * 自动做菜的食材组。清单里写 `group:<组 id>`，和单种食材的材料 id 放在一起：
  * - 预设组按食材标签分类（`group:freshwater_fish`），成员由资料算出，不能改；
  * - 自定义组（`group:u-…`）存在后端，见 records/ingredientGroups/ingredientGroupRecord.ts。
- * 智能体用同一套规则展开（`cooking/plans/l4/groups.py`），两边的预设组要一致。
+ * 智能体按同一份材料表展开（`cooking/plans/l4/groups.py`），有哪些预设组只看这里。
  */
 import type { IngredientGroup, IngredientGroupItem } from './ingredientGroupRecord';
 import { getPantryOptionLabel, PANTRY_OPTIONS } from '@/catalog/recipes';
@@ -56,12 +56,15 @@ export function listGroups(custom: readonly IngredientGroup[] | null): GroupInfo
 /** 组的成员，按 `group:…` 查；没有这个组（删掉了）时没有这一项 */
 export type GroupMembers = ReadonlyMap<string, readonly IngredientGroupItem[]>;
 
-export function groupMembers(custom: readonly IngredientGroup[] | null): GroupMembers {
+export function groupMembers(custom: readonly IngredientGroup[]): GroupMembers {
   return new Map([
     ...PRESET_TAGS.map((tag) => [groupRef(tag), presetItems.get(tag)!] as const),
-    ...(custom ?? []).map(({ id, items }) => [groupRef(id), items] as const),
+    ...custom.map(({ id, items }) => [groupRef(id), items] as const),
   ]);
 }
+
+/** 预设的成员由资料算出，自定义的一个都还没读到时也知道 */
+export const presetMembers: GroupMembers = groupMembers([]);
 
 /** 新组的 id：后端只收 `u-` 开头的小写字母和数字 */
 export function newGroupId(taken: ReadonlySet<string>): string {

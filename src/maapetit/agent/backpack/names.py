@@ -1,4 +1,4 @@
-"""L2: the names of the cells of one backpack tab, from all there is to tell them.
+"""The names of the cells of one backpack tab, from all there is to tell them.
 
 - ``item_matching``: the icons, and for 家具 and 服装 the place in the list, too.
 - ``seen_cells``: cells of other goods whose cards were read before. Where these say something else than
@@ -6,7 +6,7 @@
 - ``item_names``: the card of a cell, for what the pictures leave open.
 
 服装 can hold two versions of an outfit, the player's own and the one for neighbors
-(``shared.backpack_grid.for_neighbor``). The list has the latter after all others of the same quality, so they
+(``backpack_grid.for_neighbor``). The list has the latter after all others of the same quality, so they
 are named on their own: among the rest they would stand out of their place.
 
 Icons, the pictures the album scan kept and those of opened cells are all used when they are there; none
@@ -22,7 +22,8 @@ from maapetit.agent.shared.backpack_grid import for_neighbor
 from maapetit.agent.shared.item_lists import ListedItems
 from maapetit.agent.shared.item_matching import ItemMatcher, Look
 from maapetit.agent.shared.item_names import name_on_card, unlisted_name
-from maapetit.agent.shared.item_pictures import ItemPicture, cell_disc, cell_picture
+from maapetit.agent.shared.item_pictures import cell_disc, cell_picture
+from maapetit.agent.shared.kept_pictures import ItemPicture
 from maapetit.agent.shared.seen_cells import SeenCells
 
 Place = tuple[int, int]  # row and column in the list

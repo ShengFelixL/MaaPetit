@@ -28,34 +28,42 @@ What they hold:
 - In a package a layer uses only itself and the one directly below, and none uses ``wiring``. What stands beside the layers
   uses none: a picture, or a record, is enough to ask it. ``main`` imports the wiring entries.
 - ``l2`` looks at the game, through L1. What only says what a picture shows stands beside the layers.
-- In a package the L1 adapter is constructed by ``wiring`` alone. It is not re-exported from the L1 package. Nothing above L1
-  imports ``Runtime``.
+- In a package the L1 adapter is constructed by ``wiring`` alone. It is not re-exported from the L1 package. Nothing above L1 imports
+  ``Runtime``, and importing L2 and L3 does not load it through another module either.
 - The packages and their tests never reach the old cooking modules, not even through a shared module, and those take nothing
   new from the layers: so they can be deleted as they are.
 - No layer opens a picture file: that is done beside the layers, once per process.
-- A stop is never lost: no layer sleeps outside L1's ``wait``, or catches ``TaskStopped`` (or everything) and goes on.
-- Every input that is aimed at a place names the picture it was aimed from (``basis=``), so L1 can refuse it once that is out of date. And
-  nobody takes a ``Command`` for yes or no: "uncertain" is neither.
+- A stop is never lost: no layer sleeps outside L1's ``wait``, or catches a stop, by whatever name, and goes on (``_stops.py``).
+- A run is about one account: whose game it is, and what is known of them, hangs on one ``RunAccount``.
+- What is kept for the player is found in one place, and written under its lock alone.
+- What one module decides for all is not decided again in another, as far as the code shows it: by what nobody who decides it himself
+  gets around (``KEPT``, ``OWNERS``). The guide has all the owners (``docs/zh-cn/develop/layered-framework.md``, 要改这件事，去哪里);
+  most of them only a reviewer can hold to.
+
+The type check (``ty check``) holds more, wherever such code stands (``test_layers_types.py``).
 """
 
 from __future__ import annotations
 
 import ast
 from collections import deque
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Sequence, Callable, Iterator, Mapping
 from functools import cache, cached_property
 import re
+import subprocess
+import sys
 from typing import NamedTuple
 
 import pytest
 
-from tests._packages import ROOT
+from tests._packages import AGENT, FEATURES, ROOT, modules
 from tests._report import report
+from tests._stops import Stops
 
 LAYERS = ("l1", "l2", "l3", "l4")
 PRIVATE = (*LAYERS, "wiring", "whole")  # a package imported as a whole: any layer can be reached through it
 # What ``layers`` has above ``l1``. A module gets in here when every feature can need it and it knows none.
-FRAMEWORK = {"checkpoint", "task_report"}
+FRAMEWORK = {"task", "closed_loop", "paging", "cards", "checkpoint", "coverage", "failure", "task_params", "task_report"}
 # A module lying about in ``agent`` or ``agent/action`` that starts with such a word belongs to the feature. Only for features
 # that have all of theirs together; one that is not here is not looked for.
 WORDS = {"cooking": {"cook", "cooking", "cuisine", "dish", "ingredient", "recipe"}, "album": {"album"},
@@ -87,9 +95,6 @@ OLD_TESTS = {"tests.test_cooking_vision", "tests.test_cooking_overlay_locale", "
 STOP_ENDS_HERE = {
     "layers/l4/task_report.py _stopped": "asks whether a stop broke the connection, over that connection",
 }
-# L1's commands (``BasicOps``); functions annotated to return a Command are added from the source.
-L1_COMMANDS = {"click", "click_repeat", "click_panel", "press", "native_click", "wheel", "native_wheel", "drag", "move"}
-AIMED = L1_COMMANDS - {"press"}  # those aimed at a place
 OPENERS = {"np.load", "numpy.load", "cv2.imread", "IngredientAtlas"}  # they open a picture file, or build the atlas from one
 
 
@@ -287,9 +292,12 @@ def a_layer_uses_only_the_next_one_below(tree: Tree) -> list[str]:
     for file in tree.files(*LAYERS):
         own = tree.own(file)[1]
         below = LAYERS[max(0, LAYERS.index(own) - 1)]
-        found += [f"{tree.uses(file, name)}: a layer uses only itself and the one below it, here {below}. Ask {below} for it, and let that "
-                  f"one ask further down. A stop, the time, the log and the account are in the task that {below} hands on (layers/task.py)."
-                  for name in sorted(tree.reaches(file)) if tree.part(name)[1] in PRIVATE and tree.part(name)[1] not in (own, below)]
+        ask = (f"Ask {below} for it, and let that one ask further down. A stop, the time, the log and the account are in the task that {below} "
+               "hands on (layers/task.py).")
+        told = (f"What is above {own} knows why, and hands down what {own} has to go by, as an argument that it can ask (cooking/stock/allowance.py: "
+                "whether something may be used, and never for what reason not).")
+        found += [f"{tree.uses(file, name)}: a layer uses only itself and the one below it, here {below}. {told if other in LAYERS[LAYERS.index(own):] else ask}"
+                  for name in sorted(tree.reaches(file)) if (other := tree.part(name)[1]) in PRIVATE and other not in (own, below)]
     return found
 
 
@@ -350,117 +358,217 @@ def no_layer_opens_a_picture_file(tree: Tree) -> list[str]:
             and (ast.unparse(node.func) in OPENERS or ast.unparse(node.func).endswith(".IngredientAtlas"))]
 
 
-def _loses_a_stop(tree: ast.AST) -> list[int]:
-    """Lines that wait where a stop cannot end it (``time.sleep``), or catch a stop and go on."""
-    def names(kind: ast.expr | None) -> set[str]:
-        kinds = kind.elts if isinstance(kind, ast.Tuple) else [kind]
-        return {ast.unparse(one).split(".")[-1] if one else "BaseException" for one in kinds}
-
-    lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func) == "time.sleep"]
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Try):
-            for handler in node.handlers:
-                caught = names(handler.type)
-                if caught & {"TaskStopped", "NavigationError", "Exception", "BaseException"}:
-                    if not any(isinstance(inner, ast.Raise) for inner in ast.walk(handler)):
-                        lines.append(handler.lineno)
-                    if "TaskStopped" in caught:
-                        break  # what comes after it sees no stop
-    return sorted(lines)
-
-
 def _stops_end_in(tree: Tree) -> dict[str, int]:
     """Where a stop is lost, as ``STOP_ENDS_HERE`` names it, and the line."""
-    found = {}
+    found, stops = {}, Stops(tree, _parsed, _from_module)
     for file in tree.files():
-        parsed = _parsed(tree.sources[file])
-        functions = [node for node in ast.walk(parsed) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        for line in _loses_a_stop(parsed):
+        functions = [node for node in ast.walk(_parsed(tree.sources[file])) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for line in stops.lost(file):
             inner = max((node for node in functions if node.lineno <= line <= (node.end_lineno or line)), key=lambda node: node.lineno, default=None)
             found[f"{file} {inner.name if inner else line}"] = line
     return found
 
 
 def no_layer_loses_a_stop(tree: Tree) -> list[str]:
-    return [f"{where} (line {line}): a stop ends here, and the task would go on or call it a failure. Catch only what you mean, or raise it again; and "
-            "wait with wait(), which a stop ends, not with time.sleep()." for where, line in _stops_end_in(tree).items() if where not in STOP_ENDS_HERE]
+    return [f"{where} (line {line}): a stop ends here, and the task would go on or call it a failure. A stop is a ValueError by its parents: let it "
+            "through first (except TaskStopped: raise), or read the value that may be wrong in a try of its own. And wait with wait(), which a stop "
+            "ends, not with time.sleep()." for where, line in _stops_end_in(tree).items() if where not in STOP_ENDS_HERE]
 
 
-# ── the commands of L1 ──────────────────────────────────────────────────
-def _unaimed(tree: ast.AST) -> list[int]:
-    """Lines where an aimed command is called without ``basis=`` (or with ``basis=None``), or
-    taken as a value (``send = ops.click``), which would let a later call skip the keyword."""
-    called = set()
-    lines = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in AIMED:
-            called.add(id(node.func))
-            basis = next((keyword.value for keyword in node.keywords if keyword.arg == "basis"), None)
-            if basis is None or (isinstance(basis, ast.Constant) and basis.value is None):
-                lines.append(node.lineno)
-    lines += [node.lineno for node in ast.walk(tree)
-              if isinstance(node, ast.Attribute) and node.attr in AIMED and id(node) not in called
-              and isinstance(node.ctx, ast.Load)]
-    return sorted(set(lines))
-
-
-def every_aimed_input_names_its_picture(tree: Tree) -> list[str]:
-    return [f"{file}:{line} aims without a picture: say with basis= which one, and L1 refuses to click where something else may be by now."
-            for file in tree.files("l2") for line in _unaimed(_parsed(tree.sources[file]))]
-
-
-def _returns_command(node: ast.AST) -> bool:
-    returns = getattr(node, "returns", None)
-    return returns is not None and "Command" in ast.unparse(returns)
+# ── what one place decides ──────────────────────────────────────────────
+type Does = Callable[[Tree, str], bool]
 
 
 @cache
-def _command_names(tree: Tree) -> frozenset[str]:
-    return frozenset(L1_COMMANDS | {node.name for file in tree.files() for node in ast.walk(_parsed(tree.sources[file]))
-                                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _returns_command(node)})
+def _nodes(source: str) -> list[ast.AST]:
+    """All of a module but its docstrings."""
+    nodes = list(ast.walk(_parsed(source)))
+    docs = {id(node.body[0].value) for node in nodes if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef))
+            and node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant)}
+    return [node for node in nodes if id(node) not in docs]
 
 
-def _truth_tests(tree: ast.AST, commands: Iterable[str]) -> list[int]:
-    """Lines that take the truth value of a command call, or of a name bound to one in the same function."""
-    def is_call(node: ast.AST) -> bool:
-        if not isinstance(node, ast.Call):
-            return False
-        func = node.func
-        return (isinstance(func, ast.Attribute) and func.attr in commands) or (
-            isinstance(func, ast.Name) and func.id in commands)
-
-    lines = []
-    scopes = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))]
-    for scope in [tree, *scopes]:
-        bound = {target.id for node in ast.walk(scope) if isinstance(node, ast.Assign) and is_call(node.value)
-                 for target in node.targets if isinstance(target, ast.Name)}
-        tested: list[ast.AST] = []
-        for node in ast.walk(scope):
-            if isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
-                tested.append(node.test)
-            elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-                tested.append(node.operand)
-            elif isinstance(node, ast.BoolOp):
-                tested.extend(node.values)
-            elif isinstance(node, ast.comprehension):
-                tested.extend(node.ifs)
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "bool":
-                tested.extend(node.args)
-        lines += [node.lineno for node in tested
-                  if is_call(node) or (isinstance(node, ast.Name) and node.id in bound)]
-    return sorted(set(lines))
+def _text(node: ast.AST | None) -> str:
+    """What a text says, and an f-string but for the parts that are filled in."""
+    if isinstance(node, ast.JoinedStr):
+        return "".join(map(_text, node.values))
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
 
 
-def no_layer_takes_a_command_for_yes_or_no(tree: Tree) -> list[str]:
-    return [f"{file}:{line} takes a command for yes or no, and it can be uncertain. Ask for its state: sent, uncertain, not_sent."
-            for file in tree.files() for line in _truth_tests(_parsed(tree.sources[file]), _command_names(tree))]
+def _called(node: ast.Call) -> str:
+    return node.func.attr if isinstance(node.func, ast.Attribute) else ast.unparse(node.func)
+
+
+def imports(*names: str) -> Does:
+    return lambda tree, file: not tree.imports(file).isdisjoint(names)
+
+
+def calls(*functions: str) -> Does:
+    return lambda tree, file: any(isinstance(node, ast.Call) and _called(node) in functions for node in _nodes(tree.sources[file]))
+
+
+def names(text: str) -> Does:
+    return lambda tree, file: any(_text(node).startswith(text) for node in _nodes(tree.sources[file]))
+
+
+PATHS = {"Path", "joinpath", "join", "open", "read_json", "write_json"}
+
+
+def opens_below(folder: str) -> Does:
+    """Puts a path together with it, or opens one."""
+    def does(tree: Tree, file: str) -> bool:
+        pieces = [piece for node in _nodes(tree.sources[file])
+                  for piece in ([node.left, node.right] if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)
+                                else node.args if isinstance(node, ast.Call) and _called(node) in PATHS else ())]
+        return any(folder in _text(piece).split("/") for piece in pieces)
+    return does
+
+
+def reads(key: str, *of: str) -> Does:
+    """Takes ``key`` out of something, in a module that has one of the modules ``of`` to get it from."""
+    def does(tree: Tree, file: str) -> bool:
+        return (not of or imports(*of)(tree, file)) and any(
+            isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and _text(node.slice) == key
+            or isinstance(node, ast.Call) and _called(node) in {"get", "pop"} and bool(node.args) and _text(node.args[0]) == key
+            for node in _nodes(tree.sources[file]))
+    return does
+
+
+SEARCHES = re.compile(r"find|search|match|wait_for|click_text|text_place|says|shows$|startswith|endswith|keyword")  # by the names of functions
+
+
+def looks_for(text: str) -> Does:
+    """Compares it with what was read, or has it looked for: by itself, as one of some words, or in a pattern. To say it to
+    the player, or to have a word for it in a table, is something else."""
+    def does(tree: Tree, file: str) -> bool:
+        nodes = _nodes(tree.sources[file])
+
+        def is_text(node: ast.AST) -> bool:
+            return text in re.split(r"[|()]", _text(node))
+
+        def words(node: ast.AST) -> bool:
+            return isinstance(node, (ast.Tuple, ast.List, ast.Set, ast.Call)) and any(map(is_text, ast.walk(node)))
+
+        named = {ast.unparse(target).split(".")[-1] for node in nodes if isinstance(node, ast.Assign) for target in node.targets
+                 if any(map(words, node.value.values if isinstance(node.value, ast.Dict) else [node.value]))}
+
+        def is_it(node: ast.AST) -> bool:
+            if isinstance(node, (ast.Name, ast.Attribute, ast.Subscript)):
+                return ast.unparse(node.value if isinstance(node, ast.Subscript) else node).split(".")[-1] in named
+            return is_text(node) or isinstance(node, (ast.Tuple, ast.List, ast.Set)) and any(map(is_it, node.elts))
+
+        one_by_one = {ast.unparse(node.target) for node in nodes if isinstance(node, (ast.comprehension, ast.For)) and is_it(node.iter)}
+
+        def looks(node: ast.AST) -> bool:
+            if isinstance(node, ast.Compare):
+                return any(is_it(one) or ast.unparse(one) in one_by_one for one in (node.left, *node.comparators))
+            if isinstance(node, ast.Call) and SEARCHES.search(_called(node)):
+                return any(map(is_it, [*node.args, *([node.func.value] if isinstance(node.func, ast.Attribute) else [])]))
+            return isinstance(node, ast.MatchValue) and is_it(node.value)
+
+        return any(map(looks, nodes))
+    return does
+
+
+class Owner(NamedTuple):
+    decides: str
+    does: Does  # what nobody who decides it himself gets around, and nobody else does
+    owner: str
+    instead: str
+    may: frozenset[str] = frozenset()  # besides
+
+
+RECORDS = (f"{A}cooking.record", f"{A}shared.account_files", f"{A}shared.backpack_record")
+# What the program keeps for the player: whoever does this asks somebody else's files.
+KEPT = (
+    Owner("where the program keeps its files, and which one is an account's", opens_below("config"), "shared/account_files.py",
+          "Ask account_file(), or config_dir() for a file that is no account's."),
+    Owner("which account counts", reads("active_game_account"), "shared/current_account.py", "Ask RunAccount."),
+    Owner("what is in the backpack's file", imports(f"{A}shared.backpack_record"), "cooking/record.py",
+          "Cooking takes off as it goes. Any other task that goes by how many there are of something is told when it starts, as a parameter: the "
+          "page or the host that starts it asks the one place that knows. What it found or used up goes into its report."),
+    Owner("what goes into a record", calls("locked_files"), "cooking/record.py",
+          "What a task read goes into its report (KeptReport in shared/l4/reading.py), and the host puts it into the record when the task has ended, "
+          "for the next one of the queue as well."),
+    Owner("what cooking changes in the record as it goes", calls("mark_unlocked", "mark_collected", "consume_inventory", "merge_inventory_levels"),
+          "cooking/plans/l4/auto_cook.py", "A scan of the kitchen reports what it read like any other (KeptReport in shared/l4/reading.py): the host "
+          "knows whose it is, whether it was taken in before, and what the player has changed since."),
+)
+# What looks like somebody else's answer by a word, or by the name of a picture. It can stand there for another reason.
+OWNERS = (
+    Owner("how much there is of an ingredient, and how sure that is", reads("inventory", *RECORDS), "cooking/record.py", "Ask read_inventory(key)."),
+    *(Owner("which page of the cooking screen is open", looks_for(words), "cooking/ingredients/l2/ingredient_list.py", "Ask IngredientListVision.mode.")
+      for words in ("自由烹饪", "退出自由烹饪")),
+    Owner("the look of the skip badge", names("cooking/cook_skip_esc"), "shared/cutscene.py", "Use SkipBadge."),
+    Owner("the look of the page 获得物品", names("cooking/cook_reward_title"), "shared/reward_page.py", "Use RewardPage."),
+    # The same two, by the text that somebody without the pictures would look for. The album looks for whatever title covers it.
+    Owner("whether a scene can be skipped", looks_for("跳过"), "shared/cutscene.py", "Use SkipBadge."),
+    Owner("whether the page 获得物品 is there", looks_for("获得物品"), "shared/reward_page.py", "Use RewardPage.", frozenset({"album/l2/album.py"})),
+)
+
+
+def _decided_again(tree: Tree, owners: tuple[Owner, ...]) -> list[str]:
+    return [f"{file}: {decides}: that is decided in {owner}. {instead}" for decides, does, owner, instead, may in owners
+            for file in tree.sources if tree.own(file)[0] and file not in {owner, *may} and does(tree, file)]
+
+
+def what_is_kept_is_found_in_one_place(tree: Tree) -> list[str]:
+    return _decided_again(tree, KEPT)
+
+
+def a_thing_is_decided_in_one_place(tree: Tree) -> list[str]:
+    return _decided_again(tree, OWNERS)
+
+
+def a_run_is_about_one_account(tree: Tree) -> list[str]:
+    """Who asks the game for the UID by himself has a key that knows nothing of what was read under the one before."""
+    return [f"{file} asks for account_key() itself. The UID can read late, or change: make one RunAccount(task.account_key) of "
+            "shared/current_account.py when the run begins, hang all that is known of the account on it, and look_again() before something is "
+            "written or used up. The report of a scan does it by itself (shared/l4/reading.py)."
+            for file in tree.sources if tree.own(file)[0] in tree.features and calls("account_key")(tree, file)]
+
+
+RECORD_PATHS = {"account_file", "record_path", "backpack_path"}  # they say where a record of an account is
+
+
+def _writes_to(node: ast.Call) -> ast.expr | None:
+    """The path that a call writes to or takes away."""
+    name, args = ast.unparse(node.func), node.args
+    if name in ("os.replace", "os.rename", "shutil.move", "shutil.copy", "shutil.copyfile") and len(args) > 1:
+        return args[1]
+    method = isinstance(node.func, ast.Attribute)
+    mode = [*args[0 if method else 1:][:1], *(word.value for word in node.keywords if word.arg == "mode")]
+    if name in ("open", "io.open") or name.endswith(".open"):
+        written = any(set(_text(one)) & {*"wax+"} for one in mode)
+        return (node.func.value if isinstance(node.func, ast.Attribute) and name != "io.open" else args[0] if args else None) if written else None
+    if name.split(".")[-1] == "write_json":
+        return args[0] if args else None
+    return node.func.value if isinstance(node.func, ast.Attribute) and node.func.attr in ("write_text", "write_bytes", "unlink") else None
+
+
+def only_the_lock_writes_a_record(tree: Tree) -> list[str]:
+    """The type check asks for the lock where ``LockedFiles`` saves. This looks for whoever goes past it."""
+    def past_it(file: str) -> bool:
+        nodes = _nodes(tree.sources[file])
+        named: set[str] = set()
+
+        def is_record(path: ast.expr | None) -> bool:
+            if isinstance(path, ast.Call):
+                return _called(path) in RECORD_PATHS or isinstance(path.func, ast.Attribute) and is_record(path.func.value)
+            return isinstance(path, ast.Name) and path.id in named or isinstance(path, ast.Attribute) and is_record(path.value)
+
+        named |= {target.id for node in nodes if isinstance(node, ast.Assign) and is_record(node.value) for target in node.targets if isinstance(target, ast.Name)}
+        return any(isinstance(node, ast.Call) and is_record(_writes_to(node)) for node in nodes)
+
+    return [f"{file}: a record of an account is written by LockedFiles.save alone, which holds the lock. Take it with locked_files()."
+            for file in tree.sources if tree.own(file)[0] and file != "shared/account_files.py" and past_it(file)]
 
 
 STOPS = (packages_go_one_way, the_parts_of_a_place_lean_one_way, a_layer_uses_only_the_next_one_below, what_stands_beside_the_layers_uses_none,
-         the_layers_of_a_place_are_its_own, the_old_cooking_tasks_take_nothing_new, main_imports_the_wiring_entries_only,
-         only_wiring_constructs_the_l1_adapter, nothing_above_l1_asks_the_runtime, no_package_uses_the_old_tasks, no_layer_opens_a_picture_file,
-         no_layer_loses_a_stop, every_aimed_input_names_its_picture, no_layer_takes_a_command_for_yes_or_no)
-ADVISES = (new_modules_go_to_their_package, names_use_the_words_of_the_glossary, the_second_layer_looks_at_the_game)
+         the_layers_of_a_place_are_its_own, the_old_cooking_tasks_take_nothing_new, main_imports_the_wiring_entries_only, only_wiring_constructs_the_l1_adapter,
+         nothing_above_l1_asks_the_runtime, no_package_uses_the_old_tasks, no_layer_opens_a_picture_file, no_layer_loses_a_stop,
+         a_run_is_about_one_account, what_is_kept_is_found_in_one_place, only_the_lock_writes_a_record)
+ADVISES = (new_modules_go_to_their_package, names_use_the_words_of_the_glossary, the_second_layer_looks_at_the_game, a_thing_is_decided_in_one_place)
 RULES = (*STOPS, *ADVISES)
 
 PROGRAM = Tree({path.relative_to(ROOT / "src").as_posix().removeprefix("maapetit/agent/"): path.read_text(encoding="utf-8")
@@ -529,6 +637,9 @@ def test_the_exceptions_are_still_there(capfd):
     report([("tests/test_layers.py", f"{file}.py is not there any more: its line in OUTSIDE can go") for file in OUTSIDE if f"{file}.py" not in PROGRAM.sources], capfd)
     report([("tests/test_layers.py", f"layers/ has no {name} any more: it can go from FRAMEWORK") for name in FRAMEWORK
             if not any(PROGRAM.file(f"{A}layers{layer}.{name}") for layer in ("", ".l2", ".l3", ".l4"))], capfd)
+    for decides, does, owner, _, may in (*KEPT, *OWNERS):
+        assert owner in PROGRAM.sources and {file for file in may if not does(PROGRAM, file)} == set(), (
+            f"{decides}: not decided there any more. Where it is decided now, KEPT and OWNERS in tests/test_layers.py have to say")
 
 
 # ── what each rule lets pass, and what it refuses ───────────────────────
@@ -552,7 +663,7 @@ PAIRS = {
     a_layer_uses_only_the_next_one_below: Pair(
         "the task aims at a picture that nobody has looked at again, and its tests need a whole game",
         {"cooking/stove/l4/menu.py": "from ..l2.stove import CookingStoveVision"},
-        {"cooking/stove/l4/menu.py": "from ..l3.stove import StoveMacros\ndef menu(macros: StoveMacros):\n    macros.log('菜单')"}),
+        {"cooking/stove/l4/menu.py": "from ..l3.stove import StoveMacros\ndef menu(macros: StoveMacros):\n    macros.task.log('菜单')"}),
     what_stands_beside_the_layers_uses_none: Pair(
         "the resident assist, which runs no task, cannot ask it any more, nor can a test with one picture",
         {"cooking/bars.py": "from maapetit.agent.daily.runtime import Runtime\ndef full(runtime: Runtime):\n    return runtime.capture()[0, 0, 0] > 9"},
@@ -564,7 +675,7 @@ PAIRS = {
     the_old_cooking_tasks_take_nothing_new: Pair(
         "they can no longer be deleted as they are",
         {"recipe_vision.py": "from maapetit.agent.layers.l4.task_report import run_task"},
-        {"recipe_vision.py": "from maapetit.agent.shared.item_cell import read_number"}),
+        {"recipe_vision.py": "from maapetit.agent.shared.item_cell import stars"}),
     main_imports_the_wiring_entries_only: Pair(
         "nothing is registered, and the task is not there when a player starts it",
         {"main.py": "import maapetit.agent.cooking.plans.l4.auto_cook"},
@@ -589,16 +700,22 @@ PAIRS = {
          "cooking/bars.py": "from functools import cache\nimport numpy as np\n@cache\ndef pictures():\n    return np.load('bars.npz')"}),
     no_layer_loses_a_stop: Pair(
         "the player stops the task, and it goes on",
-        {"cooking/stove/l2/bars.py": f"{SEES}def count(ops: BasicOps):\n    try:\n        return int(number_on(ops.observe()))\n    except Exception:\n        return None"},
+        {"cooking/stove/l2/bars.py": f"{SEES}def count(ops: BasicOps):\n    try:\n        return int(number_on(ops.observe()))\n    except ValueError:\n        return None"},
         {"cooking/stove/l2/bars.py": f"{SEES}def count(ops: BasicOps):\n    text = number_on(ops.observe())\n    try:\n        return int(text)\n    except ValueError:\n        return None"}),
-    every_aimed_input_names_its_picture: Pair(
-        "the click lands on what has taken the place of the button since",
-        {"cooking/stove/l2/bars.py": f"{SEES}def press(ops: BasicOps, seen):\n    return ops.click(*button(seen))"},
-        {"cooking/stove/l2/bars.py": f"{SEES}def press(ops: BasicOps, seen):\n    return ops.click(*button(seen), basis=seen)"}),
-    no_layer_takes_a_command_for_yes_or_no: Pair(
-        "a click that perhaps went through is made once more, and two dishes are cooked",
-        {"cooking/stove/l2/bars.py": f"{SEES}def press(ops: BasicOps, seen):\n    if not ops.click(9, 9, basis=seen):\n        ops.click(9, 9, basis=seen)"},
-        {"cooking/stove/l2/bars.py": f"{SEES}def press(ops: BasicOps, seen):\n    if ops.click(9, 9, basis=seen).not_sent:\n        ops.click(9, 9, basis=seen)"}),
+    a_run_is_about_one_account: Pair(
+        "the recipes of one account decide, and the record of another one is changed",
+        {"cooking/stove/l4/menu.py": "def menu(macros):\n    known = read_record(macros.task.account_key())\n    note_dishes(macros.task.account_key(), known)"},
+        {"cooking/stove/l4/menu.py": "from maapetit.agent.shared.current_account import RunAccount\ndef menu(macros):\n"
+                               "    whose = RunAccount(macros.task.account_key, unread='opened')\n    known = read_record(whose.key)\n    if whose.look_again() is None:\n"
+                               "        note_dishes(whose.key, known)"}),
+    what_is_kept_is_found_in_one_place: Pair(
+        "a second folder of records, which the client never opens",
+        {"crafting/l4/pieces.py": "def pieces(root, key):\n    return read_json(root / 'config' / 'pieces' / f'{key}.json')"},
+        {"crafting/l4/pieces.py": "from maapetit.agent.shared.account_files import account_file\ndef pieces(key):\n    return read_json(account_file('pieces', key))"}),
+    only_the_lock_writes_a_record: Pair(
+        "what the client has saved in between is gone",
+        {"cooking/forget.py": "from .record import record_path\ndef forget(key):\n    path = record_path(key)\n    write_json(path, {})"},
+        {"cooking/export.py": "from .record import record_path\ndef export(key, to):\n    record = read_json(record_path(key))\n    write_json(to, record)"}),
 }
 
 
@@ -616,12 +733,12 @@ def test_a_rule_refuses_what_does_harm_and_lets_the_other_way_pass(rule):
 
 # ── a new feature ───────────────────────────────────────────────────────
 EXAMPLE = {  # as small as a feature gets, with a page that others open, too
-    "shared/l2/__init__.py": "", "shared/l2/phone.py": "from maapetit.agent.layers.l1 import BasicOps",
-    "example/__init__.py": "", "example/letters.py": "import cv2\nfrom maapetit.agent.shared.item_cell import read_number",
+    "shared/l2/__init__.py": "", "shared/l2/phone.py": "from maapetit.agent.layers.l1 import BasicOps\nfrom maapetit.agent.layers.l2.closed_loop import aim",
+    "example/__init__.py": "", "example/letters.py": "import cv2\nfrom maapetit.agent.shared.item_cell import stars",
     "example/l2/__init__.py": "", "example/l2/page.py": "from maapetit.agent.layers.l1 import BasicOps\nfrom maapetit.agent.shared.l2.phone import Phone\n"
                                                         "from maapetit.agent.shared.item_names import name_on_card\nfrom ..letters import letters",
-    "example/l3/__init__.py": "", "example/l3/page.py": "from maapetit.agent.layers.l3.checkpoint import checkpoint\nfrom ..l2.page import PageVision",
-    "example/l4/__init__.py": "", "example/l4/visit.py": "from maapetit.agent.layers.l4.task_report import TaskReport, run_task\n"
+    "example/l3/__init__.py": "", "example/l3/page.py": "from maapetit.agent.layers.l3.coverage import ListReader\nfrom ..l2.page import PageVision",
+    "example/l4/__init__.py": "", "example/l4/visit.py": "from maapetit.agent.layers.l4.task_report import run_task\nfrom maapetit.agent.shared.l4.reading import KeptReport\n"
                                                          "from maapetit.agent.shared.item_lists import living_items\nfrom ..l3.page import PageMacros",
     "example/wiring/__init__.py": "", "example/wiring/visit.py": "from maapetit.agent.layers.l1 import runtime_adapter\nfrom ..l2.page import PageVision\n"
                                                                  "from ..l3.page import PageMacros\nfrom ..l4.visit import visit_task",
@@ -637,9 +754,9 @@ def test_a_new_feature_is_let_in_and_held_to_the_same_rules():
         ("example/l4/visit.py", "from ..l2.page import PageVision", "here l3"),
         ("example/letters.py", "from .l2.page import PageVision", "uses no layer"),
         ("shared/l2/phone.py", "from maapetit.agent.example.l2.page import PageVision", "below the features"),
-        ("backpack/l3/backpack.py", "from maapetit.agent.example import letters", "features do not use each other"),
-        ("layers/l3/checkpoint.py", "from maapetit.agent.shared.l2.phone import Phone", "knows nothing of the game"),
-        ("layers/l4/task_report.py", "from maapetit.agent.shared.item_lists import living_items", "takes as an argument"),
+        ("backpack/l2/backpack.py", "from maapetit.agent.example import letters", "features do not use each other"),
+        ("layers/l2/closed_loop.py", "from maapetit.agent.shared.l2.phone import Phone", "knows nothing of the game"),
+        ("layers/l4/task_report.py", "from maapetit.agent.shared.current_account import game_account", "takes as an argument"),
         ("action/npc_chat.py", "from maapetit.agent.example.l2.page import PageVision", "the layers of a place are its own"),
     ):
         tree = EMPTY.adding(EXAMPLE)
@@ -649,8 +766,9 @@ def test_a_new_feature_is_let_in_and_held_to_the_same_rules():
 
 COMMON = """
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
-from maapetit.agent.layers.l3.checkpoint import checkpoint
-from maapetit.agent.layers.l4.task_report import run_task
+from maapetit.agent.layers.l2.closed_loop import aim, text_place
+from maapetit.agent.layers.l3.coverage import ListReader
+from maapetit.agent.layers.l4.task_params import refuse_unknown
 from maapetit.agent.shared.l2.phone import Phone
 """
 
@@ -672,7 +790,7 @@ def test_what_is_common_is_for_every_task(file):
     ("def f():\n    from ...cooking.vision import CookingVision", "cooking/vision/__init__.py"),
     ("from maapetit.agent import cooking", "cooking/__init__.py"),
     ("import maapetit.agent.cooking", "cooking/__init__.py"),
-    ("from maapetit.agent.layers.l3.checkpoint import checkpoint", ""),
+    ("from maapetit.agent.layers.l2.closed_loop import StaleBudget", ""),
     ("from maapetit.agent.shared.item_cell import stars", ""),
     ("from ..l2 import backpack", ""),
 ])
@@ -706,7 +824,7 @@ def test_a_module_outside_the_packages_is_no_way_around_a_rule():
     ("from maapetit.agent.layers import l1", "layers/l1/__init__.py"),
     ("from maapetit.agent import cooking", "cooking/__init__.py"),
     ("from .. import l3, record", ""),
-    ("from maapetit.agent.layers.l3.checkpoint import checkpoint", ""),
+    ("from maapetit.agent.layers.l3.failure import MacroFailed", ""),
     ("from . import groups", ""),
 ])
 def test_a_layer_that_uses_one_further_down_is_found(source, found):
@@ -724,6 +842,7 @@ def test_a_layer_that_uses_one_further_down_is_found(source, found):
     ("cooking/stove/l2/bars.py", "from maapetit.agent.layers.l1 import BasicOps\nfrom maapetit.agent.daily.runtime import Runtime", "through BasicOps"),
     ("cooking/stove/l4/snack.py", "from maapetit.agent.stamina import StaminaService", "goes to action/, until L1 can"),
     ("cooking/stove/l3/bars.py", "from maapetit.agent.layers.l1.runtime_adapter import runtime_ops", "takes BasicOps as an argument"),
+    ("cooking/slots/l3/bars.py", "from maapetit.agent.cooking.plans.l4.groups import Groups", "hands down what l3 has to go by, as an argument"),
     ("cooking/bars.py", "from maapetit.agent.cooking.slots.l3.slots import SlotMacros", "Take what it needs as an argument"),
     ("cooking/bars.py", "from maapetit.agent.daily.runtime import Runtime", "Take what it needs as an argument"),
     ("cooking/bars.py", "from maapetit.agent.action.npc_chat import talk", "What both need goes to shared/"),
@@ -732,6 +851,14 @@ def test_a_layer_that_uses_one_further_down_is_found(source, found):
     ("main.py", "import maapetit.agent.cooking.plans.l4.auto_cook", "the modules in wiring/"),
     ("cooking/stove/l3/bars.py", "import numpy as np\nnp.load('bars.npz')", "bars.py:2 opens a picture file"),
     ("crafting/l3/crafting.py", "def make():\n    try:\n        f()\n    except Exception:\n        pass", "crafting.py make (line 4): a stop ends here"),
+    ("crafting/l4/craft_queue.py", "from maapetit.agent.shared.backpack_record import read_file", "is told when it starts, as a parameter"),
+    ("cooking/recipes/l4/recipe_scan.py", "from ...record import mark_unlocked\ndef keep(key, dishes):\n    mark_unlocked(key, dishes)", "A scan of the kitchen reports what it read"),
+    ("neighbors/l4/neighbor_scan.py", "def keep(key, found):\n    with locked_files('neighbors', busy=OSError) as files:\n        files.save('neighbors', key, found)",
+     "goes into its report (KeptReport"),
+    ("crafting/l4/craft_queue.py", "path = root / 'config' / 'backpack'", "that is decided in shared/account_files.py. Ask account_file(), or config_dir()"),
+    ("crafting/l4/craft_queue.py", "def run(task):\n    return task.account_key()", "make one RunAccount(task.account_key)"),
+    ("cooking/forget.py", "write_json(account_file('cuisine', key), record)", "Take it with locked_files()"),
+    ("cooking/slots/l3/hints.py", "def in_free_cooking(texts):\n    return any('退出自由烹饪' in text for text in texts)", "Ask IngredientListVision.mode"),
 ])
 def test_a_mistake_is_named_with_what_to_do_instead(file, source, said):
     assert any(said in problem for problem in mistakes({file: source}))
@@ -760,51 +887,91 @@ def test_modules_lying_about_are_looked_at_by_who_uses_them():
     assert said("cooking/stove/l3/oven.py") == said("layers/l1/clock.py") == said("shared/percent.py", "cooking/stove/l3/stove.py") == ""
 
 
+def _lost(source: str) -> list[int]:
+    file = "crafting/l3/crafting.py"
+    return Stops(EMPTY.adding({file: source, "crafting/errors.py": "ERRORS = OSError, ValueError"}), _parsed, _from_module).lost(file)
+
+
+PAGE = "class Page:\n    def read(self):\n        return self._ops.observe()\n    def count(self):\n        return int(self.read())\n"
+COUNTS = "try:\n            return {}.count()\n        except ValueError:\n            return None"
+
+
 @pytest.mark.parametrize("source, found", [
     ("time.sleep(1)", [1]),
-    ("ops.wait(1)", []),
+    # by whatever name it is caught
     ("try:\n    f()\nexcept Exception:\n    pass", [3]),
     ("try:\n    f()\nexcept:\n    pass", [3]),
     ("try:\n    f()\nexcept (ValueError, TaskStopped):\n    log()", [3]),
-    ("try:\n    f()\nexcept TaskStopped:\n    log()\n    raise\nexcept Exception:\n    log()", []),
-    ("try:\n    f()\nexcept ValueError:\n    pass", []),
+    ("try:\n    task.wait(1)\nexcept ValueError:\n    pass", [3]),
+    ("ERRORS = (OSError, ValueError)\ntry:\n    task.wait(1)\nexcept ERRORS:\n    pass", [4]),
+    ("from ..errors import ERRORS\ntry:\n    ops.observe()\nexcept (TypeError, *ERRORS):\n    pass", [4]),
+    ("with suppress(ValueError):\n    task.wait(1)", [1]),
+    ("def f():\n    try:\n        task.wait(1)\n    finally:\n        return 1", [5]),
+    # whatever way through the handler loses it
+    ("try:\n    task.wait(1)\nexcept ValueError as error:\n    raise MacroFailed(str(error)) from error", [3]),  # a stop is no failure
+    ("try:\n    task.wait(1)\nexcept ValueError as error:\n    if again:\n        raise\n    log(error)", [3]),
+    ("def f():\n    try:\n        task.wait(1)\n    except ValueError:\n        if tired:\n            return None\n        raise", [4]),
+    ("try:\n    task.wait(1)\nexcept ValueError as error:\n    if tired:\n        raise MacroFailed('') from error\n    raise", [3]),
+    # however far down it comes from
+    (f"{PAGE}    def f(self):\n        {COUNTS.format('self')}", [9]),
+    (f"{PAGE}class Other(Page):\n    def f(self):\n        {COUNTS.format('self')}", [10]),
+    (f"{PAGE}def f(page: Page | None):\n    if page:\n        {COUNTS.format('page')}", [10]),
+    (f"{PAGE}class Macros:\n    def __init__(self, page: Page):\n        self._page, self.task = page, page.task\n    def f(self):\n        {COUNTS.format('self._page')}", [12]),
+    (f"{PAGE}class Rows:\n    def __iter__(self):\n        yield self._ops.observe()\ndef f(ops):\n    try:\n        return [*Rows(ops)]\n    except ValueError:\n        return []", [12]),
+    ("def f(whose):\n    try:\n        return whose.look_again()\n    except ValueError:\n        return None", [4]),
+    ("def f(task):\n    try:\n        return RunAccount(task.account_key)\n    except ValueError:\n        return None", [4]),
 ])
-def test_a_lost_stop_is_found_in_its_usual_forms(source, found):
-    assert _loses_a_stop(ast.parse(source)) == found
+def test_a_lost_stop_is_found(source, found):
+    assert _lost(source) == found
 
 
-def test_an_input_without_a_picture_is_found_in_its_usual_forms():
-    source = (
-        "def f(self, observation, o):\n"
-        "    self._ops.click(1, 2)\n"
-        "    self._ops.drag(a, b, duration_ms=1, basis=None)\n"
-        "    send = self._ops.native_click\n"
-        "    self._ops.move(1, 2, basis=observation)\n"
-        "    self._ops.press(27)\n"
-        "    self._ops.wheel(1, 2, dy=1, ticks=1, **options)\n"
-        "    self._ops.click_panel(1, 2, basis=o)\n"
-        "    self._ops.click_repeat(1, 2, times=3)\n"
-        "    self._ops.click_repeat(1, 2, times=3, basis=o)\n"
-        "    tap = self._ops.click_repeat\n"
-    )
-    assert _unaimed(ast.parse(source)) == [2, 3, 4, 7, 9, 11]
+@pytest.mark.parametrize("source", [
+    "ops.wait(1)",
+    # nothing there can be stopped
+    "try:\n    f()\nexcept ValueError:\n    pass",
+    "def f(text):\n    try:\n        return int(text.strip())\n    except ValueError:\n        return None",
+    f"{PAGE}def f(text: str):\n    if text:\n        {COUNTS.format('text')}",
+    f"{PAGE}def f(path: Path):\n    with path.open() as file:\n        try:\n            return json.loads(file.read())\n        except ValueError:\n            return None",
+    "def f(timings):\n    try:\n        return float(timings.wait)\n    except ValueError:\n        return 1",
+    "class Plan:\n    def parse(cls, params):\n        return int(params['count'])\ndef task(macros, params):\n    try:\n        plan = Plan.parse(params)\n"
+    "    except ValueError as error:\n        macros.task.log(str(error))\n        return False",
+    "try:\n    ops.observe()\nexcept (OSError, KeyError):\n    pass",
+    # it is passed on
+    "try:\n    f()\nexcept TaskStopped:\n    log()\n    raise\nexcept Exception:\n    log()",
+    "try:\n    f()\nexcept NavigationError:\n    raise\nexcept Exception:\n    log()",
+    "try:\n    f()\nexcept Exception as error:\n    if isinstance(error, (GameWindowClosed, TaskStopped)):\n        raise\n    log(error)",
+    "try:\n    ops.observe()\nexcept ValueError as error:\n    if wrong:\n        raise error\n    else:\n        raise",
+    "for _ in range(3):\n    try:\n        ops.observe()\n    except ValueError:\n        for line in lines:\n            if line:\n                break\n        raise",
+])
+def test_a_handler_that_no_stop_reaches_or_that_passes_it_on_is_left_alone(source):
+    assert _lost(source) == []
 
 
-def test_a_command_taken_for_yes_or_no_is_found_in_its_usual_forms():
-    source = (
-        "def f(ops, move):\n"
-        "    if not ops.click(1, 2):\n"
-        "        pass\n"
-        "    sent = move()\n"
-        "    note = '' if sent else 'x'\n"
-        "    ok = ops.drag(a, b) and ops.press(1)\n"
-        "    command = ops.native_click(1, 2)\n"
-        "    if command.not_sent:\n"
-        "        pass\n"
-        "    if ops.click_repeat(1, 2, times=3):\n"
-        "        pass\n"
-    )
-    assert _truth_tests(ast.parse(source), {"click", "click_repeat", "drag", "press", "native_click", "move"}) == [2, 5, 6, 10]
+@pytest.mark.parametrize("source", [
+    "def f(hits): return any('跳过' in hit.text for hit in hits)", "def f(hits): return [hit for hit in hits if hit.text.startswith('跳过')]",
+    "WORDS = ('跳过', 'Skip')\ndef f(texts): return any(word in text for text in texts for word in WORDS)",
+    "WORDS = {'skip': ('跳过', 'Skip')}\ndef f(texts, what): return any(word in text for text in texts for word in WORDS[what])",
+    "import re\nSKIP = re.compile('跳过|Skip')\ndef f(text): return SKIP.search(text)", "def f(rt): return rt.find_text(('跳过', 'Skip'), roi=(1, 2, 3, 4))",
+    "def f(text):\n    match text:\n        case '跳过' | 'Skip': return True",
+])
+def test_whoever_looks_for_the_text_himself_is_found(source):
+    assert any("Use SkipBadge" in problem for problem in mistakes({"crafting/l3/crafting.py": source}))
+
+
+@pytest.mark.parametrize("source", [
+    "STATUS = {'done': '完成', 'skipped': '跳过'}\ndef f(task, how): task.log(STATUS[how])", "def f(t, dish): return f\"{t('跳过')}「{t(dish)}」\"",
+    "JA = {'已完成': '完了', '跳过': 'スキップ'}\ndef f(text): return JA.get(text, text)", "def f(task): task.log('点击「取消」跳过。')",
+    "def f(params): return params['config'], params.get('inventory', 'all')", "def f(found): return {'inventory': len(found)}",
+])
+def test_whoever_only_says_the_word_is_left_alone(source):
+    assert mistakes({"crafting/l3/crafting.py": source}) == []
+
+
+def test_a_word_in_a_docstring_decides_nothing():
+    said = {file: what_is_kept_is_found_in_one_place(EMPTY.adding({"backpack/l4/sorting.py": source})) for file, source in (
+        ("text", '"""config"""\npath = root / "config" / "backpack"'), ("docstring", '"""config"""'),
+        ("module", "from ...shared import backpack_record"))}
+    assert {file: len(lines) for file, lines in said.items()} == {"text": 1, "docstring": 0, "module": 1}
 
 
 # ── what is only seen by loading the modules, or in the tests ───────────
@@ -815,15 +982,12 @@ def test_the_l1_package_does_not_re_export_the_adapter():
     assert ADAPTER not in PROGRAM.imports("layers/l1/__init__.py")
 
 
-def test_the_aimed_inputs_are_the_ones_l1_lets_aim():
-    import inspect
-
-    from maapetit.agent.layers.l1 import AIMED as L1_AIMED, BasicOps
-    from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
-
-    assert set(L1_AIMED) == AIMED
-    for kind in (BasicOps, RuntimeOps):
-        assert {name for name in L1_COMMANDS if "basis" in inspect.signature(getattr(kind, name)).parameters} == AIMED
+def test_importing_l2_and_l3_does_not_load_runtime():
+    # Shared recognition used to, for the folder of its templates. (L4 does, through ``telemetry``.)
+    names = [".".join(path.relative_to(ROOT / "src").with_suffix("").parts).removesuffix(".__init__") for path in modules("l2", "l3")]
+    code = f"import importlib, sys\nfor name in sys.argv[1:]: importlib.import_module(name)\nprint({RUNTIME!r} in sys.modules)"
+    done = subprocess.run([sys.executable, "-X", "utf8", "-c", code, *names], cwd=ROOT, capture_output=True, text=True)
+    assert (done.stdout.strip(), done.returncode) == ("False", 0), done.stderr
 
 
 def test_the_old_cooking_modules_can_be_deleted_as_they_are(capfd):
@@ -850,17 +1014,32 @@ def test_the_old_cooking_modules_can_be_deleted_as_they_are(capfd):
 def test_the_tests_of_the_packages_do_not_need_the_old_ones(capfd):
     """They stay when the old cooking modules and their own tests go."""
     found, seen = [], 0
-    for path in sorted((ROOT / "tests").glob("*.py")):
-        name, tree = f"tests.{path.stem}", ast.parse(path.read_text(encoding="utf-8"))
-        imports = PROGRAM.modules(tree, "tests") | {f"tests.{alias.name}" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module == "tests"
-                                                    for alias in node.names}
+    for path in (ROOT / "tests").rglob("*.py"):
+        name = ".".join(path.relative_to(ROOT).with_suffix("").parts)
+        imports = PROGRAM.modules(ast.parse(path.read_text(encoding="utf-8")), name.rpartition(".")[0])
+        imports |= {f"{node.module}.{alias.name}" for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                    if isinstance(node, ast.ImportFrom) and node.module == "tests" for alias in node.names}
         if name not in OLD_TESTS and any(PROGRAM.part(module)[0] in ("layers", *PROGRAM.features) for module in imports):
             seen += 1
-            found += [(f"tests/{path.name}", f"{path.name} imports {module}, which is deleted once the refactored cooking tasks have replaced it")
+            found += [(path.relative_to(ROOT).as_posix(), f"{path.name} imports {module}, which is deleted once the refactored cooking tasks have replaced it")
                       for module in sorted(imports & (OLD_COOKING | OLD_TESTS))]
     report(found, capfd)  # a test of the old modules may use what stands beside the layers: both read the same pictures
-    assert seen > 15
+    assert seen > 20
 
 
 def test_the_rules_look_at_all_there_is():
-    assert PROGRAM.features and {PROGRAM.part(name)[0] for name in PROGRAM.imports("main.py")} >= {*PROGRAM.features}
+    assert PROGRAM.features == FEATURES
+    assert {path.relative_to(AGENT).as_posix() for path in modules()} <= PROGRAM.sources.keys()
+    assert {PROGRAM.part(name)[0] for name in PROGRAM.imports("main.py")} >= {*FEATURES}
+
+
+@pytest.mark.parametrize("source, past", [
+    ("write_json(account_file('cuisine', key), record)", True), ("record_path(key).write_text(text)", True), ("backpack_path(key).unlink()", True),
+    ("path = record_path(key)\nwith path.open('w') as file:\n    json.dump(record, file)", True), ("open(record_path(key), mode='a+')", True),
+    ("path = backpack_path(key).with_suffix('.json')\nos.replace(temporary, path)", True),
+    ("read_json(account_file('cuisine', key))", False), ("path = record_path(key)\nwith path.open('rb') as file:\n    json.load(file)", False),
+    ("write_json(report, read_json(record_path(key)))", False), ("name = str(record_path(key)).replace('/', '-')\nreport.write_text(name)", False),
+    ("os.replace(temporary, picture)\nread_json(record_path(key))", False), ("files.save('cuisine', key, record)", False),
+])
+def test_a_record_that_is_written_past_the_lock_is_seen(source, past):
+    assert bool(only_the_lock_writes_a_record(EMPTY.adding({"cooking/forget.py": source}))) is past

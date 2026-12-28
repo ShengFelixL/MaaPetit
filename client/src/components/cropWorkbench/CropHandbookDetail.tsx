@@ -8,6 +8,7 @@ import { uiLanguage } from '@/i18n';
 import { isVietnameseLanguage, localizedItemName } from '@/catalog/gameNames';
 import { collectedRecipeIds } from '@/records/cooking';
 import { useCookingRecordStore } from '@/records/cooking/store';
+import { isMarked, type Marked } from '@/records/marks';
 import { localizeFlowerText } from '@/catalog/handbookFlowers';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookHero, HandbookLink, HandbookSection, handbookControl } from '@/components/ui/HandbookUI';
@@ -30,7 +31,7 @@ function PlantingGrid({ items, label }: { items: PlantingItem[]; label: string }
 
 interface Props {
   crop: CropDef;
-  owned: ReadonlySet<number>;
+  owned: Marked<number>;
   onToggle: (id: number) => void;
   onRadiant: () => void;
   onRecipe?: (id: string) => void;
@@ -165,10 +166,10 @@ function resolveNoteLocale(language: string): NoteLocale | null {
 export function CropHandbookDetail({ crop, owned, onToggle, onRadiant, onRecipe }: Props) {
   const { t, i18n } = useTranslation();
   // 「可以做的菜」上的勾：料理食谱工作台当前账号的图鉴收集
-  const cuisineRecord = useCookingRecordStore((state) => state.view?.record ?? null);
+  const cuisineRecord = useCookingRecordStore((state) => state.record);
   const knownRecipes = useMemo(() => collectedRecipeIds(cuisineRecord), [cuisineRecord]);
   useEffect(() => {
-    if (!useCookingRecordStore.getState().view) void useCookingRecordStore.getState().load();
+    if (!useCookingRecordStore.getState().record) void useCookingRecordStore.getState().load();
   }, []);
   const lang = uiLanguage(i18n.language);
   const noteLocale = resolveNoteLocale(lang);
@@ -201,11 +202,11 @@ export function CropHandbookDetail({ crop, owned, onToggle, onRadiant, onRecipe 
           <span>{detail.seasonRaw === '1,12' ? t('handbook.labels.yearRound') : detail.seasonRaw} · {t('handbook.harvestRounds', { count: crop.rounds })}</span>
         </div>
         <div className="flex flex-wrap gap-2">
-          {normal && <button type="button" className={handbookControl} aria-pressed={owned.has(normal.id)} onClick={() => onToggle(normal.id)}>
-            {t(owned.has(normal.id) ? 'handbook.planted' : 'handbook.markPlanted')}
+          {normal && <button type="button" className={handbookControl} aria-pressed={isMarked(owned, normal.id) ?? undefined} disabled={!owned} onClick={() => onToggle(normal.id)}>
+            {t(isMarked(owned, normal.id) ? 'handbook.planted' : 'handbook.markPlanted')}
           </button>}
-          {dream && <button type="button" className={handbookControl} aria-pressed={owned.has(dream.id)} onClick={() => onToggle(dream.id)}>
-            {t(owned.has(dream.id) ? 'handbook.dreamOwned' : 'handbook.markDream')}
+          {dream && <button type="button" className={handbookControl} aria-pressed={isMarked(owned, dream.id) ?? undefined} disabled={!owned} onClick={() => onToggle(dream.id)}>
+            {t(isMarked(owned, dream.id) ? 'handbook.dreamOwned' : 'handbook.markDream')}
           </button>}
           <button type="button" className={handbookControl} onClick={onRadiant}>{t('handbook.toRadiant')}</button>
         </div>

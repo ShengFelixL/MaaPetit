@@ -8,7 +8,7 @@ interface RecordAccount {
   is_active: boolean;
 }
 
-/** 页面上的记录是哪个账号的，有几个账号时可以换着看 */
+/** 页面上的记录是哪个账号的，有几个账号时可以换着看。在页头里交给 `PageHeader` 的 `account`，手机上放不下时由它换行 */
 export function AccountPicker({ accounts, selected, onSelect }: {
   accounts: readonly RecordAccount[];
   selected: string;

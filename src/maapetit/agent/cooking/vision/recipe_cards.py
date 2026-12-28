@@ -1,22 +1,17 @@
-"""Recipe cards of the stove's recipe list: card frames, padlocks, the scroll thumb, overlap and
-how the names on them are compared.
+"""Recipe cards of the stove's recipe list: card frames, padlocks, the scroll thumb and overlap.
 
 This package's own copy of what it used to borrow from the stable edition (854ebd5e):
-the catalog detectors of ``action.recipe_explore`` (#401/#812/#822), and ``dish_title_roi`` and
-``recipe_key`` of ``action.recipe_hint``, so those modules can be deleted without touching this package.
+the catalog detectors of ``action.recipe_explore`` (#401/#812/#822), and ``dish_title_roi`` of
+``action.recipe_hint``, so those modules can be deleted without touching this package.
 They work on the 1280x720 capture with its residual squeeze (``scales``); nothing sends an input.
 """
 
 from __future__ import annotations
 
-import re
-import unicodedata
-
 import cv2
 import numpy as np
 
 from maapetit.agent.game_view import hud_x, panel_x
-from maapetit.agent.zh_text import normalize_zh_recipe_name
 
 from .ingredients import color_mask
 
@@ -249,10 +244,3 @@ def dish_title_roi(roi, sx, sy, *, picker=False):
     top = round(y * sy)
     bottom = y + h if picker else round(360 + (y+h-360)*sy)
     return left, top, round(w*sx), bottom-top
-
-
-def recipe_key(text: str) -> str:
-    """A dish or ingredient name as it is compared: no punctuation, one width and case, and the
-    Chinese variants of OCR and the Traditional client folded together."""
-    cleaned = re.sub(r"[^\w]", "", unicodedata.normalize("NFKC", text)).casefold()
-    return normalize_zh_recipe_name(cleaned)

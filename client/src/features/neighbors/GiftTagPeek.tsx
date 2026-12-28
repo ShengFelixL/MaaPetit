@@ -9,9 +9,8 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 
-import { useBackpackItemIds } from './useBackpackItemIds';
-import { loadBackpack, useBackpackScan } from '@/flows/backpackScan';
-import { findInBag, type Entry } from '@/records/inventory';
+import { loadBackpack, useBackpack } from '@/records/inventory/store';
+import { entryOf, type Entry } from '@/records/inventory';
 import { giftTagCount, giftTagItems } from '@/catalog/handbookGiftTags';
 import type { LivingEntries } from '@/catalog/livingLookup';
 import type { FoundState } from '@/records/neighbors';
@@ -20,6 +19,7 @@ import { BackpackCount } from '@/components/items/BackpackControls';
 import { ModalPortal, useModalFocusTrap } from '@/components/ui/Modal';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { FoundToggle } from './NeighborGifts';
+import { useBackpackItemIds } from './useBackpackItemIds';
 
 const SOURCE_NOTES = {
   local: 'handbook.itemCount',
@@ -53,7 +53,7 @@ export function GiftTagPeek({ tag, neighborId, label, onClose, living, opener, m
   const list = tag ? giftTagItems(tag.name, living, neighborId) : null;
   const open = Boolean(list);
   useModalFocusTrap({ active: open, containerRef: dialog, onEscape: onClose });
-  const shelves = useBackpackScan((state) => state.shelves);
+  const inventory = useBackpack((state) => state.record?.inventory ?? null);
   const ids = useBackpackItemIds(open);
   useEffect(() => {
     if (open) void loadBackpack();
@@ -63,8 +63,7 @@ export function GiftTagPeek({ tag, neighborId, label, onClose, living, opener, m
   for (const name of [...list.items, ...list.inferred]) {
     const id = ids?.get(name);
     if (id === undefined) continue;
-    // 服饰能送的是友邻版，和背包里自己穿的分开数
-    const entry = findInBag(shelves, givenId(id, living.get(name)));
+    const entry = entryOf(inventory, givenId(id, living.get(name)));
     if (entry) inBag.set(name, entry);
   }
   // 格连商店有售的家具和服饰，点开后能去聚合站搜；服饰买到的是普通款，不能直接送，小卡里写明

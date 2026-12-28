@@ -1,2 +1,2 @@
-export { updateCuisineRecord } from './cookingRecord';
-export { cuisineDishProgressStorage, useCookingRecordStore } from './cookingRecordStore';
+export { markDishes, useCookingRecordStore } from './cookingRecordStore';
+export { readDishMarks, saveDishMarks } from './dishMarksStore';

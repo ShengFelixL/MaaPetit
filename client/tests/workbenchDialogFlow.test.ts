@@ -7,6 +7,8 @@ import { AccountStatusActions } from '@/components/AccountStatusActions';
 import { giftReactions } from '@/catalog/giftReactions';
 import { recipeByName } from '@/catalog/handbookCooking';
 import { neighbors } from '@/catalog/handbookNeighbors';
+import { freshMarks } from './stubs/marks';
+import { marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
 
 const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
@@ -30,6 +32,7 @@ vi.mock('@/stores/accountStateStore', () => ({
   petitServerDayKey: () => 'test-day',
 }));
 vi.mock('@/utils/paths', () => ({ isTauri: () => false }));
+vi.mock('@/utils/hostClient', async (original) => (await import('./stubs/marksHost')).withMarks(await original()));
 vi.mock('@/components/ResidentAssistModal', () => ({
   ASSIST_ITEMS: [],
   ResidentAssistModal: () => null,
@@ -51,6 +54,7 @@ beforeEach(async () => {
   setLanguage('zh-CN');
   dom = makeWorkbenchDom();
   storage = new Map();
+  freshMarks();
   localStorageMock = {
     getItem: (key) => storage.get(key) ?? null,
     setItem: (key, value) => { storage.set(key, String(value)); },
@@ -158,7 +162,7 @@ describe('quick assist workbench dialog stack', () => {
     const targetMark = buttons().find((entry) => entry.getAttribute('aria-pressed') !== null);
     expect(targetMark?.getAttribute('aria-pressed')).toBe('false');
     await click(targetMark!);
-    expect(JSON.parse(storage.get('maapetit-neighbor-met-v1') ?? '[]')).toContain(neighborFlow.target.id);
+    expect(marksHost.marked('neighbor')).toContain(neighborFlow.target.id);
 
     await click(workbenchBackButton());
     expect(workbenchBackButton()).toBeDefined();
@@ -168,8 +172,7 @@ describe('quick assist workbench dialog stack', () => {
     const sourceMark = buttons().find((entry) => entry.getAttribute('aria-pressed') !== null);
     expect(sourceMark?.getAttribute('aria-pressed')).toBe('false');
     await click(sourceMark!);
-    const saved = JSON.parse(storage.get('maapetit-neighbor-met-v1') ?? '[]') as string[];
-    expect(saved).toEqual(expect.arrayContaining([neighborFlow.target.id, neighborFlow.source.id]));
+    expect(marksHost.marked('neighbor')).toEqual(expect.arrayContaining([neighborFlow.target.id, neighborFlow.source.id]));
     expect(launcher.isConnected).toBe(true);
   });
 

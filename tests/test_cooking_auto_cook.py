@@ -38,6 +38,7 @@ from maapetit.agent.cooking.vision import SLOT_SWATCH_NORMAL_BGR, SLOT_SWATCH_PU
 from maapetit.agent.layers.l1 import NOT_SENT, STALE, Command, Observation, Sent, TextHit
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
 from maapetit.agent.task_control import TaskStopped
+from tests.backpack_file import put_stock
 from tests.cooking_stove_screens import FakeStoveRuntime, StoveScreens, cook_loop, draw_hq_modal, draw_quantity_bar
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -152,6 +153,7 @@ class BarStove:
 
     ready = True
     stopped = False
+    task = property(lambda self: self)
 
     def __init__(self, count):
         self.count = count
@@ -885,7 +887,7 @@ class ProficiencyPriorTest(unittest.TestCase):
             # 待掌握 (0) is unlocked but never cooked: it still needs exploring.
             self.assertEqual([account.learned(name) for name in "甲乙丙戊己庚"], [True, True, False, True, False, False])
         read.assert_called_once_with("CN:123456789")
-        catalog.account_key.assert_called_once_with()
+        self.assertEqual(catalog.account_key.call_count, 2)  # a UID that is not the current account's has to read the same twice
         with patch("maapetit.agent.cooking.record.read_record", side_effect=CookingRecordError("x")):
             self.assertIsNone(Account(catalog).proficiency("甲"))  # type: ignore[arg-type]
 
@@ -910,6 +912,8 @@ class PlanParseTest(unittest.TestCase):
 
 
 class FakeRecipeList:
+    task = property(lambda self: self)
+
     def __init__(self, missing=()):
         self.missing = set(missing)
         self.selected: list[str] = []
@@ -928,6 +932,8 @@ class FakeRecipeList:
 
 
 class FakeStove:
+    task = property(lambda self: self)
+
     def __init__(self, statuses, runs):
         self.slots = SimpleNamespace(survey_selected=lambda choices, wanted: {})
         self.statuses = dict(statuses)
@@ -1206,6 +1212,7 @@ class FakeKitchen:
 
     SLOT, OTHER = (1204, 322), (1204, 414)
     PLUS = (645, 430)
+    task = property(lambda self: self)
 
     def __init__(self, stacks, slot, other=(), hide_badge=True, remaining=False):
         self.stacks = {center: list(info) for center, info in stacks.items()}  # name, stars, rank, owned
@@ -1850,7 +1857,7 @@ class CookWithChoicesTest(unittest.TestCase):
         self.assertEqual(kitchen.stacks[self.SALMON1][3], 8)
 
     def test_picker_failure_reports_the_active_slot_and_never_starts_cooking(self):
-        from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
+        from maapetit.agent.layers.l3.failure import MacroFailed
         kitchen = self.kitchen(20)
         stove = KitchenMacros(kitchen)
         stages = []
@@ -2122,7 +2129,7 @@ class CookWithChoicesTest(unittest.TestCase):
         kitchen.check_ingredient.assert_not_called()
 
     def test_second_slot_checks_a_badged_stack_and_only_retracts_the_added_fish(self):
-        from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed
+        from maapetit.agent.layers.l2.closed_loop import DetectionFailed
         for second in (True, False, DetectionFailed("详情显示 2★")):
             with self.subTest(second=second):
                 kitchen, choices = self.shared(40)
@@ -2195,7 +2202,7 @@ class CookWithChoicesTest(unittest.TestCase):
                 kitchen.check_ingredient.assert_called_once()
 
     def test_unconfirmed_badge_retracts_the_probe_and_does_not_spend_a_higher_level(self):
-        from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed
+        from maapetit.agent.layers.l2.closed_loop import DetectionFailed
         for result in (None, DetectionFailed("详情显示另一种食材")):
             with self.subTest(result=result):
                 kitchen, choices = self.masked_shared()
@@ -2441,7 +2448,7 @@ class PickerStockTaskTest(unittest.TestCase):
     def setUp(self):
         import tempfile
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch("maapetit.agent.cooking.record._root", return_value=self.root))
+        self.enterContext(patch("maapetit.agent.shared.account_files._root", return_value=self.root))
         self.grass, self.tilapia = (204, 196), (272, 196)
         self.screen = FakeKitchen({self.grass: ("草鱼", 1, 0, 44), self.tilapia: ("罗非鱼", 1, 0, 20)},
                                   [self.grass] * 5, [self.tilapia] * 5)
@@ -2451,7 +2458,7 @@ class PickerStockTaskTest(unittest.TestCase):
         stove = KitchenMacros(self.screen)
         params = {"plan": [{"recipe": "时鱼汤", "portions": portions, "materials": ["41002", "41002"]}],
                   "max_stars": 1, "max_quality": "white", "reserve": {"41002": {"keep": {"1": 10}}}}
-        with patch.object(stove, "overlay", return_value=contextlib.nullcontext(lambda _: None)), \
+        with patch.object(stove.task, "overlay", create=True, return_value=contextlib.nullcontext(lambda _: None)), \
                 patch.object(stove, "dish_status", return_value="cookable"), \
                 patch("maapetit.agent.telemetry.record_task_metrics"):
             return auto_cook_task(parts(FakeRecipeList(), stove), params)
@@ -2476,22 +2483,22 @@ class PickerStockTaskTest(unittest.TestCase):
                 self.assertEqual(run.portions, starts * 5)
 
     def test_shared_slots_do_not_count_the_survey_twice(self):
-        from maapetit.agent.cooking.record import read_record, replace_inventory
-        replace_inventory("default", {"41002": [3, 4, 7], "30161": [9]}, root=self.root)
+        from maapetit.agent.cooking.record import read_record
+        put_stock("default", {"41002": [3, 4, 7], "30161": [9]}, root=self.root)
         self.assertTrue(self.task(17), self.screen.logs)
         self.assertEqual(self.screen.starts, 4)
         record = read_record("default", root=self.root)
         self.assertEqual(record["inventory"]["items"], {"41002": [10, 4, 7], "30161": [9]})
 
     def test_covered_stack_counts_towards_inventory_only_when_its_stars_are_known(self):
-        from maapetit.agent.cooking.record import read_record, replace_inventory
+        from maapetit.agent.cooking.record import read_record
         from maapetit.agent.cooking.plans.l4.auto_cook import Account
         recipes = Recipes.load()
         names = ["41002", "41019"]
         entries, _ = parse_plan([{"recipe": "时鱼汤", "portions": 5, "materials": [names, names]}], recipes, 0)
         for units in (5, 3):
             with self.subTest(units=units):
-                replace_inventory("default", {"41019": [81, 3, 7]}, root=self.root)
+                put_stock("default", {"41019": [81, 3, 7]}, root=self.root)
                 spare = (340, 196)
                 screen = FakeKitchen({self.grass: ("草鱼", 1, 0, 33), self.tilapia: ("罗非鱼", 1, 0, 99),
                                       spare: ("罗非鱼", 1, 0, 76)}, [self.grass] * 5, [self.tilapia] * units)
@@ -2873,7 +2880,7 @@ class PickerDetectorsTest(unittest.TestCase):
             self.assertEqual(self.picker(text).badge_count(frame, (150, 360)), expected)
 
     def test_still_open_picker_retries_only_once_then_refuses_to_start(self):
-        from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
+        from maapetit.agent.layers.l3.failure import MacroFailed
         screen = FakeKitchen({}, [])
         screen.back = Mock(return_value=SENT)
         screen.is_open = Mock(return_value=True)
@@ -3656,7 +3663,7 @@ class StaleAimTest(unittest.TestCase):
         self.assertEqual((point, ops.looks, ops.clicks), ((1002, 5), 2, [(1002, 5, 1002)]))
 
     def test_past_its_looks_it_fails_without_clicking_and_the_slot_step_says_why(self):
-        from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed
+        from maapetit.agent.layers.l2.closed_loop import DetectionFailed
         from maapetit.agent.cooking.slots.l2.picker import aim
         ops = self.Ops(stale=9)
         with self.assertRaises(DetectionFailed) as raised:
@@ -3697,12 +3704,11 @@ class StockRecordTest(unittest.TestCase):
 
     def setUp(self):
         import tempfile
-        from maapetit.agent.cooking.record import replace_inventory
 
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
-        replace_inventory(self.KEY, {"41012": [3, 0, 5], "30161": [12]}, root=self.root)
+        put_stock(self.KEY, {"41012": [3, 0, 5], "30161": [12]}, root=self.root)
 
     def inventory(self):
         from maapetit.agent.cooking.record import read_record
@@ -3729,7 +3735,7 @@ class StockRecordTest(unittest.TestCase):
 
         account = Account(SimpleNamespace(account_key=lambda: self.KEY))  # type: ignore[arg-type]
         logs = []
-        with patch("maapetit.agent.cooking.record._root", lambda root=None: self.root):
+        with patch("maapetit.agent.shared.account_files._root", lambda root=None: self.root):
             self.assertEqual((account.stock("苹果"), account.stock("青鱼"), account.stock("鲑鱼")), (12, 8, None))
             taken = account.consume([Used("苹果", 0, None, 5), Used("青鱼", 0, 3, 2), Used("鲑鱼", 0, None, 1)],
                                     logs.append)
@@ -3742,31 +3748,30 @@ class StockRecordTest(unittest.TestCase):
         self.assertEqual(logs, ["库存记录里没有「鲑鱼」的数量，没有扣。", "用掉的食材没能记进库存记录：disk full"])
 
     def test_the_inventory_record_says_whether_a_slot_has_a_unit(self):
-        from maapetit.agent.cooking.record import replace_inventory
         from maapetit.agent.cooking.free.l3.free import FreeSlot
         from maapetit.agent.cooking.plans.l4.auto_cook import Account
 
         account = Account(SimpleNamespace(account_key=lambda: self.KEY))  # type: ignore[arg-type]
         wheat = FreeSlot("小麦", ("奇异小麦", "丰硕小麦"), (2,))
         fruit = FreeSlot("水果类", ("苹果",), (0, 1))
-        with patch("maapetit.agent.cooking.record._root", lambda root=None: self.root):
-            replace_inventory(self.KEY, {"30215": [23], "30161": [3]}, root=self.root)
+        with patch("maapetit.agent.shared.account_files._root", lambda root=None: self.root):
+            put_stock(self.KEY, {"30215": [23], "30161": [3]}, root=self.root)
             self.assertIs(account.supply(wheat, {}, 3), False)  # only the blue 小麦
             self.assertIs(account.supply(fruit, {}, 3), True)
             self.assertIs(account.supply(fruit, {"苹果": Reserve(total=3)}, 3), False)
-            replace_inventory(self.KEY, {"30216": [0, 2, 0]}, root=self.root)
+            put_stock(self.KEY, {"30216": [0, 2, 0]}, root=self.root)
             self.assertIs(account.supply(wheat, {}, 1), False)  # 2★ only, the range ends at 1★
             self.assertIs(account.supply(wheat, {}, 2), True)
             self.assertIs(account.supply(wheat, {"奇异小麦": Reserve(keep=(0, 0, 2, 0))}, 3), False)
             # A stack the scan could not read, or a scan of part of the list, cannot rule it out.
-            replace_inventory(self.KEY, {"30215": [23]}, root=self.root,
+            put_stock(self.KEY, {"30215": [23]}, root=self.root,
                               unresolved=[{"rank": 2, "stars": 0, "count": None}])
             self.assertIsNone(account.supply(wheat, {}, 3))
-            replace_inventory(self.KEY, {"30215": [23]}, root=self.root, complete=False)
+            put_stock(self.KEY, {"30215": [23]}, root=self.root, whole=False)
             self.assertIsNone(account.supply(wheat, {}, 3))
 
     def test_the_inventory_record_gives_the_units_to_plan_an_explore_from(self):
-        from maapetit.agent.cooking.record import MaterialIndex, replace_inventory
+        from maapetit.agent.cooking.names import MaterialIndex
         from maapetit.agent.cooking.free.l3.free import FreeDish, FreeSlot, StackKey
         from maapetit.agent.cooking.plans.l4.auto_cook import Account
 
@@ -3775,8 +3780,8 @@ class StockRecordTest(unittest.TestCase):
         rank = {name: dict((str(m), r) for m, r in index.materials(name)) for name in ("奇异小麦", "苹果")}
         dish = FreeDish("派对", "pot", (FreeSlot("小麦", ("奇异小麦", "丰硕小麦"), (2,)),
                                         FreeSlot("水果类", ("苹果",), (0, 1))), ())
-        with patch("maapetit.agent.cooking.record._root", lambda root=None: self.root):
-            replace_inventory(self.KEY, {"30216": [0, 2, 0], "30161": [3]}, root=self.root)
+        with patch("maapetit.agent.shared.account_files._root", lambda root=None: self.root):
+            put_stock(self.KEY, {"30216": [0, 2, 0], "30161": [3]}, root=self.root)
             self.assertEqual(account.record_stock(dish, 3), {StackKey(rank["奇异小麦"]["30216"], 2, "奇异小麦"): 2,
                                                              StackKey(rank["苹果"]["30161"], 0, "苹果"): 3})
             self.assertEqual(account.record_stock(dish, 1), {StackKey(rank["苹果"]["30161"], 0, "苹果"): 3})  # 2★ out of range
@@ -3795,12 +3800,12 @@ class StockRecordTest(unittest.TestCase):
             self.assertIsNotNone(account.record_stock(ranged, 3))
             # Stacks the scan could not read (usually not even named) only mean the bag may hold
             # more than the record: the record still plans.
-            replace_inventory(self.KEY, {"30216": [0, 2, 0], "30161": [3]}, root=self.root,
+            put_stock(self.KEY, {"30216": [0, 2, 0], "30161": [3]}, root=self.root,
                               unresolved=[{"material": None, "rank": None, "stars": 0, "count": None}])
             self.assertEqual(account.record_stock(dish, 3), {StackKey(rank["奇异小麦"]["30216"], 2, "奇异小麦"): 2,
                                                              StackKey(rank["苹果"]["30161"], 0, "苹果"): 3})
             # A scan of part of the list cannot plan alone: the screen is read instead.
-            replace_inventory(self.KEY, {"30216": [0, 2, 0]}, root=self.root, complete=False)
+            put_stock(self.KEY, {"30216": [0, 2, 0]}, root=self.root, whole=False)
             self.assertIsNone(account.record_stock(dish, 3))
 
     def test_a_stop_while_reading_or_writing_the_record_is_never_swallowed(self):
@@ -3811,14 +3816,14 @@ class StockRecordTest(unittest.TestCase):
         account = Account(SimpleNamespace(account_key=lambda: self.KEY))  # type: ignore[arg-type]
         dish = FreeDish("派对", "pot", (FreeSlot("水果类", ("苹果",), (0,)),), ())
         stopped = TaskStopped("任务已停止")
-        with patch("maapetit.agent.cooking.record._root", lambda root=None: self.root), \
+        with patch("maapetit.agent.shared.account_files._root", lambda root=None: self.root), \
                 patch("maapetit.agent.cooking.record.read_record", side_effect=stopped):
             for call in (lambda: account.learned("派对"), lambda: account.collected("派对"),
                          lambda: account.stock("苹果"), lambda: account.supply(dish.slots[0], {}, 3),
                          lambda: account.record_stock(dish, 3)):
                 with self.assertRaises(TaskStopped):
                     call()
-        with patch("maapetit.agent.cooking.record._root", lambda root=None: self.root), \
+        with patch("maapetit.agent.shared.account_files._root", lambda root=None: self.root), \
                 patch("maapetit.agent.cooking.record.consume_inventory", side_effect=stopped):
             with self.assertRaises(TaskStopped):
                 account.consume([Used("苹果", 0, 0, 1)], lambda text: None)
@@ -3940,22 +3945,23 @@ class ReviewSupplementTest(unittest.TestCase):
     def test_nothing_to_take_off_leaves_the_record_unwritten(self):
         import tempfile
         from maapetit.agent.shared.backpack_record import backpack_path
-        from maapetit.agent.cooking.record import consume_inventory, read_record, record_path, replace_inventory
+        from maapetit.agent.cooking.record import consume_inventory, read_record, record_path
 
         with tempfile.TemporaryDirectory() as folder:
             root, key = Path(folder), "CN:123456789"
-            replace_inventory(key, {"30161": [12]}, root=root)
-            before = (read_record(key, root)["updated_at"], backpack_path(root, key).stat().st_mtime_ns)
+            put_stock(key, {"30161": [12]}, root=root)
+            before = (read_record(key, root)["updated_at"], backpack_path(key, root).stat().st_mtime_ns)
             self.assertEqual(consume_inventory(key, {"99999": {0: 1}}, root=root), ["99999"])
-            self.assertEqual((read_record(key, root)["updated_at"], backpack_path(root, key).stat().st_mtime_ns), before)
+            self.assertEqual((read_record(key, root)["updated_at"], backpack_path(key, root).stat().st_mtime_ns), before)
             self.assertFalse(record_path(key, root).exists())
 
     def test_the_account_is_pinned_only_once_its_uid_is_read(self):
         from maapetit.agent.cooking.plans.l4.auto_cook import Account
+        from maapetit.agent.shared.current_account import UID_LOOKS
 
-        reads = iter([None, "CN:123456789"])
+        reads = iter([*[None] * UID_LOOKS, *["CN:123456789"] * 2])  # one that is not the current account's reads twice
         account = Account(SimpleNamespace(account_key=lambda: next(reads)))  # type: ignore[arg-type]
-        with patch("maapetit.agent.cooking.record.default_account_key", return_value="default"):
+        with patch("maapetit.agent.shared.current_account.default_account_key", return_value="default"):
             self.assertEqual([account.key(), account.key(), account.key()], ["default", "CN:123456789", "CN:123456789"])
 
 
@@ -3982,7 +3988,7 @@ class ReviewRound3Test(unittest.TestCase):
         self.assertEqual(macros._holding(kitchen.observe(), [kitchen.SLOT, kitchen.OTHER], plan, 2), 8)
 
     def test_a_list_step_that_fails_still_records_and_closes_the_list(self):
-        from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed
+        from maapetit.agent.layers.l2.closed_loop import DetectionFailed
         test = ChooseIngredientTest()
         kitchen = test.kitchen()
 
@@ -4036,7 +4042,7 @@ class ReviewRound3Test(unittest.TestCase):
         self.assertTrue(any("认不出的设置「kepp」" in error for error in errors), errors)
 
     def test_an_uncertain_start_is_never_clicked_again(self):
-        stove = StoveMacros(SimpleNamespace(current=lambda watch: True))  # type: ignore[arg-type]
+        stove = StoveMacros(SimpleNamespace(current=lambda watch: True, task=None))  # type: ignore[arg-type]
         watch = Observation(np.zeros((4, 4, 3), np.uint8))
         self.assertTrue(stove._unchanged(Command(Sent.SENT), watch))
         self.assertFalse(stove._unchanged(Command(Sent.UNCERTAIN), watch))

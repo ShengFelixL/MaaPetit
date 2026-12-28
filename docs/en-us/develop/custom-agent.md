@@ -83,6 +83,25 @@ Declare the `DirectHit` entry node and its default `custom_action_param` values 
 
 `src/maapetit/agent/layers/` has the shared part of a layered framework for the Agent. Each feature built on it is about one place of the game and a package of its own with its layers inside: `agent/cooking/` for the cooking scans, Auto-Cooking and Auto-Explore, `agent/album/` for Sync Album, `agent/backpack/` for Scan Backpack, `agent/crafting/` for Auto-Craft, and `agent/neighbors/` for Scan Preferences, the smallest and a good one to start from. It keeps reading the screen, operating the game and deciding what to do apart, so a change to the game's screens only touches the recognition, and the flow can be tested without the game.
 
+A task in `action/` may use what is ready-made in `agent/layers/` and `agent/shared/` as well, for example to go through a whole list or to open a tab of the backpack. It hands its own `Runtime` to `RuntimeOps`, and goes on clicking and pressing keys through that `Runtime` as before. What to do when an input is lost or a page does not turn is in there already, and a list that was not seen whole says so:
+
+```python
+from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
+from maapetit.agent.layers.l3.coverage import ListReader, Part
+from maapetit.agent.shared.backpack_grid import BackpackCells
+from maapetit.agent.shared.backpack_tabs import BACKPACK_TABS
+from maapetit.agent.shared.l2.backpack_panel import BackpackPanel
+
+tab = BACKPACK_TABS[0]  # 消耗品
+panel = BackpackPanel(RuntimeOps(runtime))
+seen, opened = panel.open_tab(tab, panel.open())  # a tab the player had open may stand in the middle
+reader = ListReader(panel, seen, "背包的「消耗品」", opened=opened)
+reader.read()
+cells = reader.of(BackpackCells(reader.rows.views).cells())
+if isinstance(cells, Part):
+    runtime.log(f"只看到一部分：{cells.missing}")
+```
+
 | Layer | What goes here | Example (Scan Cooking Inventory) |
 | --- | --- | --- |
 | Assembly, `wiring` | Registers the task, builds the layers below and hands them to L4; no logic | `cooking/wiring/inventory_scan.py` |
@@ -91,14 +110,14 @@ Declare the `DirectHit` entry node and its default `custom_action_param` values 
 | L2 recognition | What one frame shows, and operating a single control while watching it | `cooking/ingredients/l2/ingredient_list.py` |
 | L1 basic operations | Capture, click, drag, keys and waits, shared by every task | `layers/l1/ops.py` |
 
-When you write one:
+When you write a layered one:
 
 - Each layer imports only itself and the layer directly below, and only L1 touches `Runtime`. `tests/test_layers.py` checks this and fails on a wrong import.
 - In place of step 1 above, write the code in `l2`, `l3` and `l4` of the feature's own package and add a module to its `wiring/` that registers the task. In step 2, import that `wiring` module in `main.py`. The other steps stay the same.
-- For the items (which there are, what a name means, what a cell shows, how many are in the backpack) and what shows in more than one place (such as the backpack panel) use the modules in `agent/shared/`; do not import another feature's package or write a second copy. How a task reports is in `agent/layers/l4/`.
+- For the items (which there are, what a name means, what a cell shows), the current account, and what shows in more than one place (the skip badge, the 获得物品 page, the backpack panel) use the modules in `agent/shared/`; do not import another feature's package or write a second copy. How a task reports and ends is in `agent/layers/l4/`.
 - Test L3 and L4 against a fake of the layer below, without the game; see `tests/test_cooking_auto_cook.py`.
 
-The full rules and what each layer holds are in the [Cooking Framework](cooking-framework.md#architecture).
+The full rules are in the [Agent Layered Framework](layered-framework.md); the [Cooking Framework](cooking-framework.md#architecture) and the [Handbook Tasks](handbook-tasks.md) show what their layers hold.
 
 ## Writing a Custom Recognition (`@agent_recognition`)
 

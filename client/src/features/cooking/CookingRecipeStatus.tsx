@@ -7,8 +7,11 @@ import { SelectDropdown, type SelectDropdownOption } from '@/components/ui/Selec
 import { HandbookFilterRow } from '@/components/ui/HandbookUI';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import type { ProficiencyLevel, RecipeStateChange } from '@/records/cooking';
+import { lastRead } from '@/records/account';
+import { useAccountChoice } from '@/records/account/store';
 import { useCookingRecordStore } from '@/records/cooking/store';
-import { cookingRunAvailable, startRecipeScan, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
+import { cookingRunAvailable, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
+import { startRecipeScan } from '@/flows/cookingScan';
 import {
   PROFICIENCY_LEVELS,
   isCookableNow,
@@ -71,8 +74,8 @@ export function RecipeStatusControl({
 }) {
   const { t } = useTranslation();
   const tierLabel = useProficiencyLabel();
-  const setRecipeState = useCookingRecordStore((state) => state.setRecipeState);
-  const ready = useCookingRecordStore((state) => state.view !== null);
+  const change = useCookingRecordStore((state) => state.change);
+  const ready = useCookingRecordStore((state) => lastRead(state) !== null);
 
   // 卡片上位置窄：有熟练度时只显示档位名（标签颜色表示已解锁），完整文字放在提示里
   const label =
@@ -87,8 +90,10 @@ export function RecipeStatusControl({
               ? 'cookingWorkbench.statusUnlocked'
               : 'cookingWorkbench.statusUnknown',
         );
-  const tooltip =
-    info.basis === 'level'
+  // 料理记录还没读到时，不能说没有记录
+  const tooltip = !ready
+    ? undefined
+    : info.basis === 'level'
       ? t('cookingWorkbench.statusInferredTooltip', { level: info.unlockLevel ?? '' })
       : info.basis === 'album'
         ? t('cookingWorkbench.statusAlbumTooltip')
@@ -154,7 +159,7 @@ export function RecipeStatusControl({
         <SelectDropdown
           value={statusValue(info)}
           options={options}
-          onChange={(value) => void setRecipeState(recipeId, changeFor(value as StatusValue))}
+          onChange={(value) => void change({ recipes: { [recipeId]: changeFor(value as StatusValue) } })}
           ariaLabel={t('cookingWorkbench.statusMenuAria')}
           compactTrigger={{ content: pill }}
           minMenuWidth={260}
@@ -176,11 +181,10 @@ export function RecipeStatusControl({
 /** 账号选择和烹饪等级 */
 export function CookingAccountBar() {
   const { t } = useTranslation();
-  const view = useCookingRecordStore((state) => state.view);
-  const error = useCookingRecordStore((state) => state.error);
-  const selectAccount = useCookingRecordStore((state) => state.selectAccount);
-  const setCookingLevel = useCookingRecordStore((state) => state.setCookingLevel);
-  const level = view?.record.cooking_level ?? null;
+  const change = useCookingRecordStore((state) => state.change);
+  const record = useCookingRecordStore(lastRead);
+  const accountChoice = useAccountChoice(record?.accounts);
+  const level = record?.cooking_level ?? null;
   const [draft, setDraft] = useState(level === null ? '' : String(level));
   useEffect(() => setDraft(level === null ? '' : String(level)), [level]);
 
@@ -191,12 +195,12 @@ export function CookingAccountBar() {
       setDraft(level === null ? '' : String(level));
       return;
     }
-    if (next !== level) void setCookingLevel(next);
+    if (next !== level) void change({ cooking_level: next });
   };
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-text-secondary">
-      {view && <AccountPicker accounts={view.accounts} selected={view.selected_key} onSelect={(key) => void selectAccount(key)} />}
+      {accountChoice && <AccountPicker {...accountChoice} />}
       <label className="inline-flex items-center gap-1.5">
         <span className="font-semibold">{t('cookingWorkbench.cookingLevel')}</span>
         <input
@@ -205,8 +209,8 @@ export function CookingAccountBar() {
           min={1}
           max={99}
           value={draft}
-          disabled={!view}
-          placeholder={t('cookingWorkbench.cookingLevelPlaceholder')}
+          disabled={!record}
+          placeholder={record ? t('cookingWorkbench.cookingLevelPlaceholder') : undefined}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commitLevel}
           onKeyDown={(event) => {
@@ -215,14 +219,14 @@ export function CookingAccountBar() {
           className="mp-input mp-control-xs w-16 tabular-nums"
         />
       </label>
-      {error && <span role="alert" className="text-error">{t('cookingWorkbench.recordError', { error })}</span>}
     </div>
   );
 }
 
 export interface ChipOption<T> {
   id: T;
-  count: number;
+  /** 不知道时不写 */
+  count?: number;
 }
 
 /** 一组可多选的筛选芯片；什么都不选等于「全部」 */
@@ -264,7 +268,7 @@ export function MultiChipGroup<T extends string | number>({
             aria-pressed={active}
           >
             <span>{label(option.id)}</span>
-            <span className="opacity-75 tabular-nums">{option.count}</span>
+            {option.count !== undefined && <span className="opacity-75 tabular-nums">{option.count}</span>}
           </button>
         );
       })}

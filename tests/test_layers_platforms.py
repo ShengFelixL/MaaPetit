@@ -4,19 +4,23 @@ reported as not sent. The controllers are fakes; no physical event is posted."""
 
 from __future__ import annotations
 
+import ast
+import inspect
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision, DetectionFailed
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision
 from maapetit.agent.cooking.recipes.l2.recipe_list import RecipeListVision
+from maapetit.agent.daily import runtime as runtime_module
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.game_keys import GameKeys
 from maapetit.agent.layers.l1 import runtime_adapter
 from maapetit.agent.layers.l1.ops import Sent
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed
 from maapetit.agent.mac import pointer, window
 from maapetit.agent.mac.controller import MacController
 from maapetit.agent.mac.input import MacForegroundInput
@@ -56,6 +60,12 @@ class LinuxController:
 
     def post_click_key(self, key):
         return self._post("key", key)
+
+    def post_key_down(self, key):
+        return self._post("key", key, True)
+
+    def post_key_up(self, key):
+        return self._post("key", key, False)
 
     def post_touch_down(self, x, y, contact=0):
         return self._post("down", x, y)
@@ -116,7 +126,40 @@ class PlatformCases:
         self.assertTrue(self.ops.native_click(1, 2, basis=seen).stale)
         self.runtime.context.tasker.stopping = True
         with self.assertRaises(TaskStopped):
-            self.ops.native_wheel(1, 2, delta=-480)
+            self.ops.native_wheel(1, 2, delta=-480, basis=seen)
+
+    def test_a_picture_is_out_of_date_after_an_input_of_the_tasks_own(self):
+        """A task that uses the common parts goes on clicking through its ``Runtime`` in between, and need not say so."""
+        rt = self.runtime
+        inputs = {
+            "click": lambda: rt.click(5, 6, post_delay=0), "click_box": lambda: rt.click_box((1, 2, 8, 8), post_delay=0),
+            "click_panel": lambda: rt.click_panel(5, 6, post_delay=0), "click_hud": lambda: rt.click_hud(5, 6, post_delay=0),
+            "swipe": lambda: rt.swipe(1, 200, 1, 90, duration_ms=80, end_hold_ms=0, post_delay=0),
+            "scroll": lambda: rt.scroll(5, 6, dy=-120, post_delay=0), "move": lambda: rt.move(5, 6),
+            "press_key": lambda: rt.press_key("menu", post_delay=0), "hold_key": lambda: rt.hold_key("forward", 0.01),
+        }
+        for name, send in inputs.items():
+            with self.subTest(name):
+                seen = self.ops.observe()
+                self.assertTrue(self.ops.is_current(seen))
+                send()
+                self.assertFalse(self.ops.is_current(seen))
+                before = len(self.events)
+                self.assertTrue(self.ops.click(1, 2, basis=seen).stale)
+                self.assertEqual(len(self.events), before)  # nothing is aimed from the old picture
+        for name, during in (("foreground_click", rt.foreground_click(5, 6)), ("pressed_keys", rt.pressed_keys(["forward"]))):
+            with self.subTest(name):
+                seen = self.ops.observe()
+                with during:
+                    self.assertFalse(self.ops.is_current(seen))
+                    held = self.ops.observe()
+                self.assertEqual(self.ops.is_current(held), name == "foreground_click")  # the click was over before that look
+
+    def test_two_parts_of_a_task_need_not_share_an_adapter(self):
+        other = RuntimeOps(self.runtime)
+        seen = self.ops.observe()
+        other.click(5, 6, basis=other.observe())
+        self.assertFalse(self.ops.is_current(seen))
 
     def test_the_recipe_list_turns_a_page_by_dragging(self):
         catalog = RecipeListVision(self.ops)
@@ -223,6 +266,32 @@ class MacTest(PlatformCases, unittest.TestCase):
         for name, *point in self.events:
             if name == "move":
                 self.assertTrue(left <= point[0] < left + width and top <= point[1] < top + height, point)
+
+
+class InputTest(unittest.TestCase):
+    SENDS = {"click_window_pos", "swipe_window_pos", "scroll_window_pos", "click_window_key", "pulse_key_brief_focus", "click_mouse",
+             "mouse_down", "wheel_tick", "input_character", "hold", "pressed_many", "_down", "swipe_controller", "scroll_controller"}
+
+    def test_every_way_out_of_the_runtime_is_counted(self):
+        """``Runtime.inputs`` tells whoever keeps a picture that something went out. A new kind of input asks
+        ``_foreground_guard`` first, which counts it, or calls ``_count_input``."""
+        tree = ast.parse(inspect.getsource(runtime_module))
+        body = next(node.body for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Runtime")
+        calls = {method.name: {node.func.attr if isinstance(node.func, ast.Attribute) else ast.unparse(node.func)
+                               for node in ast.walk(method) if isinstance(node, ast.Call)}
+                 for method in body if isinstance(method, ast.FunctionDef)}
+
+        def sends(name):
+            return any(call in self.SENDS or call.startswith("post_") and call != "post_screencap" for call in calls[name])
+
+        def counted(name):
+            """Itself, or all that use it: a part of an input that was counted already."""
+            users = [user for user in calls if name in calls[user]]
+            return bool(calls[name] & {"_foreground_guard", "_count_input"}) or bool(users) and all(map(counted, users))
+
+        sending = {name for name in calls if sends(name)}
+        self.assertLessEqual({"click", "swipe", "scroll", "press_key", "move", "hold_key", "_tap_food"}, sending)
+        self.assertEqual({name for name in sending if not counted(name)}, set())
 
 
 if __name__ == "__main__":

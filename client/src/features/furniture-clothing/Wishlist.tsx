@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 import { Minus, Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { removeWishes, useWishlistStore } from '@/records/wishlist/store';
+import { isMarked, type Marked } from '@/records/marks';
+import type { Wishes } from '@/records/wishlist';
 import { COINS, groupWishes, hasTwoWays, MAX_WISH_COUNT, wishMaterials, wishPrices, type WishRow, type WishSection } from '@/records/wishlist';
 import { livingItemName, livingLabel, livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { ShopSearchButton } from '@/components/items/ShopSearchButton';
@@ -19,23 +21,28 @@ const SECTIONS: readonly WishSection[] = ['craft', 'glenn', 'other'];
 const STEP_CLASS =
   'rounded p-1 text-text-secondary hover:bg-bg-hover disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent';
 
-export function Wishlist({ catalog, browseLabel, owned, onOpen, onSearchAggregator }: {
+export function Wishlist({ catalog, wishes, browseLabel, owned, onOpen, onSearchAggregator }: {
   catalog: LivingCatalog;
+  /** 读到了的愿望单，家具和服饰的都在里面 */
+  wishes: Wishes;
   /** 图鉴页签的名字，愿望单为空时提示去那里加 */
   browseLabel: string;
-  owned: ReadonlySet<string>;
+  owned: Marked;
   /** 打开一件物品的详情 */
   onOpen: (id: string) => void;
   onSearchAggregator?: (query: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const wishes = useWishlistStore((state) => state.wishes);
   const change = useWishlistStore((state) => state.change);
   const groups = useMemo(() => groupWishes(catalog, wishes), [catalog, wishes]);
   const materials = useMemo(() => wishMaterials(catalog, groups.craft), [catalog, groups]);
   const rows = SECTIONS.flatMap((section) => groups[section]);
-  const collected = rows.filter(({ id }) => owned.has(id));
+  const collected = rows.filter(({ id }) => isMarked(owned, id));
+  const removeCollected = async () => {
+    const putBack = await removeWishes(collected.map(({ id }) => id));
+    if (putBack) undoToast(t('handbook.living.wishRemoved', { kinds: collected.length }), putBack, t);
+  };
   const total = (section: WishSection) => wishPrices(section, groups[section])
     .map(({ currency, amount }) => (currency === COINS
       ? t('handbook.coinsAmount', { price: amount })
@@ -76,7 +83,7 @@ export function Wishlist({ catalog, browseLabel, owned, onOpen, onSearchAggregat
             <button type="button" onClick={() => onOpen(id)} className="text-left text-body font-bold text-text-primary hover:text-accent">
               {name}
             </button>
-            {owned.has(id) && (
+            {isMarked(owned, id) && (
               <span className="rounded-xs bg-bg-panel px-[5px] py-px text-caption text-text-secondary">
                 {t('handbook.labels.owned')}
               </span>
@@ -127,7 +134,7 @@ export function Wishlist({ catalog, browseLabel, owned, onOpen, onSearchAggregat
         </p>
         {collected.length > 0 && (
           <button type="button" className="mp-btn mp-btn-sm" data-wish-remove-owned
-            onClick={() => undoToast(t('handbook.living.wishRemoved', { kinds: collected.length }), removeWishes(collected.map(({ id }) => id)), t)}>
+            onClick={() => void removeCollected()}>
             {t('handbook.living.wishRemoveOwned', { kinds: collected.length })}
           </button>
         )}

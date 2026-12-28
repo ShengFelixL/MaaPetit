@@ -1,81 +1,27 @@
-import { create } from 'zustand';
-import {
-  fetchWishlist,
-  updateWishlist,
-  type WishChanges,
-  type Wishes,
-} from './wishlistRecord';
-import { watchJournal } from '@/utils/hostClient';
-import { withWishChanges } from './wishlist';
-import { loggers } from '@/utils/logger';
+/**
+ * 一个账号的愿望单，家具和服饰记在同一份里（两边的编号不重复）。按游戏账号存在应用数据目录
+ * `config/wishlist/CN/<uid>.json`，还没有识别到游戏账号时用 `config/wishlist/default.json`，识别到的第一个账号会接手它。
+ * 桌面端和局域网页面读写同一份。界面先变，再写盘。
+ */
+import { createAccountRecordStore, lastRead } from '@/records/account';
+import { withWishChanges, type WishChanges, type Wishes } from './wishlist';
 
-interface WishlistState {
-  /** 清单记在哪个账号下；null 表示还没读到，这时不能改 */
-  accountKey: string | null;
-  wishes: Wishes;
-  /** 上一次读取或保存没成功 */
-  failed: boolean;
-  load: () => Promise<void>;
-  /** 界面先变，再依次写盘；写盘失败时按磁盘上的重新读 */
-  change: (changes: WishChanges) => Promise<void>;
-}
+export const useWishlistStore = createAccountRecordStore<{ wishes: Wishes }, WishChanges>(
+  'wishlist', 'line', ({ wishes }, changes) => ({ wishes: withWishChanges(wishes, changes) }),
+);
 
-let unwatch: (() => void) | null = null;
-let loads = 0;
-/** 还没写完的修改个数，和排着队的最后一次写盘 */
-let pending = 0;
-let queue: Promise<unknown> = Promise.resolve();
-
-export const useWishlistStore = create<WishlistState>((set, get) => ({
-  accountKey: null,
-  wishes: {},
-  failed: false,
-  load: async () => {
-    const request = ++loads;
-    try {
-      unwatch ??= watchJournal('wishlist-changed', () => void get().load());
-      await queue;
-      const view = await fetchWishlist();
-      // 有更晚的读取，或者读的时候又改了（写完会再通知一次）：这次读到的已经旧了
-      if (request !== loads || pending > 0) return;
-      set({ accountKey: view.account_key, wishes: view.wishes, failed: false });
-    } catch (error) {
-      loggers.app.warn('读取愿望单失败:', error);
-      if (request === loads) set({ failed: true });
-    }
-  },
-  change: async (changes) => {
-    const { accountKey } = get();
-    if (accountKey === null) return;
-    set(({ wishes }) => ({ wishes: withWishChanges(wishes, changes) }));
-    pending += 1;
-    const saved = queue
-      .then(() => updateWishlist(accountKey, changes))
-      .finally(() => { pending -= 1; });
-    queue = saved.catch(() => {});
-    try {
-      await saved;
-      // 不等 wishlist-changed 再读一次：局域网页面的推送可能晚到或断开
-      if (pending === 0) set({ failed: false });
-    } catch (error) {
-      loggers.app.warn('保存愿望单失败:', error);
-      await get().load();
-      set({ failed: true });
-    }
-  },
-}));
-
-/** 一次移出几件，返回放回去的办法：这期间又加回来的不动，换了账号也放回原来的账号 */
-export function removeWishes(ids: readonly string[]): () => void {
-  const { accountKey, wishes, change } = useWishlistStore.getState();
+/** 一次移出几件，返回放回去的办法：这期间又加回来的不动，换了账号也放回原来的账号。没存下就还在，返回 null */
+export async function removeWishes(ids: readonly string[]): Promise<(() => void) | null> {
+  const state = useWishlistStore.getState();
+  const shown = lastRead(state);
+  if (!shown) return null;
+  const { change } = state;
+  const { accountKey, wishes } = shown;
   const removed = Object.fromEntries(ids.flatMap((id) => (wishes[id] ? [[id, wishes[id]]] : [])));
-  void change(Object.fromEntries(Object.keys(removed).map((id) => [id, null])));
+  if (!(await change(Object.fromEntries(Object.keys(removed).map((id) => [id, null]))))) return null;
   return () => {
-    const now = useWishlistStore.getState();
-    if (now.accountKey === accountKey) {
-      void change(Object.fromEntries(Object.entries(removed).filter(([id]) => !now.wishes[id])));
-    } else if (accountKey !== null) {
-      updateWishlist(accountKey, removed).catch((error: unknown) => loggers.app.warn('保存愿望单失败:', error));
-    }
+    const now = lastRead(useWishlistStore.getState());
+    const missing = ([id]: [string, unknown]) => now?.accountKey !== accountKey || !now.wishes[id];
+    void change(Object.fromEntries(Object.entries(removed).filter(missing)), accountKey);
   };
 }

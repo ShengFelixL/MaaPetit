@@ -1,9 +1,9 @@
 /** 把图鉴、背包、料理记录和友邻记录整理成 `giftPlan` 要的样子：每位友邻喜欢什么，手头有什么 */
 import { craftsFromStock } from '@/records/crafts';
-import { type Inventory, type CookingRecord, collectedRecipeIds } from '@/records/cooking';
+import { type CookingRecord, collectedRecipeIds } from '@/records/cooking';
 import { type FoundGifts, foundState, giftKey } from '@/records/neighbors';
 import type { BackpackItemIds, ItemId } from '@/catalog/backpackItemIds';
-import { bagShelves, findInBag, heldCount, type BagShelves, knownTotal } from '@/records/inventory';
+import { heldCount, heldForDish, type Inventory } from '@/records/inventory';
 import { plannable } from '@/records/cookingPlan';
 import { craftProfit } from '@/catalog/craftProfit';
 import { hasIngredientsFor, getRecipeStatus } from '@/records/recipeStatus';
@@ -57,10 +57,10 @@ function cheapestIngredients(recipe: Recipe, inventory: Inventory): Map<string, 
     return material ? getMaterialSellPrice(material) : Infinity;
   };
   const slots = (cookingDetails[recipe.name]?.slotItems ?? [])
-    .map((slot) => [...new Set(slot)].filter((id) => knownTotal(inventory, id) > 0))
+    .map((slot) => [...new Set(slot)].filter((id) => heldForDish(inventory, id).known > 0))
     .sort((a, b) => a.length - b.length);
   for (const slot of slots) {
-    const id = slot.filter((item) => knownTotal(inventory, item) > (used.get(item) ?? 0)).sort((a, b) => price(a) - price(b))[0];
+    const id = slot.filter((item) => heldForDish(inventory, item).known > (used.get(item) ?? 0)).sort((a, b) => price(a) - price(b))[0];
     if (id === undefined) return null;
     used.set(id, (used.get(id) ?? 0) + 1);
   }
@@ -78,9 +78,8 @@ const worth = (materials: ReadonlyMap<string, number>): number | null => {
 };
 
 /** 学会了、食材也够的菜。没有料理记录或库存时不知道，不列 */
-function cookable(record: CookingRecord | null): Map<string, MadeGift> {
+function cookable(record: CookingRecord | null, inventory: Inventory | null): Map<string, MadeGift> {
   const made = new Map<string, MadeGift>();
-  const inventory = record?.inventory;
   if (!record || !inventory) return made;
   const owned = collectedRecipeIds(record);
   for (const recipe of RECIPES) {
@@ -93,9 +92,10 @@ function cookable(record: CookingRecord | null): Map<string, MadeGift> {
 }
 
 export interface GiftStock {
+  /** 手头有什么；还没读到时是 null */
+  inventory: Inventory | null;
   living: LivingEntries;
   ids: BackpackItemIds;
-  shelves: BagShelves;
   record: CookingRecord | null;
   /** 今天还能在别人店里买几件 */
   purchases: number;
@@ -105,32 +105,28 @@ export interface GiftStock {
   collected: ReadonlySet<string>;
 }
 
-export function giftSupply({ living, ids: plainIds, shelves, record, purchases, giveLast, collected }: GiftStock): GiftSupply {
+export function giftSupply({ living, ids: plainIds, inventory, record, purchases, giveLast, collected }: GiftStock): GiftSupply {
   const ids = new Map([...plainIds].map(([name, id]) => [name, givenId(id, living.get(name))]));
   const bag = new Map<string, HeldGift>();
   for (const [name, id] of ids) {
     const entry = living.get(name);
-    const held = findInBag(shelves, id);
-    // 沿用的旧数不算有
-    if (!held || held.old) continue;
-    const { count, read } = held;
+    const held = heldCount(inventory, id);
+    if (!held.known) continue;
     if (entry?.catalog.id === 'clothing') {
-      bag.set(name, { id, count, value: entry.item.neighborPrice ?? null, outfit: true });
+      bag.set(name, { id, ...held, value: entry.item.neighborPrice ?? null, outfit: true });
       continue;
     }
-    bag.set(name, { id, count, ...(read === undefined ? {} : { read }), value: sellPrice(name, id, entry?.catalog.id === 'furniture' ? entry.item : undefined),
+    bag.set(name, { id, ...held, value: sellPrice(name, id, entry?.catalog.id === 'furniture' ? entry.item : undefined),
       ...(entry?.catalog.id === 'furniture' && !giveLast ? { keepLast: true } : {}) });
   }
-  // 背包还没读到，或者是别的账号的：食材照料理记录里的
-  const stock: BagShelves = { ...bagShelves({}, record?.inventory ?? null), ...shelves };
   const furniture = [...living.values()].filter(({ catalog }) => catalog.id === 'furniture').map(({ item }) => item);
-  const made = cookable(record);
-  for (const [item, materials] of craftsFromStock(furniture, stock)) {
+  const made = cookable(record, inventory);
+  for (const [item, materials] of craftsFromStock(furniture, inventory)) {
     made.set(item.name, { source: 'craft', materials, value: craftProfit(item)?.materials ?? worth(materials),
       ...(collected.has(String(item.id)) ? {} : { untried: true }) });
   }
   const shop = new Map(furniture.flatMap(({ name, glenn }) => (glenn === undefined ? [] : [[name, glenn] as const])));
-  const materials = new Map([...made.values()].flatMap((gift) => [...gift.materials.keys()]).map((id) => [id, heldCount(stock, id).known]));
+  const materials = new Map([...made.values()].flatMap((gift) => [...gift.materials.keys()]).map((id) => [id, heldCount(inventory, id).known]));
   return { ids, bag, made, materials, shop, purchases };
 }
 

@@ -7,7 +7,8 @@ import {
   type LivingCatalog,
   type LivingItem,
 } from '@/catalog/livingCatalog';
-import { entryOf, type BagShelf } from '@/records/inventory';
+import { entryOf, type Inventory } from '@/records/inventory';
+import { countMarked, isMarked, type Marked } from '@/records/marks';
 import { handbookName } from '@/catalog/gameNames';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { GIFT_REACTIONS } from '@/catalog/neighborGifts';
@@ -20,12 +21,12 @@ import { LivingWays } from '@/components/items/LivingWays';
 import { WishButton } from '@/components/items/WishButton';
 
 /** 一件家具或服饰的详情：基本信息、怎么获得、同套组的物品、友邻的反应。`named`：外面的窗口标题已经写了名字 */
-export function LivingDetail({ catalog, item, named, owned, bag, onToggle, onOpen, onSearchAggregator, onJumpToNeighbor }: {
+export function LivingDetail({ catalog, item, named, owned, inventory, onToggle, onOpen, onSearchAggregator, onJumpToNeighbor }: {
   catalog: LivingCatalog;
   item: LivingItem;
   named: boolean;
-  owned: ReadonlySet<string>;
-  bag: BagShelf | undefined;
+  owned: Marked;
+  inventory: Inventory | null;
   onToggle: (id: string) => void;
   onOpen: (id: string) => void;
   onSearchAggregator?: (query: string) => void;
@@ -36,10 +37,11 @@ export function LivingDetail({ catalog, item, named, owned, bag, onToggle, onOpe
   const text = (value: string) => livingLabel(value, language);
   const id = String(item.id);
   const name = livingItemName(item, language);
-  const inBag = entryOf(bag, id);
-  const isOwned = owned.has(id);
+  const inBag = entryOf(inventory, id);
+  const isOwned = isMarked(owned, id);
   const profit = craftProfitText(item, t);
   const members = item.set ? catalog.sets.get(item.set) ?? [] : [];
+  const collected = countMarked(owned, members.map((member) => String(member.id)));
   const facts: [string, string][] = [
     ...(item.size ? [[t('handbook.living.size'), t('handbook.living.sizeValue', { width: item.size[0], depth: item.size[1] })] as [string, string]] : []),
     ...(item.colors ? [[t('handbook.living.color'), item.colors.map(text).join(' · ')] as [string, string]] : []),
@@ -71,7 +73,7 @@ export function LivingDetail({ catalog, item, named, owned, bag, onToggle, onOpe
         </p>
         <BackpackLine entry={inBag} />
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={() => onToggle(id)} aria-pressed={isOwned} className="mp-btn mp-btn-xs">
+          <button type="button" onClick={() => onToggle(id)} aria-pressed={isOwned ?? undefined} disabled={isOwned === null} className="mp-btn mp-btn-xs">
             {t(isOwned ? 'handbook.labels.owned' : 'handbook.markOwned')}
           </button>
           <WishButton id={id} name={name} />
@@ -96,13 +98,11 @@ export function LivingDetail({ catalog, item, named, owned, bag, onToggle, onOpe
 
       {item.set && members.length > 1 && (
         <HandbookSection title={`${t('handbook.living.set')} · ${text(item.set)}`}>
-          <p className="text-sm">
-            {t('handbook.collectedCount', { count: members.filter((member) => owned.has(String(member.id))).length, total: members.length })}
-          </p>
+          {collected !== null && <p className="text-sm">{t('handbook.collectedCount', { count: collected, total: members.length })}</p>}
           <div className="flex flex-wrap gap-2">
             {members.map((member) => (
               <HandbookLink key={member.id} icon={member.name} active={member.id === item.id} onClick={() => onOpen(String(member.id))}>
-                {livingItemName(member, language)} {owned.has(String(member.id)) && '✓'}
+                {livingItemName(member, language)} {isMarked(owned, String(member.id)) && '✓'}
               </HandbookLink>
             ))}
           </div>

@@ -35,6 +35,9 @@ from maapetit.agent.cooking.catalog import INVENTORY_TABS
 from maapetit.agent.cooking.ingredient_pictures import IngredientPictures
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation
 from maapetit.agent.layers.l1.ops import text_key
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget
+from maapetit.agent.layers.task import Task
+from maapetit.agent.shared.item_cell import shown_count
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.cooking.vision.ingredients import (
     SWATCHES,
@@ -157,13 +160,7 @@ class ListLayout:
 
 FREE_LIST = ListLayout()
 EXPLORE_LIST = ListLayout(70, 46, 39, 662, 40)
-# The most units one stack shows. The recorded lists have many stacks at 99 (several
-# ingredients) and none above; one unit shows no number at all, so a count drawn on a stack
-# is 2 to 99 without a leading zero.
-MAX_STACK = 99
 SCROLL_METHODS = ("拖动滑块", "滚轮", "前台滚轮", "拖动列表")
-# Fresh pictures one action may take after L1 refused its input as stale (``Command.stale``).
-STALE_LOOKS = 2
 STILL_DELTA = 0.4  # mean change between two pictures of a list that stands still
 BADGE_TO_CELL = (-13, 24)  # a stack's centre from its minus badge
 DETAIL_NAME_AREA = (422, 193, 655, 231)  # panel corners of the name on the selected stack's card
@@ -173,13 +170,6 @@ SAME_STACK = 12  # mean change up to which a spot still shows the stack it showe
 SAME_CENTRE = 20  # px between a stack's centre and the one its badge tells; the next stack is 68 away
 # Rare characters of ingredient names, as OCR reads them on the card (女神鸟尾蛤, 彩石鳑鲏, 玫瑰鿕).
 MISREAD = str.maketrans("乌螃皱", "鸟鳑鲏", "鿕θ")
-
-
-def shown_count(text: str) -> int | None:
-    """The count a stack's number says, or None when the game never draws that number."""
-    if text.isascii() and text.isdecimal() and not text.startswith("0") and 2 <= int(text) <= MAX_STACK:
-        return int(text)
-    return None
 
 
 def thumb_step(length: int, layout: ListLayout = FREE_LIST) -> int:
@@ -193,34 +183,8 @@ def thumb_step(length: int, layout: ListLayout = FREE_LIST) -> int:
     return max(1, min(aim, math.floor(layout.max_page_shift * length / view) - 1))
 
 
-class DetectionFailed(RuntimeError):
-    """A closed-loop action could not confirm its result. The message is user-facing."""
-
-
 class TrayNotEmpty(DetectionFailed):
     """A stack this tool selected may still be in the tray."""
-
-
-class StaleBudget:
-    """The fresh looks one closed-loop action may take after L1 refuses its input as stale.
-
-    A stale refusal sent nothing: the picture the input was aimed from no longer holds (focus
-    came back, another component sent an input). The action looks again and decides again from
-    the new picture, never from the old coordinates; past the limit it fails like any action
-    that could not confirm its result (``DetectionFailed``)."""
-
-    def __init__(self, ops: BasicOps, action: str, limit: int = STALE_LOOKS):
-        self._ops = ops
-        self._action = action
-        self._left = limit
-
-    def look_again(self) -> Observation:
-        """A fresh observation to decide from, or ``DetectionFailed`` once the looks are spent."""
-        if self._left <= 0:
-            raise DetectionFailed(f"{self._action}时画面一再过期（游戏窗口失焦后恢复，或有别的操作），"
-                                  "没有按旧画面继续操作。请保持游戏在前台后重试。")
-        self._left -= 1
-        return self._ops.observe()
 
 
 @dataclass(frozen=True)
@@ -663,6 +627,7 @@ class IngredientListVision:
 
     def __init__(self, ops: BasicOps, pictures: IngredientPictures):
         self._ops = ops
+        self.task: Task = ops
         self._pictures = pictures
         self._matcher: RankMatcher | None = None
         self._digits = DigitReader()
@@ -687,12 +652,6 @@ class IngredientListVision:
 
     def log(self, text: str) -> None:
         self._ops.log(text)
-
-    def overlay(self):
-        return self._ops.overlay()
-
-    def account_key(self, observation: Observation) -> str | None:
-        return self._ops.account_key(observation)
 
     # ── detections ──────────────────────────────────────────────────────
     def _text(self, observation: Observation, roi: tuple[int, int, int, int], *, hud: str | None = None) -> list[str]:

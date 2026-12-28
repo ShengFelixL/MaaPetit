@@ -1,49 +1,19 @@
-import { create } from 'zustand';
-import {
-  fetchIngredientGroups,
-  updateIngredientGroups,
-  type IngredientGroup,
-  type IngredientGroupChange,
-} from './ingredientGroupRecord';
-import { watchJournal } from '@/utils/hostClient';
-import { loggers } from '@/utils/logger';
+import { createAccountRecordStore, lastRead } from '@/records/account';
+import type { IngredientGroup, IngredientGroupChange } from './ingredientGroupRecord';
 
-interface IngredientGroupState {
-  /** 自定义食材组；null 表示还没读到（读到之前不能当成组都删了） */
-  groups: IngredientGroup[] | null;
-  error: string | null;
-  load: () => Promise<void>;
-  /** 新建、替换或删除一个组；失败时抛错，本地不变 */
-  save: (id: string, change: IngredientGroupChange) => Promise<void>;
+interface IngredientGroups {
+  /** 自定义的，按新建的先后。还没读到（`record` 是 null）时不知道有哪些，不能当成一个也没有 */
+  groups: readonly IngredientGroup[];
 }
 
-let unwatch: (() => void) | null = null;
-/** 请求按发出的先后编号：保存之前发出的读取晚回来时，不盖掉保存的结果 */
-let requestSeq = 0;
-let shownSeq = 0;
+/** 按组改：新的加在最后，已有的原地替换，null 是删除；别处同时改的其他组不受影响 */
+export const useIngredientGroupStore = createAccountRecordStore<IngredientGroups, Readonly<Record<string, IngredientGroupChange>>>('ingredient_groups', 'line');
 
-export const useIngredientGroupStore = create<IngredientGroupState>((set) => {
-  const accept = (groups: IngredientGroup[], request: number) => {
-    if (request < shownSeq) return;
-    shownSeq = request;
-    set({ groups, error: null });
-  };
-  return {
-    groups: null,
-    error: null,
-    load: async () => {
-      const request = ++requestSeq;
-      try {
-        unwatch ??= watchJournal('cuisine-record-changed', () => void useIngredientGroupStore.getState().load());
-        accept((await fetchIngredientGroups()).groups, request);
-      } catch (error) {
-        loggers.app.warn('读取食材组失败:', error);
-        if (request >= shownSeq) set({ error: String(error) }); // 之后的读取或保存已经成功时不再报错
-      }
-    },
-    save: async (id, change) => {
-      const { groups } = await updateIngredientGroups({ [id]: change });
-      accept(groups, ++requestSeq);
-    },
-  };
-});
+/** 几个账号共用一份，记在谁名下都是它；还没读到时没有谁，就用没有账号的那个名字 */
+const NOBODY = 'default';
+
+/** 新建、替换或删除一个组；没存下时抛错，原来的还在 */
+export async function saveIngredientGroup(id: string, change: IngredientGroupChange): Promise<void> {
+  const state = useIngredientGroupStore.getState();
+  await state.save(lastRead(state)?.accountKey ?? NOBODY, { [id]: change });
+}

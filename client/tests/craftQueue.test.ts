@@ -10,10 +10,13 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@/utils/backendApi', () => ({ apiGet: mocks.apiGet }));
 vi.mock('@/utils/paths', () => ({ isTauri: () => false }));
-vi.mock('../src/records/inventory/backpackStore', () => ({ fetchBackpack: async () => ({ selected_key: ACCOUNT, active_key: ACCOUNT, sections: {} }) }));
+vi.mock('@/utils/hostClient', async () => {
+  const { accountsOf, toldRecord, withRecords } = await import('./stubs/accountRecord');
+  const { withMarks } = await import('./stubs/marksHost');
+  return withMarks(withRecords({ read: () => toldRecord(ACCOUNT, {}, { accounts: accountsOf([ACCOUNT], ACCOUNT) }) }));
+});
 vi.mock('../src/services/maaService', () => ({ maaService: { getAllStates: mocks.getAllStates } }));
 vi.mock('@/runs/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
-vi.mock('../src/runs/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
 vi.mock('sonner', () => ({ toast: mocks.toast }));
 vi.mock('@/i18n', () => ({ default: { t: (key: string) => key }, uiLanguage: (language: string) => language }));
 vi.mock('react-i18next', () => ({
@@ -28,17 +31,22 @@ vi.mock('@/features/furniture-clothing/LivingHandbook', () => ({ LivingHandbook:
 
 import { FurnitureWorkbenchModal } from '@/features/furniture-clothing/FurnitureWorkbenchModal';
 import { CraftQueuePanel } from '@/features/furniture-clothing/CraftQueuePanel';
-import { useBackpackScan } from '@/flows/backpackScan';
-import { startCraftQueue, stopCraftQueue, useCraftRun } from '@/flows/craftQueue';
+import { useBackpack } from '@/records/inventory/backpackStore';
+import { dismissCraftRun, startCraftQueue, stopCraftQueue, useCraftRun } from '@/flows/craftQueue';
 import { useCraftQueueStore } from '@/records/craftQueue/craftQueueStore';
 import { useWishlistStore } from '@/records/wishlist/wishlistStore';
-import { bagShelves, countBag, type BagShelves, type BagTabResult } from '@/records/inventory/backpackCounts';
-import { marksKeyOf } from '@/records/marks/handbookMarks';
+import type { Inventory } from '@/records/inventory/inventory';
 import {
-  atLeastCrafts, craftEarnings, craftLines, craftSeen, craftWishes, estimateCrafts, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, moveCraft, sanitizeCraftQueue, takeCrafted,
+  atLeastCrafts, CRAFT_QUEUE_KEY, craftEarnings, craftLines, craftSeen, craftWishes, estimateCrafts, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, moveCraft, sanitizeCraftQueue, takeCrafted,
 } from '@/records/craftQueue/craftQueue';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { getMaterialById, getMaterialByName } from '@/catalog/materialPrices';
+import { useAccounts } from '@/records/account/shownAccount';
+import { readRecord } from './stubs/accountRecord';
+import { afterScans, AT, inventoryOf, partlyKnown, scanOf } from './stubs/inventory';
+import { queueUp } from './stubs/craftQueue';
+import { freshMarks } from './stubs/marks';
+import { marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 const ACCOUNT = 'CN:500000001';
@@ -47,17 +55,24 @@ const idOf = (material: string) => String(getMaterialByName(material)!.id);
 const chair = String(byName('灿烂月亮椅').id); // 陨星矿石 ×10
 const sofa = String(byName('灿烂星双人椅').id);
 const [ORE, ORE_EACH] = Object.entries(byName('灿烂月亮椅').craft!)[0];
-const planting = (counts: Record<string, number | null>): BagShelves => ({ planting: { at: 1, unknown: 0, counts } });
+/** The storage of a browser, empty */
+const memory = () => {
+  const kept = new Map<string, string>();
+  return { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) };
+};
+const planting = (counts: Record<string, number | null>) => afterScans({ planting: counts });
 const line = (id: string, made: number, count: number, state: string, lacking = {}) =>
   ({ id, name: furnitureCatalog.byId.get(id)!.name, count, made, state, lacking });
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getAllStates.mockResolvedValue({ instances: {} });
-  useCraftQueueStore.setState({ entries: [], unsettled: null });
-  useCraftRun.setState({ busy: false, stopping: false, lines: [], progress: [], collected: 0, otherAccount: false });
-  useBackpackScan.setState({ shelves: {} });
-  useWishlistStore.setState({ wishes: {} });
+  vi.stubGlobal('localStorage', memory());
+  queueUp();
+  useCraftRun.setState({ busy: false, stopping: false, lines: [], progress: [], collected: 0, whose: null });
+  freshMarks();
+  useBackpack.setState({ record: null });
+  useWishlistStore.setState({ record: readRecord({ wishes: {} }) });
 });
 
 describe('the queue', () => {
@@ -94,6 +109,20 @@ describe('the queue', () => {
     expect(takeCrafted(entries, 'b', 1)).toEqual([{ id: 'a', count: 3 }]);
   });
 
+  it('is worked on for now when this device cannot keep it, and the player is told', async () => {
+    vi.stubGlobal('localStorage', undefined);
+    const { atLeast, setCount } = useCraftQueueStore.getState();
+    atLeast([{ id: chair, count: 1 }]);
+    expect(useCraftQueueStore.getState().entries).toEqual([{ id: chair, count: 1 }]);
+    await vi.waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith('common.deviceSaveFailed', { id: 'common.deviceSaveFailed' }));
+    // The next change goes on from there, and saves it all once that is possible again
+    atLeast([{ id: sofa, count: 2 }]);
+    const storage = memory();
+    vi.stubGlobal('localStorage', storage);
+    setCount(chair, 4);
+    expect(JSON.parse(storage.getItem(CRAFT_QUEUE_KEY)!).entries).toEqual([{ id: chair, count: 4 }, { id: sofa, count: 2 }]);
+  });
+
   it('takes the wishes to craft that are not in it yet', () => {
     const shop = String(byName('布艺小方凳').id); // sold, not crafted
     const wishes = { [chair]: { count: 2 }, [sofa]: { count: 1 }, [shop]: { count: 4 } };
@@ -106,14 +135,14 @@ describe('what the backpack is enough for', () => {
     const { possible, materials } = estimateCrafts(
       furnitureCatalog, [{ id: chair, count: 2 }, { id: chair + 'x', count: 1 }], planting({ [ORE]: ORE_EACH * 2 + 1 }));
     expect(possible.get(chair)).toBe(2);
-    expect(materials).toEqual([{ name: furnitureCatalog.materialName(ORE), need: ORE_EACH * 2, have: ORE_EACH * 2 + 1, short: false }]);
+    expect(materials).toEqual([{ name: furnitureCatalog.materialName(ORE), need: ORE_EACH * 2, have: ORE_EACH * 2 + 1, more: false, short: false }]);
     expect(estimateCrafts(furnitureCatalog, [{ id: chair, count: 5 }], planting({ [ORE]: ORE_EACH * 2 + 1 })).possible.get(chair)).toBe(2);
   });
 
   it('has none of what the scanned tab does not show, and says nothing without a scan or a clear number', () => {
     const queue = [{ id: chair, count: 1 }];
     expect(estimateCrafts(furnitureCatalog, queue, planting({})).possible.get(chair)).toBe(0);
-    expect(estimateCrafts(furnitureCatalog, queue, {}).possible.get(chair)).toBeNull();
+    expect([null, partlyKnown()].map((inventory) => estimateCrafts(furnitureCatalog, queue, inventory).possible.get(chair))).toEqual([null, null]);
     expect(estimateCrafts(furnitureCatalog, queue, planting({ [ORE]: null })).possible.get(chair)).toBeNull();
     expect(estimateCrafts(furnitureCatalog, [{ id: 'gone', count: 1 }], planting({})).possible.get('gone')).toBeNull();
   });
@@ -122,10 +151,10 @@ describe('what the backpack is enough for', () => {
     const isInsect = (id: string) => getMaterialById(Number(id))?.category === 'terrestrial';
     const piece = furnitureCatalog.items.find(({ craft }) => Object.keys(craft ?? {}).some(isInsect))!;
     const insect = furnitureCatalog.materialName(Object.keys(piece.craft!).find(isInsect)!);
-    const have = (shelves: BagShelves) => estimateCrafts(furnitureCatalog, [{ id: String(piece.id), count: 1 }], shelves)
+    const have = (inventory: Inventory) => estimateCrafts(furnitureCatalog, [{ id: String(piece.id), count: 1 }], inventory)
       .materials.find(({ name }) => name === insect)!.have;
-    const creatures = (unknown: number) => ({ ...planting({}), creatures: { at: 1, unknown, counts: {} } });
-    expect([planting({}), creatures(1), creatures(0)].map(have)).toEqual([null, null, 0]);
+    const doubtful = partlyKnown({}, { looks: { planting: scanOf(), creatures: scanOf({ unknown: 1 }) } });
+    expect([planting({}), doubtful, afterScans({ planting: {}, creatures: {} })].map(have)).toEqual([null, null, 0]);
   });
 
   it('is not enough when one material is missing for sure, though another is not known', () => {
@@ -138,37 +167,29 @@ describe('what the backpack is enough for', () => {
 
   it('is enough when what was read of a material is, though another cell of it was not', () => {
     const [id, lily] = [String(byName('百合盆栽').id), idOf('白百合')]; // 白百合 ×5
-    const stove = (count: number) => bagShelves({}, { items: { [lily]: [count] }, source: 'scan', updated_at: null,
-      unresolved: [{ material: lily, rank: 0, stars: 0, count: null }] });
-    const estimate = (count: number) => estimateCrafts(furnitureCatalog, [{ id, count: 2 }], stove(count));
-    expect([9, 10].map((count) => estimate(count).possible.get(id))).toEqual([null, 2]);
-    expect(estimate(10).materials).toEqual([{ name: '白百合', need: 10, have: null, short: false }]);
+    const possible = (count: number) =>
+      estimateCrafts(furnitureCatalog, [{ id, count: 2 }], inventoryOf({ [lily]: [{ count, unread: true }] })).possible.get(id);
+    expect([9, 10].map(possible)).toEqual([null, 2]);
   });
 
   it('counts the event material a scan found, and does not know that there is none when it was not seen', () => {
     const tower = byName('人和家顺红包塔'); // 新春红包封面 ×3
-    const possible = (items: BagTabResult['items']) => {
-      const { sections } = countBag({ planting: { cells: items.length, unknown: 0, items } })!;
-      const stored = { ...sections.planting!, source: 'scan' as const, updated_at: '2026-12-22T07:00:00Z' };
-      return estimateCrafts(furnitureCatalog, [{ id: String(tower.id), count: 3 }], bagShelves({ planting: stored })).possible.get(String(tower.id));
-    };
-    expect(possible([{ id: 30032, name: '新春红包封面', count: 6 }])).toBe(2);
+    const possible = (counts: Record<string, number>) =>
+      estimateCrafts(furnitureCatalog, [{ id: String(tower.id), count: 3 }], planting(counts)).possible.get(String(tower.id));
+    expect(possible({ 30032: 6 })).toBe(2);
     // No list says on which tab it would be.
-    expect(possible([])).toBeNull();
+    expect(possible({})).toBeNull();
   });
 
   it('takes neither an old number for stock nor a cell that was not recognized for none', () => {
-    const shelf = (counts: Record<string, number>, unknown: number, before?: number): BagShelves => ({
-      planting: { at: 2, unknown, counts, ...(before === undefined ? {} : { carried: { at: 1, counts: { [ORE]: before } } }) },
-    });
-    const possible = (shelves: BagShelves) => {
-      const estimate = estimateCrafts(furnitureCatalog, [{ id: chair, count: 2 }], shelves);
+    const possible = (inventory: Inventory) => {
+      const estimate = estimateCrafts(furnitureCatalog, [{ id: chair, count: 2 }], inventory);
       return [estimate.possible.get(chair), estimate.materials[0].have];
     };
-    expect(possible(shelf({ [ORE]: ORE_EACH * 2 }, 1))).toEqual([2, ORE_EACH * 2]);
-    expect(possible(shelf({}, 1, ORE_EACH * 2))).toEqual([null, null]);
-    expect(possible(shelf({}, 1))).toEqual([null, null]);
-    expect(possible(shelf({}, 0))).toEqual([0, 0]);
+    expect(possible(partlyKnown({ [ORE]: [ORE_EACH * 2] }))).toEqual([2, ORE_EACH * 2]);
+    expect(possible(partlyKnown({ [ORE]: [{ old: ORE_EACH * 2 }] }))).toEqual([null, null]);
+    expect(possible(partlyKnown())).toEqual([null, null]);
+    expect(possible(planting({}))).toEqual([0, 0]);
   });
 });
 
@@ -243,17 +264,27 @@ describe('a run', () => {
   });
 
   it('marks as collected what the cards showed and what was made, and unmarks nothing', async () => {
-    const key = marksKeyOf(furnitureCatalog.id);
-    const stored = new Map([[key, JSON.stringify([chair])]]);
-    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+    marksHost.mark('furniture', [chair]);
     const bed = String(byName('野风床').id);
     useCraftQueueStore.getState().atLeast([{ id: sofa, count: 1 }]);
     mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: ['end'], account: ACCOUNT, queue: [line(sofa, 1, 1, 'done')], crafted: ['野风床'], carried: [] });
     mocks.runWorkbenchTask.mockImplementation(async (run: Run) => run.onSuccess!());
     await startCraftQueue(furnitureCatalog);
-    expect(JSON.parse(stored.get(key)!).sort()).toEqual([chair, sofa, bed].sort());
-    expect(useCraftRun.getState().collected).toBe(2);
-    vi.unstubAllGlobals();
+    expect(marksHost.marked('furniture').sort()).toEqual([chair, sofa, bed].sort());
+    expect(useCraftRun.getState()).toMatchObject({ collected: 2, whose: null });
+  });
+
+  it('has the pages show whose game it was, also when there was nothing new to mark, and leaves them alone when nobody can say', async () => {
+    const picked = () => useAccounts.getState().picked;
+    mocks.runWorkbenchTask.mockImplementation(async (run: Run) => run.onSuccess!());
+    const ends = async (account: string | null) => {
+      useAccounts.setState({ picked: 'CN:9', inUse: ACCOUNT });
+      useCraftQueueStore.getState().atLeast([{ id: sofa, count: 1 }]);
+      mocks.apiGet.mockResolvedValue({ status: 'stopped', lines: ['end'], account, queue: [line(sofa, 0, 1, 'waiting')], crafted: [], carried: [] });
+      await startCraftQueue(furnitureCatalog);
+      return picked();
+    };
+    expect([await ends(ACCOUNT), await ends('CN:2'), await ends(null)]).toEqual([null, 'CN:2', 'CN:9']);
   });
 
   it('leaves the queue alone when there is no report', async () => {
@@ -263,6 +294,59 @@ describe('a run', () => {
     await startCraftQueue(furnitureCatalog);
     expect(useCraftQueueStore.getState().entries).toEqual([{ id: chair, count: 3 }]);
     expect(useCraftRun.getState().lines.slice(-1)).toEqual(['no game']);
+  });
+
+  it('reads one report at a time, and another once the task has ended, whatever comes of the one before it', async () => {
+    useCraftQueueStore.getState().atLeast([{ id: chair, count: 3 }]);
+    const answers: ((value: unknown) => void)[] = [];
+    mocks.apiGet.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    const report = (made: number, status: string) => ({ status, lines: [`made ${made}`], queue: [line(chair, made, 3, 'working')] });
+    mocks.runWorkbenchTask.mockImplementation(async (run: Run) => {
+      expect(run).toMatchObject({ instanceId: 'maapetit-craft-queue', taskName: 'craft_queue', label: 'craftQueue.task', allowWeb: true, pollIntervalMs: 750 });
+      run.onSubmit!('run-1');
+      const asked = [run.poll!(), run.poll!()];
+      expect(answers).toHaveLength(1);
+      const reason = run.failureDetail!();
+      expect(answers).toHaveLength(2);
+      answers[1](report(2, 'failed'));
+      run.onError!(await reason, false);
+      answers[0](report(1, 'running'));
+      await Promise.all(asked);
+      expect(useCraftQueueStore.getState().entries).toEqual([{ id: chair, count: 1 }]);
+      expect(useCraftRun.getState()).toMatchObject({ busy: true, lines: ['made 2'] });
+    });
+    const running = startCraftQueue(furnitureCatalog);
+    await vi.waitFor(() => expect(answers).toHaveLength(3));
+    await startCraftQueue(furnitureCatalog);
+    dismissCraftRun();
+    answers[2](report(2, 'failed'));
+    await running;
+    expect(mocks.runWorkbenchTask).toHaveBeenCalledOnce();
+    expect(useCraftQueueStore.getState().entries).toEqual([{ id: chair, count: 1 }]);
+    expect(useCraftRun.getState()).toMatchObject({ busy: false, lines: ['made 2'] });
+    dismissCraftRun();
+    expect(useCraftRun.getState()).toMatchObject({ lines: [], progress: [], collected: 0 });
+  });
+
+  it('shows nothing of the one before once it begins', async () => {
+    useCraftQueueStore.getState().atLeast([{ id: chair, count: 1 }]);
+    useCraftRun.setState({ lines: ['an old line'], progress: [line(sofa, 1, 1, 'done')] as never, collected: 3, whose: 'other' });
+    mocks.apiGet.mockResolvedValue(null);
+    mocks.runWorkbenchTask.mockImplementation(async (run: Run) => {
+      expect(useCraftRun.getState()).toEqual({ busy: true, stopping: false, lines: ['craftQueue.connecting'], progress: [], collected: 0, whose: null });
+      run.onError!('no game', false);
+    });
+    await startCraftQueue(furnitureCatalog);
+    expect(useCraftRun.getState().lines).toEqual(['craftQueue.connecting', 'no game']);
+  });
+
+  it('is no success when the report does not say so', async () => {
+    useCraftQueueStore.getState().atLeast([{ id: chair, count: 3 }]);
+    mocks.apiGet.mockResolvedValue({ status: 'running', lines: ['half'], queue: [] });
+    mocks.runWorkbenchTask.mockImplementation((run: Run) => run.onSuccess!());
+    await startCraftQueue(furnitureCatalog);
+    expect(useCraftRun.getState().lines).toEqual(['half', 'craftQueue.failed']);
+    expect(mocks.toast.success).not.toHaveBeenCalled();
   });
 
   it('starts nothing without a queue', async () => {
@@ -294,8 +378,8 @@ describe('the tab', () => {
   const text = () => dom.document.body.textContent;
 
   it('fills an empty queue from the wishlist and shows what is short', async () => {
-    useWishlistStore.setState({ wishes: { [chair]: { count: 3 } } });
-    useBackpackScan.setState({ shelves: planting({ [ORE]: ORE_EACH }) });
+    useWishlistStore.setState({ record: readRecord({ wishes: { [chair]: { count: 3 } } }) });
+    useBackpack.setState({ record: readRecord({ inventory: planting({ [ORE]: ORE_EACH }) }) });
     await show();
     expect(at('data-craft-empty')).toBeDefined();
     expect(at('data-craft-run').getAttribute('disabled')).not.toBeNull();
@@ -306,8 +390,24 @@ describe('the tab', () => {
     expect(at('data-craft-run').getAttribute('disabled')).toBeNull();
   });
 
+  it('claims nothing of a wishlist and a backpack that could not be read', async () => {
+    queueUp([{ id: chair, count: 1 }]);
+    useWishlistStore.setState({ record: null });
+    const wishes = () => at('data-craft-from-wishes');
+    await show();
+    expect([wishes().textContent, wishes().getAttribute('disabled') !== null]).toEqual(['craftQueue.fromWishlist(kinds=?)', true]);
+    expect(text()).toContain(`×${ORE_EACH}`);
+    expect(text()).not.toContain('craftQueue.notScanned');
+    await React.act(async () => {
+      useWishlistStore.setState({ record: readRecord({ wishes: {} }) });
+      useBackpack.setState({ record: readRecord({ inventory: partlyKnown() }) });
+    });
+    expect([wishes().textContent, wishes().getAttribute('disabled') !== null]).toEqual(['craftQueue.fromWishlist(kinds=0)', true]);
+    expect(text()).toContain('craftQueue.notScanned');
+  });
+
   it('clears the queue at once and can take it back', async () => {
-    useCraftQueueStore.setState({ entries: [{ id: chair, count: 3 }] });
+    queueUp([{ id: chair, count: 3 }]);
     await show();
     await React.act(async () => at('data-craft-clear').click());
     expect(useCraftQueueStore.getState().entries).toEqual([]);
@@ -319,15 +419,15 @@ describe('the tab', () => {
     expect(at('data-craft-clear')).toBeUndefined();
     await React.act(async () => useCraftRun.setState({ busy: false }));
     // A run that is not settled takes off what it makes: with the queue taken back, that would be made again.
-    await React.act(async () => useCraftQueueStore.setState({ unsettled: { session: 'a', run: 'b', taken: {} } }));
+    await React.act(async () => useCraftQueueStore.getState().begin('a', 'b'));
     expect(at('data-craft-clear')).toBeUndefined();
-    await React.act(async () => useCraftQueueStore.setState({ unsettled: null }));
+    await React.act(async () => useCraftQueueStore.getState().finish('a'));
     expect(at('data-craft-clear')).toBeDefined();
   });
 
   it('sums up the materials in one row above the entries, without a number nobody can place', async () => {
     useCraftQueueStore.getState().atLeast([{ id: chair, count: 1 }]);
-    useBackpackScan.setState({ shelves: { furniture: { at: 1, unknown: 0, counts: { [chair]: 2 } } } });
+    useBackpack.setState({ record: readRecord({ inventory: afterScans({ furniture: { [chair]: 2 } }) }) });
     await show();
     const rows = elements().filter((element) => ['data-craft-total', 'data-craft-row'].some((name) => element.getAttribute(name) !== null));
     expect(rows.map((row) => row.getAttribute('data-craft-row'))).toEqual([null, chair]);
@@ -339,7 +439,7 @@ describe('the tab', () => {
   it('writes the profit of every entry and of the whole queue, and follows the counts', async () => {
     const tower = String(byName('人和家顺红包塔').id);
     const bridge = String(byName('绿意铁桥').id);
-    useCraftQueueStore.setState({ entries: [{ id: bridge, count: 2 }, { id: tower, count: 1 }] });
+    queueUp([{ id: bridge, count: 2 }, { id: tower, count: 1 }]);
     await show();
     const profits = () => elements().filter((element) => element.getAttribute('data-craft-profit') !== null).map((element) => element.textContent);
     expect(profits()).toEqual(['craftQueue.profitEach(profit=+120)craftQueue.profitAll(profit=+240)', 'craftQueue.profitUnknown']);
@@ -354,7 +454,7 @@ describe('the tab', () => {
     expect(total().textContent).toContain('profit=+360');
     // Gold is for what earns something.
     const sofa = String(byName('红橡木软垫单人椅').id);
-    await React.act(async () => useCraftQueueStore.setState({ entries: [{ id: bridge, count: 1 }, { id: sofa, count: 1 }] }));
+    await React.act(async () => queueUp([{ id: bridge, count: 1 }, { id: sofa, count: 1 }]));
     const gold = elements().filter((element) => element.getAttribute('data-craft-profit') !== null).map((element) => element.className.includes('gold'));
     expect(gold).toEqual([true, false]);
   });
@@ -365,14 +465,19 @@ describe('the tab', () => {
     expect(text()).toContain(`×${ORE_EACH}`);
     const why = () => elements().filter((element) => element.getAttribute('data-mp-tooltip') === 'craftQueue.unsureNote').map((element) => element.textContent);
     expect(why()).toEqual([]);
-    await React.act(async () => useBackpackScan.setState({ shelves: { planting: { at: 1, unknown: 1, counts: {} } } }));
+    await React.act(async () => useBackpack.setState({ record: readRecord({ inventory: partlyKnown({}, { looks: { planting: scanOf({ unknown: 1 }) } }) }) }));
     expect(why()).toEqual([`? / ${ORE_EACH}`]);
     expect(at('data-craft-possible')).toBeUndefined();
-    await React.act(async () => useBackpackScan.setState({ shelves: planting({}) }));
+    // So many were counted, and a stack that nobody recognized may be more of it
+    const counted = { [ORE]: [{ count: ORE_EACH - 1, sure: true, maybe: true as const, at: AT }] };
+    await React.act(async () => useBackpack.setState({ record: readRecord({ inventory: partlyKnown(counted, { looks: { planting: scanOf({}) } }) }) }));
+    expect(why()).toEqual([`${ORE_EACH - 1}+ / ${ORE_EACH}`]);
+    expect([at('data-craft-possible'), at('data-craft-short')]).toEqual([undefined, undefined]);
+    await React.act(async () => useBackpack.setState({ record: readRecord({ inventory: planting({}) }) }));
     expect(text()).toContain(`0 / ${ORE_EACH}`);
     expect(why()).toEqual([]);
     // Some other material entered by hand is no scan.
-    await React.act(async () => useBackpackScan.setState({ shelves: { planting: { at: 1, unknown: 0, counts: { 1: 2 }, manual: true } } }));
+    await React.act(async () => useBackpack.setState({ record: readRecord({ inventory: partlyKnown({ 1: [{ count: 2, sure: true, typed: true, at: AT }] }) }) }));
     expect(text()).toContain(`×${ORE_EACH}`);
     expect(text()).toContain('craftQueue.notScanned');
     expect(why()).toEqual([]);
@@ -392,16 +497,20 @@ describe('the tab', () => {
     useCraftRun.setState({ lines: ['stopped here'], progress: [line(chair, 0, 1, 'unknown')] as never });
     await show();
     expect(text()).toContain('craftQueue.unknownNote');
-    expect(text()).not.toContain('craftQueue.otherAccount');
-    await React.act(async () => useCraftRun.setState({ otherAccount: true }));
-    expect(text()).toContain('craftQueue.otherAccount');
+    expect(text()).not.toContain('craftQueue.account');
+    for (const whose of ['other', 'unknown'] as const) {
+      await React.act(async () => useCraftRun.setState({ whose }));
+      expect(text()).toContain(`craftQueue.account.${whose}`);
+    }
     await React.act(async () => useCraftRun.setState({ busy: true }));
     expect(at('data-craft-run').getAttribute('data-craft-run')).toBe('running');
     expect(at('data-craft-from-wishes').getAttribute('disabled')).not.toBeNull();
   });
 
   it('opening the furniture page settles a run that a page before it had started', async () => {
-    useCraftQueueStore.setState({ entries: [{ id: chair, count: 3 }], unsettled: { session: 'a'.repeat(32), run: 'run-1', taken: { [chair]: 1 } } });
+    queueUp([{ id: chair, count: 4 }]);
+    useCraftQueueStore.getState().begin('a'.repeat(32), 'run-1');
+    useCraftQueueStore.getState().take('a'.repeat(32), [{ id: chair, made: 1 }]);
     mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: ['end'], queue: [line(chair, 3, 4, 'short')] });
     const page = (open: boolean) => React.act(async () => root.render(React.createElement(FurnitureWorkbenchModal, { open, onClose: vi.fn() })));
     await page(false);

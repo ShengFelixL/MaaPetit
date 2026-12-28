@@ -3,13 +3,15 @@ import { Award, Check, ChevronDown, Eraser, Sprout } from 'lucide-react';
 import clsx from 'clsx';
 import { CROP_CATALOG, PLANTING_LEVELS } from '@/utils/cropPlanting';
 import { localizedItemName } from '@/catalog/gameNames';
+import { countMarked, isMarked } from '@/records/marks';
+import { countText } from '@/utils/uiText';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { handbookSelected } from '@/components/ui/HandbookUI';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { useCropLabels } from './useCropLabels';
 import type { useCropProgress } from './useCropProgress';
 
-const totalRadiantCount = CROP_CATALOG.reduce((sum, crop) => sum + crop.mutants.length, 0);
+const radiantIds = CROP_CATALOG.flatMap(crop => crop.mutants.map(m => m.fruitId));
 
 export function ProgressPanel({ progress }: { progress: ReturnType<typeof useCropProgress> }) {
   const [confirmClear, setConfirmClear] = useState(false);
@@ -18,18 +20,15 @@ export function ProgressPanel({ progress }: { progress: ReturnType<typeof useCro
     codexPanel, togglePanel, clearOwned,
   } = progress;
   const { t, lang, cropName } = useCropLabels();
-  const ownedRadiantCount = CROP_CATALOG.reduce(
-    (sum, crop) => sum + crop.mutants.filter(m => ownedFruits.has(m.fruitId)).length, 0,
-  );
-  const ownedPct = Math.round((ownedFruits.size / Math.max(1, totalFruitsCount)) * 100);
+  const ownedPct = ownedFruits && Math.round((ownedFruits.size / Math.max(1, totalFruitsCount)) * 100);
   return (
     <div className="mp-surface px-3.5 py-2.5 space-y-2.5" data-crop-progress>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-text-secondary">
         <span className="text-sm font-semibold text-text-primary tabular-nums">
-          {t('cropWorkbench.codexProgress', { owned: ownedFruits.size, total: totalFruitsCount, pct: ownedPct })}
+          {t('cropWorkbench.codexProgress', { owned: countText(ownedFruits && ownedFruits.size), total: totalFruitsCount, pct: countText(ownedPct) })}
         </span>
         <span>
-          {t('cropWorkbench.codexSub', { radiantOwned: ownedRadiantCount, radiantTotal: totalRadiantCount })}
+          {t('cropWorkbench.codexSub', { radiantOwned: countText(countMarked(ownedFruits, radiantIds)), radiantTotal: radiantIds.length })}
         </span>
         <span className="ml-auto inline-flex flex-wrap items-center gap-2">
           <button
@@ -56,7 +55,7 @@ export function ProgressPanel({ progress }: { progress: ReturnType<typeof useCro
           </button>
           <button
             type="button"
-            onClick={() => ownedFruits.size ? setConfirmClear(true) : clearOwned?.()}
+            onClick={() => setConfirmClear(true)}
             disabled={!clearOwned}
             className="mp-btn mp-btn-sm mp-btn-ghost"
             data-crop-codex-clear
@@ -68,7 +67,7 @@ export function ProgressPanel({ progress }: { progress: ReturnType<typeof useCro
           <ConfirmDialog
             open={confirmClear}
             title={t('cropWorkbench.codexClear')}
-            message={t('cropWorkbench.codexClearConfirm', { count: ownedFruits.size })}
+            message={t('cropWorkbench.codexClearConfirm', { count: ownedFruits?.size ?? 0 })}
             confirmText={t('cropWorkbench.codexClear')}
             cancelText={t('common.cancel')}
             destructive
@@ -84,7 +83,7 @@ export function ProgressPanel({ progress }: { progress: ReturnType<typeof useCro
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg-tertiary">
         <div
           className="h-full rounded-full bg-accent transition-all duration-300"
-          style={{ width: `${ownedPct}%` }}
+          style={{ width: `${ownedPct ?? 0}%` }}
         />
       </div>
       {codexPanel === 'levels' && (
@@ -132,7 +131,7 @@ export function ProgressPanel({ progress }: { progress: ReturnType<typeof useCro
       {codexPanel === 'forms' && (
         <div data-crop-forms className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-4">
           {CROP_CATALOG.map((crop) => {
-            const cnt = crop.fruits.filter((f) => ownedFruits.has(f.id)).length;
+            const cnt = countMarked(ownedFruits, crop.fruits.map((f) => f.id));
             const allOwned = cnt === crop.fruits.length;
             return (
               <div
@@ -144,13 +143,14 @@ export function ProgressPanel({ progress }: { progress: ReturnType<typeof useCro
                     <HandbookItemIcon name={crop.name} size={28} />
                     <span className="text-sm font-bold text-text-primary">{cropName(crop)}</span>
                     <span className="rounded-full bg-bg-tertiary px-2 py-0.5 text-xs font-mono text-text-secondary">
-                      {cnt}/{crop.fruits.length}
+                      {countText(cnt)}/{crop.fruits.length}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => toggleWholeCropOwned(crop.seedId, !allOwned)}
-                    className="text-xs font-semibold text-text-primary hover:underline"
+                    disabled={cnt === null}
+                    className="text-xs font-semibold text-text-primary hover:underline disabled:opacity-40"
                   >
                     {allOwned
                       ? t('cropWorkbench.unselectCrop')
@@ -159,12 +159,13 @@ export function ProgressPanel({ progress }: { progress: ReturnType<typeof useCro
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {crop.fruits.map((f, idx) => {
-                    const checked = ownedFruits.has(f.id);
+                    const checked = isMarked(ownedFruits, f.id);
                     const isRadiant = idx >= 5;
                     return (
                       <button
                         key={f.id}
-                        aria-pressed={checked}
+                        aria-pressed={checked ?? undefined}
+                        disabled={checked === null}
                         type="button"
                         onClick={() => toggleOwnedFruit(f.id)}
                         className={clsx(

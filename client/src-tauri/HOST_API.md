@@ -47,18 +47,28 @@
 
 ### 账号与统计
 
-- IPC　`get_fertilizer_timer`、`clear_fertilizer_timer`、`get_account_state`、`get_redeem_codes_state`、`set_redeem_code_status`、`get_fishing_stats`、`clear_fishing_stats`、`get_harvest_stats`、`clear_harvest_stats`、`get_backpack`、`save_backpack_scan`、`edit_backpack`、`read_scan_report`、`read_bag_scan`、`living_icons_status`、`download_living_icons`、`stop_living_icons`、`get_account_record`、`update_account_record`、`get_wishlist`、`update_wishlist`
-- HTTP　`GET /fertilizer-timer`、`POST /fertilizer-timer/clear`、`GET /account-state`、`GET /redeem-codes`、`POST /redeem-codes/status`、`GET /fishing-stats`、`POST /fishing-stats/clear`、`GET /harvest-stats`、`POST /harvest-stats/clear`、`GET /backpack`、`POST /backpack/scan`、`POST /backpack/edit`、`GET /scan-report`、`GET /bag-scan`、`GET /living-icons`、`POST /living-icons/download`、`POST /living-icons/stop`、`GET /account-record`、`POST /account-record`、`GET /wishlist`、`POST /wishlist`
+- IPC　`get_fertilizer_timer`、`clear_fertilizer_timer`、`get_account_state`、`get_redeem_codes_state`、`set_redeem_code_status`、`get_fishing_stats`、`clear_fishing_stats`、`get_harvest_stats`、`clear_harvest_stats`、`read_scan_report`、`read_bag_scan`、`living_icons_status`、`download_living_icons`、`stop_living_icons`、`get_account_record`、`update_account_record`
+- HTTP　`GET /fertilizer-timer`、`POST /fertilizer-timer/clear`、`GET /account-state`、`GET /redeem-codes`、`POST /redeem-codes/status`、`GET /fishing-stats`、`POST /fishing-stats/clear`、`GET /harvest-stats`、`POST /harvest-stats/clear`、`GET /scan-report`、`GET /bag-scan`、`GET /living-icons`、`POST /living-icons/download`、`POST /living-icons/stop`、`GET /account-record`、`POST /account-record`
 
 配肥计时查询返回当前记录或 `null`。`hostNow`、`startedAt` 和 `dueAt` 均为 Unix 毫秒时间戳。客户端按宿主时间显示倒计时，收到 `fertilizer-timer-changed` 后重新查询，只有 `handled` 为真时才直接清除完成记录。取消计时或清除记录均需传入对应的 `id`。
 
-`get_backpack` 和 `GET /backpack` 返回背包六个页签的件数 `sections`，以及食材库存 `ingredients`（没有记录或读不出来时为 `null`）；`before_account` 为真表示识别到账号以前记下的还单独留在 `default.json`，没有并进这个账号。`save_backpack_scan` 和 `POST /backpack/scan` 接收扫到的 `sections`，可以另带 `ingredients`：`items` 是读到的各星级数量，`unresolved` 是没读全的格子，`gone` 是确定用完的编号，`doubtful` 是所在页签有格子没认准、不能断定还有没有的编号，`full` 表示这就是完整的库存。两部分在同一把锁里写入，其余页签和食材保持不变。`edit_backpack` 和 `POST /backpack/edit` 接收手动改的 `changes`：页签名 → 物品编号 → 件数，`ingredients` 下面是食材编号 → 各星级数量，`null` 表示拿掉；某一星级是 `null` 表示没改，保持原样。改过的物品在页签的 `edited` 里记下时间，下次扫描这个页签时整份替换；从没扫描过的页签 `source` 是 `manual`，没写到的物品不代表没有。
+`get_account_record` 和 `GET /account-record` 返回一份按账号存的记录，`record` 是它的名字；有哪些记录见 `maapetit-account/src/account_records.rs`，每种存什么、能改什么写在同名的模块开头，一问一答的样子见 `tests/fixtures/records/`。`accountKey` 省略时是当前账号的；返回里 `account_key` 是实际读的账号，`accounts` 是能选的账号，`left_out` 是读不出来、没有给出的条数，其余是记录里的内容。几个账号共用一份的记录，`account_key` 是 `default`，`accounts` 是空的。`update_account_record` 和 `POST /account-record` 照 `changes` 逐项修改，返回同样的内容，并发出 `account-record-changed`：收到的客户端照原来的账号重读。智能体自己写了记录，或者它的一个任务结束了，发出 `records-written`：游戏里可能换了账号，没有挑过账号的客户端要重新问当前账号的。
 
-`get_account_record` 和 `GET /account-record` 返回一份按账号存的记录，`record` 是它的名字，现在有 `neighbors`（友邻记录，存什么、能改什么写在 `maapetit-account/src/neighbors.rs` 开头）。`accountKey` 省略时是当前账号的；返回里 `account_key` 是实际读的账号，`accounts` 是能选的账号。`update_account_record` 和 `POST /account-record` 逐项修改，返回同样的内容，并发出 `account-record-changed`；同一账号的背包也变了时，再发出 `cuisine-record-changed`。新的记录加一个名字，不再另起命令、路由和事件；愿望单早先发布过自己的名字，照旧。
+`record` 是 `backpack` 时，返回的是这个账号手头有什么。`inventory` 是主机端按记录算好的结论，客户端照着显示，不再自己判断：
 
-友邻记录的 `changes` 有 `found`（解锁了哪些喜好）、`settled`（入住了没有）和 `sent`（最近送的一次，`null` 是撤销）。`sent` 写游戏里的 `day` 和 `gift`，还可以带 `learned`（因此解锁的一条喜好）、`bought`（算在当天能买的件数里）和 `uses`（物品编号 → 用掉几件）。`uses` 从同一账号的背包里减掉，只减数得清的，实际减了什么记在 `taken` 里。撤销时按记下的把背包和喜好改回去，中间重新扫描过的页签不动。
+- `items`　物品编号 → `levels`，每个星级一项，没有星级的只有一项。`count` 是肯定有的，`sure` 表示没有更多。另外几项只在说得上时才有：`old` 是上次查看以前的旧数量（没读清时为 `null`），`unread` 是看到了但没读清数量，`maybe` 是灶台上没认出的格子可能是它，`at` 是读到或填写的时间，`typed` 是手动填的。`starless` 表示有一格没看清星级，哪一级都可能更多。
+- `unknown`　可能有、但没有数量的材料编号 → 星级，没有星级的是 0。材料既不在 `items` 也不在这里，就是没有。
+- `looks`　扫描过的页签，和食材（`ingredients`）最后一次查看的时间、没认准的格数和件数。
+- `unreadable`　记录读不出来的页签，食材是 `ingredients`。不在 `looks` 里、也不在这里的，是从没扫描过。
+- `unrecognized`、`unread_stacks`、`complete`、`source`、`updated_at` 只说食材。料理记录的 `inventory` 是其中食材的那部分，只给看。
 
-`read_scan_report` 和 `GET /scan-report` 返回一次扫描或制作的进度和结果：`report` 是 `album-sync`、`bag-scan`、`craft-queue` 或 `neighbor-scan`，`session` 是发起时给的编号，还没有这一次的报告时返回 `null`。`read_album_sync`、`read_bag_scan` 和它们的路由是早先发布的名字，读的是同一份报告；新的报告不再另起。
+`before_account` 为真表示识别到账号以前记下的还单独留在 `default.json`，没有并进这个账号。
+
+它的 `changes` 是手动改的件数，食材和别的东西都在这里改：物品编号 → 各星级的件数，没有星级的只有一项。某一星级是 `null` 表示没改；整个是 `null` 表示不再记着它，有没有就不知道了，肯定没有要写 0。
+
+扫描背包、扫描喜好、扫描料理库存和扫描料理菜谱读到的没有接口可存：任务一结束，主机端就从报告里存进扫描时登录的账号，再通知各个页面（`maapetit-account` 的 `scan_reports.rs`）。主机端上次没来得及存的，启动时看一次：记录在那以后没有改过才补存。同一次扫描只存一遍，记录里的 `last_scan` 是最近存进去的那一次的编号；扫描开始以后手动改的不会被盖掉。
+
+`read_scan_report` 和 `GET /scan-report` 返回一次扫描的进度和结果。`report` 是 `album-sync`、`bag-scan`、`craft-queue`、`inventory-scan`、`neighbor-scan` 或 `recipe-scan`，`session` 是发起扫描时给的编号，还没有这一次的报告时返回 `null`；不写时是最近一次的，可能是更早的那一次。没有发起扫描的页面要接着显示，就用 `maa_get_all_states` 和 `GET /maa/state` 里这个实例的 `session`：它是正在跑的这一次的编号，还在找游戏窗口、还在连接时是 `null`。由主机端存的报告里有 `kept`：存好以前是 `null`，之后的 `outcome` 是 `saved`（另有存给谁的 `account`，和页面现在显示的是不是它 `in_use`；`unsaved` 是没存下的部分，例如 `ingredients`）、`mismatch`（是别人的游戏）、`unsure`（没读到 UID，说不准是谁的）、`outdated`（主机端没赶上，记录在那以后改过）、`nothing`（什么都没读到）、`stopped`，或 `failed`（另有原因 `reason`）。`read_album_sync`、`read_bag_scan` 和它们的路由是早先发布的名字，读的是同一份报告；新的报告不再另起。
 
 ### 项目与媒体
 

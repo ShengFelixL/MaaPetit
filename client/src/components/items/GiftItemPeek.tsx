@@ -1,7 +1,7 @@
 /** 材料、果子和生物的小卡：友邻手册里点开看怎么获得、卖多少钱、背包里有几个 */
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { loadBackpack } from '@/flows/backpackScan';
+import { loadBackpack } from '@/records/inventory/store';
 import { handbookName } from '@/catalog/gameNames';
 import type { GiftItem } from '@/catalog/handbookGiftItems';
 import { ShopSearchButton, type SearchMarket } from './ShopSearchButton';

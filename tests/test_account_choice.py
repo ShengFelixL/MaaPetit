@@ -1,7 +1,7 @@
 """Which account the cooking record and the backpack are opened for, and which one is certain: null where
-several are known and none is active.
+several are known and none is active. ``several``: where the game may be another one's, and a scan without a UID is not saved.
 
-``maapetit-account/src/account_rules.rs`` decides the same for the client, and its tests read the same cases.
+``maapetit-account/src/account_files.rs`` decides the same for the client, and its tests read the same cases.
 Where the two differ, a scan stores what it read for another account than the page shows.
 """
 
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from maapetit.agent.cooking.record import certain_account_key, default_account_key
+from maapetit.agent.shared.current_account import RECORDS, certain_account_key, default_account_key, several_accounts
 
 CASES = json.loads((Path(__file__).parent / "fixtures/account_choice.json").read_text(encoding="utf-8"))
 
@@ -27,3 +27,9 @@ def test_the_agent_chooses_the_account_the_client_does(case, tmp_path):
         state = json.dumps({"current_uid": case["current_uid"]})
         (config / "account_state.json").write_text(state, encoding="utf-8")
     assert (default_account_key(tmp_path), certain_account_key(tmp_path)) == (case["opened"], case["certain"])
+    assert several_accounts(tmp_path) is case.get("several", False)
+
+
+def test_every_folder_that_makes_an_account_known_has_a_case_of_its_own():
+    """Without one the client is not asked about a folder that only the agent counts, nor the other way round."""
+    assert set(RECORDS) <= {case["files"][0].removesuffix("/CN/100000001") for case in CASES if len(case["files"]) == 1}

@@ -1,53 +1,43 @@
 /**
- * 友邻手册「礼物推荐」：今天给每位已入住、还没送过的友邻送什么。怎么挑在 `records/giftPlan/giftPlan`，手头有什么在 `records/giftPlan/giftSupply`。
+ * 友邻手册「礼物推荐」：今天给每位已入住、还没送过的友邻送什么。怎么挑在 `giftPlan`，手头有什么在 `giftSupply`。
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Check, RefreshCw } from 'lucide-react';
-import { useAutoCookSettings } from '@/records/cookingPlan/store';
-import { useBackpackItemIds } from './useBackpackItemIds';
-import { marksKeyOf } from '@/records/marks';
-import { readKnownProgress, useHandbookMarks } from '@/records/marks/store';
-import { loadBackpack, useBackpackScan } from '@/flows/backpackScan';
+import { useHandbookMarks, useMarks } from '@/records/marks/store';
 import { markGiven, undoGiven } from '@/flows/giftGiven';
 import { purchasesLeft, useWishShops } from '@/flows/wishShops';
 import { petitServerDayKey } from '@/stores/accountStateStore';
 import { useAppStore } from '@/stores/appStore';
 import { useCookingRecordStore } from '@/records/cooking/store';
-import { skippedToday, useGiftPlanStore } from '@/records/giftPlan/store';
+import { loadBackpack, useBackpack } from '@/records/inventory/store';
+import { useDeviceRecord } from '@/records/device';
+import { giftPlanOptions, skippedToday, useGiftPlanStore } from '@/records/giftPlan/store';
+import type { AccountRecord } from '@/records/account';
+import { foundCount, giftDay, type NeighborRecord } from '@/records/neighbors';
 import { useNeighborRecord } from '@/records/neighbors/store';
-import { BACKPACK_SECTIONS } from '@/catalog/backpackTabs';
-import type { BagShelves } from '@/records/inventory';
+import { useBackpackItemIds } from './useBackpackItemIds';
 import {
-  dislikeTests,
-  planGifts,
-  takenBy,
-  type GiftChoice,
-  type GiftGoal,
-  type GiftSupply,
-  type Receiver,
-  giftReceiver,
-  giftSupply,
-  givenName,
-  outfitsToPrepare,
+  dislikeTests, giftReceiver, giftSupply, givenName, outfitsToPrepare, planGifts, takenBy, type GiftChoice, type GiftGoal, type GiftSupply, type Receiver,
 } from '@/records/giftPlan';
-import { autoCookServings, type AutoCookServings, plannable } from '@/records/cookingPlan';
+import { autoCookServings, plannable, type AutoCookServings } from '@/records/cookingPlan';
+import { useAutoCookSettings } from '@/records/cookingPlan/store';
+import { certainCount, everScanned } from '@/records/inventory';
 import type { Recipe } from '@/catalog/recipes';
 import { recipeByName } from '@/catalog/handbookCooking';
 import type { neighbors } from '@/catalog/handbookNeighbors';
 import type { LivingCatalog, LivingItem } from '@/catalog/livingCatalog';
 import type { LivingEntries } from '@/catalog/livingLookup';
-import { foundCount, ownNeighbors } from '@/records/neighbors';
 import { PlanButton } from '@/features/cooking/CookingAutoCookPanel';
 import { ShopSearchButton, type SearchMarket } from '@/components/items/ShopSearchButton';
 import { CraftButton } from '@/components/items/CraftButton';
 import { livingButton } from '@/components/items/livingCardInfo';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
+import { RecordLine } from '@/components/items/RecordLine';
 
 type Neighbor = (typeof neighbors)[number];
 const GOALS: readonly GiftGoal[] = ['cost', 'visits'];
-const NO_SHELVES: BagShelves = {};
 /** 每行一样的几列，各栏各行之间都对齐：友邻、东西、怎么弄到、操作。窄的时候叠起来 */
 const COLUMNS = '@3xl:grid @3xl:grid-cols-[auto_minmax(0,1fr)_auto_auto] @3xl:gap-x-5';
 const LIST = 'mp-surface overflow-hidden @3xl:col-span-full @3xl:grid @3xl:grid-cols-subgrid';
@@ -74,8 +64,10 @@ function useGameDay(): string {
 const catalogOf = (living: LivingEntries, id: 'furniture' | 'clothing') => [...living.values()].find((entry) => entry.catalog.id === id)?.catalog;
 
 interface Props {
-  /** 已结识的友邻：各账号共用的标记，加上这个账号的记录里肯定结识的 */
+  /** 已结识的友邻（`metNeighbors`） */
   met: readonly Neighbor[];
+  /** 知道的就是全部；不是时一位也没有，也不能说还没结识谁 */
+  whole: boolean;
   /** 家具和服饰的资料；加载完之前是空的 */
   living: LivingEntries;
   neighborLabel: (neighbor: Neighbor) => string;
@@ -86,55 +78,45 @@ interface Props {
   onSearch?: SearchMarket;
 }
 
-export function GiftPlanPanel({ met: marked, living, ...labels }: Props) {
-  const { t } = useTranslation();
-  const day = useGameDay();
-  const { accountKey, found, settled, sent, error, change } = useNeighborRecord();
-  const { goal, giveLast, skipped, choose } = useGiftPlanStore();
-  // 几份记录各认各的账号，不是同一个的不能一起算：分不清当前账号，或者料理工作台里选了别的账号时会这样
-  const bag = useBackpackScan();
-  const ownBag = bag.account === accountKey;
-  const shelves = ownBag ? bag.shelves : NO_SHELVES;
-  const cooking = useCookingRecordStore((state) => state.view);
-  const own = cooking?.selected_key === accountKey ? cooking.record : null;
-  // 库存以背包记录里的为准，和料理「库存」是同一份
-  const inventory = (ownBag ? bag.ingredients : null) ?? own?.inventory ?? null;
-  const record = useMemo(() => own && { ...own, inventory }, [own, inventory]);
-  const others = (bag.account !== null && !ownBag) || (cooking !== null && own === null);
-  const several = (cooking?.accounts.filter(({ uid }) => uid).length ?? 0) > 1;
-  const purchases = purchasesLeft(useWishShops());
-  const cookSettings = useAutoCookSettings();
-  const ids = useBackpackItemIds(true);
+/** 还没读到、读不出来的时候什么也不排：不知道是谁的记录，标了可能记错账号。页头下面说是怎么了 */
+export function GiftPlanPanel(props: Props) {
+  const record = useNeighborRecord((state) => state.record);
   useEffect(() => {
     void loadBackpack();
     const cooking = useCookingRecordStore.getState();
-    if (!cooking.view && !cooking.loading) cooking.load().catch(() => undefined);
+    if (!cooking.record) void cooking.load();
   }, []);
+  return record && <GiftPlan {...props} record={record} />;
+}
 
-  const [housed, waiting, given, away] = useMemo(() => {
-    const met = ownNeighbors(marked, { found, settled, sent }, several);
-    const housed = met.filter(({ id }) => settled[id] !== false);
-    const done = ({ id }: Neighbor) => sent[id]?.day === day;
-    return [housed, housed.filter((neighbor) => !done(neighbor)), housed.filter(done), met.filter(({ id }) => settled[id] === false)];
-  }, [marked, several, found, settled, sent, day]);
+function GiftPlan({ met, whole, living, record: neighborRecord, ...labels }: Props & { record: AccountRecord<NeighborRecord> }) {
+  const { t } = useTranslation();
+  const day = useGameDay();
+  const { found, settled, sent } = neighborRecord;
+  const change = useNeighborRecord((state) => state.change);
+  const { goal, giveLast } = useDeviceRecord(giftPlanOptions);
+  const skipped = useGiftPlanStore((state) => state.skipped);
+  const inventory = useBackpack((state) => state.record?.inventory ?? null);
+  const record = useCookingRecordStore((state) => state.record);
+  const purchases = purchasesLeft(useWishShops());
+  const cookSettings = useAutoCookSettings();
+  const ids = useBackpackItemIds(true);
+
+  const { housed, waiting, given, away } = useMemo(() => giftDay(met, neighborRecord, day), [met, neighborRecord, day]);
   /** 刚在这里点成已入住的，还能改回去 */
   const [movedIn, setMovedIn] = useState<readonly string[]>([]);
   const [furniture, clothing] = useMemo(() => [catalogOf(living, 'furniture'), catalogOf(living, 'clothing')], [living]);
-  // 打开的卡片里也能改，所以每次都看存着的有没有变
-  const madeBefore = furniture ? localStorage.getItem(marksKeyOf(furniture.id)) : null;
+  const collected = useMarks(furniture);
   const supply = useMemo(() => (ids && living.size ? giftSupply({
-    living, ids, shelves, record, giveLast, purchases,
-    collected: furniture ? readKnownProgress(marksKeyOf(furniture.id), furniture.ids) : new Set(),
-  }) : null), [living, furniture, madeBefore, ids, shelves, record, giveLast, purchases]);
+    living, ids, inventory, record, giveLast, purchases, collected: collected ?? new Set(),
+  }) : null), [living, collected, ids, inventory, record, giveLast, purchases]);
   const receivers = useMemo(() => new Map<string, Receiver>(housed.map((neighbor) => [
     neighbor.id, giftReceiver(neighbor, found[neighbor.id], living, new Set(skippedToday({ skipped }, day, neighbor.id))),
   ])), [housed, found, living, skipped, day]);
   const plan = useMemo(() => supply && planGifts(waiting.map(({ id }) => receivers.get(id)!), supply, goal), [waiting, receivers, supply, goal]);
 
-  // 不知道现在是谁的记录，标了可能记错账号
-  if (error !== null) return <Empty>{t('giftPlan.loadFailed')}</Empty>;
-  if (accountKey !== null && !housed.length && !away.length) return <Empty>{t('giftPlan.empty')}</Empty>;
-  if (accountKey === null || !supply || !plan) return <Empty>{t('giftPlan.loading')}</Empty>;
+  if (!housed.length && !away.length) return whole && <Empty>{t('giftPlan.empty')}</Empty>;
+  if (!supply || !plan) return <Empty>{t('giftPlan.loading')}</Empty>;
   const gifts = [...plan.gifts.values()];
   const fresh = gifts.filter((gift) => gift.fresh && !gift.doubtful).length;
   return (
@@ -142,12 +124,12 @@ export function GiftPlanPanel({ met: marked, living, ...labels }: Props) {
       <div className="mp-surface flex flex-wrap items-center gap-2 px-3.5 py-3">
         <span className="text-caption text-text-secondary">{t('giftPlan.first')}</span>
         {GOALS.map((id) => (
-          <button key={id} type="button" aria-pressed={goal === id} data-gift-goal={id} onClick={() => choose({ goal: id })} className={clsx('mp-btn mp-btn-sm', goal === id && 'mp-btn-selected')}>
+          <button key={id} type="button" aria-pressed={goal === id} data-gift-goal={id} onClick={() => giftPlanOptions.change((now) => ({ ...now, goal: id }))} className={clsx('mp-btn mp-btn-sm', goal === id && 'mp-btn-selected')}>
             {t(`giftPlan.goals.${id}`)}
           </button>
         ))}
         <span className="mx-1 hidden h-5 border-l border-border sm:block" aria-hidden="true" />
-        <button type="button" aria-pressed={giveLast} data-gift-last onClick={() => choose({ giveLast: !giveLast })} className={clsx('mp-btn mp-btn-sm', giveLast && 'mp-btn-selected')}>
+        <button type="button" aria-pressed={giveLast} data-gift-last onClick={() => giftPlanOptions.change((now) => ({ ...now, giveLast: !giveLast }))} className={clsx('mp-btn mp-btn-sm', giveLast && 'mp-btn-selected')}>
           {t('giftPlan.giveLast')}
         </button>
         {waiting.length > 0 && (
@@ -158,8 +140,7 @@ export function GiftPlanPanel({ met: marked, living, ...labels }: Props) {
           </span>
         )}
       </div>
-      {others ? <p className="text-caption text-warning" data-gift-other-account>{t('giftPlan.otherAccount')}</p>
-        : ownBag && !BACKPACK_SECTIONS.some((key) => shelves[key] && !shelves[key].manual) && <p className="text-caption text-text-secondary" data-gift-no-bag>{t('giftPlan.noBag')}</p>}
+      {inventory && !everScanned(inventory) && <p className="text-caption text-text-secondary" data-gift-no-bag>{t('giftPlan.noBag')}</p>}
       {away.length > 0 && (
         <p className="flex flex-wrap items-center gap-2 text-caption text-text-secondary" data-gift-away>
           {t('giftPlan.away')}
@@ -187,7 +168,7 @@ export function GiftPlanPanel({ met: marked, living, ...labels }: Props) {
                 gift={gift}
                 pieces={gifts.filter(({ name, source }) => name === gift?.name && source === gift.source).length}
                 supply={supply}
-                autoCook={(recipe) => autoCookServings(recipe, record, cookSettings)}
+                autoCook={(recipe) => autoCookServings(recipe, record, inventory, cookSettings)}
                 unsettled={settled[neighbor.id] === undefined || movedIn.includes(neighbor.id)}
                 tests={found[neighbor.id] ? dislikeTests(receivers.get(neighbor.id)!, supply) : []}
                 living={living}
@@ -227,10 +208,11 @@ type LaterProps = Pick<Props, 'living' | 'neighborLabel' | 'tagLabel' | 'itemLab
 /** 只有友邻服饰能解锁的喜好：先要有哪件普通款，有没有可以直接在这里标 */
 function LaterList({ neighbors: housed, receivers, supply, living, catalog, neighborLabel, tagLabel, itemLabel, opener, onSearch }: LaterProps) {
   const { t } = useTranslation();
-  const { owned: outfits, saveFailed, toggle } = useHandbookMarks(marksKeyOf(catalog.id), catalog.ids, true);
+  const { marked: outfits, notice, toggle } = useHandbookMarks(catalog, true);
   // 列出来的那件不变：取消标记后不换成另一件已有的，下次打开再重新挑
   const listed = useRef(new Map<string, LivingItem>());
-  const later = housed.flatMap((neighbor) => outfitsToPrepare(receivers.get(neighbor.id)!, supply, living, outfits).map(({ gift, item: picked }) => {
+  // 还不知道有哪几件时先不挑：挑定了就不换
+  const later = !outfits ? [] : housed.flatMap((neighbor) => outfitsToPrepare(receivers.get(neighbor.id)!, supply, living, outfits).map(({ gift, item: picked }) => {
     const key = `${neighbor.id}:${gift}`;
     const item = listed.current.get(key) ?? picked;
     listed.current.set(key, item);
@@ -242,7 +224,7 @@ function LaterList({ neighbors: housed, receivers, supply, living, catalog, neig
       <div className="flex flex-wrap items-baseline gap-x-2 pb-2 pt-5 @3xl:col-span-full">
         <h3 className="text-heading font-bold text-text-primary">{t('giftPlan.later')}</h3>
         <p className="text-caption text-text-secondary">{t('giftPlan.laterTip')}</p>
-        {saveFailed && <p role="alert" className="text-caption text-warning">{t('common.workbenchSaveFailed')}</p>}
+        <RecordLine notice={notice} />
       </div>
       <div className={LIST}>
         {later.map(({ key, neighbor, gift, item, owned }) => {
@@ -282,7 +264,7 @@ function Empty({ children }: { children: ReactNode }) {
 
 function Face({ neighbor, label, small = false, children }: { neighbor: Neighbor; label: string; small?: boolean; children?: ReactNode }) {
   const { t } = useTranslation();
-  const counted = foundCount(neighbor, useNeighborRecord((state) => state.found[neighbor.id]));
+  const counted = foundCount(neighbor, useNeighborRecord(({ record }) => record?.found[neighbor.id]));
   return (
     <div className={clsx(WIDE, 'flex min-w-0 items-center gap-3')}>
       <span className={clsx('inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border/70 bg-bg-panel p-0.5', small ? 'mx-1.5 h-8 w-8' : 'h-11 w-11')}>
@@ -333,7 +315,7 @@ function WaitingRow({ neighbor, gift, pieces, supply, autoCook, unsettled, tests
   const change = useNeighborRecord((state) => state.change);
   const skip = useGiftPlanStore((state) => state.skip);
   const inBag = (name: string) => {
-    const count = supply.bag.get(name)?.count ?? null;
+    const count = certainCount(supply.bag.get(name)!);
     return count === null ? t('bag.inBag') : t('bag.count', { count });
   };
   return (

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CookingWorkbenchModal } from '@/features/cooking/CookingWorkbenchModal';
 import { CropWorkbenchModal, type CropWorkbenchTab } from '@/components/CropWorkbenchModal';
 import { useAlbum } from '@/flows/album';
-import * as hostClient from '@/utils/hostClient';
+import * as hostClient from '@/services/hostClient';
 import { FlowerWorkbenchModal } from '@/components/FlowerWorkbenchModal';
 import { CreatureWorkbenchModal } from '@/features/creatures/CreatureWorkbenchModal';
 import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
@@ -21,9 +21,13 @@ import { giftReactions } from '@/catalog/giftReactions';
 import { creatureById, creatures } from '@/catalog/handbookCreatures';
 import { CROP_CATALOG } from '@/utils/cropPlantingData';
 import i18n, { setLanguage } from '@/i18n';
+import { notSavedText } from '@/records/account/recordNotice';
+import { freshMarks } from './stubs/marks';
+import { marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/utils/hostClient', async (original) => (await import('./stubs/marksHost')).withMarks(await original<object>()));
 
 const BACK = '返回列表';
 let dom: ReturnType<typeof makeWorkbenchDom>;
@@ -32,6 +36,7 @@ let onClose: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
   setLanguage('zh-CN');
+  freshMarks();
   dom = makeWorkbenchDom();
   vi.stubGlobal('React', React);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -407,10 +412,10 @@ describe('crop workbench navigation', () => {
       id: 'batch', bags: 50, minutes: 800, hostNow, handled: false,
       startedAt: hostNow - 47_940_000, dueAt: hostNow + 60_000,
     };
+    const timer = [batch, { ...batch, hostNow: batch.dueAt }, { ...batch, hostNow: batch.dueAt, handled: true }];
+    const { query: ask } = hostClient;
     const query = vi.spyOn(hostClient, 'query')
-      .mockResolvedValueOnce(batch)
-      .mockResolvedValueOnce({ ...batch, hostNow: batch.dueAt })
-      .mockResolvedValueOnce({ ...batch, hostNow: batch.dueAt, handled: true });
+      .mockImplementation((name, path, args) => (name === 'get_fertilizer_timer' ? Promise.resolve(timer.shift() as never) : ask(name, path, args)));
     try {
       await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'fertilizer' }));
       expect(dom.document.body.textContent).toContain('00:01:00');
@@ -700,49 +705,45 @@ describe('crop workbench navigation', () => {
   });
 
   function failFirstCodexSave() {
-    const ownedKey = 'maapetit-crop-owned-v1';
-    const storage = new Map([[ownedKey, '[30215]']]);
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: vi.fn((key: string, value: string) => { storage.set(key, value); })
-        .mockImplementationOnce(() => { throw new Error('Storage unavailable'); }),
-    });
-    const clear = () => buttons().find(entry => entry.getAttribute('data-crop-codex-clear') !== null)!;
-    return { ownedKey, storage, clear };
+    marksHost.mark('crop', [30215]);
+    marksHost.unwritable = 'disk full';
+    return () => buttons().find(entry => entry.getAttribute('data-crop-codex-clear') !== null)!;
   }
 
-  it('keeps clear disabled if saving an unchecked last fruit fails without a confirmed clear', async () => {
-    const { ownedKey, storage, clear } = failFirstCodexSave();
+  it('shows the last fruit as collected again, and says why, when unchecking it could not be saved', async () => {
+    const clear = failFirstCodexSave();
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
     const wheat = () => buttons().find(entry =>
       entry.getAttribute('aria-label') === `${i18n.t('handbook.markPlanted')} · 小麦`)!;
     expect(wheat().getAttribute('aria-pressed')).toBe('true');
     expect(clear().getAttribute('disabled')).toBeNull();
     await click(wheat());
-    expect(wheat().getAttribute('aria-pressed')).toBe('false');
-    expect(dom.document.body.textContent).toContain(i18n.t('common.workbenchSaveFailed'));
-    expect(storage.get(ownedKey)).toBe('[30215]');
-    expect(clear().getAttribute('disabled')).not.toBeNull();
+    expect(wheat().getAttribute('aria-pressed')).toBe('true');
+    expect(dom.document.body.textContent).toContain(notSavedText('marks'));
+    expect(marksHost.marked('crop')).toEqual(['30215']);
+    expect(clear().getAttribute('disabled')).toBeNull();
   });
 
   it('retries clearing the fruit index after a failed save', async () => {
-    const { ownedKey, storage, clear } = failFirstCodexSave();
+    const clear = failFirstCodexSave();
     const dialog = () => dom.document.body.elements('div').find(entry =>
       entry.getAttribute('role') === 'dialog' && text(entry).startsWith(i18n.t('cropWorkbench.codexClear')));
-    const warning = i18n.t('common.workbenchSaveFailed');
+    const warning = notSavedText('marks');
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
 
     await click(clear());
     expect(text(dialog()!)).toContain(i18n.t('cropWorkbench.codexClearConfirm', { count: 1 }));
     await click(dialog()!.elements('button').find(entry => text(entry) === i18n.t('cropWorkbench.codexClear'))!);
     expect(dialog()).toBeUndefined();
-    expect(storage.get(ownedKey)).toBe('[30215]');
+    expect(marksHost.marked('crop')).toEqual(['30215']);
     expect(dom.document.body.textContent).toContain(warning);
     expect(clear().getAttribute('disabled')).toBeNull();
 
+    marksHost.unwritable = null;
     await click(clear());
+    await click(dialog()!.elements('button').find(entry => text(entry) === i18n.t('cropWorkbench.codexClear'))!);
     expect(dialog()).toBeUndefined();
-    expect(storage.get(ownedKey)).toBe('[]');
+    expect(marksHost.of()).toEqual({ marks: {}, whole: { crop: true } });
     expect(dom.document.body.textContent).not.toContain(warning);
     expect(clear().getAttribute('disabled')).not.toBeNull();
   });
@@ -886,12 +887,7 @@ describe('starsea creature references', () => {
   it('shows which creatures on an islet are caught, from the creature record', async () => {
     const islet = islets.find((entry) => entry.creatures.fish.length > 1)!;
     const [first] = islet.creatures.fish.map(String);
-    const stored = new Map([['maapetit-creature-owned-v1', JSON.stringify([first])]]);
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => stored.get(key) ?? null,
-      setItem: (key: string, value: string) => void stored.set(key, value),
-      removeItem: (key: string) => void stored.delete(key),
-    });
+    marksHost.mark('creature', [first]);
     await render(React.createElement(StarseaWorkbenchModal, { open: true, onClose, initialIsletId: islet.id }));
     const cards = creatureSection().elements('article');
     expect(cards.find((entry) => entry.getAttribute('data-creature-id') === first)?.getAttribute('data-creature-caught')).toBe('yes');
@@ -904,17 +900,13 @@ describe('starsea creature references', () => {
     expect(gridCard && text(gridCard)).toContain(`生物收集 1 / ${uniqueCount}`);
 
     // The Starsea page only reads the creature record; it never writes it.
-    expect(stored.get('maapetit-creature-owned-v1')).toBe(JSON.stringify([first]));
+    expect([marksHost.marked('creature'), marksHost.asked]).toEqual([[first], []]);
   });
 
   it('keeps the list\'s creatures column to the numbers, with the wording as its tooltip', async () => {
     const islet = islets.find((entry) => entry.creatures.fish.length > 1)!;
     const [first] = islet.creatures.fish.map(String);
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => (key === 'maapetit-creature-owned-v1' ? JSON.stringify([first]) : null),
-      setItem: () => {},
-      removeItem: () => {},
-    });
+    marksHost.mark('creature', [first]);
     await render(React.createElement(StarseaWorkbenchModal, { open: true, onClose, variant: 'page', initialIsletId: islet.id }));
     await click(buttons().find((entry) => entry.getAttribute('aria-label') === i18n.t('handbook.list'))!);
     const cells = () => dom.document.body.elements('div').filter((entry) => entry.getAttribute('data-islet-caught') !== null);
@@ -1096,7 +1088,7 @@ describe('creature album layout', () => {
 
 describe('starsea creature progress', () => {
   it('counts only what the creature handbook can register, so every islet can be completed', async () => {
-    const { caughtProgress } = await import('@/features/starsea/StarseaWorkbenchModal');
+    const { caughtProgress } = await import('@/records/marks/creatureProgress');
     const { getIsletCreatureIds } = await import('@/catalog/handbookStarsea');
     const all = new Set([...creatureById.keys(), '42015', '42016']);
     for (const islet of islets) {
@@ -1110,16 +1102,6 @@ describe('starsea creature progress', () => {
 });
 
 describe('starsea bountiful chests', () => {
-  const KEY = 'maapetit-starsea-chest-v1';
-  let values: Map<string, string>;
-  beforeEach(() => {
-    values = new Map();
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => values.set(key, value),
-      removeItem: (key: string) => values.delete(key),
-    });
-  });
   const chestRow = () => dom.document.body.elements('div').find((entry) => entry.getAttribute('data-islet-chest'));
   const filter = () => buttons().find((entry) => entry.getAttribute('data-islet-chest-filter') !== null);
   const cards = () => dom.document.body.elements('article').map((entry) => entry.getAttribute('data-starsea-card')).filter(Boolean);
@@ -1130,8 +1112,7 @@ describe('starsea bountiful chests', () => {
     expect(chestRow()!.getAttribute('data-islet-chest')).toBe('unopened');
     await click(chestRow()!.elements('button')[0]);
     expect(chestRow()!.getAttribute('data-islet-chest')).toBe('opened');
-    expect(JSON.parse(values.get(KEY)!)).toEqual(['heartsea']);
-    expect(JSON.parse(values.get('maapetit-starsea-visited-v1') ?? '[]')).toEqual([]);
+    expect([marksHost.marked('chest'), marksHost.marked('islet')]).toEqual([['heartsea'], []]);
   });
 
   it('are not offered on islets without one', async () => {
@@ -1146,7 +1127,7 @@ describe('starsea bountiful chests', () => {
 
   it('filter the islets to those not opened yet', async () => {
     const { filterIslets } = await import('@/catalog/handbookStarsea');
-    values.set(KEY, JSON.stringify(['lakeheart']));
+    marksHost.mark('chest', ['lakeheart']);
     await render(page({ initialIsletId: 'lakeheart' }));
     await click(buttons().find((entry) => text(entry) === '网格' || entry.getAttribute('aria-label') === '网格')!);
     expect(cards()).toHaveLength(filterIslets('hexia-h84', '').length);
@@ -1200,12 +1181,7 @@ describe('neighbor gift tags', () => {
 
 describe('crop codex clear', () => {
   it('asks before clearing every form of every crop, and cancel keeps the progress', async () => {
-    const values = new Map<string, string>([['maapetit-crop-owned-v1', JSON.stringify([CROP_CATALOG[0].fruits[0].id, CROP_CATALOG[1].fruits[0].id])]]);
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => values.set(key, value),
-      removeItem: (key: string) => values.delete(key),
-    });
+    marksHost.mark('crop', [CROP_CATALOG[0].fruits[0].id, CROP_CATALOG[1].fruits[0].id]);
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
     const clear = () => buttons().find((entry) => entry.getAttribute('data-crop-codex-clear') !== null)!;
     const dialog = () => dom.document.body.elements('div').find((entry) =>

@@ -10,7 +10,7 @@ is not known whether something was made, everything stops: nothing is made twice
 
 The cards of the list also show which pieces were made before and which are in the backpack. What
 came into view on the way is reported along with the queue; a piece not named there is not known.
-The report also names the account they belong to: the marks in the handbook are not kept per account.
+The report also names the account they belong to, in whose handbook they are marked.
 
 The result goes to ``cache/craft-queue.json`` (``task_report``).
 """
@@ -20,18 +20,24 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-import re
-from typing import Any
+from typing import Any, Literal
 
-from maapetit.agent.cooking.record import certain_account_key
 from maapetit.agent.crafting.l3.crafting import Crafted, CraftMacros
+from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
 from maapetit.agent.layers.l4.task_report import TaskReport, run_task
+from maapetit.agent.layers.task import Task
 from maapetit.agent.runtime_paths import cache_path
+from maapetit.agent.shared.l4.reading import run_account
 
 LABEL = "家具制作"
 MAX_ORDERS = 100
 MAX_WANTED = 999
-UID_LOOKS = 3
+UID_LOOKS = 3  # the queue does not wait for it long
+
+# How it went with a line of the queue: ``short`` ran out of materials, ``missing`` is not in the list, and of an
+# ``unknown`` one more may have been made than ``made`` says. The page takes off its queue what was made of the lines
+# whose state it knows (``STATES`` in ``craftQueue.ts``).
+type CraftState = Literal["waiting", "working", "done", "short", "missing", "failed", "unknown"]
 
 
 def report_path() -> Path:
@@ -47,9 +53,7 @@ class CraftOrder:
     name: str
     count: int
     made: int = 0
-    # waiting, working, done, short (the materials ran out), missing (not in the list), failed, or
-    # unknown (more may have been made than ``made`` says).
-    state: str = "waiting"
+    state: CraftState = "waiting"
     lacking: dict[str, int] = field(default_factory=dict)  # material -> how many more it takes
 
     @property
@@ -66,9 +70,8 @@ class CraftPlan:
 
     @classmethod
     def parse(cls, params: Mapping[str, Any]) -> "CraftPlan":
-        session = str(params.get("session", ""))
-        if not re.fullmatch(r"[a-f0-9]{32}", session):
-            raise ValueError("家具制作缺少有效的会话编号。")
+        session = read_session(params, LABEL)
+        refuse_unknown(params, ("session", "queue"))
         queue = params.get("queue")
         if not isinstance(queue, list) or not queue:
             raise ValueError("制作队列是空的。")
@@ -85,6 +88,7 @@ class CraftPlan:
         count = entry.get("count") if isinstance(entry, Mapping) else None
         if not isinstance(name, str) or not name.strip():
             raise ValueError("制作队列里有一项没有家具名字。")
+        refuse_unknown(entry, ("id", "name", "count"))
         if type(count) is not int or not 1 <= count <= MAX_WANTED:
             raise ValueError(f"「{name}」的制作数量要是 1 到 {MAX_WANTED} 的整数。")
         return CraftOrder(str(entry.get("id", "")), name.strip(), count)
@@ -106,29 +110,17 @@ class CraftReport(TaskReport):
                            "state": order.state, "lacking": order.lacking} for order in self._orders],
                 "crafted": sorted(self._macros.crafted), "carried": sorted(self._macros.carried)}
 
-    def close(self, order: CraftOrder, state: str, text: str) -> None:
+    def close(self, order: CraftOrder, state: CraftState, text: str) -> None:
         order.state = state
         self.publish(f"{order.name} · {text}", required=True)
 
 
-def crafting_account(macros: CraftMacros) -> str | None:
-    """Whose pieces are made: the account whose UID the game shows or, when it shows none, the one the
-    client treats as current. None when that would be a guess, which is no reason not to craft.
-
-    A UID that is not the current account's has to read the same twice: one digit can be read wrong."""
-    current = certain_account_key()
-    seen: set[str] = set()
-    for _ in range(UID_LOOKS):
-        shown = macros.account_key()
-        if shown is None:
-            continue
-        if shown == current or shown in seen:
-            return shown
-        seen.add(shown)
-    if seen or current is None:
-        return None
-    macros.log("没有读到游戏右下角的 UID，图鉴的收集进度按客户端当前的账号标。")
-    return current
+def crafting_account(task: Task) -> str | None:
+    """Whose pieces are made. Nobody's when that would be a guess, which is no reason not to craft."""
+    whose = run_account(task, LABEL, unread="nobody", looks=UID_LOOKS).now
+    if whose.key is not None and not whose.shown:
+        task.log("没有读到游戏右下角的 UID，图鉴的收集进度按客户端当前的账号标。")
+    return whose.key
 
 
 def enough_for_one(crafted: Crafted) -> bool:
@@ -175,7 +167,7 @@ def craft_order(macros: CraftMacros, order: CraftOrder, report: CraftReport) -> 
 def craft_queue(macros: CraftMacros, plan: CraftPlan, report: CraftReport) -> str:
     """Work the queue; the last line of the report. What ends it early is passed on, with the state of the line
     it was at noted."""
-    report.account = crafting_account(macros)
+    report.account = crafting_account(macros.task)
     macros.start()
     for order in plan.orders:
         try:
@@ -194,10 +186,10 @@ def craft_queue_task(macros: CraftMacros, params: Mapping[str, Any]) -> bool:
     try:
         plan = CraftPlan.parse(params)
     except ValueError as error:
-        macros.log(f"{LABEL}未开始：{error}")
+        macros.task.log(f"{LABEL}未开始：{error}")
         return False
     report = CraftReport(plan, macros)
-    return run_task(macros, report, lambda: craft_queue(macros, plan, report))
+    return run_task(macros.task, report, lambda: craft_queue(macros, plan, report))
 
 
 __all__ = ["CraftOrder", "CraftPlan", "CraftReport", "craft_queue", "craft_queue_task", "report_path"]

@@ -4,10 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { Loader2, PackageOpen, ScanLine, Square } from 'lucide-react';
 import { AddStockItem } from '@/components/items/StockEdit';
 import { timeText } from '@/utils/uiText';
-import { compareStock, isStocked, StockGroup, stockQualityClass, stockRow, StockToolbar, type StockRow, type StockSort } from '@/components/items/StockCards';
-import type { Inventory, UnreadStack } from '@/records/cooking';
-import { cookingRunAvailable, startInventoryScan, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
-import { isPartial, stockLevels, unresolvedStacks } from '@/records/inventory';
+import { compareStock, StockGroup, stockQualityClass, stockRow, StockToolbar, type StockRow, type StockSort } from '@/components/items/StockCards';
+import { cookingRunAvailable, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
+import { startInventoryScan } from '@/flows/cookingScan';
+import { hasGaps, ingredientsDamaged, ingredientsThere, isStocked, knowsIngredients, oldestNumber, recordedIngredients, type Inventory, type UnreadStack } from '@/records/inventory';
 import { getMaterialById, type MaterialCategory, type MaterialQuality } from '@/catalog/materialPrices';
 import { cookingItems } from '@/catalog/handbookCooking';
 import { cookingMaterialName } from '@/catalog/cookingMaterialName';
@@ -71,7 +71,7 @@ function ScanInventoryButton() {
 function UnresolvedChip({ group }: { group: UnresolvedGroup }) {
   const { t, i18n } = useTranslation();
   const { stack, cells } = group;
-  const name = stack.name ? cookingMaterialName(stack.material ?? '', stack.name, i18n.language) : '';
+  const name = stack.name ? cookingMaterialName('', stack.name, i18n.language) : '';
   const label =
     stack.rank === null
       ? t('cookingWorkbench.inventoryUnresolvedSlot')
@@ -92,8 +92,8 @@ function UnresolvedChip({ group }: { group: UnresolvedGroup }) {
   );
 }
 
-/** 库存面板：按材料分类显示库存数量。库存够做哪些菜在菜谱页用「库存可做」筛选 */
-export function CookingInventoryPanel({ inventory }: { inventory: Inventory | null }) {
+/** 库存面板：背包里的食材，按材料分类显示。库存够做哪些菜在菜谱页用「库存可做」筛选 */
+export function CookingInventoryPanel({ inventory }: { inventory: Inventory }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const [query, setQuery] = useState('');
@@ -101,19 +101,15 @@ export function CookingInventoryPanel({ inventory }: { inventory: Inventory | nu
   const [editing, setEditing] = useState(false);
 
   const groups = useMemo(() => {
-    const carriedAt = timeText(inventory?.carried_at);
-    const rows: CookingStockRow[] = [...stockLevels(inventory)].map(([id, levels]) => {
+    const rows: CookingStockRow[] = recordedIngredients(inventory).map((id) => {
       const material = getMaterialById(Number(id));
-      const item = cookingItems[id];
-      const zhName = material?.name ?? item?.name ?? id;
+      const zhName = material?.name ?? cookingItems[id]?.name ?? id;
       return {
-        ...stockRow({
+        ...stockRow(inventory, {
           id,
           zhName,
           name: cookingMaterialName(id, zhName, language),
-          quality: material?.quality ?? ((item?.quality ?? 0) as MaterialQuality),
-          levels,
-          carriedAt,
+          quality: material?.quality ?? ((cookingItems[id]?.quality ?? 0) as MaterialQuality),
         }),
         category: material?.category ?? 'other',
       };
@@ -132,8 +128,7 @@ export function CookingInventoryPanel({ inventory }: { inventory: Inventory | nu
 
   const unresolved = useMemo(() => {
     const merged = new Map<string, UnresolvedGroup>();
-    for (const stack of unresolvedStacks(inventory)) {
-      if (stack.material) continue; // 认出了食材的，在它那一行显示「?」
+    for (const stack of inventory.unrecognized) {
       if (query.trim() && !matchesPinyinQuery(query, stack.name)) continue;
       const key = `${stack.rank}|${stack.stars}|${stack.count}|${stack.name ?? ''}`;
       const group = merged.get(key);
@@ -145,31 +140,30 @@ export function CookingInventoryPanel({ inventory }: { inventory: Inventory | nu
     );
   }, [inventory, query]);
 
-  if (!inventory) {
+  // 存着的读不出来，和谁都没看过是两回事：页头下面说，手动填不进去
+  const damaged = ingredientsDamaged(inventory);
+  if (!knowsIngredients(inventory)) {
     return (
       <section className="shrink-0 py-10 flex flex-col items-center gap-2 text-center" data-cooking-inventory="empty">
         <PackageOpen className="h-8 w-8 text-text-muted" />
-        <h3 className="text-sm font-bold text-text-primary">{t('cookingWorkbench.inventoryEmptyTitle')}</h3>
+        {!damaged && <h3 className="text-sm font-bold text-text-primary">{t('cookingWorkbench.inventoryEmptyTitle')}</h3>}
         <p className="max-w-[520px] text-xs text-text-secondary">{t('cookingWorkbench.inventoryEmptyDesc')}</p>
         <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
           <ScanInventoryButton />
-          <AddStockItem inventory={null} onAdded={() => setEditing(true)} />
+          {!damaged && <AddStockItem inventory={inventory} onAdded={() => setEditing(true)} />}
         </div>
       </section>
     );
   }
 
-  const materialCount = Object.values(inventory.items).filter((counts) => counts.some((count) => count > 0)).length;
-  const partial = isPartial(inventory);
-  const carriedAt = timeText(inventory.carried_at);
-  const unresolvedCount = unresolvedStacks(inventory).length;
+  const oldest = oldestNumber(inventory);
 
   return (
     // 库存页只有这一块内容，不再套卡片；shrink-0 让外层滚动区正常滚动
     <section className="shrink-0 space-y-3" data-cooking-inventory="loaded">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="text-sm font-bold text-text-primary">
-          {t('cookingWorkbench.inventoryTitle', { count: materialCount })}
+          {t('cookingWorkbench.inventoryTitle', { count: ingredientsThere(inventory) })}
         </h3>
         <span className="text-xs text-text-secondary">
           {t(inventory.source === 'scan' ? 'cookingWorkbench.inventorySourceScan' : 'cookingWorkbench.inventorySourceManual', {
@@ -193,16 +187,16 @@ export function CookingInventoryPanel({ inventory }: { inventory: Inventory | nu
           <span className="text-caption text-text-muted">{t('cookingWorkbench.inventoryEditHint')}</span>
         </div>
       )}
-      {(partial || unresolvedCount > 0) && (
+      {hasGaps(inventory) && (
         <div className="space-y-1 text-xs text-text-secondary" data-cooking-inventory-notes>
-          {partial && (
+          {!inventory.complete && (
             <p className="text-warning" data-cooking-inventory-partial>
-              {inventory.carried && Object.keys(inventory.carried).length > 0
-                ? t('cookingWorkbench.inventoryPartial', { time: carriedAt })
+              {oldest !== null
+                ? t('cookingWorkbench.inventoryPartial', { time: timeText(oldest) })
                 : t('cookingWorkbench.inventoryPartialNoCarried')}
             </p>
           )}
-          {unresolvedCount > 0 && <p>{t('cookingWorkbench.inventoryUnresolvedNote', { count: unresolvedCount })}</p>}
+          {inventory.unread_stacks > 0 && <p>{t('cookingWorkbench.inventoryUnresolvedNote', { count: inventory.unread_stacks })}</p>}
         </div>
       )}
       {groups.map((group) => (

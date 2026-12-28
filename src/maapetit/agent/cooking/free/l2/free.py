@@ -35,17 +35,17 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     EXPLORE_LIST,
     FREE_LIST,
     IngredientListVision,
-    DetectionFailed,
 )
+from maapetit.agent.cooking.names import recipe_key
 from maapetit.agent.cooking.recipes.l2.recipe_list import DishAtlas, DishGuess
-from maapetit.agent.cooking.slots.l2.picker import IngredientPicker, ListCell, SlotIcon, aim
+from maapetit.agent.cooking.slots.l2.picker import IngredientPicker, ListCell, SlotIcon
 from maapetit.agent.cooking.stove.l2.stove import VK_ESCAPE, CookingStoveVision
 from maapetit.agent.cooking.vision import SAFE_CONTINUE_CLICK, CookStartButton, HighQualityWarningHit
 from maapetit.agent.cooking.vision.ingredients import minus_centers
-from maapetit.agent.cooking.vision.recipe_cards import recipe_key
 from maapetit.agent.game_view import panel_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation, Sent
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed, aim
 from maapetit.agent.task_control import TaskStopped
 
 APPLIANCES = {"pot": "煮锅", "oven": "烤箱", "juicer": "榨汁机"}

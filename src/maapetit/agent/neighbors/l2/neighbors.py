@@ -9,7 +9,7 @@ The faces at the top open the other neighbors. The ring moves to a face at once,
 showing the neighbor before for about 0.4 s and then slides in, pale at first. ``read`` waits for that.
 
 Everything is measured on recordings, on the picture without the capture's squeeze
-(``uniform_picture``), from the right edge or from the middle.
+(``Observation.uniform``), from the right edge or from the middle.
 """
 
 from __future__ import annotations
@@ -20,11 +20,11 @@ from dataclasses import dataclass, field, replace
 import cv2
 import numpy as np
 
-from maapetit.agent.album.l2.album import uniform_picture
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed, StaleBudget
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation, TextHit
 from maapetit.agent.layers.l1.ops import text_key
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget
+from maapetit.agent.layers.task import Task
 from maapetit.agent.neighbors.gifts import REACTIONS
 from maapetit.agent.shared.item_matching import REACH, likeness
 from maapetit.agent.shared.item_pictures import CELL, ICON_SIZE, icon_picture
@@ -225,26 +225,14 @@ class NeighborVision:
 
     def __init__(self, ops: BasicOps, icons: Mapping[str, Frame]):
         self._ops = ops
+        self.task: Task = ops
         self._icons = {name: picture for name, icon in icons.items() if (picture := icon_picture(icon)) is not None}
         self._wheel = False  # the wheel moved the faces when a drag did not
         self._ways: set[bool] = set()  # to move the faces that reached the game: the wheel (True), a drag (False)
 
-    # ── passthroughs for the layer above ────────────────────────────────
-    @property
-    def stopped(self) -> bool:
-        return self._ops.stopped
-
-    def log(self, text: str) -> None:
-        self._ops.log(text)
-
     def check(self) -> None:
         if self._ops.stopped:
             raise TaskStopped("友邻喜好扫描已停止。")
-
-    def account_key(self) -> str | None:
-        """The account whose UID the game shows now, or None."""
-        self.check()
-        return self._ops.account_key(self._ops.observe())
 
     # ── detections ──────────────────────────────────────────────────────
     def _read(self, observation: Observation, region: tuple[int, ...]) -> list[_Text]:
@@ -285,7 +273,7 @@ class NeighborVision:
         name = text_key(max(above, key=lambda text: text.height).text) if above else ""
         if not name or not says(header, name):  # the page may still show the neighbor before
             return Profile(header or name, {}) if header or name else None
-        marks = self._marks(self._picture(observation), texts, headings) if len(shown) == len(HEADINGS) else {}
+        marks = self._marks(observation.uniform(), texts, headings) if len(shown) == len(HEADINGS) else {}
         return Profile(name, marks, shown[0].left)
 
     def _marks(self, picture: Frame, texts: list[_Text],
@@ -392,8 +380,7 @@ class NeighborVision:
         return [text for text in self._read(observation, HUD) if any(word in text.text for word in HUD_WORDS)]
 
     def _click(self, observation: Observation, x: float, y: float, *, post_delay: float = 0.25) -> Command:
-        sx, sy = observation.scales
-        return self._ops.click(round(x * sx), round(y * sy), post_delay=post_delay, basis=observation)
+        return self._ops.click(*observation.uniform_point(x, y), post_delay=post_delay, basis=observation)
 
     def read(self, before: str | None = None, looks: int = READ_LOOKS) -> Profile | None:
         """The neighbor the page shows once it stands still: two looks say the same. Without marks when
@@ -430,9 +417,6 @@ class NeighborVision:
         """Keep a picture of the page as it is now, for a later look at what was not told."""
         self._ops.diagnostic("neighbor_scan", reason, self._ops.observe(), {})
 
-    def _picture(self, observation: Observation) -> Frame:
-        return uniform_picture(observation.frame, observation.scales)
-
     def _scroll(self, *, to_right: bool) -> bool:
         """Move the faces by some of them. False when they are at that end: neither a drag nor the wheel
         moved them, and both certainly went out. A way that never did is one this computer does not have."""
@@ -460,7 +444,7 @@ class NeighborVision:
         observation = self._ops.observe()
         while True:
             self.check()
-            before = faces(self._picture(observation))
+            before = faces(observation.uniform())
             command = self._move(observation, to_right=to_right, wheel=wheel)
             if not command.stale:
                 break
@@ -469,7 +453,7 @@ class NeighborVision:
         for _ in range(12):
             self._ops.wait(LOOK_AGAIN)
             self.check()
-            now = faces(self._picture(self._ops.observe()))
+            now = faces(self._ops.observe().uniform())
             still = not faces_moved(last, now)
             last = now
             if still:
@@ -477,7 +461,7 @@ class NeighborVision:
         return command, faces_moved(before, last)
 
     def _move(self, observation: Observation, *, to_right: bool, wheel: bool) -> Command:
-        (sx, sy), middle = observation.scales, self._picture(observation).shape[1] / 2
+        (sx, sy), middle = observation.scales, observation.uniform().shape[1] / 2
         near, far = middle - DRAG_FACES / 2 * FACE_PITCH, middle + DRAG_FACES / 2 * FACE_PITCH
         y = round(FACE_Y * sy)
         if wheel:
@@ -494,7 +478,7 @@ class NeighborVision:
                 if not self._scroll(to_right=False):
                     break
             observation, ring, before = self._beside(-FACE_PITCH)
-            first = self._picture(observation).shape[1] / 2 + FIRST_FACE
+            first = observation.uniform().shape[1] / 2 + FIRST_FACE
             if ring is None:
                 x = first
             elif before and before[-1] < first + FACE_PITCH / 4:
@@ -540,7 +524,7 @@ class NeighborVision:
         for _ in range(FACE_LOOKS):
             self.check()
             observation = self._ops.observe()
-            ring, seen, empty = faces_beside(self._picture(observation), step)
+            ring, seen, empty = faces_beside(observation.uniform(), step)
             if best is None or best[1] is None or len(seen) > len(best[2]):
                 best = observation, ring, seen
             if not empty:
@@ -560,7 +544,7 @@ class NeighborVision:
             for _ in range(6):
                 self.check()
                 observation = self._ops.observe()
-                ring = ring_place(self._picture(observation))
+                ring = ring_place(observation.uniform())
                 if ring is not None and abs(ring - x) <= FACE_PITCH / 4:
                     return True
                 self._ops.wait(LOOK_AGAIN)

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 from maapetit.agent.album.l2.album import (
     ALBUM_SECTIONS,
-    GROUPED_PACES,
-    PLAIN_PACES,
+    AlbumItem,
+    AlbumList,
     AlbumSection,
     AlbumStrip,
     AlbumTab,
@@ -16,17 +16,18 @@ from maapetit.agent.album.l2.album import (
     AlbumVision,
     album_items,
 )
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
+from maapetit.agent.album.pictures import album_picture
+from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l2 import Observation
-from maapetit.agent.shared.item_pictures import ItemPicture, album_picture
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed
+from maapetit.agent.layers.l3.coverage import Coverage, Covered, Walk
+from maapetit.agent.layers.l3.failure import MacroFailed
+from maapetit.agent.shared.kept_pictures import ItemPicture
 
 __all__ = ["ALBUM_SECTIONS", "AlbumMacros", "AlbumReading", "AlbumSection", "AlbumTab", "AlbumTitle"]
 
-MAX_DRAGS = 100
-END_REPEATS = 3  # drags in a row that move nothing: the end of the list
-END_PULLS = 3    # tries to show a last row that rests under the foot of the page
-READ_STEP = 10   # names between two progress notes
+END_PULLS = 3  # tries to show a last row that rests under the foot of the page
+PAGE_STEP, READ_STEP = 4, 10  # pages, and names, between two progress notes
 
 
 @dataclass
@@ -45,6 +46,15 @@ class AlbumReading:
         tells which."""
         return self.seen is not None and len(self.names) > self.count
 
+    @property
+    def mismatch(self) -> str | None:
+        """How it differs from what the title says. None when it is as many: then nothing is missing."""
+        if self.seen is not None and self.seen != self.total:
+            return f"列表里数到 {self.seen} 件，标题写着 {self.total} 件"
+        if len(self.names) != self.count:
+            return f"认出 {len(self.names)} 件已收集，标题写着 {self.count} 件"
+        return None
+
 
 @dataclass(frozen=True)
 class _Page:
@@ -58,23 +68,10 @@ class AlbumMacros:
     """L3 for 万象收藏. Holds only an L2 vision, and the page it last saw."""
 
     def __init__(self, album: AlbumVision):
-        self._album = album
+        self._album, self.task = album, album.task
         self._page: _Page | None = None
         self._slower = 0  # how far the pace was lowered because the list would not stand still
 
-    # ── passthroughs for the layer above ────────────────────────────────
-    @property
-    def stopped(self) -> bool:
-        return self._album.stopped
-
-    def log(self, text: str) -> None:
-        self._album.log(text)
-
-    def account_key(self) -> str | None:
-        """The account the game shows (``AlbumVision.account_key``)."""
-        return self._album.account_key()
-
-    # ── macros ──────────────────────────────────────────────────────────
     def open_section(self, section: AlbumSection, note: Callable[[str], None]) -> None:
         """From the home page, or a page of the album, into ``section``."""
         album = self._album
@@ -112,7 +109,7 @@ class AlbumMacros:
         """The open tab's title from a fresh picture, before something is decided from its count."""
         page = self._open_page()
         assert page.tab is not None
-        self._album.wait(0.25)  # what was over the count may be gone by then
+        self.task.wait(0.25)  # what was over the count may be gone by then
         try:
             observation, title = self._album.find_title((page.tab.title,))
         except DetectionFailed as error:
@@ -120,27 +117,17 @@ class AlbumMacros:
         self._page = _Page(page.section, page.tab, observation, title)
         return title
 
-    def read_tab(self, speed: int, note: Callable[[str], None]) -> AlbumReading:
-        """Read the open tab: to its top, down to its end joining the pages, then every name of what is collected."""
+    def read_tab(self, speed: int, note: Callable[[str], None]) -> Covered[AlbumReading]:
+        """Read the open tab: go through its list, then read every name of what is collected. It is whole when that is as
+        many as the title says."""
         page = self._open_page()
         assert page.tab is not None
-        section, tab = page.section, page.tab
+        section, tab, title = page.section, page.tab, page.title
         try:
-            self._walk(speed, note, None)
-            strip = AlbumStrip(self._album.picture(self._open_page().observation))
-            pages = self._walk(speed, note, strip)
-            note(f"{tab.title} · 已截取 {pages} 屏，正在识别")
-            items = album_items(strip.image(), tab.key)
-            for _ in range(END_PULLS):
-                if section.grouped or len(items) >= page.title.total:
-                    break
-                rested = self._album.pull_past_end(section, self._open_page().observation, strip)
-                self._page = _Page(section, tab, rested, page.title)
-                items = album_items(strip.image(), tab.key)
-            del strip
+            items, coverage = self._go_through(page, tab, speed, note)
         except DetectionFailed as error:
             raise MacroFailed(str(error)) from error
-        reading = AlbumReading(page.title.collected, page.title.total, seen=None if section.grouped else len(items))
+        reading = AlbumReading(title.collected, title.total, seen=None if section.grouped else len(items))
         wanted = [item for item in items if item.collected]
         for index, item in enumerate(wanted, start=1):
             self._album.check()
@@ -151,46 +138,47 @@ class AlbumMacros:
             if index % READ_STEP == 0:
                 note(f"{tab.title} · 正在识别 {index}/{len(wanted)}")
         self._album.check()
-        return reading
+        return coverage.of(reading, unread=reading.mismatch)
+
+    def _go_through(self, page: _Page, tab: AlbumTab, speed: int, note: Callable[[str], None]) -> tuple[list[AlbumItem], Coverage]:
+        """What the open tab's list shows, read off all its pages from the top to the end, and what the walk has proven
+        about these."""
+        album, section, title = self._album, page.section, page.title
+        listed = AlbumList(album, section, tab, page.observation, max(0, speed - self._slower))
+
+        def missing() -> int:
+            """How many more the title says there are. In a grouped list only what is collected can be told."""
+            return (title.collected if section.grouped else title.total) - len(album_items(strip.image(), tab.key))
+
+        walk = Walk(listed, page.observation, opened=True, enough=lambda: missing() <= listed.hidden)
+        for _ in self._pages(walk, tab, note, upward=True):
+            pass
+        strip, count = AlbumStrip(walk.page), 1
+        for picture in self._pages(walk, tab, note, upward=False):
+            strip.add(picture)
+            count += 1
+            if listed.restless and listed.speed > 0:
+                listed.speed, self._slower = listed.speed - 1, self._slower + 1
+                note("检测到持续滚动，已自动降低速度。")
+        note(f"{tab.title} · 已截取 {count} 屏，正在识别")
+        for _ in range(END_PULLS):
+            if not listed.hidden or missing() <= 0:
+                break
+            walk.seen = album.pull_past_end(section, walk.seen, strip)
+        self._page = _Page(section, tab, walk.seen, title)
+        return album_items(strip.image(), tab.key), walk.coverage
+
+    @staticmethod
+    def _pages(walk: Walk[Frame], tab: AlbumTab, note: Callable[[str], None], *, upward: bool) -> Iterator[Frame]:
+        """Every further page that way, with a note now and then."""
+        way = "回到顶部" if upward else "下滑"
+        note(f"{tab.title} · {way} 1")
+        for number, _ in enumerate(walk.to_end(upward=upward, name=f"「{tab.title}」"), start=2):
+            if number % PAGE_STEP == 1:
+                note(f"{tab.title} · {way} {number}")
+            yield walk.page
 
     def _open_page(self) -> _Page:
         if self._page is None:
             raise MacroFailed("还没有打开万象收藏的分类。")
         return self._page
-
-    def _walk(self, speed: int, note: Callable[[str], None], strip: AlbumStrip | None) -> int:
-        """Drag the list to its top, or with ``strip`` to its end, adding every new page to it.
-        Returns how many pages were seen. An end is three drags in a row that move nothing."""
-        album = self._album
-        page = self._open_page()
-        assert page.tab is not None
-        section, tab, latest = page.section, page.tab, page.observation
-        paces = GROUPED_PACES if section.grouped else PLAIN_PACES
-        way = "回到顶部" if strip is None else "下滑"
-        still = 0
-        pages = 1
-        for step in range(MAX_DRAGS):
-            pace = paces[max(0, min(len(paces) - 1, speed) - self._slower)]
-            album.scroll(section, latest, pace, upward=strip is None)
-            current, restless = album.settle()
-            if restless and strip is not None and speed - self._slower > 0:
-                self._slower += 1
-                note("检测到持续滚动，已自动降低速度。")
-            if not album.same_title(page.observation, current):
-                # A popup, or another page: go on only when the same tab still shows.
-                current, title = album.find_title((tab.title,))
-                page = _Page(section, tab, current, title)
-            if album.moved(latest, current):
-                still = 0
-                pages += 1
-                if strip is not None:
-                    strip.add(album.picture(current))
-            else:
-                still += 1
-            latest = current
-            if still == END_REPEATS:
-                self._page = _Page(section, tab, latest, page.title)
-                return pages
-            if step % 4 == 0:
-                note(f"{tab.title} · {way} {step + 1}")
-        raise MacroFailed(f"「{tab.title}」未找到列表边界。")

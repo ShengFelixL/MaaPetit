@@ -4,13 +4,11 @@ import clsx from 'clsx';
 import { CROP_CATALOG } from '@/utils/cropPlanting';
 import { cropDetails } from '@/catalog/handbookCrops';
 import { matchesHandbookQuery } from '@/catalog/gameNames';
-import { matchesProgress } from '@/records/marks';
+import { countMarked, isMarked, matchesProgress } from '@/records/marks';
+import { countText } from '@/utils/uiText';
 import { CollectIcon, CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
-import {
-  HandbookChoice, HandbookLayoutToggle, HandbookSearch,
-  type HandbookLayout, type ProgressFilter,
-} from '@/components/ui/HandbookUI';
+import { HandbookChoice, HandbookLayoutToggle, HandbookSearch, type HandbookLayout, type ProgressFilter } from '@/components/ui/HandbookUI';
 import { useCropLabels } from './useCropLabels';
 import { ProgressPanel } from './ProgressPanel';
 import type { useCropProgress } from './useCropProgress';
@@ -18,7 +16,7 @@ import type { useCropProgress } from './useCropProgress';
 /** 作物图标：有普通果实的作物点图标切换「已种植」，没有的只显示图标 */
 function CropIcon({ fruitId, planted, label, onToggle, className, children }: {
   fruitId: number | undefined;
-  planted: boolean;
+  planted: boolean | null;
   label: string;
   onToggle: (fruitId: number) => void;
   className: string;
@@ -32,7 +30,7 @@ function CropIcon({ fruitId, planted, label, onToggle, className, children }: {
   );
 }
 
-function CropBadges({ crop, owned }: { crop: (typeof CROP_CATALOG)[number]; owned: number }) {
+function CropBadges({ crop, owned }: { crop: (typeof CROP_CATALOG)[number]; owned: number | null }) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-wrap items-center gap-1">
@@ -40,7 +38,7 @@ function CropBadges({ crop, owned }: { crop: (typeof CROP_CATALOG)[number]; owne
         {crop.singleDay ? t('cropWorkbench.tag1Day') : t('cropWorkbench.tagMulti')}
       </span>
       <span className="mp-badge mp-badge-accent font-semibold tabular-nums">
-        {owned}/{crop.fruits.length}
+        {countText(owned)}/{crop.fruits.length}
       </span>
     </div>
   );
@@ -68,14 +66,15 @@ export function CropCatalog({ filters, progress, onDetail }: {
     return {
       crop,
       fruitId,
-      planted: fruitId !== undefined && ownedFruits.has(fruitId),
+      // 没有普通果实的作物种没种过都不算
+      planted: fruitId !== undefined && isMarked(ownedFruits, fruitId),
       name: cropName(crop),
       cycleText: cycleTextFor(crop),
-      formsOwned: crop.fruits.filter(f => ownedFruits.has(f.id)).length,
+      formsOwned: countMarked(ownedFruits, crop.fruits.map(f => f.id)),
       matches: matchesHandbookQuery(query, crop.name, detail?.enName, detail?.twName),
     };
   });
-  const plantedCount = rows.filter(row => row.planted).length;
+  const plantedCount = ownedFruits && rows.filter(row => row.planted).length;
   const visibleCrops = rows.filter(row => row.matches && matchesProgress(progressFilter, row.planted));
 
   return (
@@ -93,8 +92,8 @@ export function CropCatalog({ filters, progress, onDetail }: {
             label={t('handbook.progress')}
             options={[
               { id: 'all', label: `${t('handbook.labels.all')} ${CROP_CATALOG.length}` },
-              { id: 'missing', label: `${t('handbook.labels.missing')} ${rows.length - plantedCount}` },
-              { id: 'owned', label: `${t('handbook.labels.owned')} ${plantedCount}` },
+              { id: 'missing', label: `${t('handbook.labels.missing')} ${countText(plantedCount === null ? null : rows.length - plantedCount)}` },
+              { id: 'owned', label: `${t('handbook.labels.owned')} ${countText(plantedCount)}` },
             ]}
           />
         </div>
@@ -102,7 +101,7 @@ export function CropCatalog({ filters, progress, onDetail }: {
       </div>
 
       <ProgressPanel progress={progress} />
-      <CollectIconHint>{t('handbook.collectIconHint', { state: t('handbook.planted') })}</CollectIconHint>
+      <CollectIconHint known={ownedFruits !== null}>{t('handbook.collectIconHint', { state: t('handbook.planted') })}</CollectIconHint>
 
       {visibleCrops.length ? (
         layout === 'list' ? (

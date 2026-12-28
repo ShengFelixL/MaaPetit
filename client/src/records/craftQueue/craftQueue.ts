@@ -1,9 +1,10 @@
 /** 家具「自动制作」的队列：加进来、排顺序、改件数，对照背包看材料够不够，读 agent 的报告 */
+import type { Wishes } from '@/records/wishlist';
 import { checkCrafts, shortBy } from '@/records/crafts';
-import { type Wishes, groupWishes } from '@/records/wishlist';
-import { certainCount, type BagShelves } from '@/records/inventory';
+import { certainCount, type Inventory } from '@/records/inventory';
 import { craftProfit, type CraftProfit } from '@/catalog/craftProfit';
 import type { LivingCatalog } from '@/catalog/livingCatalog';
+import { groupWishes } from '@/records/wishlist';
 
 export const CRAFT_QUEUE_KEY = 'maapetit-craft-queue-v1';
 /** 和 agent 的 crafting/l4/craft_queue.py 一致 */
@@ -83,8 +84,10 @@ export interface CraftNeed {
   /** 材料的中文名 */
   name: string;
   need: number;
-  /** null 是不知道 */
+  /** 数清了的有几个；null 是一个也说不准 */
   have: number | null;
+  /** 可能还不止这些 */
+  more: boolean;
   /** 肯定不够 */
   short: boolean;
 }
@@ -96,10 +99,18 @@ export interface CraftEstimate {
   possible: ReadonlyMap<string, number | null>;
 }
 
-/** 按背包里的件数估算整个队列，从上往下做；怎么算在 `records/crafts` */
-export function estimateCrafts(catalog: LivingCatalog, entries: readonly CraftEntry[], shelves: BagShelves): CraftEstimate {
-  const { pieces, needs } = checkCrafts(entries.map(({ id, count }) => ({ id, count, craft: catalog.byId.get(id)?.craft ?? {} })), shelves);
-  const materials = needs.map((row) => ({ name: catalog.materialName(row.material), need: row.need, have: certainCount(row.have), lacking: shortBy(row) ?? 0 }))
+/** 按手头的件数估算，从上往下做（`checkCrafts`） */
+export function estimateCrafts(
+  catalog: LivingCatalog,
+  entries: readonly CraftEntry[],
+  inventory: Inventory | null,
+): CraftEstimate {
+  const { pieces, needs } = checkCrafts(entries.map(({ id, count }) => ({ id, count, craft: catalog.byId.get(id)?.craft ?? {} })), inventory);
+  const materials = needs.map((row) => {
+    const { known } = row.have;
+    const have = certainCount(row.have) ?? (known || null);
+    return { name: catalog.materialName(row.material), need: row.need, have, more: known > 0 && certainCount(row.have) === null, lacking: shortBy(row) ?? 0 };
+  })
     .sort((a, b) => b.lacking - a.lacking || b.need - a.need);
   return {
     materials: materials.map(({ lacking, ...row }) => ({ ...row, short: lacking > 0 })),

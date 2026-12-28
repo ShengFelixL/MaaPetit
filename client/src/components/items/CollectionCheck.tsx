@@ -9,7 +9,8 @@ export function CollectionCheck({
   compact = false,
   className,
 }: {
-  checked: boolean;
+  /** null 是不知道，不能点 */
+  checked: boolean | null;
   label: string;
   tooltip?: string;
   compact?: boolean;
@@ -19,14 +20,15 @@ export function CollectionCheck({
   return (
     <button
       type="button"
-      aria-pressed={checked}
+      aria-pressed={checked ?? undefined}
+      disabled={checked === null}
       aria-label={label}
       data-mp-tooltip={tooltip}
       onClick={onToggle}
       className={clsx(
         className,
         compact ? 'size-5 rounded-full' : 'w-[26px] h-[26px] rounded-full',
-        'inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer shadow-[var(--mp-shadow-thumb)]',
+        'inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:cursor-default disabled:opacity-40 shadow-[var(--mp-shadow-thumb)]',
         checked
           ? 'mp-checkbox-checked'
           : 'bg-bg-elevated border border-border text-text-muted hover:border-border-strong hover:text-text-primary dark:border-border-strong',

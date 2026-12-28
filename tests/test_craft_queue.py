@@ -25,6 +25,7 @@ from maapetit.agent.game_view import GameViewport
 from maapetit.agent.img_types import OCRHit
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
 from maapetit.agent.layers.l4 import task_report
+from maapetit.agent.shared import current_account
 from maapetit.agent.stats_accounts import compute_uid_ocr_roi
 from maapetit.agent.task_control import TaskStopped
 
@@ -227,7 +228,7 @@ class Table:
 def report(tmp_path, monkeypatch):
     path = tmp_path / "craft-queue.json"
     monkeypatch.setattr(craft_queue, "report_path", lambda: path)
-    monkeypatch.setattr(craft_queue, "certain_account_key", lambda: "default")
+    monkeypatch.setattr(current_account, "certain_account_key", lambda: "default")
     monkeypatch.setattr(task_report, "write_message", lambda *args: None)
     return path
 
@@ -339,7 +340,7 @@ def test_other_dark_things_beside_a_card_are_no_marks(dark):
     ([], None, None),  # the client knows several accounts, and none is the current one
 ])
 def test_the_report_says_whose_pieces_they_are(uids, current, account, report, monkeypatch):
-    monkeypatch.setattr(craft_queue, "certain_account_key", lambda: current)
+    monkeypatch.setattr(current_account, "certain_account_key", lambda: current)
     table = Table({"碎木": 50})
     table.uids = list(uids)
     done, result = run(table, report, ("家具甲一", 1))

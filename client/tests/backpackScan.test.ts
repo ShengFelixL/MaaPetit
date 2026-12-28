@@ -1,66 +1,48 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BagResults } from '@/records/inventory/backpackCounts';
 
 const mocks = vi.hoisted(() => ({
   apiGet: vi.fn(),
   runWorkbenchTask: vi.fn(),
-  fetchBackpack: vi.fn(),
-  saveBackpackScan: vi.fn(),
+  readBackpack: vi.fn(),
   /** Reloads the counts, as a client is told to when another one saves. */
   saved: [] as (() => void)[],
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 vi.mock('@/utils/backendApi', () => ({ apiGet: mocks.apiGet }));
 vi.mock('@/utils/paths', () => ({ isTauri: () => false }));
-vi.mock('../src/records/inventory/backpackStore', () => ({ fetchBackpack: mocks.fetchBackpack, saveBackpackScan: mocks.saveBackpackScan }));
-vi.mock('../src/utils/hostClient', () => ({
-  watchJournal: (event: string, refresh: () => void) => {
-    if (event === 'cuisine-record-changed') mocks.saved.push(refresh);
-    return () => undefined;
-  },
-}));
-vi.mock('../src/runs/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
+vi.mock('@/utils/hostClient', async () => (await import('./stubs/marksHost')).withMarks((await import('./stubs/accountRecord')).withRecords({
+  read: (_record, account) => mocks.readBackpack(account),
+  watch: (event, refresh) => { if (event === 'account-record-changed') mocks.saved.push(refresh); },
+})));
+vi.mock('@/runs/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
 vi.mock('sonner', () => ({ toast: mocks.toast }));
 vi.mock('@/i18n', () => ({ default: { t: (key: string) => key } }));
 
-import type { BackpackScans, BackpackSections, ScannedIngredients } from '@/records/inventory/backpackStore';
-import type { Inventory } from '@/records/cooking/cookingRecord';
-import { loadBackpack, presetBackpackSection, startBackpackScan, stopBackpackScan, toggleBackpackSection, useBackpackScan } from '@/flows/backpackScan';
-import { WORKBENCH_PROGRESS_RELOAD_EVENT } from '@/hooks/useSaveWorkbenchProgress';
-import { collectedIngredients, commitAlbumSync, markCollected, planAlbumSync } from '@/records/album/albumSync';
-import { entryOf, bagShelves, collectedInBag, countBag, findInBag, type BagTabResult } from '@/records/inventory/backpackCounts';
-import { clothingCatalog } from '@/catalog/clothingCatalog';
-import { knownTotal, possibleTotal } from '@/records/inventory/inventory';
-import { furnitureCatalog } from '@/catalog/furnitureCatalog';
-import { creatures } from '@/catalog/handbookCreatures';
-import type { LivingCatalog } from '@/catalog/livingCatalog';
+import { lastRead } from '@/records/account/accountRecord';
+import { showAccount, useAccounts } from '@/records/account/shownAccount';
+import { loadBackpack, useBackpack } from '@/records/inventory/backpackStore';
+import { presetBackpackSection, startBackpackScan, stopBackpackScan, toggleBackpackSection, useBackpackScan } from '@/flows/backpackScan';
 import { loadLivingCatalogs } from '@/catalog/livingCatalogs';
+import { loadMarks, marked, useMarksStore } from '@/records/marks/handbookMarksStore';
+import { clothingCatalog } from '@/catalog/clothingCatalog';
+import type { Inventory } from '@/records/inventory/inventory';
+import { furnitureCatalog } from '@/catalog/furnitureCatalog';
+import type { LivingCatalog } from '@/catalog/livingCatalog';
 import { DEFAULT_LIVING_FILTERS, filterLiving } from '@/records/living/livingFilters';
-import { getMaterialByName } from '@/catalog/materialPrices';
 import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/catalog/neighborGifts';
 import { neighborVersionId } from '@/catalog/neighborVersion';
+import { accountsOf, forget, readRecord, toldRecord } from './stubs/accountRecord';
+import { inventoryOf, scanOf, told } from './stubs/inventory';
+import { freshMarks } from './stubs/marks';
+import { marksHost } from './stubs/marksHost';
 
 const idOf = (catalog: LivingCatalog, name: string) => String(catalog.items.find((item) => item.name === name)!.id);
 const chair = idOf(furnitureCatalog, '灿烂月亮椅');
 const stool = idOf(furnitureCatalog, '布艺小方凳');
-const shoes = idOf(clothingCatalog, '小星苗玩偶鞋');
-const FURNITURE = {
-  cells: 5, unknown: 1,
-  items: [
-    { name: '布艺小方凳', count: 26 }, { name: '灿烂月亮椅', count: null }, { name: '布艺小方凳', count: 2 }, { name: '图鉴里没有的椅子', count: 1 },
-  ],
-};
-const AT = '2026-12-22T07:00:00Z';
-const BEFORE = '2026-12-01T07:00:00Z';
-const saved = (scans: BackpackScans): BackpackSections => Object.fromEntries(
-  Object.entries(scans).map(([key, scan]) => [key, { ...scan, source: 'scan', updated_at: AT }]));
 const ACCOUNT = 'CN:500000001';
-const view = (sections: BackpackSections, ingredients: Inventory | null = null, active: string | null = ACCOUNT) =>
-  ({ selected_key: ACCOUNT, active_key: active, sections, ingredients });
-const NO_INGREDIENTS: ScannedIngredients = { items: {}, unresolved: [], gone: [], doubtful: [], full: false };
-const CLOTHING = { cells: 1, unknown: 0, items: [{ name: '小星苗玩偶鞋1', count: 1 }] };
-
-const owned = (group: string): string[] => JSON.parse(localStorage.getItem(`maapetit-${group}-owned-v1`) ?? '[]');
+const OTHER = 'CN:500000002';
+const view = (inventory: Inventory, account = ACCOUNT, active = ACCOUNT) => toldRecord(account, { inventory }, { accounts: accountsOf([ACCOUNT, OTHER], active) });
+const UNREAD = { unread: true } as const;
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -71,234 +53,36 @@ beforeEach(async () => {
     removeItem: (key: string) => void stored.delete(key),
   });
   vi.stubGlobal('window', new EventTarget());
-  mocks.saveBackpackScan.mockImplementation(async (_account: string, scans: BackpackScans) => view(saved(scans)));
-  useBackpackScan.setState({ busy: false, stopping: false, sections: ['furniture'], lines: [], shelves: {}, loadFailed: false });
+  useBackpackScan.setState({ busy: false, stopping: false, sections: ['furniture'], lines: [] });
+  forget(useBackpack);
+  freshMarks();
   await loadLivingCatalogs(['furniture', 'clothing']);
 });
 
-describe('what a scan leaves', () => {
-  it('counts by catalog id, adds up stacks, and counts names the catalog lacks as not recognised', () => {
-    expect(countBag({ furniture: FURNITURE, clothing: CLOTHING })).toEqual({
-      sections: {
-        furniture: { unknown: 2, items: { [stool]: 28, [chair]: null } },
-        clothing: { unknown: 0, items: { [shoes]: 1 } },
-      },
-      ingredients: NO_INGREDIENTS,
-    });
+describe('the handbook', () => {
+  const names = (catalog: LivingCatalog, inBag?: (id: string) => boolean, neighborOnly = false) => filterLiving(
+    catalog, { ...DEFAULT_LIVING_FILTERS, progress: 'bag', neighborOnly }, new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER, inBag,
+  ).map(({ name }) => name);
+
+  it('can show only what is in the backpack', () => {
+    expect(names(furnitureCatalog, (id) => [stool, chair].includes(id)).sort()).toEqual(['布艺小方凳', '灿烂月亮椅']);
+    expect(names(furnitureCatalog)).toEqual([]);
   });
 
-  it('counts the version of an outfit for neighbors apart from the one players wear', () => {
-    const hat = clothingCatalog.items.find((item) => item.name === '露草斗笠')!;
-    const items = [{ name: hat.name, count: 1 }, { name: hat.name, count: 1, neighbor: true }, { name: hat.name, count: 1, neighbor: true }];
-    const found = countBag({ clothing: { cells: 3, unknown: 0, items } })!;
-    expect(found.sections.clothing!.items).toEqual({ [hat.id]: 1, [neighborVersionId(hat.id)]: 2 });
-    // Buying a gift does not collect the outfit.
-    localStorage.setItem('maapetit-clothing-owned-v1', '[]');
-    const gift = countBag({ clothing: { cells: 1, unknown: 0, items: items.slice(1, 2) } })!;
-    expect(collectedInBag(gift).map(([group, ids]) => markCollected(group, ids))).toEqual([0]);
-    expect(owned('clothing')).toEqual([]);
-
-    const inBag = (neighborOnly: boolean) => filterLiving(clothingCatalog, { ...DEFAULT_LIVING_FILTERS, progress: 'bag', neighborOnly },
-      new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER, (id) => id in gift.sections.clothing!.items);
-    expect(inBag(true)).toEqual([hat]);
-    expect(inBag(false)).toEqual([]);
-  });
-
-  it('knows no total when one of the stacks could not be read, whichever comes first', () => {
-    for (const counts of [[null, 2], [2, null]]) {
-      const items = counts.map((count) => ({ name: '布艺小方凳', count }));
-      expect(countBag({ furniture: { cells: 2, unknown: 0, items } })?.sections.furniture?.items).toEqual({ [stool]: null });
-    }
-  });
-
-  it('refuses a malformed report', () => {
-    const items = [{ name: '布艺小方凳', count: 0 }];
-    expect(countBag({ furniture: { cells: 1, unknown: 0, items } })).toBeNull();
-    expect(countBag({ furniture: { cells: 1, unknown: -1, items: [] } })).toBeNull();
-    expect(countBag({ creatures: { cells: 1, unknown: 0, items: [{ id: 41001, name: '三色锦鲤', count: 1, stars: 4 }] } })).toBeNull();
-    expect(countBag({ clothing: { cells: 1, unknown: 0, items: [{ name: '露草斗笠', count: 1, neighbor: 1 as never }] } })).toBeNull();
-    expect(countBag({ others: { cells: 1, unknown: 0, items: [{ id: -1, name: '新春红包', count: 1 }] } })).toBeNull();
-    // A cell that is neither read nor counted as unknown would make everything else look gone.
-    expect(countBag({ furniture: { cells: 1, unknown: 0, items: [] } })).toBeNull();
-    expect(countBag({})).toBeNull();
-    expect(countBag(null)).toBeNull();
-  });
-
-  it('shows an earlier count as old when a scan could not rule the item out', () => {
-    const { furniture } = bagShelves({
-      furniture: { items: { [chair]: null }, unknown: 3, source: 'scan', updated_at: AT, carried: { [stool]: 28 }, carried_at: BEFORE },
-    });
-    expect(entryOf(furniture, chair)).toEqual({ count: null, at: Date.parse(AT), old: false });
-    expect(entryOf(furniture, stool)).toEqual({ count: 28, at: Date.parse(BEFORE), old: true });
-    expect(entryOf(furniture, 'x')).toBeNull();
-    expect(entryOf(undefined, chair)).toBeNull();
-  });
-
-  it('filters the handbook by what is in the backpack', () => {
-    const filters = { ...DEFAULT_LIVING_FILTERS, progress: 'bag' as const };
-    const names = (inBag?: (id: string) => boolean) =>
-      filterLiving(furnitureCatalog, filters, new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER, inBag).map(({ name }) => name);
-    expect(names((id) => id === stool || id === chair).sort()).toEqual(['布艺小方凳', '灿烂月亮椅']);
-    expect(names()).toEqual([]);
-  });
-});
-
-describe('ingredients in a scan', () => {
-  const [koi, sunfish, strawberry, mushroom] = ['三色锦鲤', '太阳鱼', '草莓', '香菇'].map((name) => getMaterialByName(name)!);
-  const cell = (item: { id: number; name: string }, count: number | null, stars?: number) =>
-    ({ id: item.id, name: item.name, count, ...(stars === undefined ? {} : { stars }) });
-  const tab = (items: BagTabResult['items'], unknown = 0): BagTabResult => ({ cells: items.length + unknown, unknown, items });
-
-  it('go to the inventory by star level, the rest to its tab', () => {
-    const firefly = { id: 44062, name: '萤火虫' };
-    const found = countBag({
-      creatures: tab([cell(koi, 4, 3), cell(koi, 99, 1), cell(koi, 12, 1), cell(firefly, 2, 1), cell(firefly, 1, 2)]),
-    })!;
-    expect(found.sections).toEqual({ creatures: { unknown: 0, items: { 44062: 3 } } });
-    expect(found.ingredients.items).toEqual({ [koi.id]: [111, 0, 4] });
-    // The whole tab was read: a fish that is not there is used up. Nothing is said about plants.
-    expect(found.ingredients.gone).toContain(String(sunfish.id));
-    expect(found.ingredients.gone).not.toContain(String(koi.id));
-    expect(found.ingredients.gone).not.toContain(String(strawberry.id));
-    expect([found.ingredients.doubtful, found.ingredients.full]).toEqual([[], false]);
-  });
-
-  it('is in doubt while something on its tab is in no list, for that can be any of them', () => {
-    // Review of #1606: in a game in 繁體中文 the card of 罗非鱼 says 吳郭魚, which no list has.
-    const others = tab([{ name: '有名温泉券', count: 1 }, { id: 201016, name: '塔法草地', count: 3 }]);
-    const creatures = tab([cell(koi, 4, 3), { id: null, name: '吴郭鱼', count: 2, stars: 1 }]);
-    const planting = tab([cell(strawberry, 32), { name: '新出的蘑菇', count: 1 }], 1);
-    const found = countBag({ others, creatures, planting })!;
-    expect(found.sections).toEqual({
-      others: { unknown: 0, items: { 201016: 3 } }, creatures: { unknown: 1, items: {} }, planting: { unknown: 2, items: {} },
-    });
-    expect(found.ingredients).toMatchObject({ items: { [koi.id]: [0, 0, 4], [strawberry.id]: [32] }, gone: [], full: false });
-    expect(found.ingredients.doubtful).toEqual(expect.arrayContaining([koi, sunfish, strawberry, mushroom].map(({ id }) => String(id))));
-  });
-
-  it('are one stock when two tabs show them', () => {
-    const found = countBag({ consumables: tab([cell(strawberry, 32)]), planting: tab([cell(strawberry, 32), cell(mushroom, 18)]) })!;
-    expect(found.ingredients.items).toEqual({ [strawberry.id]: [32], [mushroom.id]: [18] });
-    // Not read on one tab, but on the other.
-    const other = countBag({ consumables: tab([cell(strawberry, 32)]), planting: tab([cell(strawberry, null)]) })!;
-    expect(other.ingredients).toMatchObject({ items: { [strawberry.id]: [32] }, unresolved: [] });
-  });
-
-  it('are unread rather than gone or zero when a number, a star or a cell is not certain', () => {
-    const found = countBag({ creatures: tab([cell(koi, 5, 1), cell(koi, null, 2), cell(sunfish, 7, 0)], 1), planting: tab([]) })!;
-    expect(found.ingredients.items).toEqual({ [koi.id]: [5, 0, 0] });
-    expect(found.ingredients.unresolved).toEqual([
-      { material: String(koi.id), rank: koi.quality, stars: 2, count: null },
-      { material: String(sunfish.id), rank: sunfish.quality, stars: 0, count: 7 },
-    ]);
-    expect(found.ingredients.gone).toContain(String(strawberry.id));
-    expect(found.ingredients.gone.some((id) => id.startsWith('41'))).toBe(false);
-    // Any fish may be the cell that was not recognized, those that were seen included; plants may not.
-    expect(found.ingredients.doubtful).toEqual(expect.arrayContaining([koi, sunfish].map(({ id }) => String(id))));
-    expect(found.ingredients.doubtful).not.toContain(String(strawberry.id));
-    expect(found.ingredients.full).toBe(false);
-  });
-
-  it('are complete when both tabs that hold them were read without a doubt', () => {
-    expect(countBag({ creatures: tab([]), planting: tab([]) })!.ingredients.full).toBe(true);
-    expect(countBag({ creatures: tab([]), consumables: tab([]) })!.ingredients.full).toBe(false);
-  });
-
-  it('are found in the backpack like everything else', () => {
-    const shelves = bagShelves(
-      { creatures: { items: { 44062: 3 }, unknown: 0, source: 'scan', updated_at: AT } },
-      {
-        items: { [koi.id]: [111, 0, 4], [mushroom.id]: [0] }, source: 'scan', updated_at: AT, coverage: 'partial',
-        unresolved: [{ rank: 1, stars: 1, count: null, material: String(sunfish.id) }],
-        carried: { [strawberry.id]: [32] }, carried_at: BEFORE,
-      },
-    );
-    expect(findInBag(shelves, '44062')).toEqual({ count: 3, at: Date.parse(AT), old: false });
-    expect(findInBag(shelves, String(koi.id))?.count).toBe(115);
-    expect(findInBag(shelves, String(sunfish.id))?.count).toBeNull();
-    expect(findInBag(shelves, String(strawberry.id))).toEqual({ count: 32, at: Date.parse(BEFORE), old: true });
-    expect(findInBag(shelves, String(mushroom.id))).toBeNull();
-  });
-
-  it('are no known stock when an unread cell on their tab may be them', () => {
-    // What is stored after a creature tab with one cell not recognized: nine sunfish from before.
-    const inventory: Inventory = {
-      items: { [koi.id]: [1, 0, 0], [strawberry.id]: [32] }, source: 'scan', updated_at: AT, coverage: 'partial',
-      carried: { [sunfish.id]: [9, 0, 0] }, carried_at: BEFORE,
-    };
-    expect(findInBag(bagShelves({}, inventory), String(sunfish.id))).toEqual({ count: 9, at: Date.parse(BEFORE), old: true });
-    expect([knownTotal(inventory, String(sunfish.id)), possibleTotal(inventory, String(sunfish.id))]).toEqual([0, Infinity]);
-    expect(knownTotal(inventory, String(strawberry.id))).toBe(32);
-  });
-
-  it('and the same item on two tabs has the latest number', () => {
-    const section = (count: number, updated_at: string) => ({ items: { 50000: count }, unknown: 0, source: 'scan' as const, updated_at });
-    expect(findInBag(bagShelves({ consumables: section(1, AT), planting: section(2, BEFORE) }), '50000')?.count).toBe(1);
-  });
-
-  it('knows every creature by the id its card uses', () => {
-    expect(creatures.every(({ id }) => /^\d+$/.test(id))).toBe(true);
-    expect(creatures.find(({ names }) => names['zh-CN'] === koi.name)?.id).toBe(String(koi.id));
-  });
-});
-
-describe('what is in the backpack', () => {
-  const creature = (name: string) => creatures.find(({ names }) => names['zh-CN'] === name)!.id;
-  const koi = getMaterialByName('三色锦鲤')!;
-
-  it('is collected, with or without a number, ingredients among the creatures too', () => {
-    const items = [{ id: koi.id, name: koi.name, count: null, stars: 1 }, { id: Number(creature('机械虾')), name: '机械虾', count: 1, stars: 0 }];
-    const found = Object.fromEntries(collectedInBag(countBag({ creatures: { cells: 2, unknown: 0, items }, furniture: FURNITURE, clothing: CLOTHING })!));
-    expect(new Set(found.creature)).toEqual(new Set([String(koi.id), creature('机械虾')]));
-    expect(new Set(found.furniture)).toEqual(new Set([chair, stool]));
-    expect(found.clothing).toEqual([shoes]);
-  });
-
-  it('is added to the marks there are, once, and only what the handbook has', () => {
-    const reloads = vi.fn();
-    window.addEventListener(WORKBENCH_PROGRESS_RELOAD_EVENT, reloads);
-    localStorage.setItem('maapetit-furniture-owned-v1', JSON.stringify([stool]));
-    expect(markCollected('furniture', [chair, stool, 'no such chair'])).toBe(1);
-    expect(owned('furniture')).toEqual([stool, chair]);
-    expect(markCollected('furniture', [chair])).toBe(0);
-    expect(reloads).toHaveBeenCalledTimes(1);
-    expect(owned('creature')).toEqual([]);
-  });
-
-  it('is no list of all creatures there are, by which the stove scan rules out the fish without a mark', async () => {
-    markCollected('creature', [String(koi.id)]);
-    markCollected('creature', [creature('机械虾')]);
-    expect(owned('creature')).toEqual([String(koi.id), creature('机械虾')]);
-    expect(collectedIngredients()).toEqual({ items: [], categories: [] });
-    // The album says so for the fish, then for the shore.
-    await commitAlbumSync(planAlbumSync({ fish: { count: 1, names: ['太阳鱼'] } }));
-    expect(collectedIngredients().categories).toEqual([]);
-    await commitAlbumSync(planAlbumSync({ fish: { count: 1, names: ['太阳鱼'] }, star: { count: 0, names: [] } }));
-    expect(collectedIngredients()).toEqual({
-      items: ['三色锦鲤', '太阳鱼', '机械虾'].map((name) => String(getMaterialByName(name)!.id)).sort(), categories: ['aquatic', 'coastal'],
-    });
-  });
-
-  it('is no such list either when the saved one could not be read', () => {
-    localStorage.setItem('maapetit-creature-owned-v1', '{bad');
-    markCollected('creature', [String(koi.id)]);
-    expect(collectedIngredients()).toEqual({ items: [], categories: [] });
-  });
-
-  it('is added to a list the player has started, which goes on counting', () => {
-    const sunfish = getMaterialByName('太阳鱼')!;
-    localStorage.setItem('maapetit-creature-owned-v1', JSON.stringify([String(sunfish.id)]));
-    markCollected('creature', [String(koi.id)]);
-    expect(collectedIngredients()).toEqual({ items: [koi, sunfish].map(({ id }) => String(id)).sort(), categories: ['aquatic', 'coastal'] });
+  it('keeps the version of an outfit for neighbors apart from the one players wear', () => {
+    const inBag = (id: string) => id === neighborVersionId(idOf(clothingCatalog, '露草斗笠'));
+    expect(names(clothingCatalog, inBag, true)).toEqual(['露草斗笠']);
+    expect(names(clothingCatalog, inBag)).toEqual([]);
   });
 });
 
 describe('the stored counts', () => {
-  const chairs = (count: number) => view(saved({ furniture: { items: { [chair]: count }, unknown: 0 } }));
-  const shown = () => useBackpackScan.getState().shelves.furniture?.counts[chair];
+  const chairs = (count: number) => view(inventoryOf({ [chair]: [count] }));
+  const countIn = (backpack: { inventory: Inventory } | null) => told(backpack?.inventory)?.items[chair].levels[0].count;
+  const shown = () => countIn(useBackpack.getState().record);
 
   it('are read again when another client saves, watching only once', async () => {
-    mocks.fetchBackpack.mockResolvedValueOnce(chairs(1)).mockResolvedValueOnce(chairs(2));
+    mocks.readBackpack.mockResolvedValueOnce(chairs(1)).mockResolvedValueOnce(chairs(2));
     await loadBackpack();
     expect(shown()).toBe(1);
     expect(mocks.saved).toHaveLength(1);
@@ -309,7 +93,7 @@ describe('the stored counts', () => {
 
   it('are the latest read, whichever answers first', async () => {
     let answer!: (value: unknown) => void;
-    mocks.fetchBackpack.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; })).mockResolvedValueOnce(chairs(2));
+    mocks.readBackpack.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; })).mockResolvedValueOnce(chairs(2));
     const early = loadBackpack();
     await loadBackpack();
     answer(chairs(1));
@@ -317,13 +101,13 @@ describe('the stored counts', () => {
     expect(shown()).toBe(2);
   });
 
-  it('stay on the page when a later read fails, with a word about it', async () => {
-    mocks.fetchBackpack.mockResolvedValueOnce(chairs(1)).mockRejectedValueOnce(new Error('broken')).mockResolvedValueOnce(chairs(3));
+  it('stay on the cards when a later read fails, with a word about it, and nobody goes by them', async () => {
+    mocks.readBackpack.mockResolvedValueOnce(chairs(1)).mockRejectedValueOnce(new Error('broken')).mockResolvedValueOnce(chairs(3));
     await loadBackpack();
     await loadBackpack();
-    expect([shown(), useBackpackScan.getState().loadFailed]).toEqual([1, true]);
+    expect([shown(), countIn(lastRead(useBackpack.getState())), useBackpack.getState().error]).toEqual([undefined, 1, 'broken']);
     await loadBackpack();
-    expect([shown(), useBackpackScan.getState().loadFailed]).toEqual([3, false]);
+    expect([shown(), useBackpack.getState().error]).toEqual([3, null]);
   });
 });
 
@@ -332,14 +116,29 @@ describe('running a scan', () => {
     entry: string; params: { session: string; tabs: string[] }; signal: AbortSignal; poll: () => Promise<void>;
     onSuccess: () => Promise<void>; failureDetail: () => Promise<string>; onError: (message: string, aborted: boolean) => void;
   };
-  const report = (status: string, results: BagResults, line = 'last line') => mocks.apiGet.mockResolvedValue({ status, lines: ['first', line], account: ACCOUNT, results });
+  const SAVED = { outcome: 'saved', account: ACCOUNT, in_use: true, unsaved: [] };
+  const report = (status: string, kept: unknown, line = 'last line') => mocks.apiGet.mockResolvedValue({ status, lines: ['first', line], kept });
+  const inTheHost = (things: Parameters<typeof inventoryOf>[0], tab: string) => {
+    const inventory = inventoryOf(things, { looks: { [tab]: scanOf() } });
+    mocks.readBackpack.mockResolvedValue(view(inventory));
+    return inventory;
+  };
+  /** What the host does before anybody hears that the task has ended: it saves what was found, and says that records were written */
+  const saves = (change: () => void = () => {}) => marksHost.elsewhere(change, 'records-written');
+  /** The page has read both when a scan is started from it */
+  beforeEach(async () => {
+    mocks.readBackpack.mockImplementation(async (account: string | null) => view(inventoryOf(), account ?? ACCOUNT));
+    await Promise.all([loadBackpack(), loadMarks()]);
+  });
 
-  it('scans the chosen sections and stores what was found', async () => {
-    report('succeeded', { furniture: FURNITURE, clothing: CLOTHING });
+  it('scans the chosen sections and shows what the host has then', async () => {
+    const inventory = inTheHost({ [stool]: [28], [chair]: [UNREAD] }, 'furniture');
+    report('succeeded', { ...SAVED, marked: 2 });
     mocks.runWorkbenchTask.mockImplementation(async (run: Run) => {
       expect(useBackpackScan.getState().busy).toBe(true);
       await run.poll();
       expect(useBackpackScan.getState().lines).toEqual(['first', 'last line']);
+      await saves(() => marksHost.mark('furniture', [stool, chair]));
       await run.onSuccess();
     });
     toggleBackpackSection('clothing');
@@ -349,59 +148,62 @@ describe('running a scan', () => {
     expect(run.params.tabs).toEqual(['clothing', 'furniture']);
     expect(run.params.session).toMatch(/^[a-f0-9]{32}$/);
     expect(mocks.apiGet).toHaveBeenCalledWith(`/scan-report?report=bag-scan&session=${run.params.session}`);
-    const { sections: scans } = countBag({ furniture: FURNITURE, clothing: CLOTHING })!;
-    expect(mocks.saveBackpackScan.mock.calls).toEqual([[ACCOUNT, scans, NO_INGREDIENTS]]);
-    expect(useBackpackScan.getState()).toMatchObject({ busy: false, shelves: bagShelves(saved(scans)) });
+    expect(useBackpackScan.getState().busy).toBe(false);
+    expect(useBackpack.getState().record?.inventory).toEqual(inventory);
     expect(useBackpackScan.getState().lines.slice(-2)).toEqual(['bag.collected', 'bag.saved']);
-    expect(new Set(owned('furniture'))).toEqual(new Set([chair, stool]));
-    expect(owned('clothing')).toEqual([shoes]);
+    expect([...marked(furnitureCatalog)!].sort()).toEqual([chair, stool].sort());
+    // With nothing new to mark it does not speak of marks.
+    report('succeeded', SAVED);
+    await startBackpackScan();
+    expect(useBackpackScan.getState().lines).toEqual(['first', 'last line', 'bag.saved']);
   });
 
-  it('keeps the section that was read when the next one fails, and says why it failed', async () => {
-    report('failed', { furniture: FURNITURE }, 'why');
-    mocks.runWorkbenchTask.mockImplementation(async (run: Run) => { throw new Error(await run.failureDetail()); });
+  it('shows the section that was read when the next one fails, and says why it failed', async () => {
+    const inventory = inTheHost({ [stool]: [28] }, 'furniture');
+    report('failed', SAVED, 'why');
+    mocks.runWorkbenchTask.mockImplementation(async (run: Run) => { await saves(); throw new Error(await run.failureDetail()); });
     await startBackpackScan();
-    const [account, scans] = mocks.saveBackpackScan.mock.calls[0];
-    expect([account, Object.keys(scans)]).toEqual([ACCOUNT, ['furniture']]);
-    expect(Object.keys(useBackpackScan.getState().shelves)).toEqual(['furniture']);
+    expect(useBackpack.getState().record?.inventory).toEqual(inventory);
     expect(useBackpackScan.getState().lines.at(-1)).toBe('why');
     await vi.waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith('why'));
   });
 
-  it('leaves the page to the account that is open now, when that is another one than was scanned', async () => {
-    const now = saved({ furniture: { items: { [chair]: 1 }, unknown: 0 } });
-    mocks.saveBackpackScan.mockImplementation(async (_account: string, scans: BackpackScans) => view(saved(scans), null, 'CN:500000002'));
-    mocks.fetchBackpack.mockResolvedValue({ ...view(now, null, 'CN:500000002'), selected_key: 'CN:500000002' });
-    report('succeeded', { furniture: FURNITURE });
-    mocks.runWorkbenchTask.mockImplementation((run: Run) => run.onSuccess());
+  it('says which part of it could not be saved, and shows the rest', async () => {
+    const inventory = inTheHost({ [stool]: [28] }, 'furniture');
+    report('succeeded', { ...SAVED, unsaved: ['ingredients', 'marks'] });
+    mocks.runWorkbenchTask.mockImplementation(async (run: Run) => { await saves(); await run.onSuccess(); });
     await startBackpackScan();
-    expect(mocks.saveBackpackScan.mock.calls[0][0]).toBe(ACCOUNT);
-    expect(useBackpackScan.getState().lines).toContain('bag.otherAccount');
-    expect(useBackpackScan.getState().lines).not.toContain('bag.collected');
-    expect(owned('furniture')).toEqual([]);
-    await vi.waitFor(() => expect(useBackpackScan.getState().shelves).toEqual(bagShelves(now)));
+    expect(useBackpack.getState().record?.inventory).toEqual(inventory);
+    expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.unsaved.ingredients bag.unsaved.marks');
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith('bag.unsaved.ingredients bag.unsaved.marks'));
   });
 
-  it('stores nothing when it is not said whose backpack was scanned', async () => {
-    mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: ['x'], account: null, results: { furniture: FURNITURE } });
-    mocks.runWorkbenchTask.mockImplementation((run: Run) => run.onSuccess());
+  it('shows the account that was scanned, with all of its things, also when another one is in use, and says so', async () => {
+    const [scanned, now] = [inventoryOf({ [stool]: [28] }), inventoryOf({ [chair]: [1] })];
+    mocks.readBackpack.mockImplementation(async (account: string | null) => (account === ACCOUNT ? view(scanned, ACCOUNT, OTHER) : view(now, OTHER, OTHER)));
+    Object.assign(marksHost, { active: OTHER, accounts: [ACCOUNT, OTHER] });
+    report('succeeded', { ...SAVED, in_use: false, marked: 1 });
+    mocks.runWorkbenchTask.mockImplementation(async (run: Run) => {
+      await saves(() => marksHost.mark('furniture', [stool], { account: ACCOUNT }));
+      expect(useBackpack.getState().record?.inventory).toEqual(now);
+      await run.onSuccess();
+    });
     await startBackpackScan();
-    expect(mocks.saveBackpackScan).not.toHaveBeenCalled();
-    expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.invalid');
+    expect(useBackpackScan.getState().lines.slice(-2)).toEqual(['bag.collected', 'bag.saved · bag.otherAccount']);
+    await vi.waitFor(() => expect([useBackpack, useMarksStore].map((store) => store.getState().record?.accountKey)).toEqual([ACCOUNT, ACCOUNT]));
+    expect([useBackpack.getState().record?.inventory, Object.keys(useMarksStore.getState().record!.marks.furniture)]).toEqual([scanned, [stool]]);
   });
 
-  it('stores nothing when stopped or when the report is malformed', async () => {
-    report('succeeded', { furniture: { ...FURNITURE, cells: 1.5 } });
+  it('says so when there was nothing to save, and shows nothing after a stop', async () => {
+    report('succeeded', { outcome: 'nothing' });
     mocks.runWorkbenchTask.mockImplementation((run: Run) => run.onSuccess());
-    await startBackpackScan();
-    expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.invalid');
-
-    report('succeeded', {});
     await startBackpackScan();
     expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.failed');
     expect(mocks.toast.success).not.toHaveBeenCalled();
 
-    report('stopped', { furniture: FURNITURE });
+    report('stopped', { outcome: 'stopped' });
+    showAccount(OTHER);
     mocks.runWorkbenchTask.mockImplementation(async (run: Run) => {
       stopBackpackScan();
       expect(run.signal.aborted && useBackpackScan.getState().stopping).toBe(true);
@@ -411,18 +213,76 @@ describe('running a scan', () => {
     await startBackpackScan();
     expect(useBackpackScan.getState()).toMatchObject({ busy: false, stopping: false });
     expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.stopped');
-    expect(mocks.saveBackpackScan).not.toHaveBeenCalled();
-    expect(owned('furniture')).toEqual([]);
+    expect(useAccounts.getState().picked).toBe(OTHER);
   });
 
-  it('says so when the counts cannot be saved, and keeps showing the old ones', async () => {
-    const shelves = bagShelves(saved({ furniture: { items: { [chair]: 1 }, unknown: 0 } }));
-    useBackpackScan.setState({ shelves });
-    report('succeeded', { furniture: FURNITURE });
-    mocks.saveBackpackScan.mockRejectedValue(new Error('disk'));
+  it('asks for progress one at a time, and shows none that arrives after a stop or after the end', async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    const late = { status: 'running', lines: ['late'], kept: null };
+    inTheHost({ [stool]: [28] }, 'furniture');
+    mocks.apiGet.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    mocks.runWorkbenchTask.mockImplementation(async (run: Run) => {
+      const asked = run.poll();
+      await run.poll();
+      expect(answers).toHaveLength(1);
+      stopBackpackScan();
+      answers[0](late);
+      await asked;
+      run.onError('x', true);
+      await run.poll();
+      expect(answers).toHaveLength(1);
+    });
+    await startBackpackScan();
+    expect(useBackpackScan.getState().lines).toEqual(['bag.connecting', 'bag.stopped']);
+
+    mocks.runWorkbenchTask.mockImplementation(async (run: Run) => {
+      const asked = run.poll();
+      report('succeeded', SAVED);
+      await run.onSuccess();
+      answers[1](late);
+      await asked;
+    });
+    await startBackpackScan();
+    expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.saved');
+  });
+
+  it('runs once at a time, and the global stop reaches it until it has ended', async () => {
+    const page = new EventTarget();
+    vi.stubGlobal('document', page);
+    let end!: () => void;
+    mocks.runWorkbenchTask.mockImplementation(() => new Promise<void>((resolve) => { end = resolve; }));
+    const running = startBackpackScan();
+    await vi.waitFor(() => expect(mocks.runWorkbenchTask).toHaveBeenCalled());
+    await startBackpackScan();
+    presetBackpackSection('clothing');
+    expect(mocks.runWorkbenchTask).toHaveBeenCalledOnce();
+    expect(useBackpackScan.getState().sections).toEqual(['furniture']);
+    const run = mocks.runWorkbenchTask.mock.calls[0][0] as Run;
+    expect(run).toMatchObject({ instanceId: 'maapetit-bag-scan', taskName: 'bag_scan', label: 'bag.task', allowWeb: true, pollIntervalMs: 750 });
+    page.dispatchEvent(new Event('mxu-stop-tasks'));
+    expect([run.signal.aborted, useBackpackScan.getState().stopping]).toEqual([true, true]);
+    end();
+    await running;
+    page.dispatchEvent(new Event('mxu-stop-tasks'));
+    expect(useBackpackScan.getState()).toMatchObject({ busy: false, stopping: false });
+    vi.unstubAllGlobals();
+  });
+
+  it('does not call it saved when the task went through but its report does not say so', async () => {
+    report('running', SAVED);
     mocks.runWorkbenchTask.mockImplementation((run: Run) => run.onSuccess());
     await startBackpackScan();
-    expect(useBackpackScan.getState()).toMatchObject({ busy: false, shelves });
+    expect(useBackpackScan.getState().lines).toEqual(['first', 'last line', 'bag.failed']);
+  });
+
+  it('says so when the counts could not be saved, and keeps showing the old ones', async () => {
+    const inventory = inventoryOf({ [chair]: [1] });
+    useBackpack.setState({ record: readRecord({ inventory }) });
+    report('succeeded', { outcome: 'failed', reason: 'disk' });
+    mocks.runWorkbenchTask.mockImplementation((run: Run) => run.onSuccess());
+    await startBackpackScan();
+    expect(useBackpackScan.getState().busy).toBe(false);
+    expect(useBackpack.getState().record?.inventory).toEqual(inventory);
     expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.saveFailed');
   });
 

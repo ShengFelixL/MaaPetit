@@ -1,43 +1,62 @@
-"""扫描料理库存（重构版）: read every ingredient stack in free cooking into the account record.
+"""扫描料理库存（重构版）: every ingredient stack that free cooking lists, and how many are in it.
 
-Plan: free cooking → 全部 → read the list top to bottom → write the inventory.
+Plan: free cooking → see whose it is → 全部 → read the list top to bottom.
 The game is looked at and scrolled. A stack whose icon is not recognised is selected to read its
 name and taken out of the tray again; no ingredient is used.
+
+The result goes to ``cache/inventory-scan.json`` (``task_report``), and the host puts it into the inventory.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import cv2
 
 from maapetit.agent.cooking.catalog import RANK_COLOURS
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import (
-    LIST_COLUMNS,
-    Cell,
-    IngredientListMacros,
-    MacroFailed,
-    PageReading,
-)
-from maapetit.agent.cooking.record import (
-    Collected,
-    CookingRecordError,
-    MaterialIndex,
-    default_account_key,
-    read_collected,
-    replace_inventory,
-)
-from maapetit.agent.cooking.text import CookingText
+from maapetit.agent.cooking.collected import not_collected
+from maapetit.agent.cooking.ingredients.l3.ingredient_list import LIST_COLUMNS, Cell, IngredientListMacros, PageReading
+from maapetit.agent.cooking.names import MaterialIndex
+from maapetit.agent.cooking.text import CookingText, account_text
 from maapetit.agent.diagnostics import save_image
 from maapetit.agent.img_types import Frame
-from maapetit.agent.runtime_paths import data_directory
+from maapetit.agent.layers.l3.coverage import Covered, Part, Whole
+from maapetit.agent.layers.l3.failure import MacroFailed
+from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
+from maapetit.agent.layers.l4.task_report import run_task
+from maapetit.agent.runtime_paths import cache_path, data_directory
+from maapetit.agent.shared.l4.reading import KeptReport
 from maapetit.paths import app_root
 
-
+LABEL = "库存扫描"
 MAX_PICTURES = 30  # saved per run
+
+
+def report_path() -> Path:
+    return cache_path("inventory-scan.json")
+
+
+class InventoryReport(KeptReport):
+    """What this scan reports, in the words of the record (``shared.inventory``): ``items``, how many there are at each star level by
+    the id of the material, and ``unresolved``, the stacks that were seen and not fully read. ``whole``: the list was seen from its top
+    to its end, so nothing else is there. All of it is there in the end, or nothing: a scan that fails changes nothing."""
+
+    def __init__(self, session: str, path: Path | None = None):
+        super().__init__(LABEL, session, path or report_path())
+        self.whole = False
+        self.items: Mapping[str, list[int]] = {}
+        self.unresolved: list[dict[str, object]] = []
+
+    def found(self) -> dict[str, Any]:
+        return {**super().found(), "whole": self.whole, "items": self.items, "unresolved": self.unresolved}
+
+    def read(self, covered: Covered[InventoryScan]) -> None:
+        scan = covered.all if isinstance(covered, Whole) else covered.seen
+        self.whole, self.items, self.unresolved = isinstance(covered, Whole), scan.items, scan.unresolved
 
 
 @dataclass(frozen=True)
@@ -262,29 +281,43 @@ def _progress(tally: InventoryTally, page: int | None = None,
 
 @dataclass(frozen=True)
 class InventoryScan:
-    """What a scan found and how much of the list it covered."""
+    """What a walk through the list found: every stack that it saw is in ``items`` or in ``unresolved``."""
 
-    key: str
     items: dict[str, list[int]]
-    unresolved: list[dict[str, object]]  # stacks seen but not fully read, for the record
-    complete: bool  # the pages cover the whole list, with positive evidence for its end
-    reason: str | None  # why the pages do not cover the whole list
-    seen: int  # stacks seen
+    unresolved: list[dict[str, object]]  # stacks seen but not fully read
     warnings: list[str]
 
 
-def scan_inventory(macros: IngredientListMacros, show: Callable[..., None], materials: MaterialIndex,
-                   collected: Callable[[str], Collected | None] = read_collected,
+def scan_inventory(macros: IngredientListMacros, report: InventoryReport, show: Callable[..., None], materials: MaterialIndex,
+                   missing: Callable[[str], Collection[int]] = not_collected,
                    save: Callable[[int, Failure], str | None] | None = None,
-                   t: CookingText = CookingText(),
-                   ) -> InventoryScan:
-    """Run the plan and return what it read. Raises ``MacroFailed``."""
+                   t: CookingText = CookingText()) -> Covered[InventoryScan]:
+    """Run the plan, report what it read, and return it. ``missing``: what an account surely does not have. Raises ``MacroFailed``."""
     show(t("扫描料理库存") + " · " + t("进入自由烹饪"))
     macros.enter_free_cooking()
-    # Unread UID: the record the client has open (the user's choice for this case).
-    key = macros.account_key() or default_account_key()
+    whose = report.settle_account(macros.task, unread="opened")
+
+    def read_list() -> Covered[InventoryScan]:
+        ruled_out = missing(whose.key)
+        whose.went_by_record = bool(ruled_out)
+        return _read_list(macros, show, materials, ruled_out, save, t)
+
+    covered = read_list()
+    if whose.was_another():
+        macros.task.log("读到了游戏右下角的 UID，不是开始时认的那个账号，库存按这个账号重新读一遍。")
+        covered = read_list()
+    if isinstance(covered, Part) and not (covered.seen.items or covered.seen.unresolved):
+        raise MacroFailed(f"没有读到任何格子：{covered.missing}")
+    report.confirm_account()
+    report.read(covered)
+    return covered
+
+
+def _read_list(macros: IngredientListMacros, show: Callable[..., None], materials: MaterialIndex, ruled_out: Collection[int],
+               save: Callable[[int, Failure], str | None] | None, t: CookingText) -> Covered[InventoryScan]:
+    """Read the whole list. ``ruled_out``: what the account surely does not have."""
     # Unnamed icons get a second look among this account's possible ingredients.
-    macros.expect_ingredients(materials.candidates(collected(key)))
+    macros.expect_ingredients(materials.candidates(without=ruled_out))
     show(t("扫描料理库存") + " · " + t("切换到「全部」"))
     macros.open_all_category()
     tally = InventoryTally()
@@ -296,32 +329,16 @@ def scan_inventory(macros: IngredientListMacros, show: Callable[..., None], mate
             spans[reading.page] = (min(rows), max(rows))
         for failure in tally.add(reading):
             path = save(reading.page, failure) if save else None
-            macros.log(f"第 {reading.page} 屏：{failure.label}" + (f"，截图：{path}" if path else "") + "。")
+            macros.task.log(f"第 {reading.page} 屏：{failure.label}" + (f"，截图：{path}" if path else "") + "。")
         show(_progress(tally, reading.page, t), tally.open_pictures())
     for name, stars, value in tally.recount(macros.read_count):
         stars_text = f"（{_stars(stars)}）" if stars else ""
-        macros.log(f"按这次扫描读到的数字形状补读：{name}{stars_text}的数量为 {value}。")
+        macros.task.log(f"按这次扫描读到的数字形状补读：{name}{stars_text}的数量为 {value}。")
     show(_progress(tally, t=t), tally.open_pictures())
     for line in explain_gaps(tally.gaps(), spans):
-        macros.log(line)
+        macros.task.log(line)
     items, unresolved, unknown = tally.items(materials)
-    warnings = _warnings(tally, unknown)
-    if not walk.complete:
-        warnings.insert(0, f"没有覆盖整个列表：{walk.reason}")
-    return InventoryScan(key, items, unresolved, walk.complete, walk.reason, len(tally.stacks), warnings)
-
-
-def write_refusal(scan: InventoryScan) -> str | None:
-    """Why the scan must not be written, or None to write it.
-
-    Unread stacks do not stop a write: they go into the record as unknown, never as none. A
-    scan that did not cover the whole list is written too, marked partial, so the levels it
-    did not see keep their counts. Only a partial scan that saw no stack at all has nothing
-    to write.
-    """
-    if not scan.complete and not scan.seen:
-        return f"库存扫描没有读到任何格子：{scan.reason}"
-    return None
+    return walk.of(InventoryScan(items, unresolved, _warnings(tally, unknown)))
 
 
 def _warnings(tally: InventoryTally, unknown: Iterable[str]) -> list[str]:
@@ -341,38 +358,40 @@ def _warnings(tally: InventoryTally, unknown: Iterable[str]) -> list[str]:
     return warnings
 
 
-def inventory_scan_task(macros: IngredientListMacros) -> bool:
-    """The task ``maapetit.next.cooking_inventory_scan`` (registered in ``cooking.wiring``)."""
-    t = CookingText.load()
-    pictures = FailurePictures()
-    with macros.overlay() as show:
-        try:
-            scan = scan_inventory(macros, show, MaterialIndex.load(), save=pictures, t=t)
-        except MacroFailed as error:
-            macros.log(f"库存扫描未完成，没有写入记录：{error}")
-            show(f"{t('库存扫描未完成')}\n{t.detail(str(error))}")
-            return False
-        refusal = write_refusal(scan)
-        if refusal:
-            macros.log(f"{refusal}。没有写入记录。")
-            show(f"{t('库存扫描未完成')}\n{t.detail(refusal, '没有读到任何格子')}")
-            return False
-        try:
-            replace_inventory(scan.key, scan.items, unresolved=scan.unresolved, complete=scan.complete)
-        except (CookingRecordError, OSError) as error:
-            macros.log(f"库存写入失败：{error}")
-            return False
-        account = "当前账号" if scan.key.startswith("CN:") else "默认记录（未识别到账号）"
-        if scan.complete:
-            summary = f"库存扫描完成：{len(scan.items)} 种食材，已写入{account}的料理记录。"
-        else:
-            summary = (f"库存扫描只覆盖了列表的一部分：已更新看到的 {len(scan.items)} 种食材，"
-                       f"没看到的保留上次的数量并标为未覆盖，已写入{account}的料理记录。")
-        warnings = list(scan.warnings)
-        if pictures.saved:
-            warnings.append(f"没认出的格子截图在 {pictures.relative.as_posix()}")
-        macros.log(summary + ("" if not warnings else "注意：" + "；".join(warnings) + "。"))
-        if t.words:
-            summary = t(account) + " · " + t("inventorySaved" if scan.complete else "inventoryPartial", n=len(scan.items))
-        show(summary if scan.complete else f"{summary}\n{t.detail(str(scan.reason))}")
-    return True
+def _summary(covered: Covered[InventoryScan], account: str, pictures: FailurePictures, t: CookingText) -> tuple[str, str]:
+    """How it went, for the log and for the window beside the game."""
+    scan, missing = (covered.all, None) if isinstance(covered, Whole) else (covered.seen, covered.missing)
+    if missing is None:
+        summary = f"库存扫描完成：{len(scan.items)} 种食材，接着存进{account}的料理记录。"
+    else:
+        summary = (f"库存扫描只覆盖了列表的一部分：看到 {len(scan.items)} 种食材，"
+                   f"没看到的保留上次的数量并标为未覆盖，接着存进{account}的料理记录。")
+    warnings = [*([] if missing is None else [f"没有覆盖整个列表：{missing}"]), *scan.warnings,
+                *([f"没认出的格子截图在 {pictures.relative.as_posix()}"] if pictures.saved else [])]
+    shown = t(account) + " · " + t("inventoryRead" if missing is None else "inventoryPartial", n=len(scan.items)) if t.words else summary
+    return summary + ("" if not warnings else "注意：" + "；".join(warnings) + "。"), shown if missing is None else f"{shown}\n{t.detail(missing)}"
+
+
+def inventory_scan_task(macros: IngredientListMacros, params: Mapping[str, Any]) -> bool:
+    """The task ``maapetit.next.cooking_inventory_scan`` (registered in ``cooking.wiring``). There is nothing to choose for it."""
+    try:
+        session = read_session(params, LABEL)
+        refuse_unknown(params, ("session",))
+    except ValueError as error:
+        macros.task.log(f"{LABEL}未开始：{error}")
+        return False
+    t, report, pictures = CookingText.load(), InventoryReport(session), FailurePictures()
+
+    def scan() -> str:
+        with macros.task.overlay() as show:
+            try:
+                found = scan_inventory(macros, report, show, MaterialIndex.load(), save=pictures, t=t)
+            except MacroFailed as error:
+                show(f"{t('库存扫描未完成')}\n{t.detail(str(error))}")
+                raise
+            said, shown = _summary(found, account_text(report.account), pictures, t)
+            macros.task.log(said)
+            show(shown)
+            return said
+
+    return run_task(macros.task, report, scan)

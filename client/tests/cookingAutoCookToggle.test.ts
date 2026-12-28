@@ -12,7 +12,7 @@ vi.mock('react-i18next', () => ({
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
   }),
 }));
-const records = vi.hoisted(() => ({ state: { view: null as null | { record: unknown }, load: () => Promise.resolve() } }));
+const records = vi.hoisted(() => ({ state: { record: null as unknown, load: () => Promise.resolve() } }));
 vi.mock('@/records/cooking/cookingRecordStore', () => ({
   useCookingRecordStore: Object.assign((select: (state: typeof records.state) => unknown) => select(records.state), {
     getState: () => records.state,
@@ -76,7 +76,7 @@ describe('clearing a cooking plan', () => {
     current.getState().setReserve('all_fish', { keep: { 1: 10 } });
     const before = current.getState().plan;
     await React.act(async () => root.render(React.createElement(CookingAutoCookPanel, {
-      mode, statusById: new Map([[soup.id, info('locked')]]), inventory: null,
+      mode, statusById: new Map([[soup.id, info('locked')]]), inventory: null, noStock: true,
     })));
     const clear = () => dom.document.body.elements('button').find((el) => el.textContent === 'cookingWorkbench.autoCookClear')!;
     await click(clear());
@@ -197,18 +197,18 @@ describe('the plan button shared by cards, details and the neighbor recipe peek'
     await click(button());
     expect([cooking(), dialog()]).toEqual([[assorted.id], undefined]);
     useAutoCookPlanStore.getState().clear();
-    records.state.view = { record: { collected_recipes: { items: [] } } };
+    records.state.record = { collected_recipes: { items: [] } };
     await show(assorted, info('na'));
     await click(button());
     expect(dialog()?.textContent).toContain('cookingWorkbench.exploreFirstBody');
     await click(dialogButton('cookingWorkbench.exploreFirstBoth'));
     expect([cooking(), exploring()]).toEqual([[assorted.id], [assorted.id]]);
     useAutoCookPlanStore.getState().clear();
-    records.state.view = { record: { collected_recipes: { items: [assorted.id] } } };
+    records.state.record = { collected_recipes: { items: [assorted.id] } };
     await show(assorted, info('na'));
     await click(button());
     expect([cooking(), dialog()]).toEqual([[assorted.id], undefined]);
-    records.state.view = null;
+    records.state.record = null;
   });
 
   it('reads the cooking record once when no status is given (the neighbor handbook has none)', async () => {

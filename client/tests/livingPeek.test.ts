@@ -3,14 +3,16 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
 import { loadLivingEntries, type LivingEntry } from '@/catalog/livingLookup';
+import { freshMarks } from './stubs/marks';
+import { marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/utils/hostClient', async (original) => (await import('./stubs/marksHost')).withMarks(await original<object>()));
 
 import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
 import { LivingPeekCard } from '@/components/items/LivingPeekCard';
 
-const OWNED = 'maapetit-furniture-owned-v1';
 let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;
 let store: Map<string, string>;
@@ -18,6 +20,7 @@ let entry: (name: string) => LivingEntry;
 
 beforeEach(async () => {
   setLanguage('zh-CN');
+  freshMarks();
   dom = makeWorkbenchDom();
   store = new Map();
   vi.stubGlobal('localStorage', {
@@ -64,12 +67,12 @@ describe('the furniture and clothing card on the friends page', () => {
 
   it('marks the item in the same place as the furniture page', async () => {
     const { item } = entry('布艺小方凳');
-    store.set(OWNED, JSON.stringify(['1101']));
+    marksHost.mark('furniture', ['1101']);
     await render(React.createElement(LivingPeekCard, { entry: entry('布艺小方凳'), onClose: vi.fn() }));
     expect(peek()!.textContent).toContain('未收集');
     await click(elements().find((element) => element.getAttribute('data-collect-icon') === 'no')!);
     expect(peek()!.textContent).toContain('已收集');
-    expect(JSON.parse(store.get(OWNED)!)).toEqual(['1101', String(item.id)]);
+    expect(marksHost.marked('furniture')).toEqual(['1101', String(item.id)]);
   });
 
   it('says that an outfit bought through the aggregator is not the one to give', async () => {

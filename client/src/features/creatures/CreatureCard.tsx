@@ -7,7 +7,8 @@ import { CreatureThumb, CreatureWhen } from '@/components/items/CreatureThumb';
 
 interface Props {
   item: Creature;
-  checked: boolean;
+  /** null 是不知道 */
+  checked: boolean | null;
   onOpen: (id: string) => void;
   onToggle: (id: string) => void;
   slot?: number;
@@ -37,7 +38,7 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
       )}
     >
       {/* 图鉴里没收集的标「缺失」；收集状态看图标亮不亮，点图标切换 */}
-      {album && !checked && (
+      {album && checked === false && (
         <span className="absolute -top-2 right-2 max-w-[calc(100cqi-38px)] truncate rounded-xs border border-border bg-bg-elevated px-1.5 text-caption font-semibold text-accent">
           {label('missing')}
         </span>

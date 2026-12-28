@@ -1,10 +1,16 @@
-"""The L1 adapter over the stable edition's ``Runtime``: the construction entry of L1.
+"""The L1 adapter over a ``Runtime``: the way into the common parts, for every task of the agent.
 
-Only the ``wiring`` of each package constructs it (``runtime_ops``), once per callback, and
-hands the same instance to every L2 component of that callback, so that an input sent
-through one component makes every other component's observations stale too. It is not
-re-exported from ``maapetit.agent.layers.l1``; ``tests/test_layers.py`` checks that no
-other production module imports it.
+A task that has a ``Runtime`` of its own (``action/``) puts it over that, and hands it to what it wants to use:
+
+    panel = BackpackPanel(RuntimeOps(runtime))
+
+It goes on using its ``Runtime`` as well. A picture that the common parts took is out of date after any input that went
+through there, theirs or the task's own (``Runtime.inputs``), so nothing is aimed from it any more. What goes past the
+``Runtime`` nobody counts, such as walking, the camera, or a key held by the input adapter itself: say so with
+``invalidate``.
+
+In the packages only ``wiring`` constructs it (``runtime_ops``), once per callback, and hands the same instance to every L2
+component of that callback. It is not re-exported from ``maapetit.agent.layers.l1``.
 
 ``native_click`` and ``native_wheel`` go through ``native_input``, the foreground Win32 path. They exist on
 Windows only; elsewhere both report ``NOT_SENT`` and the caller goes on with its next way.
@@ -39,11 +45,11 @@ def runtime_ops(context: Any) -> "RuntimeOps":
 
 
 class RuntimeOps:
-    """``BasicOps`` backed by the stable edition's ``Runtime``.
+    """``BasicOps`` backed by a ``Runtime``.
 
-    Observation validity is (host focus generation, this adapter's invalidation version).
-    The focus part is read from the host's session and never changed here; the version
-    goes up with every command that may have reached the game, sent or uncertain.
+    Observation validity is (host focus generation, inputs of the ``Runtime``, this adapter's invalidation version).
+    The first two are read where they are counted and never changed here. The version goes up with every command
+    that may have reached the game, sent or uncertain, however it went there.
 
     An aimed command checks its ``basis`` right before sending (after the stop check) and
     sends nothing when it is no longer current. A focus loss that ``Runtime`` itself waits out
@@ -59,8 +65,8 @@ class RuntimeOps:
         session = active_session()
         return session.generation if session is not None else 0
 
-    def _validity(self) -> tuple[int, int]:
-        return self._focus_generation(), self._version
+    def _validity(self) -> tuple[int, int, int]:
+        return self._focus_generation(), int(getattr(self._rt, "inputs", 0)), self._version
 
     def is_current(self, observation: Observation) -> bool:
         """No input, focus change or unseen work since ``observation`` was taken. True says
@@ -68,7 +74,7 @@ class RuntimeOps:
         return observation.validity is not None and bool(observation.validity == self._validity())
 
     def invalidate(self) -> None:
-        """Something L1 cannot see may have changed the screen (a nested call, an interruption)."""
+        """Something L1 cannot see may have changed the screen (a nested call, an interruption, a walk)."""
         self._version += 1
 
     def _send(self, send: Callable[[], Any], *, held: bool = False, basis: Observation | None = None) -> Command:
@@ -98,18 +104,18 @@ class RuntimeOps:
         return Observation(frame, scales, validity=self._validity())
 
     # ── commands ────────────────────────────────────────────────────────
-    def click(self, x: int, y: int, *, post_delay: float = 0.45, basis: Observation | None = None) -> Command:
+    def click(self, x: int, y: int, *, post_delay: float = 0.45, basis: Observation) -> Command:
         return self._send(lambda: self._rt.click(x, y, post_delay=post_delay), basis=basis)
 
     def click_repeat(self, x: int, y: int, *, times: int, interval: float = REPEAT_INTERVAL,
-                     basis: Observation | None = None) -> Command:
+                     basis: Observation) -> Command:
         """``times`` clicks at one point, each followed by ``interval`` (``BasicOps.click_repeat``).
         The stop and ``basis`` are checked before the first click; a stop between clicks raises
         ``TaskStopped`` (the clicks before it may have landed). A refused click or a focus change
         ends the run early, and the run is then uncertain."""
         if self.stopped:
             raise TaskStopped(STOPPED)
-        if basis is not None and not self.is_current(basis):
+        if not self.is_current(basis):
             return STALE  # aimed from a picture that no longer holds: nothing goes out
         if times <= 0:
             return NOT_SENT
@@ -134,7 +140,7 @@ class RuntimeOps:
         return Command(state, focus_lost=focus_lost)
 
     def click_panel(self, x: int, y: int, *, post_delay: float = 0.45,
-                    basis: Observation | None = None) -> Command:
+                    basis: Observation) -> Command:
         """A hard-coded point in the centred 16:9 panel band (``game_view.click_panel``)."""
         from maapetit.agent.game_view import click_panel
 
@@ -143,27 +149,27 @@ class RuntimeOps:
     def press(self, key: int | str, *, post_delay: float = 0.08) -> Command:
         return self._send(lambda: self._rt.press_key(key, post_delay=post_delay))
 
-    def _native(self, x: int, y: int, *, wheel: int = 0, basis: Observation | None = None) -> Command:
+    def _native(self, x: int, y: int, *, wheel: int = 0, basis: Observation) -> Command:
         """Foreground Win32 click or wheel with a borrowed cursor; the retry path.
 
         The Linux and macOS controllers already send everything to the foreground, so there is no
         second path to retry with: not sent (a stop and a stale ``basis`` still come first)."""
-        if not WINDOWS and not self.stopped and (basis is None or self.is_current(basis)):
+        if not WINDOWS and not self.stopped and self.is_current(basis):
             return NOT_SENT
         return self._send(lambda: native_input(self._rt, x, y, wheel=wheel), basis=basis)
 
-    def native_click(self, x: int, y: int, *, basis: Observation | None = None) -> Command:
+    def native_click(self, x: int, y: int, *, basis: Observation) -> Command:
         return self._native(x, y, basis=basis)
 
-    def wheel(self, x: int, y: int, *, dy: int, ticks: int, basis: Observation | None = None) -> Command:
+    def wheel(self, x: int, y: int, *, dy: int, ticks: int, basis: Observation) -> Command:
         return self._send(lambda: self._rt.scroll(x, y, dy=dy, steps=ticks, step_interval=0.04, post_delay=0.23),
                           basis=basis)
 
-    def native_wheel(self, x: int, y: int, *, delta: int, basis: Observation | None = None) -> Command:
+    def native_wheel(self, x: int, y: int, *, delta: int, basis: Observation) -> Command:
         return self._native(x, y, wheel=delta, basis=basis)
 
     def drag(self, start: tuple[int, int], end: tuple[int, int], *, duration_ms: int,
-             end_hold_ms: int = 0, post_delay: float = 0.22, basis: Observation | None = None) -> Command:
+             end_hold_ms: int = 0, post_delay: float = 0.22, basis: Observation) -> Command:
         swipe = getattr(self._rt, "swipe", None)
         if not callable(swipe):
             return NOT_SENT
@@ -175,7 +181,7 @@ class RuntimeOps:
         """Whether the foreground cursor can be moved without a click (never in background input)."""
         return callable(getattr(self._rt, "move", None)) and not getattr(self._rt, "allow_background", False)
 
-    def move(self, x: int, y: int, *, basis: Observation | None = None) -> Command:
+    def move(self, x: int, y: int, *, basis: Observation) -> Command:
         if not self.can_move:
             return NOT_SENT
         return self._send(lambda: self._rt.move(x, y), basis=basis)
@@ -217,10 +223,10 @@ class RuntimeOps:
         scored = ((str(hit.text), float(getattr(hit, "score", 1.0)), place(hit)) for hit in hits)
         return [TextHit(text, score, box) for text, score, box in scored if score >= min_score]
 
-    def account_key(self, observation: Observation) -> str | None:
+    def account_key(self, observation: Observation | None = None) -> str | None:
         from maapetit.agent.fishing_stats import detect_account_key
 
-        return detect_account_key(self._rt, observation.frame)
+        return detect_account_key(self._rt, (observation or self.observe()).frame)
 
     def log(self, text: str) -> None:
         self._rt.log(text)

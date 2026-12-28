@@ -14,7 +14,7 @@ import {
   type CreatureKind,
   type CreatureMatchMode,
 } from '@/catalog/handbookCreatures';
-import { matchesProgress } from '@/records/marks';
+import { countMarked, isMarked, matchesProgress, missingFirst, type Marked } from '@/records/marks';
 
 export type CreatureSortMode = 'default' | 'missingFirst' | 'rankDesc' | 'priceDesc';
 
@@ -53,24 +53,21 @@ export function createDefaultCreatureFilters(area: CreatureAreaFilter = 'all'): 
 export function sortCreatures(
   list: readonly Creature[],
   sortBy: CreatureSortMode,
-  owned: ReadonlySet<string>,
+  owned: Marked,
 ): Creature[] {
   if (sortBy === 'default') return [...list];
   const copy = [...list];
   copy.sort((a, b) => {
     if (sortBy === 'missingFirst') {
-      const aOwned = owned.has(a.id) ? 1 : 0;
-      const bOwned = owned.has(b.id) ? 1 : 0;
-      if (aOwned !== bOwned) return aOwned - bOwned;
+      const missing = missingFirst(isMarked(owned, a.id), isMarked(owned, b.id));
+      if (missing !== 0) return missing;
       if (b.rank !== a.rank) return b.rank - a.rank;
       return (b.price ?? -1) - (a.price ?? -1);
     }
     if (sortBy === 'rankDesc') {
       if (b.rank !== a.rank) return b.rank - a.rank;
       if ((b.price ?? -1) !== (a.price ?? -1)) return (b.price ?? -1) - (a.price ?? -1);
-      const aOwned = owned.has(a.id) ? 1 : 0;
-      const bOwned = owned.has(b.id) ? 1 : 0;
-      return aOwned - bOwned;
+      return missingFirst(isMarked(owned, a.id), isMarked(owned, b.id));
     }
     const priceDiff = (b.price ?? -1) - (a.price ?? -1);
     if (priceDiff !== 0) return priceDiff;
@@ -81,7 +78,7 @@ export function sortCreatures(
 
 export function filterCreatures(
   filters: CreatureFilters,
-  owned: ReadonlySet<string>,
+  owned: Marked,
   allowedIds?: ReadonlySet<string>,
 ): Creature[] {
   const habitat = filters.habitat ?? 'any';
@@ -95,7 +92,7 @@ export function filterCreatures(
       (filters.area !== 'starsea' || matchesCreatureStarseaScope(creature, filters.starseaScope)) &&
       (filters.kind === 'all' || creature.kind === filters.kind) &&
       (habitat === 'any' || creature.habitat === habitat) &&
-      matchesProgress(filters.progress, owned.has(creature.id)) &&
+      matchesProgress(filters.progress, isMarked(owned, creature.id)) &&
       matchesCreatureSeason(creature, filters.season, matchMode) &&
       matchesCreatureTime(creature, filters.time, matchMode) &&
       matchesCreatureWeather(creature, filters.weather, matchMode) &&
@@ -108,13 +105,13 @@ export function filterCreatures(
 
 const album = indexCreatureAlbum(creatures);
 
-/** The same list in the order of the game's album, each set with how many of it are collected */
-export function filterCreatureAlbum(visible: readonly Creature[], owned: ReadonlySet<string>) {
+/** The same list in the order of the game's album, each set with how many of it are collected; null when nobody knows */
+export function filterCreatureAlbum(visible: readonly Creature[], owned: Marked) {
   const ids = new Set(visible.map((item) => item.id));
   return album.map((group) => ({
     ...group,
     total: group.slots.length,
-    collected: group.slots.filter(({ item }) => owned.has(item.id)).length,
+    collected: countMarked(owned, group.slots.map(({ item }) => item.id)),
     slots: group.slots.filter(({ item }) => ids.has(item.id)),
   })).filter((group) => group.slots.length > 0);
 }

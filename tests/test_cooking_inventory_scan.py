@@ -5,12 +5,14 @@ import os
 import sys
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
+import pytest
 
 from maapetit.agent import file_io
 from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
@@ -25,13 +27,11 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     RING_RADIUS,
     ROW_PITCH,
     SCROLL_VIEW,
-    STALE_LOOKS,
     TRACK_X,
     VIEW_BOTTOM,
     VIEW_TOP,
     Cell,
     IngredientListVision,
-    DetectionFailed,
     DigitReader,
     PageCells,
     RankMatcher,
@@ -42,7 +42,6 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import (
     MAX_UNREAD,
     IngredientListMacros,
-    MacroFailed,
     PageGrid,
     PageReading,
     ShiftEstimate,
@@ -50,34 +49,38 @@ from maapetit.agent.cooking.ingredients.l3.ingredient_list import (
     place,
     row_offsets,
 )
+from maapetit.agent.cooking.ingredients.l4 import inventory_scan
 from maapetit.agent.cooking.ingredients.l4.inventory_scan import (
     FailurePictures,
+    InventoryReport,
     InventoryScan,
     InventoryTally,
+    inventory_scan_task,
     scan_inventory,
-    write_refusal,
 )
+from maapetit.agent.cooking.names import MaterialIndex
 from maapetit.agent.cooking.record import (
-    Collected,
     CookingRecordError,
-    MaterialIndex,
-    apply_recipe_scan,
-    carried_counts,
-    clean_unresolved,
-    default_account_key,
-    read_collected,
+    mark_unlocked,
+    merge_inventory_levels,
     read_record,
     record_path,
-    replace_inventory,
 )
 from maapetit.agent.cooking.vision.ingredients import stack_stars
 from maapetit.agent.cooking.vision.ingredients import SWATCHES
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.layers.l1 import STALE, Command, Observation, Sent, TextHit
 from maapetit.agent.layers.l1.overlay import MAX_PICTURES, _thumbnails, guarded
-from maapetit.agent.shared.backpack_record import INGREDIENTS, backpack_path, read_file, write_section
+from maapetit.agent.layers.l2.closed_loop import STALE_LOOKS, DetectionFailed
+from maapetit.agent.layers.l3.coverage import Part, Whole
+from maapetit.agent.layers.l3.failure import MacroFailed
+from maapetit.agent.layers.l4 import task_report
+from maapetit.agent.shared.backpack_record import INGREDIENTS, backpack_path, read_file
+from maapetit.agent.shared.current_account import default_account_key
+from maapetit.agent.shared.inventory import InventoryError, clean_unresolved
 from maapetit.agent.task_control import TaskStopped
 from tests._fake_msvcrt import FakeMsvcrt
+from tests.backpack_file import put_section
 
 ROOT = Path(__file__).resolve().parents[1]
 MATERIALS = MaterialIndex([
@@ -227,13 +230,6 @@ class TallyTest(unittest.TestCase):
             self.assertTrue(path.startswith("debug/cooking_inventory_scan/") and path.endswith("p04-icon-01.png"))
             self.assertTrue((Path(root) / path).is_file())
 
-    def test_only_a_partial_scan_that_saw_nothing_is_not_written(self):
-        scan = InventoryScan("default", {}, [{"rank": 0, "stars": 0, "count": None}], True, None, 1, [])
-        self.assertIsNone(write_refusal(scan))  # unread stacks go into the record as unknown
-        partial = InventoryScan("default", {"41002": [1]}, [], False, "对不上", 1, [])
-        self.assertIsNone(write_refusal(partial))
-        self.assertIn("对不上", write_refusal(InventoryScan("default", {}, [], False, "对不上", 0, [])) or "")
-
 
 class DigitReaderTest(unittest.TestCase):
     def setUp(self):
@@ -280,21 +276,6 @@ class RecordTest(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
-    def test_inventory_replaces_only_the_inventory(self):
-        path = record_path("CN:123456789", self.root)
-        path.parent.mkdir(parents=True)
-        sample = json.loads((ROOT / "client/tests/fixtures/cuisine-record-sample.json").read_text(encoding="utf-8"))
-        path.write_text(json.dumps(sample, ensure_ascii=False), encoding="utf-8")
-        record = replace_inventory("CN:123456789", {"41002": [1, 2, 3]}, root=self.root)
-        self.assertEqual(record["recipes"], sample["recipes"])
-        self.assertEqual(record["cooking_level"], sample["cooking_level"])
-        saved = read_record("CN:123456789", self.root)
-        self.assertEqual(saved["inventory"]["items"], {"41002": [1, 2, 3]})
-        self.assertEqual(saved["inventory"]["source"], "scan")
-        self.assertTrue((self.root / "config/cuisine/store.lock").exists())
-        # The sample holds its ingredients itself, as before the backpack: they moved out of it.
-        self.assertNotIn("inventory", json.loads(path.read_text(encoding="utf-8")))
-
     def old_record(self, key="CN:123456789"):
         """A record written before the backpack, with its ingredients in the own file."""
         path = record_path(key, self.root)
@@ -309,9 +290,9 @@ class RecordTest(unittest.TestCase):
         key = "CN:123456789"
         path, inventory = self.old_record()
         self.assertEqual(read_record(key, self.root)["inventory"], inventory)  # read where they are
-        self.assertFalse(backpack_path(self.root, key).exists())
-        apply_recipe_scan(key, {"菌菇汤": 2}, [], None, root=self.root)  # a write that is not about them
-        self.assertEqual(read_file(self.root, key)["sections"][INGREDIENTS], inventory)
+        self.assertFalse(backpack_path(key, self.root).exists())
+        mark_unlocked(key, ["菌菇汤"], root=self.root)  # a write that is not about them
+        self.assertEqual(read_file(key, self.root)["sections"][INGREDIENTS], inventory)
         self.assertNotIn("inventory", json.loads(path.read_text(encoding="utf-8")))
         record = read_record(key, self.root)
         self.assertEqual(record["inventory"], inventory)
@@ -321,28 +302,28 @@ class RecordTest(unittest.TestCase):
         # A move cut short after its first half: the backpack is written, the own file not yet.
         key = "CN:123456789"
         path, _ = self.old_record()
-        write_section(self.root, key, INGREDIENTS, {"items": {"41002": [9]}, "source": "scan", "updated_at": None}, "2026-12-02T00:00:00Z")
+        put_section(self.root, key, INGREDIENTS, {"items": {"41002": [9]}, "source": "scan", "updated_at": None}, "2026-12-02T00:00:00Z")
         record = read_record(key, self.root)
         self.assertEqual(record["inventory"]["items"], {"41002": [9]})
         self.assertEqual(record["updated_at"], "2026-12-02T00:00:00Z")
-        apply_recipe_scan(key, {"菌菇汤": 2}, [], None, root=self.root)
+        mark_unlocked(key, ["菌菇汤"], root=self.root)
         self.assertEqual(read_record(key, self.root)["inventory"]["items"], {"41002": [9]})
         self.assertNotIn("inventory", json.loads(path.read_text(encoding="utf-8")))
 
     def test_only_the_file_that_changes_is_written(self):
         key = "CN:123456789"
-        replace_inventory(key, {"41002": [1]}, root=self.root)
+        merge_inventory_levels(key, {"41002": {1: 1}}, root=self.root)
         self.assertFalse(record_path(key, self.root).exists())
-        write_section(self.root, key, "furniture", {"items": {"1": [2]}}, "2026-12-02T00:00:00Z")
-        before = backpack_path(self.root, key).stat().st_mtime_ns
-        apply_recipe_scan(key, {"菌菇汤": 2}, [], None, root=self.root)
-        self.assertEqual(backpack_path(self.root, key).stat().st_mtime_ns, before)
-        replace_inventory(key, {"41002": [3]}, root=self.root)  # the other sections stay
-        self.assertEqual(read_file(self.root, key)["sections"]["furniture"], {"items": {"1": [2]}})
+        put_section(self.root, key, "furniture", {"items": {"1": [2]}}, "2026-12-02T00:00:00Z")
+        before = backpack_path(key, self.root).stat().st_mtime_ns
+        mark_unlocked(key, ["菌菇汤"], root=self.root)
+        self.assertEqual(backpack_path(key, self.root).stat().st_mtime_ns, before)
+        merge_inventory_levels(key, {"41002": {1: 3}}, root=self.root)  # the other sections stay
+        self.assertEqual(read_file(key, self.root)["sections"]["furniture"], {"items": {"1": [2]}})
 
     def test_a_backpack_in_an_unknown_format_is_refused_and_kept(self):
         key = "CN:123456789"
-        path = backpack_path(self.root, key)
+        path = backpack_path(key, self.root)
         path.parent.mkdir(parents=True)
         for text in ('{"schema_version": 9, "sections": {}}', '{"schema_version": 1}', "[]", "{"):
             path.write_text(text, encoding="utf-8")
@@ -350,83 +331,21 @@ class RecordTest(unittest.TestCase):
                 with self.assertRaises(CookingRecordError):
                     read_record(key, self.root)
                 with self.assertRaises(CookingRecordError):
-                    replace_inventory(key, {"41002": [1]}, root=self.root)
+                    merge_inventory_levels(key, {"41002": {1: 1}}, root=self.root)
                 self.assertEqual(path.read_text(encoding="utf-8"), text)
 
-    def test_unknown_files_and_bad_items_are_refused(self):
+    def test_unknown_files_are_refused(self):
         path = record_path("default", self.root)
         path.parent.mkdir(parents=True)
         path.write_text('{"schema_version": 9}', encoding="utf-8")
         with self.assertRaises(CookingRecordError):
-            replace_inventory("default", {}, root=self.root)
+            merge_inventory_levels("default", {"41002": {1: 1}}, root=self.root)
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"schema_version": 9})
-        with self.assertRaises(CookingRecordError):
-            replace_inventory("CN:123456789", {"fish": [1]}, root=self.root)
-        with self.assertRaises(CookingRecordError):
-            replace_inventory("CN:123456789", {"41002": [1, 2, 3, 4]}, root=self.root)
-
-    def test_a_complete_scan_records_unread_stacks_and_replaces_the_rest(self):
-        unread = [{"rank": 1, "stars": 2, "count": None}, {"rank": None, "stars": 0, "count": None},
-                  {"rank": 0, "stars": 0, "count": 3, "material": "41002"}, {"rank": 2, "stars": 1, "count": 4, "name": "怪鱼"}]
-        replace_inventory("CN:123456789", {"41002": [1, 0, 0], "30001": [5]}, root=self.root)
-        replace_inventory("CN:123456789", {"41002": [0, 2, 0]}, root=self.root, unresolved=unread)
-        inventory = read_record("CN:123456789", self.root)["inventory"]
-        self.assertEqual(inventory["items"], {"41002": [0, 2, 0]})  # 30001 is gone: the whole list was seen
-        self.assertEqual(inventory["unresolved"], unread)
-        self.assertNotIn("coverage", inventory)
-        self.assertNotIn("carried", inventory)
-
-    def test_a_partial_scan_keeps_what_it_did_not_see(self):
-        key = "CN:123456789"
-        replace_inventory(key, {"41002": [5, 2, 1], "30001": [7], "50270": [3]}, root=self.root)
-        first = read_record(key, self.root)["inventory"]["updated_at"]
-        # This scan saw 41002 at 2 stars and 30001 only: the other levels keep their old counts.
-        replace_inventory(key, {"41002": [0, 4, 0], "30001": [6]}, root=self.root, complete=False)
-        inventory = read_record(key, self.root)["inventory"]
-        self.assertEqual(inventory["coverage"], "partial")
-        self.assertEqual(inventory["items"], {"41002": [0, 4, 0], "30001": [6]})
-        self.assertEqual(inventory["carried"], {"41002": [5, 0, 1], "50270": [3]})
-        self.assertEqual(inventory["carried_at"], first)
-        # A second partial scan carries them on with their first time; a complete one drops them.
-        replace_inventory(key, {"30001": [2]}, root=self.root, complete=False)
-        inventory = read_record(key, self.root)["inventory"]
-        self.assertEqual(inventory["carried"], {"41002": [5, 4, 1], "50270": [3]})
-        self.assertEqual(inventory["carried_at"], first)
-        replace_inventory(key, {"30001": [2]}, root=self.root)
-        inventory = read_record(key, self.root)["inventory"]
-        self.assertEqual(set(inventory), {"items", "source", "updated_at"})
-
-    def test_empty_parts_of_the_inventory_are_left_out(self):
-        # Like cuisine.rs: unresolved, carried and carried_at are written only when they hold something.
-        key = "CN:123456789"
-        replace_inventory(key, {"41002": [1]}, root=self.root, unresolved=[])
-        self.assertEqual(set(read_record(key, self.root)["inventory"]), {"items", "source", "updated_at"})
-        replace_inventory(key, {"41002": [2]}, root=self.root, complete=False)  # nothing else to carry
-        self.assertEqual(set(read_record(key, self.root)["inventory"]), {"items", "source", "updated_at", "coverage"})
-
-    def test_carried_counts_skip_bad_or_mismatched_entries(self):
-        previous = {"items": {"41002": [1, 2, 3], "x": [1], "30001": [1, 2]}, "updated_at": "2026-12-01T00:00:00Z"}
-        self.assertEqual(carried_counts(previous, {"30001": [9]}), ({"41002": [1, 2, 3]}, "2026-12-01T00:00:00Z"))
-        self.assertEqual(carried_counts(None, {}), ({}, None))
-        # A complete record's leftovers under "carried" are not real counts.
-        stale = {"items": {}, "carried": {"41002": [1]}, "updated_at": "2026-12-02T00:00:00Z"}
-        self.assertEqual(carried_counts(stale, {}), ({}, None))
-
-    def test_unread_stacks_are_validated(self):
-        for bad in ({"rank": 4, "stars": 0, "count": None}, {"rank": 0, "stars": 4, "count": None},
-                    {"rank": 0, "stars": 0, "count": -1}, {"rank": 0, "stars": 0, "count": None, "material": "fish"},
-                    {"rank": 0, "stars": 0, "count": None, "name": ""}):
-            with self.assertRaises(CookingRecordError, msg=str(bad)):
-                replace_inventory("CN:123456789", {}, root=self.root, unresolved=[bad])
-        self.assertFalse(backpack_path(self.root, "CN:123456789").exists())
 
     def test_an_unread_stack_that_is_not_an_object_is_refused(self):
         for bad in (123, "bad", None, ["rank", 0]):
-            with self.subTest(bad=bad), self.assertRaises(CookingRecordError):
+            with self.subTest(bad=bad), self.assertRaises(InventoryError):
                 clean_unresolved([{"rank": 0, "stars": 0, "count": None}, bad])  # type: ignore[list-item]
-        with self.assertRaises(CookingRecordError):
-            replace_inventory("CN:123456789", {}, root=self.root, unresolved=[123])  # type: ignore[list-item]
-        self.assertFalse(backpack_path(self.root, "CN:123456789").exists())
 
 
 class StoreLockTest(unittest.TestCase):
@@ -442,7 +361,7 @@ class StoreLockTest(unittest.TestCase):
 
     def write(self, fake):
         with patch.object(file_io, "_WINDOWS", True), patch.dict(sys.modules, {"msvcrt": fake}):
-            return replace_inventory("CN:123456789", {"41002": [1]}, root=self.root)
+            merge_inventory_levels("CN:123456789", {"41002": {1: 1}}, root=self.root)
 
     def test_byte_zero_is_locked_before_the_file_is_touched(self):
         fake = FakeMsvcrt()
@@ -450,7 +369,7 @@ class StoreLockTest(unittest.TestCase):
         # Lock and unlock one byte at offset 0 of the client's empty lock file, never writing to it.
         self.assertEqual(fake.calls, [(FakeMsvcrt.LK_LOCK, 1, 0, 0), (FakeMsvcrt.LK_UNLCK, 1, 0, 0)])
         self.assertEqual(self.lock.stat().st_size, 0)
-        self.assertEqual(read_record("CN:123456789", self.root)["inventory"]["items"], {"41002": [1]})
+        self.assertEqual(read_record("CN:123456789", self.root)["inventory"]["items"], {"41002": [1, 0, 0]})
 
     def test_a_lock_the_client_keeps_refuses_the_write(self):
         fake = FakeMsvcrt(held=True)
@@ -459,39 +378,24 @@ class StoreLockTest(unittest.TestCase):
         self.assertIn("10 秒", str(raised.exception))
         self.assertIsInstance(raised.exception.__cause__, OSError)
         self.assertEqual([call[0] for call in fake.calls], [FakeMsvcrt.LK_LOCK])  # nothing to unlock
-        self.assertFalse(backpack_path(self.root, "CN:123456789").exists())
+        self.assertFalse(backpack_path("CN:123456789", self.root).exists())
 
-    def test_collected_list_is_read_and_kept_by_inventory_writes(self):
-        self.assertIsNone(read_collected("CN:123456789", self.root))
-        path = record_path("CN:123456789", self.root)
-        path.parent.mkdir(parents=True)
-        record = {"schema_version": 1, "cooking_level": None, "recipes": {}, "inventory": None,
-                  "collected": {"items": ["41002", "30001"], "categories": ["aquatic", "crop", "land"],
-                                "source": "album", "updated_at": None}, "updated_at": None}
-        path.write_text(json.dumps(record), encoding="utf-8")
-        self.assertEqual(read_collected("CN:123456789", self.root),
-                         Collected(frozenset({41002, 30001}), frozenset({"aquatic", "crop"})))
-        replace_inventory("CN:123456789", {"41002": [1]}, root=self.root)
-        self.assertEqual(read_record("CN:123456789", self.root)["collected"]["items"], ["41002", "30001"])
-
-    def test_candidates_keep_the_rank_and_drop_uncollected_covered_ingredients(self):
+    def test_candidates_keep_the_rank_and_leave_out_what_is_ruled_out(self):
         index = MaterialIndex([
-            {"id": 41002, "name": "草鱼", "quality": 0, "category": "aquatic"},
-            {"id": 41003, "name": "鲫鱼", "quality": 0, "category": "aquatic"},
-            {"id": 30001, "name": "小麦", "quality": 1, "category": "crop"},
-            {"id": 60001, "name": "香菇", "quality": 0, "category": "forage"},
+            {"id": 41002, "name": "草鱼", "quality": 0},
+            {"id": 41003, "name": "鲫鱼", "quality": 0},
+            {"id": 30001, "name": "小麦", "quality": 1},
+            {"id": 60001, "name": "香菇", "quality": 0},
         ])
         self.assertEqual(index.candidates(), {0: frozenset({"草鱼", "鲫鱼", "香菇"}), 1: frozenset({"小麦"})})
-        # Only the aquatic list is known: 鲫鱼 was never collected; crops and forage stay open.
-        narrowed = index.candidates(Collected(frozenset({41002}), frozenset({"aquatic"})))
-        self.assertEqual(narrowed, {0: frozenset({"草鱼", "香菇"}), 1: frozenset({"小麦"})})
+        self.assertEqual(index.candidates(without={41003}), {0: frozenset({"草鱼", "香菇"}), 1: frozenset({"小麦"})})
 
     def test_default_key_follows_the_client(self):
         self.assertEqual(default_account_key(self.root), "default")
         (self.root / "config/cuisine/CN").mkdir(parents=True)
         (self.root / "config/cuisine/CN/987654321.json").write_text("{}", encoding="utf-8")
         self.assertEqual(default_account_key(self.root), "CN:987654321")
-        write_section(self.root, "CN:111222333", INGREDIENTS, None, "2026-12-02T00:00:00Z")  # a backpack alone counts
+        put_section(self.root, "CN:111222333", INGREDIENTS, None, "2026-12-02T00:00:00Z")  # a backpack alone counts
         self.assertEqual(default_account_key(self.root), "CN:111222333")
         (self.root / "config/accounts").mkdir(parents=True)
         (self.root / "config/accounts/index.json").write_text('{"active_game_account": "CN:123456789"}', encoding="utf-8")
@@ -500,9 +404,11 @@ class StoreLockTest(unittest.TestCase):
 
 class FakeList:
     """A scripted 全部 list for the walk: rows of stacks under a content offset, a thumb that
-    follows the offset, a mode sequence and the tray count. Rows hold (rank, name, stars, count)."""
+    follows the offset, a mode sequence and the tray count. Rows hold (rank, name, stars, count), None
+    for a stack whose ring is not found."""
 
     THUMB = 63
+    task = property(lambda self: self)
 
     def __init__(self, rows, *, step=PAGE_SHIFT, thumbless=False, fits=True, modes=("free",), selected=0,
                  thumb_scale=1.0, stop_at_page=None, stuck_at=0.0, short_of_end=0.0, pushes=True, cards=None):
@@ -552,7 +458,7 @@ class FakeList:
     def log(self, text):
         self.logs.append(text)
 
-    def account_key(self, observation):
+    def account_key(self):
         return None
 
     def select_category(self, target, label):
@@ -614,7 +520,10 @@ class FakeList:
             if y + RING_RADIUS < VIEW_TOP + 22 or y - RING_RADIUS > VIEW_BOTTOM - 22:
                 continue
             clipped = "top" if y - RING_RADIUS < VIEW_TOP else "bottom" if y + RING_RADIUS > VIEW_BOTTOM else None
-            for column, (rank, name, stars, count) in enumerate(stacks):
+            for column, stack in enumerate(stacks):
+                if stack is None:
+                    continue
+                rank, name, stars, count = stack
                 found.append(Cell(rank, None if clipped else name, stars, None if clipped else count,
                                   (COLUMN_X[column], y), clipped))
         return PageCells(tuple(found), self.selected)
@@ -629,6 +538,13 @@ def distinct_rows(count):
 def walk(vision, names=None):
     pages = IngredientListMacros(vision).inventory_pages(names)  # type: ignore[arg-type]
     return pages, list(pages)
+
+
+def scan_list(vision, show=lambda text, images=(): None):
+    """What a scan of a scripted list reads, and nothing is known of whoever plays."""
+    with tempfile.TemporaryDirectory() as folder, patch.object(task_report, "write_message"):
+        return scan_inventory(IngredientListMacros(vision), InventoryReport("a" * 32, Path(folder) / "report.json"), show, MATERIALS,
+                              missing=lambda key: ())
 
 
 class MacroTest(unittest.TestCase):
@@ -826,33 +742,90 @@ class MacroTest(unittest.TestCase):
         rows = [[(0, "草鱼", 2, 3), (1, "小麦", 0, 5), (0, "草鱼", 1, 4), (0, None, 0, 2)]]
         vision = FakeList(rows, thumbless=True)
         shown = []
-        scan = scan_inventory(IngredientListMacros(vision), lambda text, images=(): shown.append(text),  # type: ignore[arg-type]
-                              MATERIALS, collected=lambda key: None)
-        self.assertEqual(scan.items, {"41002": [4, 3, 0], "30001": [5]})
-        self.assertEqual(scan.unresolved, [{"rank": 0, "stars": 0, "count": 2}])
-        self.assertTrue(scan.complete)
-        self.assertEqual(scan.warnings, ["1 格食材图标没认出，记为未知"])
+        scan = scan_list(vision, lambda text, images=(): shown.append(text))
+        self.assertEqual(scan, Whole(InventoryScan(
+            {"41002": [4, 3, 0], "30001": [5]}, [{"rank": 0, "stars": 0, "count": 2}], ["1 格食材图标没认出，记为未知"])))
         self.assertTrue(shown)
-        self.assertTrue(scan.key == "default" or scan.key.startswith("CN:"))
         self.assertEqual(vision.candidates, MATERIALS.candidates())
 
     def test_feature_counts_a_stack_named_by_its_card(self):
         # Not collected as far as the record knows, which only narrows what the pictures may name.
         rows = [[(0, "草鱼", 2, 3), (1, None, 0, 5), (0, None, 1, 4), (0, None, 0, 2)]]
         vision = FakeList(rows, thumbless=True, cards={(0, 1): "小麦", (0, 2): "草鱼", (0, 3): "小麦"})
-        scan = scan_inventory(IngredientListMacros(vision), lambda text, images=(): None,  # type: ignore[arg-type]
-                              MATERIALS, collected=lambda key: None)
-        self.assertEqual(scan.items, {"41002": [4, 3, 0], "30001": [5]})
-        self.assertEqual(scan.unresolved, [{"rank": 0, "stars": 0, "count": 2}])  # 小麦 is not white
+        scan = scan_list(vision)
+        assert isinstance(scan, Whole)
+        self.assertEqual(scan.all.items, {"41002": [4, 3, 0], "30001": [5]})
+        self.assertEqual(scan.all.unresolved, [{"rank": 0, "stars": 0, "count": 2}])  # 小麦 is not white
 
     def test_feature_reports_a_partial_walk(self):
-        vision = FakeList([[(0, "草鱼", 2, 3)]], thumbless=True, fits=False)
-        scan = scan_inventory(IngredientListMacros(vision), lambda text, images=(): None,  # type: ignore[arg-type]
-                              MATERIALS, collected=lambda key: None)
-        self.assertFalse(scan.complete)
-        self.assertEqual(scan.items, {"41002": [0, 3, 0]})
-        self.assertTrue(scan.warnings[0].startswith("没有覆盖整个列表"))
-        self.assertIsNone(write_refusal(scan))
+        scan = scan_list(FakeList([[(0, "草鱼", 2, 3)]], thumbless=True, fits=False))
+        assert isinstance(scan, Part)
+        self.assertEqual(scan.seen, InventoryScan({"41002": [0, 3, 0]}, [], []))
+
+
+# ── the task, and what it reports ───────────────────────────────────────
+CASE = json.loads((ROOT / "tests/fixtures/tasks/inventory_scan.json").read_text(encoding="utf-8"))
+SAID = "whole", "items", "unresolved"
+NOTHING = {"whole": False, "items": {}, "unresolved": []}
+LIST = [[(1, "番茄", 0, 12), (0, "草鱼", 1, 5), (0, "草鱼", 3, 2), (1, None, 2, None)],
+        [(2, "怪鱼", 0, 5), (2, "三色锦鲤", 1, 4), (2, "三色锦鲤", 0, 3), None], [(0, "香菇", 0, None)]]
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch):
+    """Runs the task on a list, in the game of nobody we know. Its report, what it said and what stood beside the game."""
+    monkeypatch.setattr(inventory_scan, "report_path", lambda: tmp_path / "inventory-scan.json")
+    monkeypatch.setattr(task_report, "write_message", lambda *_: None)
+    monkeypatch.setattr("maapetit.agent.shared.account_files._root", lambda root=None: tmp_path)
+    monkeypatch.setattr(inventory_scan, "data_directory", lambda root: tmp_path)
+
+    def run(vision, params=CASE["params"]):
+        shown = []
+        vision.overlay = lambda: nullcontext(lambda text, images=(): shown.append(text))
+        done = inventory_scan_task(IngredientListMacros(vision), params)
+        file = tmp_path / "inventory-scan.json"
+        return done, json.loads(file.read_text(encoding="utf-8")) if file.exists() else None, vision.logs, shown
+    return run
+
+
+@pytest.mark.parametrize("vision, case", [
+    (FakeList(LIST, thumbless=True), CASE["runs"][0]), (FakeList([[(1, "番茄", 0, 12)]], thumbless=True, fits=False), CASE["runs"][1]),
+], ids=["whole", "a part of it"])
+def test_the_report_has_what_the_list_shows(run, vision, case):
+    """The case goes on from here to the host and the page."""
+    done, report, logs, shown = run(vision)
+    assert done and {name: report[name] for name in SAID} == {name: case["report"][name] for name in SAID}
+    assert (report["account"], report["account_certain"], report["status"], report["kept"]) == ("default", False, "succeeded", None)
+    # Nothing is saved yet, and nobody says that it is.
+    assert "接着存进默认记录（未识别到账号）的料理记录" in logs[-1] and logs[-1] == report["lines"][-1] and logs[-1].startswith(shown[-1].split("\n")[0])
+
+
+@pytest.mark.parametrize("vision, why", [
+    (FakeList([], thumbless=True, fits=False), "没有读到任何格子：食材列表没有滚动条"), (FakeList(LIST, selected=1), "托盘里有已选的食材"),
+], ids=["no stack, and no end", "something in the tray"])
+def test_a_scan_that_fails_has_nothing_for_the_record_and_says_why(run, vision, why):
+    done, report, logs, shown = run(vision)
+    assert not done and report["status"] == "failed" and {name: report[name] for name in SAID} == NOTHING
+    assert report["lines"][-1].startswith(why) and why in logs[-1] and shown[-1].startswith("库存扫描未完成\n" + why)
+
+
+def test_an_empty_list_that_was_seen_whole_says_that_there_is_nothing(run):
+    done, report, _, _ = run(FakeList([], thumbless=True))
+    assert done and {name: report[name] for name in SAID} == {**NOTHING, "whole": True}
+
+
+def test_a_scan_of_a_part_says_why_first(run):
+    why = "食材列表没有滚动条，也没看到列表在这一屏结束的证据（下方整行空白），无法确认是否已看完"
+    done, report, logs, shown = run(FakeList([[(0, "草鱼", 2, 3), (0, None, 0, 2)]], thumbless=True, fits=False))
+    assert done and report["whole"] is False
+    assert logs[-1] == ("库存扫描只覆盖了列表的一部分：看到 1 种食材，没看到的保留上次的数量并标为未覆盖，"
+                        f"接着存进默认记录（未识别到账号）的料理记录。注意：没有覆盖整个列表：{why}；1 格食材图标没认出，记为未知。")
+    assert why in shown[-1]
+
+
+def test_a_scan_does_not_start_without_a_session(run):
+    done, report, logs, _ = run(FakeList(LIST), {})
+    assert (done, report, logs) == (False, None, ["库存扫描未开始：库存扫描缺少有效的会话编号。"])
 
 
 class StoveOps:

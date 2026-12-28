@@ -4,8 +4,8 @@
  */
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { loadBackpack } from '@/flows/backpackScan';
-import { marksKeyOf } from '@/records/marks';
+import { loadBackpack } from '@/records/inventory/store';
+import { countMarked, isMarked } from '@/records/marks';
 import { useHandbookMarks } from '@/records/marks/store';
 import { livingItemName, livingLabel } from '@/catalog/livingCatalog';
 import type { LivingEntry } from '@/catalog/livingLookup';
@@ -13,6 +13,7 @@ import { HandbookItemIcon } from './HandbookItemIcon';
 import { PeekDialog } from '@/components/ui/PeekDialog';
 import { LivingThumb } from './LivingThumb';
 import { LivingWays } from './LivingWays';
+import { RecordLine } from './RecordLine';
 
 interface Props {
   /** 要看的物品；传 null 表示不显示 */
@@ -30,11 +31,13 @@ export function LivingPeekCard({ entry, ...props }: Props) {
 function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift = false }: Props & { entry: LivingEntry }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const { owned, saveFailed, toggle } = useHandbookMarks(marksKeyOf(catalog.id), catalog.ids, true);
+  const { marked, notice, toggle } = useHandbookMarks(catalog, true);
   const id = String(item.id);
+  const isOwned = isMarked(marked, id);
   const name = livingItemName(item, language);
   const text = (value: string) => livingLabel(value, language);
   const members = item.set ? catalog.sets.get(item.set) ?? [] : [];
+  const collected = countMarked(marked, members.map((member) => String(member.id)));
   const traits = [
     [text(catalog.kindName(item.kind)), ...(item.sub ? [text(item.sub)] : [])].join(' · '),
     ...(item.size ? [t('handbook.living.sizeValue', { width: item.size[0], depth: item.size[1] })] : []),
@@ -51,10 +54,13 @@ function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift 
       name={name}
       icon={neighborVersion
         ? <HandbookItemIcon name={item.name} size={56} />
-        : <LivingThumb item={item} size={56} checked={owned.has(id)} onToggle={() => toggle(id)} />}
-      note={neighborVersion
-        ? `${t('handbook.living.neighborOutfits')} · ${t(owned.has(id) ? 'handbook.living.ownCollected' : 'handbook.living.ownMissing')}`
-        : t(owned.has(id) ? 'handbook.labels.owned' : 'handbook.labels.missing')}
+        : <LivingThumb item={item} size={56} checked={isOwned} onToggle={() => toggle(id)} />}
+      note={[
+        ...(neighborVersion ? [t('handbook.living.neighborOutfits')] : []),
+        ...(isOwned === null ? [] : [t(neighborVersion
+          ? (isOwned ? 'handbook.living.ownCollected' : 'handbook.living.ownMissing')
+          : (isOwned ? 'handbook.labels.owned' : 'handbook.labels.missing'))]),
+      ].join(' · ')}
       onClose={onClose}
       data-living-peek={id}
     >
@@ -69,15 +75,12 @@ function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift 
         <LivingWays catalog={catalog} item={item} onSearchAggregator={onSearchAggregator} />
       </div>
 
-      {!neighborVersion && item.set && members.length > 1 && (
+      {!neighborVersion && item.set && members.length > 1 && collected !== null && (
         <p className="text-sm text-text-secondary">
-          {t('handbook.living.set')} · {text(item.set)} · {t('handbook.collectedCount', {
-            count: members.filter((member) => owned.has(String(member.id))).length,
-            total: members.length,
-          })}
+          {t('handbook.living.set')} · {text(item.set)} · {t('handbook.collectedCount', { count: collected, total: members.length })}
         </p>
       )}
-      {saveFailed && <p role="alert" className="text-xs text-warning">{t('common.workbenchSaveFailed')}</p>}
+      <RecordLine notice={notice} />
     </PeekDialog>
   );
 }

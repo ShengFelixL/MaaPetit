@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .record import cuisine_dir
+from maapetit.agent.cooking.record import cuisine_dir
 
 SCHEMA_VERSION = 1
 

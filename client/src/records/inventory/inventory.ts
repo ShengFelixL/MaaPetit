@@ -1,153 +1,305 @@
 /**
- * 读库存记录：每种食材有三种状态。
- * - 有数量：这次扫描读到的（items）。
- * - 这次没认出：扫描看到了但没读全的格子（unresolved），数量未知。
- * - 不在这次覆盖范围内：扫描没覆盖整个列表时（coverage 为 partial），没看到的食材可能还有；
- *   以前读到的数量沿用在 carried 里，只用来显示。
+ * What an account has, and how sure that is: how to ask for it.
  *
- * 未知既不当成 0，也不当成有货。判断够不够时同时算下界（只算这次读到的）和上界（未知按可能有货算）：
- * 下界够就是够，上界都不够才是不够，其余是不确定。
+ * The host decides what a scan, a typed number and a use make of the numbers (`maapetit-account/src/backpack/inventory.rs`) and tells
+ * the result as `HostInventory`. The pages have it as `Inventory`, which does not show the numbers: a page that adds them up
+ * itself takes what nobody saw for none, and says something else than the page beside it. They ask the functions here.
  */
-import type { Inventory, EnteredCounts, UnreadStack } from '@/records/cooking';
 import { cookingItems } from '@/catalog/handbookCooking';
 import { getMaterialById } from '@/catalog/materialPrices';
+import { homeTab, type BackpackSectionId } from '@/catalog/backpackTabs';
+import { ownVersionId } from '@/catalog/neighborVersion';
 
-/** 这种材料有几个星级：生物类分 1～3 星，其余只有一个数 */
+/** What is known of one star level, or of a thing without levels */
+export interface HostLevel {
+  /** Surely there */
+  count: number;
+  /** And no more than that, as far as the scans and what was typed in can tell */
+  sure: boolean;
+  /** How many there were before the last scan, which could not tell; null when nobody could read that */
+  old?: number | null;
+  /** A stack was seen whose number nobody could read */
+  unread?: true;
+  /** A stack at the stove that nobody recognized may be this, or more of it */
+  maybe?: true;
+  /** When the number, or the old one, was read or typed in, or the stack seen */
+  at?: string;
+  typed?: true;
+}
+
+export interface HostItem {
+  /** One for each star level, the lowest first; one for a thing without */
+  levels: HostLevel[];
+  /** A stack of it was seen whose stars nobody could read: there may be more at any level */
+  starless?: true;
+}
+
+/** A stack that was seen and not read. Its number is neither 0 nor in stock */
+export interface UnreadStack {
+  /** Its quality by the colour behind it: 0 white, 1 blue, 2 purple, 3 gold; null where a cell was missed altogether */
+  rank: 0 | 1 | 2 | 3 | null;
+  /** 0 when no stars were seen */
+  stars: number;
+  count: number | null;
+  /** The name on its card, of a thing no list of ours has */
+  name?: string;
+}
+
+/** The last scan of one tab, or of the ingredients wherever they were seen */
+export interface LastScan {
+  at: string | null;
+  /** Cells that nobody recognized: with any, what the scan did not show may still be there */
+  unknown: number;
+  /** The list was not seen from its top to its end; missing where it was */
+  whole?: false;
+  /** Kinds of things that are there, and those of them whose number is not certain */
+  found: number;
+  unread: number;
+  /** Kinds of things with only an old number */
+  old: number;
+}
+
+/** Everything there is, the ingredients of the kitchen included, wherever they were seen. How many there are of a thing is asked for below */
+export interface Inventory {
+  /** The stacks at the stove that nobody recognized, and how many were seen and not read in all */
+  unrecognized: UnreadStack[];
+  unread_stacks: number;
+  /** The last scan of every ingredient left nothing open */
+  complete: boolean;
+  /** How the ingredients were changed last, and when */
+  source: 'scan' | 'manual';
+  updated_at: string | null;
+  /** The tabs that were ever scanned */
+  looks: Partial<Record<BackpackSectionId | 'ingredients', LastScan>>;
+  /** What is recorded and could not be read: nobody knows what there is of it, and to the pages it is as if nobody had ever looked */
+  unreadable: readonly (BackpackSectionId | 'ingredients')[];
+}
+
+/** All that the host tells. Only this file reads it, and the tests write it. A material that is in neither table is not there, and neither is a piece of furniture or an outfit after a look at all of its tab (`isNone`) */
+export interface HostInventory extends Inventory {
+  items: Record<string, HostItem>;
+  /** What may be there although nothing says so: its star levels, 0 for a material without */
+  unknown: Record<string, number[]>;
+}
+
+const hosts = (inventory: Inventory | null) => inventory as HostInventory | null;
+
+/** Numbers typed in for one thing, one for each star level: null is a level that was not touched. Null instead of all forgets what is recorded of it; to say that there is none, see `noneOf` */
+export type EnteredCounts = (number | null)[] | null;
+
+const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
+
+/** How many star levels are counted apart: three for a fish or something from the shore, one for everything else. Of insects, which nobody eats, the backpack counts all levels together */
 export function starSlots(id: string): number {
-  return getMaterialById(Number(id))?.sellPrices.length === 3 ? 3 : 1;
+  const material = getMaterialById(Number(id));
+  return material?.cookingTags?.length && material.sellPrices.length === 3 ? 3 : 1;
 }
 
-export function isPartial(inventory: Inventory | null): boolean {
-  return inventory?.coverage === 'partial';
+/** Something to cook with. The host goes by the same table (`is_ingredient` in `maapetit-account/src/materials.rs`) */
+const isIngredient = (id: string): boolean => id in cookingItems || Boolean(getMaterialById(Number(id))?.cookingTags?.length);
+
+/** To type in that there is none of a thing */
+export const noneOf = (id: string): number[] => Array.from({ length: starSlots(id) }, () => 0);
+
+/** Nothing is recorded of this star level of a thing (0 without levels), and that is because there is none */
+function isNone(inventory: HostInventory | null, id: string, star: number): boolean {
+  if (!inventory) return false;
+  if (getMaterialById(Number(id))) return !inventory.unknown[id]?.includes(star);
+  // The host only speaks of what is in the table of materials. The one ingredient that is not (杏鲍菇) is not there when no other can be
+  if (id in cookingItems) return inventory.complete;
+  // Furniture and outfits are all on one tab. Of anything else, like the material of an event, nobody can say where it would be
+  const tab = homeTab(id);
+  return tab !== null && scannedWhole(inventory, tab) && !mayBeListedAsOwn(inventory, id);
 }
 
-export function unresolvedStacks(inventory: Inventory | null): UnreadStack[] {
-  return inventory?.unresolved ?? [];
+/** Up to v0.3.0-beta.5 a scan took the version of an outfit for neighbors for the player's own, and such a record is as good as any: where the own one is listed, some may be the other */
+function mayBeListedAsOwn(inventory: HostInventory, id: string): boolean {
+  const own = ownVersionId(id);
+  return own !== null && own in inventory.items;
 }
 
-function qualityOf(id: string): number | undefined {
-  return getMaterialById(Number(id))?.quality ?? cookingItems[id]?.quality;
+/** A thing by its star levels, also one that nothing is recorded of */
+function itemOf(inventory: Inventory | null, id: string): HostItem {
+  const told = hosts(inventory);
+  const item = told?.items[id];
+  if (item) return item;
+  const slots = starSlots(id);
+  return { levels: Array.from({ length: slots }, (_, index) => ({ count: 0, sure: isNone(told, id, slots > 1 ? index + 1 : 0) })) };
 }
 
-/** 一个没读全的格子可能是这种食材：认出了就看编号，没认出就看品质（漏检的位置什么都可能是） */
-export function mayBe(stack: UnreadStack, id: string): boolean {
-  if (stack.material) return stack.material === id;
-  if (stack.rank === null) return true;
-  const quality = qualityOf(id);
-  return quality === undefined || quality === stack.rank;
-}
+/** The things of which anything is recorded: a number, an old one, or a stack that nobody could read */
+export const recordedIds = (inventory: Inventory | null): string[] => Object.keys(hosts(inventory)?.items ?? {});
 
-/** 这次读到的数量（各星级加起来），是下界 */
-export function knownTotal(inventory: Inventory | null, id: string): number {
-  return (inventory?.items[id] ?? []).reduce((sum, count) => sum + count, 0);
-}
+/** The numbers together are all there is of it */
+const isCertain = ({ levels, starless }: HostItem): boolean => !starless && levels.every(({ sure }) => sure);
 
-/**
- * 最多可能有多少：覆盖不完整时没有上限；否则加上可能是它的没读全的格子，
- * 数量没读清的格子按没有上限算。
- */
-export function possibleTotal(inventory: Inventory | null, id: string): number {
-  if (!inventory) return 0;
-  if (isPartial(inventory)) return Infinity;
-  let total = knownTotal(inventory, id);
-  for (const stack of unresolvedStacks(inventory)) {
-    if (mayBe(stack, id)) total += stack.count ?? Infinity;
-  }
-  return total;
-}
+const totalOf = ({ levels }: HostItem): number => sum(levels.map(({ count }) => count));
 
-/** 库存页一行食材的三种状态，按星级（1★、2★、3★，没有星级的只有一项） */
-export interface StockLevels {
-  /** 这次读到的数量 */
-  counts: number[];
-  /** 不在这次覆盖范围内、沿用以前的数量；没有时为 0 */
-  carried: number[];
-  /** 这一级有没读清数量的格子 */
-  unknown: boolean[];
-  /** 这一级没盘点过，不知道有没有 */
-  unread: boolean[];
-  /** 有没读清星级的格子（只对有星级的食材） */
-  unknownStars: boolean;
-}
+/** The ingredients among them, for the kitchen */
+export const recordedIngredients = (inventory: Inventory | null): string[] => recordedIds(inventory).filter(isIngredient);
 
-/** 什么都没读到的材料。`unread` 为真是没盘点过，不知道有没有；为假是确定没有 */
-export function noStock(slots: number, unread: boolean): StockLevels {
-  const each = <T>(value: T) => Array<T>(slots).fill(value);
-  return { counts: each(0), carried: each(0), unknown: each(false), unread: each(unread), unknownStars: false };
-}
+/** Of how many ingredients some are surely there */
+export const ingredientsThere = (inventory: Inventory | null): number => recordedIngredients(inventory).filter((id) => totalOf(itemOf(inventory, id)) > 0).length;
 
-/** 各级现在有几个。没读清、没盘点过，或者只有以前的数量时不知道，是 null */
-export function knownCounts({ counts, carried, unknown, unread, unknownStars }: StockLevels): (number | null)[] {
-  return counts.map((count, index) => (count === 0 && (carried[index] || unknown[index] || unread[index] || unknownStars) ? null : count));
-}
+/** Anybody ever looked at the ingredients, or typed one in. Else a page has something else to say than that there are none */
+export const knowsIngredients = (inventory: Inventory): boolean => inventory.updated_at !== null || recordedIngredients(inventory).length > 0;
 
-/** 库存页要列出的食材：这次读到的、沿用旧数量的，以及认出了但没读清数量的 */
-export function stockLevels(inventory: Inventory | null): Map<string, StockLevels> {
-  const rows = new Map<string, StockLevels>();
-  if (!inventory) return rows;
-  const row = (id: string, size: number): StockLevels => {
-    let entry = rows.get(id);
-    if (!entry) {
-      // 只有旧数量或没读清的格子：库存不完整时，别的星级也没盘点过
-      entry = noStock(size, isPartial(inventory));
-      rows.set(id, entry);
-    }
-    return entry;
-  };
-  for (const [id, counts] of Object.entries(inventory.items)) {
-    const unread = counts.map((_, index) => inventory.unread_levels?.[id]?.includes(index + 1) ?? false);
-    rows.set(id, { ...noStock(counts.length, false), counts: [...counts], unread });
-  }
-  if (isPartial(inventory)) {
-    for (const [id, counts] of Object.entries(inventory.carried ?? {})) {
-      const entry = row(id, counts.length);
-      if (entry.carried.length === counts.length) entry.carried = [...counts];
-    }
-  }
-  for (const stack of unresolvedStacks(inventory)) {
-    if (!stack.material) continue;
-    const size = rows.get(stack.material)?.counts.length ?? (stack.stars ? 3 : starSlots(stack.material));
-    const entry = row(stack.material, size);
-    if (size === 1) entry.unknown[0] = true;
-    else if (stack.stars) entry.unknown[Math.min(stack.stars, 3) - 1] = true;
-    else entry.unknownStars = true;
-  }
-  return rows;
-}
+/** Something is recorded of the ingredients and cannot be read, though the rest of the backpack can: nobody knows whether there are any */
+export const ingredientsDamaged = ({ unreadable }: Inventory): boolean => unreadable.includes('ingredients');
 
 /**
- * 手动改过几种材料以后的库存，存下之前先这样显示。和后端存的一致（cuisine.rs 的 `edit_inventory_items`，
- * 两边用同一份 inventory_edits.json 测试）：只写改过的那几级，其余的保持原样，以前的数量、没读清的格子、
- * 没盘点过的星级都还在。还没有库存时从不完整的开始：手动填的几种说明不了别的食材有没有。
+ * `known` are surely there, `possible` counts whatever was not seen or not read as there: Infinity without a limit. The
+ * same twice is a known number. What `known` is enough for is enough, what `possible` is not enough for is not, and
+ * nobody knows about the rest: 0 `known` does not say that there is none, 0 `possible` does. Both are as of the last look at it, with
+ * what was typed in and given away since: of a piece crafted or bought after that nobody tells the record
  */
-export function editInventoryItems(before: Inventory | null, changes: Readonly<Record<string, EnteredCounts>>): Inventory {
-  const { items: recorded, unread_levels, carried: older, carried_at, unresolved = [], ...rest } = before ?? { coverage: 'partial' as const, items: {} };
-  const items = { ...recorded };
-  const unread = { ...unread_levels };
-  const carried = { ...older };
-  let stacks: UnreadStack[] = unresolved;
-  for (const [id, entered] of Object.entries(changes)) {
-    /** 没改的星级 */
-    const open = (entered ?? []).flatMap((count, index) => (count === null ? [index + 1] : []));
-    // 不完整的库存里没有的食材，没改的那几级还没盘点过
-    const unseen = !(id in items) && rest.coverage === 'partial';
-    unread[id] = unseen ? open : open.filter((star) => unread[id]?.includes(star));
-    if (!unread[id].length) delete unread[id];
-    carried[id] = (carried[id] ?? []).map((count, index) => (open.includes(index + 1) ? count : 0));
-    if (!carried[id].some(Boolean)) delete carried[id];
-    // 没看清星级的格子可能在没改的任何一级
-    stacks = stacks.flatMap((stack) => (stack.material !== id ? [stack]
-      : open.filter((star) => !stack.stars || stack.stars === star).map((stars) => ({ ...stack, stars }))));
-    if (entered === null) delete items[id];
-    else items[id] = entered.map((count, index) => count ?? items[id]?.[index] ?? 0);
-  }
+export interface HeldCount {
+  known: number;
+  possible: number;
+}
+
+export function heldCount(inventory: Inventory | null, id: string): HeldCount {
+  const item = itemOf(inventory, id);
+  const known = totalOf(item);
+  // Something that is there, with a number nobody could read, is there at least once
+  const seen = item.starless || item.levels.some(({ unread }) => unread);
+  return { known: known || (seen ? 1 : 0), possible: isCertain(item) ? known : Infinity };
+}
+
+/** How many there are when nobody has to doubt it, 0 where there is surely none; null when nobody can say */
+export const certainCount = ({ known, possible }: HeldCount): number | null => (known === possible ? known : null);
+
+/**
+ * As `heldCount`, for what a dish takes. Only what was counted is `known`, not a stack whose number nobody could read. And a
+ * stack at the stove that nobody recognized may be more of an ingredient, although some of it was counted (review of #1408):
+ * elsewhere that would hide a number that was read behind a stack of the same colour
+ */
+export function heldForDish(inventory: Inventory | null, id: string): HeldCount {
+  const item = itemOf(inventory, id);
+  return { known: totalOf(item), possible: item.levels.some(({ maybe }) => maybe) ? Infinity : heldCount(inventory, id).possible };
+}
+
+/** The numbers of an ingredient's star levels, the lowest first, and whether nothing is open about each: then a 0 says that there is none */
+export function countedLevels(inventory: Inventory | null, id: string): { count: number; settled: boolean }[] {
+  const { levels, starless } = itemOf(inventory, id);
+  return levels.map(({ count, sure, maybe }) => ({ count, settled: sure && !maybe && !starless }));
+}
+
+/** What to put into the fields to be typed over, one for each star level: null where nobody knows */
+export function knownCounts(inventory: Inventory | null, id: string): (number | null)[] {
+  const { levels, starless } = itemOf(inventory, id);
+  return levels.map(({ count, sure }) => (count || (sure && !starless) ? count : null));
+}
+
+/** What a card says of one star level */
+export type ShownLevel =
+  /** So many are there; `more`: and a stack whose number nobody could read */
+  | { is: 'counted'; count: number; more: boolean }
+  /** A stack is there whose number nobody could read */
+  | { is: 'unread' }
+  /** The last scan could not tell. So many there were before it; null when nobody could read that either */
+  | { is: 'old'; count: number | null; at?: string }
+  /** Nobody knows */
+  | { is: 'open' }
+  /** There is none */
+  | { is: 'none' };
+
+/** A thing as its card shows it, and as its number is typed over */
+export interface ShownItem {
+  /** One for each star level, the lowest first; one for a thing without */
+  levels: ShownLevel[];
+  /** A stack was seen whose stars nobody could read */
+  starless: boolean;
+  /** Surely there, the star levels together */
+  total: number;
+  /** For the fields, see `knownCounts` */
+  counts: (number | null)[];
+  /** Beside an empty field: how many there were before the last scan, 0 when that says nothing */
+  hints: number[];
+}
+
+function shownLevel({ count, sure, old, unread, at }: HostLevel): ShownLevel {
+  if (count > 0) return { is: 'counted', count, more: unread === true };
+  if (unread) return { is: 'unread' };
+  if (old !== undefined) return { is: 'old', count: old, at };
+  return { is: sure ? 'none' : 'open' };
+}
+
+export function shownItem(inventory: Inventory | null, id: string): ShownItem {
+  const item = itemOf(inventory, id);
   return {
-    ...rest,
-    items,
-    source: 'manual',
-    updated_at: null,
-    ...(Object.keys(unread).length ? { unread_levels: unread } : {}),
-    ...(Object.keys(carried).length ? { carried, carried_at } : {}),
-    ...(stacks.length ? { unresolved: stacks } : {}),
+    levels: item.levels.map(shownLevel), starless: item.starless === true, total: totalOf(item),
+    counts: knownCounts(inventory, id), hints: item.levels.map(({ old }) => old ?? 0),
   };
+}
+
+/** There, or perhaps there: with a number, with an old one, or seen without one */
+export const isStocked = ({ levels, starless }: Pick<ShownItem, 'levels' | 'starless'>): boolean =>
+  starless || levels.some(({ is }) => is !== 'open' && is !== 'none');
+
+/** How many of a thing there are and since when that is known; `old` is a number from before the last scan */
+export interface Entry {
+  /** null when it is there, but not how many */
+  count: number | null;
+  /** Of several star levels the time of the one read first: no part of the count is older */
+  at: string | null;
+  old: boolean;
+  /** Typed in, not read by a scan */
+  typed?: true;
+}
+
+function since(levels: readonly HostLevel[]): Pick<Entry, 'at' | 'typed'> {
+  const { at = null, typed } = levels.reduce((first, level) => ((level.at ?? '') < (first.at ?? '') ? level : first));
+  return { at, ...(typed && { typed }) };
+}
+
+/** One thing in the backpack or among the ingredients; null when there is none, or nobody knows */
+export function entryOf(inventory: Inventory | null, id: string): Entry | null {
+  const item = hosts(inventory)?.items[id];
+  if (!item) return null;
+  const there = item.levels.filter(({ count, unread }) => count > 0 || unread);
+  if (there.length || item.starless) {
+    return { count: isCertain(item) ? sum(there.map(({ count }) => count)) : null, old: false, ...since(there.length ? there : item.levels) };
+  }
+  const old = item.levels.flatMap((level) => (level.old === undefined ? [] : [level]));
+  if (!old.length) return null;
+  return { count: old.some((level) => level.old === null) ? null : sum(old.map((level) => level.old ?? 0)), old: true, ...since(old) };
+}
+
+/** The last look at some ingredient left something open, or there are stacks that nobody could read: more may be there than is known */
+export const hasGaps = ({ complete, unread_stacks: stacks }: Inventory): boolean => !complete || stacks > 0;
+
+/** When the oldest of the old numbers of an ingredient was read; null without any */
+export function oldestNumber(inventory: Inventory): string | null {
+  const times = recordedIngredients(inventory).flatMap((id) => itemOf(inventory, id).levels.flatMap(({ old, at }) => (old === undefined ? [] : [at ?? ''])));
+  return times.sort()[0] ?? null;
+}
+
+/** Any tab of the backpack was scanned. The ingredients may be known from the stove alone */
+export const everScanned = ({ looks }: Inventory): boolean => Object.keys(looks).some((place) => place !== 'ingredients');
+
+/** The tab was scanned and nothing stayed open: what it did not show is not there */
+export const scannedWhole = (inventory: Inventory | null, tab: BackpackSectionId): boolean => {
+  const look = inventory?.looks[tab];
+  return look?.unknown === 0 && look.whole !== false;
+};
+
+/** The inventory with numbers just typed in, as it is shown until the host has saved them. What is left when one is taken out only the host can say */
+export function withTyped(before: Inventory, changes: Readonly<Record<string, EnteredCounts>>): Inventory {
+  const inventory = before as HostInventory;
+  const { ...items } = inventory.items;
+  const { ...unknown } = inventory.unknown;
+  for (const [id, entered] of Object.entries(changes)) {
+    const { levels, ...seen } = itemOf(inventory, id);
+    delete items[id];
+    delete unknown[id];
+    if (!entered) continue;
+    const kept = (index: number): HostLevel => levels[index] ?? { count: 0, sure: false };
+    items[id] = {
+      levels: entered.map((count, index) => (count === null ? kept(index) : { count, sure: true, typed: true })),
+      ...(entered.includes(null) && seen),
+    };
+  }
+  const typed: HostInventory = { ...inventory, items, unknown };
+  return Object.keys(changes).some(isIngredient) ? { ...typed, source: 'manual', updated_at: null } : typed;
 }

@@ -12,13 +12,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-import re
 from typing import Any
 
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
-from maapetit.agent.layers.l4.task_report import TaskReport, run_task, scan_account
+from maapetit.agent.layers.l3.failure import MacroFailed
+from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
+from maapetit.agent.layers.l4.task_report import run_task
 from maapetit.agent.neighbors.l3.neighbors import NeighborMacros, NeighborReading
 from maapetit.agent.runtime_paths import cache_path
+from maapetit.agent.shared.l4.reading import KeptReport
 
 LABEL = "友邻喜好扫描"
 
@@ -27,26 +28,18 @@ def report_path() -> Path:
     return cache_path("neighbor-scan.json")
 
 
-class NeighborReport(TaskReport):
-    """What this scan reports: the ``account`` it belongs to and whether that is certain, and per neighbor
-    (by the id of the handbook) and kind (``love``, ``like``, ``dislike``) whether each thing or tag was
-    found out. ``settled`` says who moved in, as far as that is certain."""
+class NeighborReport(KeptReport):
+    """What this scan reports: whose account it is, and per neighbor (by the id of the handbook) and kind
+    (``love``, ``like``, ``dislike``) whether each thing or tag was found out, in the keys of the record
+    (``Gifts.key``). ``settled`` says who moved in, as far as that is certain."""
 
     def __init__(self, session: str, path: Path | None = None):
         super().__init__(LABEL, session, path or report_path())
-        self.account: str | None = None
-        self._certain = True
         self._results: dict[str, Mapping[str, Mapping[str, bool]]] = {}
         self._settled: dict[str, bool] = {}
 
-    def assume(self, text: str) -> None:
-        """The game did not show whose it is: the client compares what was read with the account's record."""
-        self._certain = False
-        self.note(text)
-
     def found(self) -> dict[str, Any]:
-        return {"account": self.account, "account_certain": self._certain, "results": self._results,
-                "settled": self._settled}
+        return {**super().found(), "results": self._results, "settled": self._settled}
 
     def read(self, reading: NeighborReading) -> None:
         if reading.id is not None:
@@ -77,7 +70,7 @@ def _summary(reading: NeighborReading) -> str:
 def scan_neighbors(macros: NeighborMacros, report: NeighborReport) -> str:
     """Read every neighbor and return how that went. Raises ``MacroFailed``; what was read before stays
     reported."""
-    report.account = scan_account(macros, report.assume)
+    report.settle_account(macros.task, unread="refuse")
     report.note("正在打开星湾")
     readings: list[NeighborReading] = []
     reading: NeighborReading | None = macros.first()
@@ -94,12 +87,14 @@ def scan_neighbors(macros: NeighborMacros, report: NeighborReport) -> str:
 
 def neighbor_scan_task(macros: NeighborMacros, params: Mapping[str, Any]) -> bool:
     """The task ``maapetit.neighbor_scan`` (registered in ``neighbors.wiring``)."""
-    session = str(params.get("session", ""))
-    if not re.fullmatch(r"[a-f0-9]{32}", session):
-        macros.log(f"{LABEL}未开始：缺少有效的会话编号。")
+    try:
+        session = read_session(params)
+        refuse_unknown(params, ("session",))
+    except ValueError as error:
+        macros.task.log(f"{LABEL}未开始：{error}")
         return False
     report = NeighborReport(session)
-    return run_task(macros, report, lambda: f"{LABEL}完成，{scan_neighbors(macros, report)}")
+    return run_task(macros.task, report, lambda: f"{LABEL}完成，{scan_neighbors(macros, report)}")
 
 
 __all__ = ["MacroFailed", "NeighborReport", "neighbor_scan_task", "report_path", "scan_neighbors"]

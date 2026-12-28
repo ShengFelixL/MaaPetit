@@ -236,9 +236,8 @@ describe('five-locale redesign namespace completeness', () => {
     }
   });
 
-  it('keeps workbenchSaveFailed and newly added redesign keys present across all five locales', () => {
+  it('keeps newly added redesign keys present across all five locales', () => {
     const requiredKeys = [
-      ['common', 'workbenchSaveFailed'],
       ['settings', 'groups', 'gameEnv'],
       ['settings', 'groups', 'behavior'],
       ['settings', 'groups', 'advanced'],

@@ -11,6 +11,11 @@ from maapetit.agent.task_control import TaskStopped
 from maapetit.paths import app_root
 
 
+def account_text(key: str | None) -> str:
+    """Whose record it is, for the log and the window beside the game."""
+    return "当前账号" if key is not None and key.startswith("CN:") else "默认记录（未识别到账号）"
+
+
 @dataclass(frozen=True)
 class CookingText:
     words: dict[str, str] = field(default_factory=dict)

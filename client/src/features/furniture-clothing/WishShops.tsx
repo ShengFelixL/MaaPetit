@@ -31,7 +31,7 @@ const DAY_MS = 86_400_000;
 export function WishShops() {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const wishes = useWishlistStore((state) => state.wishes);
+  const wishes = useWishlistStore(({ record }) => record?.wishes);
   const source = useAppStore((state) => marketSource(state.gameServer));
   const { progress, search, skipped, quota } = useWishShops();
   const left = purchasesLeft({ quota });
@@ -41,7 +41,7 @@ export function WishShops() {
   /** 查过的里面现在还想去店里买的：又能自己做的，可能已经改成自己做了 */
   const wants = useMemo(
     () => new Map([...today?.items ?? []].flatMap(([id, item]) => {
-      const wish = wishes[id];
+      const wish = wishes?.[id];
       return wish && wishSection(item, wish) === 'glenn' ? [[id, wish.count] as const] : [];
     })),
     [today, wishes],

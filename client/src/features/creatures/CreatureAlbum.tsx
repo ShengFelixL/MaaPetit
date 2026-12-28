@@ -2,14 +2,16 @@ import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useTranslation } from 'react-i18next';
 import { albumKindLabel } from '@/catalog/creatureAlbum';
 import { filterCreatureAlbum } from '@/records/creaturePlan';
+import { isMarked, type Marked } from '@/records/marks';
 import { handbookName } from '@/catalog/gameNames';
+import { countText } from '@/utils/uiText';
 import type { Creature } from '@/catalog/handbookCreatures';
 import { CreatureCard } from './CreatureCard';
 
 interface Props {
   detailed: boolean;
   visible: readonly Creature[];
-  owned: ReadonlySet<string>;
+  owned: Marked;
   onOpen: (id: string) => void;
   onToggle: (id: string) => void;
 }
@@ -34,16 +36,18 @@ export function CreatureAlbum({ detailed, visible, owned, onOpen, onToggle }: Pr
               {names ? handbookName(names, language) : (id ?? t('handbook.otherCreatures'))}
             </span>
             <span className="ml-auto flex flex-wrap items-center gap-2 text-xs font-semibold tabular-nums text-text-secondary">
-              <span className={collected === total ? 'text-emerald-700 dark:text-emerald-400' : 'text-accent'}>
-                {collected === total ? t('handbook.albumComplete') : t('handbook.albumRemaining', { remaining: total - collected })}
-              </span>
+              {collected !== null && (
+                <span className={collected === total ? 'text-emerald-700 dark:text-emerald-400' : 'text-accent'}>
+                  {collected === total ? t('handbook.albumComplete') : t('handbook.albumRemaining', { remaining: total - collected })}
+                </span>
+              )}
               <span aria-hidden="true" className="mp-dex-prog-bar">
                 <span
                   className={collected === total ? 'mp-dex-prog-fill ok' : 'mp-dex-prog-fill'}
-                  style={{ width: `${(collected / total) * 100}%` }}
+                  style={{ width: `${((collected ?? 0) / total) * 100}%` }}
                 />
               </span>
-              {collected} / {total}
+              {countText(collected)} / {total}
             </span>
           </DisclosureSummary>
           <div className="grid grid-cols-2 @[420px]:grid-cols-3 @[780px]:grid-cols-6 gap-2 px-2 pb-2 @[520px]:px-3 @[520px]:pb-3">
@@ -53,7 +57,7 @@ export function CreatureAlbum({ detailed, visible, owned, onOpen, onToggle }: Pr
                 item={item}
                 slot={number}
                 compact={!detailed}
-                checked={owned.has(item.id)}
+                checked={isMarked(owned, item.id)}
                 onOpen={onOpen}
                 onToggle={onToggle}
               />

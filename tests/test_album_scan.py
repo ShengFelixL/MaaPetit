@@ -7,6 +7,7 @@ model are not part of the repository; the shapes here only follow their measured
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from types import SimpleNamespace
 
@@ -20,14 +21,16 @@ from maapetit.agent.album.l2.album import ALBUM_SECTIONS, AlbumStrip, AlbumTitle
 from maapetit.agent.album.l3.album import AlbumMacros
 from maapetit.agent.album.l4 import album_scan
 from maapetit.agent.album.l4.album_scan import ALL_TABS, AlbumPlan, AlbumReport, album_scan_task
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed
 from maapetit.agent.game_view import GameViewport
 from maapetit.agent.img_types import OCRHit
 from maapetit.agent.layers.l1 import Observation
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed
 from maapetit.agent.layers.l4 import task_report
 from maapetit.agent.navigation.models import GameWindowClosed
+from maapetit.agent.shared import current_account, kept_pictures
 from maapetit.agent.shared.kept_pictures import load_pictures, pictures_for
+from maapetit.agent.shared.l4 import reading
 from maapetit.agent.stats_accounts import compute_uid_ocr_roi
 from maapetit.agent.task_control import TaskStopped
 
@@ -109,6 +112,7 @@ class Album:
         self.missed = 0          # clicks on a tab still to be swallowed
         self.fading = 0          # pictures for which the old page still shows after going back
         self.after = None
+        self.deaf = range(0)     # drags of a list that the game does not answer
         self.springs = True      # a list dragged past its end stands higher for a few pictures
         self.spring: list[int] = []
         self.counts: dict[str, tuple[int, int]] = {}
@@ -257,7 +261,7 @@ class Album:
         if y1 < 80:
             reach = max(0.0, (len(self._bar()) - 8.5) * album.TAB_PITCH)
             self.bar = min(reach, max(0.0, self.bar - (x2 - x1)))
-        elif self.page != self.section.lead:
+        elif self.page != self.section.lead and self.drags not in self.deaf:
             end = max(0, len(self._list()) - self.size[1])
             wanted = self.y - (y2 - y1) * (1 + self.drags % 4 * 0.03)
             self.y = min(end, max(0.0, wanted))
@@ -286,10 +290,9 @@ def collected(game: Album, tab: str) -> list[str]:
 def report(tmp_path, monkeypatch):
     path = tmp_path / "cache" / "album-sync.json"
     monkeypatch.setattr(album_scan, "report_path", lambda: path)
-    monkeypatch.setattr(album_scan, "album_file", lambda tab: tmp_path / "pictures" / f"{tab}.npz")
+    monkeypatch.setattr(kept_pictures, "cache_path", tmp_path.joinpath)
     monkeypatch.setattr(task_report, "write_message", lambda *_: None)
-    monkeypatch.setattr(task_report, "certain_account_key", lambda: "CN:500000001")
-    monkeypatch.setattr(album_scan, "knows_other_accounts", lambda key: False)
+    monkeypatch.setattr(current_account, "certain_account_key", lambda: "CN:500000001")
     return lambda: json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -310,7 +313,7 @@ def test_reads_every_kind_of_list_on_every_screen(report, view):
     result = report()
     assert result["session"] == SESSION and result["status"] == "succeeded" and result["skipped"] == {}
     assert result["results"] == {
-        tab: {"count": len(collected(game, tab)), "total": len(game.tabs[tab]), "names": collected(game, tab)}
+        tab: {"count": len(collected(game, tab)), "total": len(game.tabs[tab]), "names": collected(game, tab), "whole": True}
         for tab in game.tabs
     }
 
@@ -329,24 +332,25 @@ def test_the_tab_bar_is_dragged_to_a_tab_beyond_its_edge(report):
 def test_an_empty_tab_is_not_scrolled(report):
     game = Album({"land": items(30, set())})
     assert scan(game, ["land"]) is True
-    assert game.drags == 0 and report()["results"] == {"land": {"count": 0, "total": 30, "names": []}}
+    assert game.drags == 0 and report()["results"] == {"land": {"count": 0, "total": 30, "names": [], "whole": True}}
 
 
 # ── whose album it is ───────────────────────────────────────────────────
-ME, OTHER = "CN:500000001", "CN:500000002"  # the client's current account, and one it does not have open
+ME, OTHER = "CN:500000001", "CN:600000002"  # the client's current account, and one it does not have open
 
 
 @pytest.mark.parametrize("home, fish, dishes, account, certain", [
     (["500000001"], ["500000001"], ["500000001"], ME, True),
-    (["500000002"], ["500000002"], ["500000002"], OTHER, True),      # another account is logged in
+    (["600000002"], ["600000002"], ["600000002"], OTHER, True),      # another account is logged in
     ([""], [""], [""], ME, False),                                   # no UID to be read: only assumed
-    (["500000002", ""], [""], [""], None, False),                    # read once and not a second time
+    (["600000002", ""], [""], [""], None, False),                    # read once and not a second time
     (["500000001"], [""], ["500000001"], ME, True),                  # hard to read on one page
     ([""], ["500000001"], [""], ME, True),
-    ([""], ["500000002"], ["500000002"], OTHER, True),
-    ([""], [""], ["500000002"], OTHER, False),                       # two looks at one page that stands still
+    ([""], ["600000002"], ["600000002"], OTHER, True),
+    ([""], [""], ["600000002"], OTHER, False),                       # two looks at one page that stands still
     (["500000007"], ["500000001"], ["500000001"], ME, True),         # one digit misread, twice off one picture
     ([""], ["500000007", ""], ["500000001"], ME, True),
+    ([""], ["500000007"], [""], ME, False),                          # nor does it make another account of it
 ])
 def test_the_report_says_whose_album_it_is_and_whether_that_is_certain(report, home, fish, dishes, account, certain):
     game = Album({"fish": items(4, {0}), "dishes": items(4, {1}, 10)})
@@ -357,10 +361,10 @@ def test_the_report_says_whose_album_it_is_and_whether_that_is_certain(report, h
 
 
 @pytest.mark.parametrize("home, tabs, where", [
-    (["500000002"], ["500000002"], []),
+    (["600000002"], ["600000002"], []),
     ([""], [""], ["客户端当前的账号"]),
-    (["500000002", ""], [""], ["客户端当前的账号"]),
-    ([""], ["500000002"], ["客户端当前的账号", "这个账号"]),  # said again once a tab shows it
+    (["600000002", ""], [""], ["客户端当前的账号"]),
+    ([""], ["600000002"], ["客户端当前的账号", "这个账号"]),  # said again once a tab shows it
 ])
 def test_the_log_says_where_it_goes_unless_the_game_shows_it_from_the_start(report, home, tabs, where):
     game = Album({"fish": items(4, {0}), "dishes": items(4, {1}, 10)})
@@ -371,56 +375,27 @@ def test_the_log_says_where_it_goes_unless_the_game_shows_it_from_the_start(repo
 
 
 def test_an_album_that_could_belong_to_several_accounts_is_read_all_the_same(report, monkeypatch):
-    monkeypatch.setattr(task_report, "certain_account_key", lambda: None)
+    monkeypatch.setattr(current_account, "certain_account_key", lambda: None)
     game = Album({"fish": items(4, {0})})
     assert scan(game, game.tabs) is True
     assert (report()["account"], report()["account_certain"]) == (None, False)
     assert report()["results"]["fish"]["names"] == [word(0)]
 
 
-def test_the_report_says_whether_this_computer_knows_other_accounts(report, monkeypatch):
-    game = Album({"fish": items(4, {0})})
-    assert scan(game, game.tabs) is True and report()["other_accounts"] is True  # not certain whose it is
-    for others in (True, False):
-        monkeypatch.setattr(album_scan, "knows_other_accounts", lambda key, answer=others: key == OTHER and answer)
-        game.page, game.uids = "home", {"": ["500000002"]}
-        assert scan(game, game.tabs) is True and report()["other_accounts"] is others
-
-
 def test_a_failed_scan_says_whose_album_it_was_too(report):
     game = Album({"fish": items(12, {0}), "land": items(60, {1}, 40)})
-    game.uids = {"": ["500000002"]}
+    game.uids = {"": ["600000002"]}
     game.on_drag = lambda: setattr(game, "page", "world") if game.page == "land" else None
     assert scan(game, game.tabs) is False
     assert (report()["account"], report()["account_certain"]) == (OTHER, True)
 
 
-@pytest.mark.parametrize("folder", ["accounts", "cuisine", "backpack", "wishlist", "fishing_stats", "harvest_stats"])
-def test_an_account_is_known_by_its_records_and_by_its_statistics(tmp_path, folder):
-    from maapetit.agent.cooking.record import knows_other_accounts
-    assert not knows_other_accounts(ME, tmp_path)
-    kept = tmp_path / "config" / folder / "CN"
-    kept.mkdir(parents=True)
-    for name in ("500000001", "5000000", "5000000010"):  # the last two were misread from the first
-        (kept / f"{name}.json").write_text("{}", encoding="utf-8")
-    assert not knows_other_accounts(ME, tmp_path) and knows_other_accounts(OTHER, tmp_path)
-    (kept / "500000002.json").write_text("{}", encoding="utf-8")
-    assert knows_other_accounts(ME, tmp_path)
-
-
-@pytest.mark.parametrize(("state", "others"), [
-    ({"current_uid": "500000002"}, True),
-    ({"current_uid": ME, "accounts": {"default": {}, ME: {}, "CN:5000000": {}}}, False),
-    ({"current_uid": ME, "accounts": {ME: {}, OTHER: {}}}, True),  # the daily tasks ran for it, nothing else
-    ({"current_uid": ME, "accounts": {ME: {}, "500000002": {}}}, True),
-    ({"current_uid": ME, "accounts": {ME: {}, "CN:6000000": {}}}, True),  # cut short, but not from ME
-    ({"current_uid": None, "accounts": None}, False),
-])
-def test_an_account_without_a_record_is_known_by_the_tasks_that_ran_for_it(tmp_path, state, others):
-    from maapetit.agent.cooking.record import knows_other_accounts
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "account_state.json").write_text(json.dumps(state), encoding="utf-8")
-    assert knows_other_accounts(ME, tmp_path) is others
+def test_the_report_says_when_the_sync_began(report, monkeypatch):
+    """What was marked in the client since then may not have been in the album yet when its page was read."""
+    times = iter(["2026-12-25T00:00:00Z", "2026-12-25T00:09:00Z"])
+    monkeypatch.setattr(reading, "now", lambda: next(times))
+    game = Album({"fish": items(4, {0})})
+    assert scan(game, game.tabs) is True and report()["started_at"] == "2026-12-25T00:00:00Z"
 
 
 # ── a count that is not clear (review of #1477) ─────────────────────────
@@ -461,15 +436,15 @@ def test_a_title_is_read_until_its_count_is_clear(report, readings, count):
 
     game.on_title = change
     assert scan(game, ["crop"]) is True
-    assert report()["results"] == {"crop": {"count": count, "total": 12, "names": collected(game, "crop")}}
+    assert report()["results"] == {"crop": {"count": count, "total": 12, "names": collected(game, "crop"), "whole": True}}
     assert (game.drags == 0) is (count == 0)
 
 
 def test_pictures_of_collected_furniture_and_clothing_are_kept(report, tmp_path):
     game = Album({"furniture-decor": items(23, {0, 7, 20}), "fish": items(9, {2}, 40)})
     assert scan(game, game.tabs) is True
-    assert [path.name for path in (tmp_path / "pictures").iterdir()] == ["furniture-decor.npz"]
-    path = tmp_path / "pictures" / "furniture-decor.npz"
+    assert [path.name for path in (tmp_path / "album-pictures").iterdir()] == ["furniture-decor.npz"]
+    path = tmp_path / "album-pictures" / "furniture-decor.npz"
     kept = dict(load_pictures(path))
     assert list(kept) == collected(game, "furniture-decor") and pictures_for(path) == 3
     assert all(picture.cover.max() > 0.9 and picture.cover[4, 4] == 0 for picture in kept.values())
@@ -622,9 +597,49 @@ def test_a_last_row_that_never_shows_is_reported_as_not_seen(report):
     game = Album({"furniture-living": items(25, {0, 24}), "furniture-other": items(7, {4}, 30)})
     game.springs = False
     assert scan(game, game.tabs) is True
-    assert report()["results"]["furniture-living"] == {"count": 2, "total": 25, "names": [word(0)]}
+    assert report()["results"]["furniture-living"] == {"count": 2, "total": 25, "names": [word(0)], "whole": False}
     assert report()["results"]["furniture-other"]["names"] == [word(34)]
     assert any("列表里数到 24 件，标题写着 25 件" in line for line in report()["lines"])
+
+
+@pytest.mark.parametrize("tab", ["fish", "dishes", "furniture-living", "clothing-tops"])
+@pytest.mark.parametrize("unanswered", [3, 4, 5])
+def test_drags_that_are_not_answered_are_no_end(report, tab, unanswered):
+    """Three of them ended the list, and what is further down was not read."""
+    game = Album({tab: items(60, {0, 31, 59})})
+    game.deaf = range(6, 6 + unanswered)
+    assert scan(game, [tab]) is True
+    assert report()["results"][tab]["names"] == collected(game, tab)
+
+
+@pytest.mark.parametrize("tab", ["fish", "furniture-living"])
+def test_a_game_that_no_longer_answers_leaves_a_part(report, tab):
+    game = Album({tab: items(60, {0, 59})})
+    game.deaf = range(6, 1000)
+    assert scan(game, [tab]) is True
+    result = report()["results"][tab]
+    assert (result["names"], result["whole"]) == ([word(0)], False) and "翻页没有反应" in report()["lines"][-3]
+
+
+@pytest.mark.parametrize("tab, count, drags", [("fish", 60, 2), ("clothing-tops", 60, 2), ("furniture-living", 60, 3), ("furniture-other", 7, 2)])
+def test_a_list_with_as_many_as_the_title_says_takes_no_more_proof(report, tab, count, drags):
+    """Two that change nothing at each end. One more brings up the last row of a long list of 家具."""
+    game, moved = Album({tab: items(count, {0, count - 1})}), []
+    game.on_drag = lambda: moved.append(game.y)
+    assert scan(game, [tab]) is True and report()["results"][tab]["names"] == collected(game, tab)
+    assert moved[:3] == [0, 0, 0] and moved.count(moved[-1]) == (drags if count > 7 else 4)
+
+
+def test_a_list_that_would_not_stand_still_is_dragged_slower_from_then_on(report, monkeypatch):
+    settle, lengths = AlbumVision.settle, []
+    game = Album({"clothing-tops": items(60, {0}), "clothing-hair": items(60, {1}, 60)})
+    monkeypatch.setattr(AlbumVision, "settle", lambda self: replace(settle(self), looks=13 if len(lengths) == 5 else 1))
+    swipe = game.swipe
+    monkeypatch.setattr(game, "swipe", lambda x1, y1, x2, y2, **how: (lengths.append(y1 - y2), swipe(x1, y1, x2, y2, **how))[1])
+    assert scan(game, game.tabs, speed=3) is True
+    assert report()["lines"].count("检测到持续滚动，已自动降低速度。") == 1
+    down = [length for length in lengths if length > 0]
+    assert set(down[:3]) == {160} and set(down[3:]) == {240}
 
 
 def test_a_list_that_was_read_whole_is_not_pulled_past_its_end(report, monkeypatch):

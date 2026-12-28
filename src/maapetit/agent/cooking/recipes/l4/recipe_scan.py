@@ -1,22 +1,51 @@
-"""扫描料理菜谱（重构版）: read every recipe card on the stove's recipe list into the account record.
+"""扫描料理菜谱（重构版）: which dishes on the stove's recipe list the account has unlocked, and how well it knows them.
 
-Plan: recipe list → for each tab (简单, 招牌, 宴客, 秘制) → go to the top → click each card that is
-not level-locked once to read its name → note its proficiency from the card → write the record.
+Plan: recipe list → see whose it is → for each tab (简单, 招牌, 宴客, 秘制) → go to the top → click each card that is
+not level-locked once to read its name → note its proficiency from the card.
 Cards are only selected; nothing is cooked or explored.
+
+The result goes to ``cache/recipe-scan.json`` (``task_report``), and the host puts it into the cooking record.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
 
 from maapetit.agent.cooking.catalog import CookingCatalog, load_catalog
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
 from maapetit.agent.cooking.recipes.l3.recipe_list import PENDING, RECIPE_TABS, RecipeListMacros, TabReading
-from maapetit.agent.cooking.record import CookingRecordError, apply_recipe_scan, default_account_key
-from maapetit.agent.cooking.text import CookingText
+from maapetit.agent.cooking.text import CookingText, account_text
+from maapetit.agent.layers.l3.coverage import Covered, Whole
+from maapetit.agent.layers.l3.failure import MacroFailed
+from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
+from maapetit.agent.layers.l4.task_report import run_task
+from maapetit.agent.runtime_paths import cache_path
+from maapetit.agent.shared.l4.reading import KeptReport
 
+LABEL = "菜谱扫描"
 PENDING_PROFICIENCY = 0  # 待掌握 in the record
 PROFICIENCY_NAMES = {0: "待掌握", 1: "入门", 2: "掌握", 3: "熟练", 4: "完美"}
+
+
+def report_path() -> Path:
+    return cache_path("recipe-scan.json")
+
+
+class RecipeReport(KeptReport):
+    """What this scan reports: the ``cooking_level``, null when it did not read, and the dishes by their names in the record. The
+    ``unlocked`` ones have their proficiency, null when the card was not clear. That a dish is ``locked`` takes a tab that was read
+    whole. Of one that is in neither this scan says nothing. All of it is there in the end, or nothing: a scan that did not get
+    through all tabs changes nothing."""
+
+    def __init__(self, session: str, path: Path | None = None):
+        super().__init__(LABEL, session, path or report_path())
+        self.cooking_level: int | None = None
+        self.unlocked: Mapping[str, int | None] = {}
+        self.locked: Sequence[str] = ()
+
+    def found(self) -> dict[str, Any]:
+        return {**super().found(), "cooking_level": self.cooking_level, "unlocked": self.unlocked, "locked": self.locked}
 
 
 def load_categories(catalog: CookingCatalog | None = None) -> dict[str, list[str]]:
@@ -31,87 +60,81 @@ def _progress(label: str, index: int, reading: TabReading | None = None,
               t: CookingText = CookingText()) -> str:
     text = f"{t('扫描料理菜谱')} · {t(label)}（{index + 1}/{len(RECIPE_TABS)}）"
     if reading is not None:
-        text += "\n" + t("已读 {n} 道菜", n=len(reading.tiers))
+        text += "\n" + t("已读 {n} 道菜", n=len(reading.proficiencies))
         if reading.counts:
             text += f" · {t('已掌握')} {reading.mastered}/{reading.counts[0]}"
     return text
 
 
-def scan_recipes(macros: RecipeListMacros, show: Callable[..., None],
-                 categories: Mapping[str, Sequence[str]],
-                 t: CookingText = CookingText()) -> tuple[str, int | None, list[TabReading]]:
-    """Run the plan and return (account key, cooking level, one reading per tab). Raises ``MacroFailed``."""
+def scan_recipes(macros: RecipeListMacros, report: RecipeReport, show: Callable[..., None],
+                 categories: Mapping[str, Sequence[str]], t: CookingText = CookingText()) -> str:
+    """Run the plan and report what it read. The last line of the report. Raises ``MacroFailed``."""
     show(t("扫描料理菜谱 · 打开菜谱列表"))
     level = macros.enter_recipe_list()
-    key = macros.account_key() or default_account_key()
+    report.settle_account(macros.task, unread="opened")
     readings = []
     for index, (label, category) in enumerate(RECIPE_TABS):
         show(_progress(label, index, t=t))
         names = set(categories.get(category, ()))
         readings.append(macros.read_tab(index, names, lambda reading, label=label, index=index: show(_progress(label, index, reading, t))))
-    return key, level, readings
+    report.confirm_account()
+    report.cooking_level = level
+    report.unlocked, report.locked, notes = recipe_changes(readings, categories)
+    account = account_text(report.account)
+    level_text = f"烹饪能力 {level} 级，" if level else ""
+    summary = f"菜谱扫描完成：{level_text}{_summary(report.unlocked, report.locked)}，接着存进{account}的料理记录。"
+    said = summary + ("" if not notes else "注意：" + "；".join(notes) + "。")
+    macros.task.log(said)
+    header = [t(account), *([t("烹饪能力 {level} 级", level=level)] if level else [])]
+    show(" · ".join(header) + "\n" + _summary(report.unlocked, report.locked, t) if t.words else summary)
+    return said
 
 
-def recipe_changes(readings: Sequence[TabReading], categories: Mapping[str, Sequence[str]],
+def recipe_changes(readings: Sequence[Covered[TabReading]], categories: Mapping[str, Sequence[str]],
                    ) -> tuple[dict[str, int | None], list[str], list[str]]:
     """(unlocked id → proficiency, locked ids, notes). A tab marks its unread recipes locked only
-    when it was read to a seen end and its header count confirms every card that is not
-    level-locked was read (``TabReading.complete``)."""
+    when every card that is not level-locked was read."""
     unlocked: dict[str, int | None] = {}
     locked: list[str] = []
     notes: list[str] = []
-    for reading in readings:
-        for name, tier in reading.tiers.items():
-            unlocked[name] = PENDING_PROFICIENCY if tier == PENDING else tier if isinstance(tier, int) else None
-        if reading.complete:
-            locked += [name for name in categories.get(reading.category, ()) if name not in reading.tiers]
-        elif not reading.ended:
-            notes.append(f"「{reading.label}」没有翻到列表底部，未读到的菜不改记录")
-        elif reading.counts is None:
-            notes.append(f"「{reading.label}」没有显示收集数，未读到的菜不改记录")
+    for covered in readings:
+        reading = covered.all if isinstance(covered, Whole) else covered.seen
+        for name, proficiency in reading.proficiencies.items():
+            unlocked[name] = PENDING_PROFICIENCY if proficiency == PENDING else proficiency if isinstance(proficiency, int) else None
+        if isinstance(covered, Whole):
+            locked += [name for name in categories.get(reading.category, ()) if name not in reading.proficiencies]
         else:
-            notes.append(f"「{reading.label}」已掌握 {reading.mastered}/{reading.counts[0]}，"
-                         f"有 {reading.missed} 张没读出菜名，未读到的菜不改记录")
+            notes.append(f"「{reading.label}」{covered.missing}，未读到的菜不改记录")
     return unlocked, locked, notes
 
 
-def _summary(readings: Sequence[TabReading], unlocked: Mapping[str, int | None], locked: Sequence[str],
-             t: CookingText = CookingText()) -> str:
-    tiers: dict[str, int] = {}
-    for tier in unlocked.values():
-        label = PROFICIENCY_NAMES.get(tier, "熟练度未读清") if tier is not None else "熟练度未读清"
-        tiers[label] = tiers.get(label, 0) + 1
-    parts = "、".join(f"{t(label)} {count}" for label, count in tiers.items())
+def _summary(unlocked: Mapping[str, int | None], locked: Sequence[str], t: CookingText = CookingText()) -> str:
+    proficiencies: dict[str, int] = {}
+    for proficiency in unlocked.values():
+        label = PROFICIENCY_NAMES.get(proficiency, "熟练度未读清") if proficiency is not None else "熟练度未读清"
+        proficiencies[label] = proficiencies.get(label, 0) + 1
+    parts = "、".join(f"{t(label)} {count}" for label, count in proficiencies.items())
     if t.words:
-        return t("recipesSaved", unlocked=len(unlocked), locked=len(locked)) + ("\n" + parts if parts else "")
+        return t("recipesRead", unlocked=len(unlocked), locked=len(locked)) + ("\n" + parts if parts else "")
     return f"已解锁 {len(unlocked)} 道（{parts}），未解锁 {len(locked)} 道"
 
 
-def recipe_scan_task(macros: RecipeListMacros) -> bool:
-    """The task ``maapetit.next.cooking_recipe_scan`` (registered in ``cooking.wiring``)."""
-    t = CookingText.load()
-    categories = load_categories()
-    with macros.overlay() as show:
-        try:
-            key, level, readings = scan_recipes(macros, show, categories, t)
-        except MacroFailed as error:
-            macros.log(f"菜谱扫描未完成，没有写入记录：{error}")
-            show(f"{t('菜谱扫描未完成')}\n{t.detail(str(error))}")
-            return False
-        unlocked, locked, notes = recipe_changes(readings, categories)
-        try:
-            apply_recipe_scan(key, unlocked, locked, level)
-        except (CookingRecordError, OSError) as error:
-            macros.log(f"菜谱写入失败：{error}")
-            return False
-        account = "当前账号" if key.startswith("CN:") else "默认记录（未识别到账号）"
-        level_text = f"烹饪能力 {level} 级，" if level else ""
-        summary = f"菜谱扫描完成：{level_text}{_summary(readings, unlocked, locked)}，已写入{account}的料理记录。"
-        macros.log(summary + ("" if not notes else "注意：" + "；".join(notes) + "。"))
-        if t.words:
-            header = [t(account)]
-            if level:
-                header.append(t("烹饪能力 {level} 级", level=level))
-            summary = " · ".join(header) + "\n" + _summary(readings, unlocked, locked, t)
-        show(summary)
-    return True
+def recipe_scan_task(macros: RecipeListMacros, params: Mapping[str, Any]) -> bool:
+    """The task ``maapetit.next.cooking_recipe_scan`` (registered in ``cooking.wiring``). There is nothing to choose for it."""
+    try:
+        session = read_session(params, LABEL)
+        refuse_unknown(params, ("session",))
+    except ValueError as error:
+        macros.task.log(f"{LABEL}未开始：{error}")
+        return False
+    t, report = CookingText.load(), RecipeReport(session)
+
+    def scan() -> str:
+        with macros.task.overlay() as show:
+            try:
+                return scan_recipes(macros, report, show, load_categories(), t)
+            except MacroFailed as error:
+                show(f"{t('菜谱扫描未完成')}\n{t.detail(str(error))}")
+                raise
+
+    return run_task(macros.task, report, scan)

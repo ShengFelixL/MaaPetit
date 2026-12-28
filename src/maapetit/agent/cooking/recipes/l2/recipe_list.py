@@ -20,12 +20,8 @@ from typing import Any, cast
 import cv2
 import numpy as np
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
-    RECIPE_LIST_ROI,
-    IngredientListVision,
-    DetectionFailed,
-    StaleBudget,
-)
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import RECIPE_LIST_ROI, IngredientListVision
+from maapetit.agent.cooking.names import recipe_key
 from maapetit.agent.cooking.vision.recipe_cards import (
     card_selected,
     find_cards,
@@ -35,13 +31,14 @@ from maapetit.agent.cooking.vision.recipe_cards import (
     dimmed_cards,
     dish_title_roi,
     locked_rows,
-    recipe_key,
     same_top_recipes,
 )
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation
 from maapetit.agent.layers.l1.ops import text_key
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget
+from maapetit.agent.layers.task import Task
 from maapetit.agent.shared.item_icons import DISH_ATLAS, icon_atlas
 from maapetit.agent.task_control import TaskStopped
 
@@ -217,6 +214,7 @@ class RecipeListVision:
 
     def __init__(self, ops: BasicOps, dishes: DishAtlas | None = None):
         self._ops = ops
+        self.task: Task = ops
         self._dishes = dishes
         self._page: tuple[int, RecipePage] | None = None  # the last page read, by observation
         self._open_tab: int | None = None  # the tab ``open_tab`` last saw open

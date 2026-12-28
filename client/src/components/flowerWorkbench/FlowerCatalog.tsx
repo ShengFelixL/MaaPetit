@@ -13,7 +13,8 @@ import {
 import { parentNeeds } from '@/utils/flowerJournal';
 import { getFamilyName, getFlowerCategoryLabel, getFlowerDisplayName } from '@/utils/flowerLabels';
 import { matchesHandbookQuery } from '@/catalog/gameNames';
-import { matchesProgress } from '@/records/marks';
+import { countMarked, isMarked, matchesProgress, type Marked } from '@/records/marks';
+import { countText } from '@/utils/uiText';
 import { flowerIsletName, flowerPinyin, getFlowerDetails, localizeFlowerText, SHOP_FLOWER_KEYS } from '@/catalog/handbookFlowers';
 import { flowerGiftReactions } from '@/catalog/giftReactions';
 import { neighbors } from '@/catalog/handbookNeighbors';
@@ -24,8 +25,12 @@ import { RouteDetails } from '../FlowerStock';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import {
-  HandbookFilterRow, HandbookLayoutToggle, HandbookSearch, handbookSelected,
-  type HandbookLayout, type ProgressFilter,
+  HandbookFilterRow,
+  HandbookLayoutToggle,
+  HandbookSearch,
+  handbookSelected,
+  type HandbookLayout,
+  type ProgressFilter,
 } from '@/components/ui/HandbookUI';
 import { NeighborGiftSelect } from '@/components/items/NeighborGiftSelect';
 import { SelectDropdown } from '../ui/SelectDropdown';
@@ -73,8 +78,8 @@ export function useCatalogFilters() {
 
 interface FlowerCatalogProps {
   filters: ReturnType<typeof useCatalogFilters>;
-  owned: ReadonlySet<string>;
-  markOwned: (keys: readonly string[], checked: boolean) => void;
+  owned: Marked;
+  markOwned: (keys: readonly string[], checked: boolean) => Promise<boolean>;
   resetOwned: () => void;
   inventory: FlowerInventory;
   available: FlowerInventory;
@@ -124,12 +129,14 @@ export function FlowerCatalog({
   );
   const visibleFamilies = matchingFamilies(query);
   const visibleColors = familyTiers.filter(({ color }) => matchesFamily(selectedFamily, color) &&
-    matchesGift(selectedFamily, color) && matchesProgress(progressFilter, owned.has(flowerKey(selectedFamily, color))));
+    matchesGift(selectedFamily, color) && matchesProgress(progressFilter, isMarked(owned, flowerKey(selectedFamily, color))));
   const breedingTree = useMemo(
     () => buildBreedingTree(selectedFamily, selectedTargetColor),
     [selectedFamily, selectedTargetColor],
   );
+  /** 还不知道收集了哪些时，也不知道哪些是新花 */
   const nextUnlockables = useMemo(() => {
+    if (!owned) return null;
     const known = new Set([...owned, ...SHOP_FLOWER_KEYS]);
     for (const key of Object.keys(inventory)) if (inventory[key] > 0) known.add(key);
     return getNextUnlockableRecipes(known).map(recipe => {
@@ -139,7 +146,7 @@ export function FlowerCatalog({
   }, [owned, inventory, available]);
   /** 手头的花现在能配的全部组合（原「种花看板」的「现在能配」）：两个父本各 1 朵，自交要 2 朵 */
   const stockCombos = useMemo(() => buildBreedRecommendations(available), [available]);
-  const selectedTargetOwned = owned.has(flowerKey(selectedFamily, selectedTargetColor));
+  const selectedTargetOwned = isMarked(owned, flowerKey(selectedFamily, selectedTargetColor));
 
   const RecipeItem = layout === 'list' ? FlowerRecipeListRow : FlowerRecipeCard;
   const recipeItems = visibleColors.map(({ color, generation }) => {
@@ -160,7 +167,7 @@ export function FlowerCatalog({
         price={info?.price}
         source={flowerSourceLabel(info)}
         recipe={familyRecipes.find((entry) => entry.result === color)}
-        isOwned={owned.has(flowerKey(selectedFamily, color))}
+        isOwned={isMarked(owned, flowerKey(selectedFamily, color))}
         stock={inventory[flowerKey(selectedFamily, color)] ?? 0}
         onStock={(count) => setStock(selectedFamily, color, count)}
         onOpen={() => {
@@ -192,7 +199,8 @@ export function FlowerCatalog({
           />
           <SelectDropdown
             triggerClassName="mp-control-sm"
-            value={progressFilter}
+            value={owned ? progressFilter : 'all'}
+            disabled={!owned}
             onChange={(id) => {
               if (id === 'all' || id === 'owned' || id === 'missing') setProgressFilter(id);
             }}
@@ -238,9 +246,7 @@ export function FlowerCatalog({
                   {families.map((fam) => {
                     const active = fam.id === selectedFamily;
                     const tiers = getFamilyColorTiers(fam.id);
-                    const famOwned = tiers.filter((item) =>
-                      owned.has(flowerKey(fam.id, item.color)),
-                    ).length;
+                    const famOwned = countMarked(owned, tiers.map((item) => flowerKey(fam.id, item.color)));
                     return (
                       <button
                         key={fam.id}
@@ -257,7 +263,7 @@ export function FlowerCatalog({
                         )}
                         <span>{getFamilyName(fam.id)}</span>
                         <span className="opacity-70 tabular-nums text-caption">
-                          {famOwned}/{tiers.length}
+                          {countText(famOwned)}/{tiers.length}
                         </span>
                       </button>
                     );
@@ -272,21 +278,22 @@ export function FlowerCatalog({
       {/* 收集（原「收集进度」页签）：总数在页头或页签上，这里是当前花系和下一步能直接杂交出的新花 */}
       <div className="mp-surface px-3.5 py-2.5 space-y-2.5" data-flower-progress>
         {(() => {
-          const famOwned = familyTiers.filter((item) => owned.has(flowerKey(selectedFamily, item.color))).length;
+          const famOwned = countMarked(owned, familyTiers.map((item) => flowerKey(selectedFamily, item.color)));
           const allOwned = famOwned === familyTiers.length;
           return (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-text-secondary">
               <span className="text-sm font-semibold text-text-primary">
                 {t('flowerWorkbench.familyProgress', {
                   family: getFamilyName(selectedFamily),
-                  owned: famOwned,
+                  owned: countText(famOwned),
                   total: familyTiers.length,
                 })}
               </span>
               <button
                 type="button"
                 onClick={() => setFamilyOwnedAll(selectedFamily, !allOwned)}
-                className="font-semibold text-text-primary hover:underline"
+                disabled={!owned}
+                className="font-semibold text-text-primary hover:underline disabled:opacity-40"
               >
                 {allOwned ? t('flowerWorkbench.keepBaseOnly') : t('flowerWorkbench.selectAllFamily')}
               </button>
@@ -304,17 +311,19 @@ export function FlowerCatalog({
                     {t('flowerWorkbench.stockClear')}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setNextView((view) => (view === 'new' ? null : 'new'))}
-                  aria-expanded={nextView === 'new'}
-                  className="mp-btn mp-btn-sm"
-                  data-flower-next-toggle
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-accent" />
-                  {t('flowerWorkbench.nextUnlockablesShort', { count: nextUnlockables.length })}
-                  <ChevronDown className={clsx('h-3.5 w-3.5 transition-transform', nextView === 'new' && 'rotate-180')} />
-                </button>
+                {nextUnlockables && (
+                  <button
+                    type="button"
+                    onClick={() => setNextView((view) => (view === 'new' ? null : 'new'))}
+                    aria-expanded={nextView === 'new'}
+                    className="mp-btn mp-btn-sm"
+                    data-flower-next-toggle
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-accent" />
+                    {t('flowerWorkbench.nextUnlockablesShort', { count: nextUnlockables.length })}
+                    <ChevronDown className={clsx('h-3.5 w-3.5 transition-transform', nextView === 'new' && 'rotate-180')} />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setNextView((view) => (view === 'stock' ? null : 'stock'))}
@@ -329,6 +338,7 @@ export function FlowerCatalog({
                 <button
                   type="button"
                   onClick={resetOwned}
+                  disabled={!owned}
                   className="mp-btn mp-btn-sm mp-btn-ghost"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -374,7 +384,7 @@ export function FlowerCatalog({
             ))}
           </div>
         )}
-        {nextView === 'new' && (
+        {nextView === 'new' && nextUnlockables && (
           nextUnlockables.length > 0 ? (
             <div className="grid grid-cols-1 gap-x-3 md:grid-cols-2" data-flower-next-list>
               {nextUnlockables.map((recipe) => (
@@ -411,7 +421,7 @@ export function FlowerCatalog({
       </div>
 
       {/* 自适应网格 / 容器响应列表；先说明卡片图标的用法，不然看不出能点 */}
-      {visibleColors.length > 0 && (
+      {visibleColors.length > 0 && owned && (
         <p className="flex items-center gap-1.5 text-caption text-text-muted" data-flower-card-hint>
           <Info className="h-3.5 w-3.5 shrink-0" />
           {t('flowerWorkbench.cardHint')}
@@ -457,7 +467,7 @@ export function FlowerCatalog({
             <div className="grid grid-cols-2 gap-2.5">
               {familyTiers.map(({ color, generation }) => {
                 const isTarget = selectedTargetColor === color;
-                const isColorOwned = owned.has(flowerKey(selectedFamily, color));
+                const isColorOwned = isMarked(owned, flowerKey(selectedFamily, color));
                 return (
                   <button
                     key={color}
@@ -554,8 +564,9 @@ export function FlowerCatalog({
               <button
                 type="button"
                 onClick={() => toggleOwned(selectedFamily, selectedTargetColor)}
+                disabled={!owned}
                 className={clsx(
-                  'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors',
+                  'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40',
                   selectedTargetOwned
                     ? 'border-success/50 bg-success/15 text-text-primary hover:bg-success/20'
                     : 'border-border bg-bg-secondary text-text-secondary hover:border-accent/40 hover:text-text-primary',

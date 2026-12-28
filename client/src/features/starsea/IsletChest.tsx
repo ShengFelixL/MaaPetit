@@ -7,7 +7,8 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 
 export interface ChestMark {
-  opened: boolean;
+  /** null 是不知道，不能点 */
+  opened: boolean | null;
   onToggle: () => void;
 }
 
@@ -15,11 +16,12 @@ export interface ChestMark {
 export function IsletChestRow({ opened, onToggle }: ChestMark) {
   const { t } = useTranslation();
   return (
-    <div className="flex items-center justify-between gap-2" data-islet-chest={opened ? 'opened' : 'unopened'}>
+    <div className="flex items-center justify-between gap-2" data-islet-chest={opened === null ? 'unknown' : opened ? 'opened' : 'unopened'}>
       <span className="text-xs font-semibold text-text-secondary">{t('handbook.chest.name')}</span>
       <button
         type="button"
-        aria-pressed={opened}
+        aria-pressed={opened ?? undefined}
+        disabled={opened === null}
         onClick={onToggle}
         className={clsx('mp-btn mp-btn-sm', opened && '!border-success/45 !bg-success/12 !text-success font-semibold')}
       >

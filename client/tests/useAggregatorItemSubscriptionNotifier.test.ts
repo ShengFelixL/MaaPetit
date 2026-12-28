@@ -42,6 +42,7 @@ vi.mock('@/services/aggregatorService', async (importOriginal) => {
   };
 });
 vi.mock('@/utils/logger', () => ({ loggers: { app: { warn: vi.fn() } } }));
+vi.mock('@/utils/hostClient', async () => (await import('./stubs/marksHost')).withMarks({}));
 
 vi.mock('@/services/subscriptionNotification', () => ({
   beginSubscriptionNotification: notifier.begin,

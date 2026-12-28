@@ -14,9 +14,9 @@ import { isTauri } from '@/utils/paths';
 import { focusWindow } from '@/utils/windowUtils';
 import { startGlobalCallbackListener, waitForCtrlResult, waitForResResult, waitForTaskResult } from '@/components/connection/callbackCache';
 import { maaService } from '../services/maaService';
-import { syncDisplayProfile } from '@/services/displayProfileService';
-import { dailyWindowReserved, reserveDailyWindow } from '@/services/explorationService';
-import { stopInstanceTasks, type RunCleanup } from '@/services/taskStopService';
+import { syncDisplayProfile } from '../services/displayProfileService';
+import { dailyWindowReserved, reserveDailyWindow } from '../services/explorationService';
+import { stopInstanceTasks, type RunCleanup } from '../services/taskStopService';
 
 /** Borrow the game window for a single interactive task without touching the user's queue. */
 export async function runWorkbenchTask({

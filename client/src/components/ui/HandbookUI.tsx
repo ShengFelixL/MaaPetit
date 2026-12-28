@@ -4,6 +4,7 @@ import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { SegmentedButton } from './Segmented';
 import { SelectDropdown } from './SelectDropdown';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
+import { PageNotices, type PageNotice } from './PageNotices';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ArrowLeft, Grid2X2, List, SlidersHorizontal, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -17,7 +18,7 @@ export type HandbookLayout = 'grid' | 'list';
 export type ProgressFilter = 'all' | 'missing' | 'owned';
 
 export const handbookControl =
-  'rounded-md border border-border bg-bg-elevated px-3 py-1.5 text-reading text-text-primary hover:border-border-strong transition-colors';
+  'rounded-md border border-border bg-bg-elevated px-3 py-1.5 text-reading text-text-primary hover:border-border-strong transition-colors disabled:opacity-40';
 export const handbookSelected =
   'border-transparent! bg-[var(--mp-selected-bg)]! text-choice font-semibold';
 export const handbookGrid = 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
@@ -64,7 +65,8 @@ export function HandbookProgressPill({
   expanded,
 }: {
   label: string;
-  current: number;
+  /** null when nobody knows */
+  current: number | null;
   total: number;
   tone?: 'accent' | 'ok';
   /** 传入时渲染成按钮（例如点开收集明细），expanded 表示明细是否展开 */
@@ -76,7 +78,7 @@ export function HandbookProgressPill({
       label={label}
       current={current}
       total={total}
-      tone={tone === 'ok' || current >= total ? 'success' : 'accent'}
+      tone={tone === 'ok' || (current !== null && current >= total) ? 'success' : 'accent'}
     />
   );
   if (!onClick) return summary;
@@ -100,10 +102,11 @@ export function HandbookModal({
   navigationBack,
   title,
   children,
-  saveFailed,
+  notices = [],
   variant = 'modal',
   navigation,
   context,
+  account,
   actions,
   backBanner,
   tabKey,
@@ -115,10 +118,13 @@ export function HandbookModal({
   navigationBack?: () => void;
   title: string;
   children: ReactNode;
-  saveFailed?: boolean;
+  /** What there is to say of the records that the page shows */
+  notices?: readonly (PageNotice | null)[];
   variant?: 'modal' | 'page';
   navigation?: ReactNode;
   context?: ReactNode;
+  /** See `PageHeader` */
+  account?: ReactNode;
   actions?: ReactNode;
   backBanner?: ReactNode;
   tabKey?: string;
@@ -145,16 +151,10 @@ export function HandbookModal({
           backBanner={backBanner}
           navigation={navigation}
           context={context}
+          account={account}
           actions={actions}
         />
-        {saveFailed && (
-          <p
-            role="alert"
-            className="shrink-0 border-b border-warning/30 bg-warning/10 px-3 md:px-6 py-2 text-xs text-text-primary"
-          >
-            {t('common.workbenchSaveFailed')}
-          </p>
-        )}
+        <PageNotices notices={notices} />
         <div
           ref={tabBody}
           className={clsx(
@@ -201,14 +201,7 @@ export function HandbookModal({
               <X size={18} />
             </button>
           </header>
-          {saveFailed && (
-            <p
-              role="alert"
-              className="border-b border-warning/30 bg-warning/10 px-6 py-2 text-sm text-text-primary"
-            >
-              {t('common.workbenchSaveFailed')}
-            </p>
-          )}
+          <PageNotices notices={notices} className="px-6 text-sm" />
           <div className="min-h-0 overflow-y-auto p-4 sm:p-6">
             {onBack && <HandbookBack onBack={onBack} />}
             {children}
@@ -430,7 +423,7 @@ export function HandbookCard({
   badge?: ReactNode;
   layout?: HandbookLayout;
   onOpen: () => void;
-  mark?: { checked: boolean; label: string; onToggle: () => void };
+  mark?: { checked: boolean | null; label: string; onToggle: () => void };
 }) {
   const iconBox = clsx(
     'shrink-0 grid place-items-center rounded-md bg-bg-panel border border-border/60 overflow-hidden',

@@ -1,50 +1,6 @@
-What the places of the game, the framework, the shared modules and the parts of the kitchen took from each other before there were
-places (below src/maapetit/agent): on the left who uses, on the right what is used. Each block is one thing that belongs elsewhere.
-Whoever gives it a module of its own turns these imports and takes the block out, so lines only leave this list.
-`tests/test_layers.py` reads it.
-
-How a step fails, and looks again when its picture is out of date (DetectionFailed, StaleBudget): every task's, so layers/l2
-  album/l2/album.py -> cooking/ingredients/l2/ingredient_list.py
-  album/l3/album.py -> cooking/ingredients/l2/ingredient_list.py
-  backpack/l3/backpack.py -> cooking/ingredients/l2/ingredient_list.py
-  crafting/l2/crafting.py -> cooking/ingredients/l2/ingredient_list.py
-  crafting/l3/crafting.py -> cooking/ingredients/l2/ingredient_list.py
-  neighbors/l2/neighbors.py -> cooking/ingredients/l2/ingredient_list.py
-  neighbors/l3/neighbors.py -> cooking/ingredients/l2/ingredient_list.py
-  shared/backpack_grid.py -> cooking/ingredients/l2/ingredient_list.py
-  shared/item_cell.py -> cooking/ingredients/l2/ingredient_list.py
-  shared/l2/backpack_panel.py -> cooking/ingredients/l2/ingredient_list.py
-
-How several steps end short of their goal (MacroFailed): every task's, so layers/l3
-  album/l3/album.py -> cooking/ingredients/l3/ingredient_list.py
-  album/l4/album_scan.py -> cooking/ingredients/l3/ingredient_list.py
-  backpack/l3/backpack.py -> cooking/ingredients/l3/ingredient_list.py
-  backpack/l4/backpack_scan.py -> cooking/ingredients/l3/ingredient_list.py
-  crafting/l3/crafting.py -> cooking/ingredients/l3/ingredient_list.py
-  layers/l4/task_report.py -> cooking/ingredients/l3/ingredient_list.py
-  neighbors/l3/neighbors.py -> cooking/ingredients/l3/ingredient_list.py
-  neighbors/l4/neighbor_scan.py -> cooking/ingredients/l3/ingredient_list.py
-
-The whole picture as if the window were not stretched, and whether a list moved (uniform_picture, list_difference): every list's, so layers/
-  crafting/l2/crafting.py -> album/l2/album.py
-  neighbors/l2/neighbors.py -> album/l2/album.py
-  shared/l2/backpack_panel.py -> album/l2/album.py
-
-Whose game a task reads (certain_account_key, knows_other_accounts): nobody's alone, so shared/
-  album/l4/album_scan.py -> cooking/record.py
-  crafting/l4/craft_queue.py -> cooking/record.py
-  layers/l4/task_report.py -> cooking/record.py
-
-The number and the stars on a cell (shown_count, star_mask): the same in every list of the game, so shared/
-  shared/l2/backpack_panel.py -> cooking/vision/ingredients.py
-
-The page 获得物品 (CookingVision), which comes up in many places, so shared/; and the folder of its templates
-  crafting/l2/crafting.py -> cooking/vision/__init__.py
-  cooking/vision/__init__.py -> daily/runtime.py
-
-The tabs of furniture and clothing, and the pictures kept of them (ALBUM_SECTIONS, album_file): the album's and the backpack's
-  backpack/l4/backpack_scan.py -> album/l3/album.py
-  backpack/l4/backpack_scan.py -> album/l4/album_scan.py
+What the parts of the kitchen took from each other before there were places (below src/maapetit/agent): on the left who uses, on the
+right what is used. Each block is one thing that belongs elsewhere. Whoever gives it a module of its own turns these imports and takes
+the block out, so lines only leave this list. `tests/test_layers.py` reads it.
 
 Choosing the ingredients of every slot (SlotMacros), which the stove starts by itself, and the Esc key and the largest batch (VK_ESCAPE, MAX_BATCH): what puts slots and stove together belongs to the task, cooking/plans, and the two constants below both
   cooking/slots/l2/picker.py -> cooking/stove/l2/stove.py

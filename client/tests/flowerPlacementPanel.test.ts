@@ -12,6 +12,8 @@ import { getColorName, getFlowerDisplayName } from '@/utils/flowerLabels';
 import { defaultFlowerPlan, FLOWER_PLAN_KEY } from '@/utils/flowerPlan';
 import { inspectFlowerLayout } from '@/utils/flowerSolver';
 import type { FlowerReply, FlowerRequest } from '@/workers/flowerSolver.worker';
+import { freshMarks } from './stubs/marks';
+import { marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom, WorkbenchElement, WorkbenchEvent } from './stubs/workbenchDom';
 
 const host = vi.hoisted(() => ({
@@ -25,6 +27,7 @@ vi.mock(import('@tauri-apps/api/core'), async original => ({
   convertFileSrc: (path, scheme = 'asset') => scheme + '://localhost/' + path,
 }));
 vi.mock('@/components/FlowerBreedingChart', () => ({ FlowerBreedingChart: () => null }));
+vi.mock('@/utils/hostClient', async (original) => (await import('./stubs/marksHost')).withMarks(await original<object>()));
 
 let root: Root;
 let dom: ReturnType<typeof makeWorkbenchDom>;
@@ -32,6 +35,7 @@ let dom: ReturnType<typeof makeWorkbenchDom>;
 beforeEach(async () => {
   host.run.mockReset();
   host.invoke.mockReset();
+  freshMarks();
   dom = makeWorkbenchDom();
   Object.assign(dom.document.defaultView, { __TAURI__: {}, setTimeout, clearTimeout });
   vi.stubGlobal('navigator', { platform: 'Win32', userAgent: '' });
@@ -324,14 +328,13 @@ it.each(['dye', 'hidden', 'silent', 'notified'])('merges a delayed scan once int
   else await render(false);
   expect(button('placement.stop')).toBeUndefined();
   const changed = path === 'silent' || path === 'notified';
-  const ownedKey = 'maapetit-flower-owned-v1';
   const note = { reserve: 2, planted: 0, picked: 0, reminder: 0, zero: true };
   if (changed) {
     values.set(FLOWER_INVENTORY_KEY, JSON.stringify({ 'moon_rose:mauve': 9 }));
     values.set(LEDGER_KEY, JSON.stringify({ 'winter_adonis:orange': note }));
-    values.set(ownedKey, JSON.stringify(['moon_rose:mauve', 'winter_adonis:cream']));
+    marksHost.mark('flower', ['moon_rose:mauve', 'winter_adonis:cream']);
     if (path === 'notified') act(() => {
-      for (const key of [FLOWER_INVENTORY_KEY, LEDGER_KEY, ownedKey]) dispatchWorkbenchProgressReload(key);
+      for (const key of [FLOWER_INVENTORY_KEY, LEDGER_KEY]) dispatchWorkbenchProgressReload(key);
     });
   }
   setItem.mockClear();
@@ -347,7 +350,7 @@ it.each(['dye', 'hidden', 'silent', 'notified'])('merges a delayed scan once int
   });
   if (changed) {
     expect(JSON.parse(values.get(LEDGER_KEY)!)).toEqual({ 'winter_adonis:orange': { ...note, zero: false } });
-    expect(JSON.parse(values.get(ownedKey)!)).toEqual(expect.arrayContaining([
+    expect(marksHost.marked('flower')).toEqual(expect.arrayContaining([
       'moon_rose:mauve', 'winter_adonis:cream', 'winter_adonis:orange',
     ]));
   }

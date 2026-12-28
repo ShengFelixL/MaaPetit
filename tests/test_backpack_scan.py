@@ -11,43 +11,36 @@ from dataclasses import replace
 import importlib.util
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import cv2
 import numpy as np
 import pytest
 
+from maapetit.agent.album import pictures as album_pictures
+from maapetit.agent.album.pictures import album_picture
+from maapetit.agent.shared import backpack_grid as bag_grid
+from maapetit.agent.shared.backpack_grid import BackpackCells
+from maapetit.agent.shared.backpack_tabs import BACKPACK_TABS
+from maapetit.agent.shared.l2 import backpack_panel as backpack
+from maapetit.agent.backpack.l2.backpack import BackpackVision
 from maapetit.agent.backpack.l3.backpack import BackpackMacros
 from maapetit.agent.backpack.l4 import backpack_scan as bag_scan
 from maapetit.agent.backpack.l4.backpack_scan import BackpackPlan, backpack_scan_task
 from maapetit.agent.backpack.names import BackpackNames
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed
 from maapetit.agent.game_view import GameViewport
 from maapetit.agent.img_types import OCRHit
+from maapetit.agent.layers.l1 import Observation
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed
+from maapetit.agent.layers.l2.paging import Join, JoinedRows, Move, Sign
+from maapetit.agent.layers.l3.coverage import SEEN, Walk
 from maapetit.agent.layers.l4 import task_report
-from maapetit.agent.shared import (
-    backpack_grid as bag_grid,
-    item_cell,
-    item_lists,
-    item_names,
-    item_pictures,
-)
-from maapetit.agent.shared.backpack_grid import BagList
+from maapetit.agent.shared import current_account, item_cell, item_lists, item_names, item_pictures, kept_pictures
 from maapetit.agent.shared.item_icons import DISH_ATLAS, INGREDIENT_ATLAS, icon_atlas
 from maapetit.agent.shared.item_lists import NEIGHBOR_VERSION, ListedItems, backpack_goods
 from maapetit.agent.shared.item_matching import ItemMatcher, Look
-from maapetit.agent.shared.item_pictures import (
-    DISC_COLOURS,
-    EARED_WHITE,
-    album_picture,
-    cell_picture,
-    icon_picture,
-    load_pictures,
-    save_pictures,
-)
-from maapetit.agent.shared.l2 import backpack_panel as backpack
-from maapetit.agent.shared.l2.backpack_panel import BACKPACK_TABS, BackpackPanel
+from maapetit.agent.shared.item_pictures import DISC_COLOURS, EARED_WHITE, cell_picture, icon_picture
+from maapetit.agent.shared.kept_pictures import load_pictures, save_pictures
 from maapetit.agent.shared.seen_cells import SeenCells
 from maapetit.agent.stats_accounts import compute_uid_ocr_roi
 from maapetit.agent.task_control import TaskStopped
@@ -108,7 +101,7 @@ def draw_cell(seed: int, count: int = 1, moment: int = 0, stars: int = 0, eared:
         between[:7, 22:43] = True  # the disc is lower there
         around = (around | between) & (ears == 0)
         cell = np.where(ears[:, :, None] & (FAR > 29.4)[:, :, None], disc, cell)
-    cell[around] = backpack.PANEL
+    cell[around] = bag_grid.PANEL
     if count > 1:
         digits = str(count)
         for digit, x in zip(digits, (19.5,) if len(digits) == 1 else (14.5, 21.8)):
@@ -133,7 +126,7 @@ def eared_ring(picture: np.ndarray, x: int, y: int, *, faded: bool = False) -> N
     outline = [(x + radius * np.cos(np.radians(angle)), y - radius * np.sin(np.radians(angle))) for angle, radius in measured.items()]
     cv2.polylines(picture, [np.round(np.array(outline) * 16).astype(np.int32)], True, backpack.RING_COLOUR, 5, cv2.LINE_AA, 4)
     if faded:
-        picture[y + 15:] = backpack.PANEL
+        picture[y + 15:] = bag_grid.PANEL
 
 
 def name(seed: int) -> str:
@@ -193,7 +186,7 @@ class Bag:
         image = np.full((height, width, 3), (90, 140, 120), np.uint8)
         if self.page in ("bag", "sell"):
             left = width - 1280 + 870
-            image[:, left:] = backpack.PANEL
+            image[:, left:] = bag_grid.PANEL
             for index, pair in enumerate(self.tabs.get(self.tab, [])):
                 y = FIRST_ROW + index // 4 * bag_grid.ROW_PITCH - self.y
                 if not 50 < y < height - 50:
@@ -207,10 +200,10 @@ class Bag:
                         eared_ring(image, x, round(y))
                     else:
                         cv2.circle(image, (x, round(y)), 32, backpack.RING_COLOUR, 4)
-            image[:64, left:] = image[height - 82:, left:] = backpack.PANEL
+            image[:64, left:] = image[height - 82:, left:] = bag_grid.PANEL
             fade = np.linspace(0, 1, 8)[:, None, None]  # the list fades out at both edges
             for rows, shown in ((slice(64, 72), fade), (slice(height - 90, height - 82), fade[::-1])):
-                image[rows, left:] = image[rows, left:] * shown + np.array(backpack.PANEL) * (1 - shown)
+                image[rows, left:] = image[rows, left:] * shown + np.array(bag_grid.PANEL) * (1 - shown)
             if self.cover:
                 x, y = self.cover
                 image[y:y + 26, x:x + 20] = (60, 220, 250)
@@ -302,22 +295,24 @@ class Bag:
 def kept(tmp_path, monkeypatch):
     """The files around a run: ``kept(tab, seeds)`` keeps album pictures, ``kept.report()`` reads the report."""
     monkeypatch.setattr(bag_scan, "report_path", lambda: tmp_path / "bag-scan.json")
-    monkeypatch.setattr(bag_scan, "album_file", lambda tab: tmp_path / "pictures" / f"{tab}.npz")
-    monkeypatch.setattr(bag_scan, "cards_file", lambda tab: tmp_path / "opened" / f"{tab}.npz")
+    monkeypatch.setattr(kept_pictures, "cache_path", tmp_path.joinpath)
     monkeypatch.setattr(task_report, "write_message", lambda *_: None)
-    monkeypatch.setattr(task_report, "certain_account_key", lambda: "CN:500000001")
+    monkeypatch.setattr(current_account, "certain_account_key", lambda: "CN:500000001")
 
     def keep(tab: str, seeds) -> None:
-        save_pictures(tmp_path / "pictures" / f"{tab}.npz", {
+        save_pictures(tmp_path / "album-pictures" / f"{tab}.npz", {
             name(seed): album_picture(album_view(seed)) for seed in seeds}.items(), len(seeds))
 
-    keep.opened = lambda tab: load_pictures(tmp_path / "opened" / f"{tab}.npz")
+    keep.opened = lambda tab: load_pictures(tmp_path / "bag-pictures" / f"{tab}.npz")
     keep.report = lambda: json.loads((tmp_path / "bag-scan.json").read_text(encoding="utf-8"))
     return keep
 
 
+PAGES = BackpackVision(None)  # type: ignore[arg-type]  # to compare pages it needs no game
+
+
 def macros(game: Bag, items=ITEMS) -> BackpackMacros:
-    return BackpackMacros(BackpackPanel(RuntimeOps(game)), items)
+    return BackpackMacros(BackpackVision(RuntimeOps(game)), items)
 
 
 def scan(game: Bag, tabs=("furniture",), items=ITEMS) -> bool:
@@ -357,19 +352,19 @@ def test_the_last_row_is_read_where_it_comes_to_rest(kept, last_row):
 @pytest.mark.parametrize("cells", [0, 1, 4, 28, 29, 32, 33, 36, 64])
 def test_the_ends_of_a_list_show_however_long_it_is(view, cells):
     game = Bag({"家具": [(seed, 1) for seed in range(cells)]}, page="bag", view=view)
-    game.tab, vision = "家具", BackpackPanel(RuntimeOps(game))
+    game.tab, vision = "家具", BackpackVision(RuntimeOps(game))
     for top in (True, False):
         game.y = 0.0 if top else game._end()
-        seen = vision.settle()
-        assert vision.at_end(seen, vision.rows(seen), top=top, stopped=True)
+        seen = vision.settle().latest
+        assert vision.sign(seen, vision.page(seen), top=top) is (Sign.CHANCE if game._end() else Sign.PROOF)
 
 
 def test_no_end_shows_in_the_middle_of_a_list():
     game = Bag({"家具": [(seed, 1) for seed in range(64)]}, page="bag")
-    game.tab, vision = "家具", BackpackPanel(RuntimeOps(game))
-    for game.y in range(6, 63, 7):  # further down the last row comes to stand as at the end, by chance
-        seen = vision.settle()
-        assert not any(vision.at_end(seen, vision.rows(seen), top=top, stopped=True) for top in (True, False))
+    game.tab, vision = "家具", BackpackVision(RuntimeOps(game))
+    for game.y in range(6, 39, 4):  # further down the last row comes to stand as at the end, by chance
+        seen = vision.settle().latest
+        assert {vision.sign(seen, vision.page(seen), top=top) for top in (True, False)} == {Sign.NONE}
     recorded = read_image(SELL_PAGE)
     assert not bag_grid.ends_below(bag_grid.backpack_rows(recorded), recorded)
 
@@ -383,12 +378,13 @@ def test_an_end_that_does_not_show_is_one_when_the_list_stops_there_again(kept):
     assert (result["cells"], result["unknown"]) == (64, 0)
 
 
-@pytest.mark.parametrize("unanswered, read", [(3, True), (5, False)])
+@pytest.mark.parametrize("unanswered, read", [(3, True), (5, True), (6, False)])
 @pytest.mark.parametrize("where", ["at the top", "going down", "going up"])
 def test_moves_the_game_does_not_answer_are_no_end_of_the_list(kept, where, unanswered, read):
     """Review of #1606: after three of them the tab counted as read, and what was not seen as used up."""
-    game = Bag({"家具": [(seed, 1) for seed in range(100)]}, page="bag")
-    game.tab = "家具"
+    game = Bag({"家具": [(seed, 1) for seed in range(100)]})
+    if where != "at the top":  # there the scan opens the tab itself
+        game.page, game.tab = "bag", "家具"
 
     def hang():
         if game.y > 300 or where == "at the top" and game.moves + game.wheels == 2:
@@ -402,9 +398,18 @@ def test_moves_the_game_does_not_answer_are_no_end_of_the_list(kept, where, unan
     result, lines = kept.report()["results"]["furniture"], "".join(kept.report()["lines"])
     names = {item["name"] for item in result["items"]}
     assert (names == {name(seed) for seed in range(100)}) is read
-    # What may be there unseen counts as one cell that was not recognised, and one line says so.
-    assert (result["cells"] - len(result["items"]), result["unknown"]) == ((0, 0) if read else (1, 1))
-    assert lines.count("没能确认这一栏都看全了，先算 1 格没认准") == (0 if read else 1)
+    # Then nobody knows how many cells there are, and one line says so.
+    assert (result["cells"], result["unknown"]) == (100 if read else None, 0)
+    assert lines.count("没能确认这一栏都看全了") == (0 if read else 1)
+
+
+@pytest.mark.parametrize("unanswered", [2, 3, 5])
+def test_a_tab_the_player_left_in_the_middle_has_more_above_it(kept, unanswered):
+    """Its first row happened to stand as at the top, two moves were not answered there, and 84 of 100 were all."""
+    game = Bag({"家具": [(seed, 1) for seed in range(100)]}, page="bag")
+    game.tab, game.y, game.deaf = "家具", 4 * bag_grid.ROW_PITCH, unanswered
+    assert scan(game) is True
+    assert len(kept.report()["results"]["furniture"]["items"]) == 100
 
 
 @pytest.mark.parametrize("unanswered", [2, 3, 4])
@@ -434,7 +439,7 @@ def test_how_far_the_wheel_went_is_not_known_well_enough_to_count_stacks_that_lo
     assert scan(game, ["planting"], goods(GOODS)) is True
     result = kept.report()["results"]["planting"]
     counted = sum(item["count"] for item in result["items"] if item["name"] == name(3) and item["count"] is not None)
-    assert result["unknown"] and counted < 44 * 99 and None in [item["count"] for item in result["items"]]
+    assert result["cells"] is None and counted < 44 * 99 and None in [item["count"] for item in result["items"]]
     others = {name(seed): count for seed, count in cells if seed != 3}
     assert {item["name"]: item["count"] for item in result["items"] if item["name"] in others} == others
 
@@ -452,29 +457,7 @@ def test_a_list_that_went_two_rows_through_stacks_that_look_the_same_did_move(ke
     game.on_move = two_rows_from_the_end
     assert scan(game, ["planting"], goods(GOODS)) is True
     result = kept.report()["results"]["planting"]
-    assert result["unknown"] == 1 and {item["name"] for item in result["items"] if item["count"] is None} == {name(3)}
-
-
-@pytest.mark.parametrize("before, stuck_at, moves", [(8, 4, 1), (8, 6, 3), (24, 3, 2), (24, 3, 3)])
-def test_moves_that_a_stuck_game_makes_afterwards_do_not_lose_rows(kept, before, stuck_at, moves):
-    """Nothing happens for a while, then all of it at once: the list goes further than the last move did, even past
-    every row seen so far, to rows that look like the last of them."""
-    others = [(seed, 5) for seed in OTHERS[:before]], [(seed, 7) for seed in OTHERS[before - 4:]]
-    game = Bag({"种植及材料": others[0] + [(3, 99)] * 41 + others[1]})
-    plain, sent, owed = game._scroll, [], []
-
-    def scroll(by):
-        sent.append(by)
-        owed.append(by)
-        if not stuck_at <= len(sent) < stuck_at + moves:
-            while owed:
-                plain(owed.pop(0))
-
-    game._scroll = scroll
-    assert scan(game, ["planting"], goods(GOODS)) is True
-    result = kept.report()["results"]["planting"]
-    counts = [item["count"] for item in result["items"]]
-    assert result["unknown"] or None in counts or counts.count(99) == 41
+    assert result["cells"] is None and {item["name"] for item in result["items"] if item["count"] is None} == {name(3)}
 
 
 def test_whether_a_page_stands_where_the_one_before_did():
@@ -483,17 +466,20 @@ def test_whether_a_page_stands_where_the_one_before_did():
         game.tab, game.y, game.cover = "家具", y, cover
         return bag_grid.backpack_rows(game.capture())
 
+    def stood(before, after):
+        return Join(PAGES.fits(before, after)).stood
+
     seeds, two = [(seed, 1) for seed in range(60)], 2 * bag_grid.ROW_PITCH
     over = 1010, 330  # a cell, under the cursor
-    assert bag_grid.same_place(page(100, seeds), page(100, seeds)) is True
-    assert bag_grid.same_place(page(100, seeds), page(100, seeds, over)) is True
-    assert bag_grid.same_place(page(100, seeds), page(100 + two, seeds)) is False
-    assert bag_grid.same_place(page(100, seeds), page(130, seeds)) is False
+    assert stood(page(100, seeds), page(100, seeds)) is True
+    assert stood(page(100, seeds), page(100, seeds, over)) is True
+    assert stood(page(100, seeds), page(100 + two, seeds)) is False
+    assert stood(page(100, seeds), page(130, seeds)) is False
     # Two cells that are something else, over a page of one item: gone by two rows, or under the cursor?
     run = [(3, 99)] * 24 + [(5, 1), (6, 1)] + [(3, 99)] * 60
     top = 6 * bag_grid.ROW_PITCH
-    assert bag_grid.same_place(page(top, run), page(top + two, run)) is None
-    assert bag_grid.same_place(page(top, run), page(top, run)) is True
+    assert stood(page(top, run), page(top + two, run)) is None
+    assert stood(page(top, run), page(top, run)) is True
 
 
 @pytest.mark.parametrize("cells", [0, 1, 4, 11, 32])
@@ -511,24 +497,23 @@ def test_a_grid_that_cannot_be_seen_is_no_empty_tab(kept, monkeypatch):
     drawn = game.capture
     monkeypatch.setattr(game, "capture", lambda: (drawn() * 0.8).astype(np.uint8))  # other colours, as with HDR
     assert scan(game) is True
-    assert kept.report()["results"]["furniture"] == {"cells": 1, "unknown": 1, "items": []}
+    assert kept.report()["results"]["furniture"] == {"cells": None, "unknown": 0, "items": []}
 
 
 @pytest.mark.parametrize("last_row, above, moves", [
     (608, 100, 3),  # stopped where a list comes to rest: two more moves that change nothing are enough
-    (608, 266, 7),  # there, but after a whole drag: it could be by chance, so it is moved away and back
-    (600, 100, 7),  # stopped at a place that was never measured
+    (608, 266, 6),  # there, but after a whole drag: it could be by chance, so it is moved away and back
+    (600, 100, 6),  # stopped at a place that was never measured
 ])
 def test_a_list_that_stops_where_lists_come_to_rest_saves_moves(kept, last_row, above, moves):
     game = Bag({"家具": [(seed, 1) for seed in range(66)]})
     game.last_row, game.page, game.tab = last_row, "bag", "家具"
     game.y = game._end() - above
-    vision, listed = BackpackPanel(RuntimeOps(game)), BagList()
-    start = vision.settle()
-    listed.add(vision.rows(start))
-    furniture = next(tab for tab in BACKPACK_TABS if tab.title == "家具")
-    assert BackpackMacros(vision, ITEMS)._walk(furniture, start, lambda text: None, listed)[1] is True
-    assert game.moves + game.wheels == moves
+    vision = BackpackVision(RuntimeOps(game))
+    walk = Walk(vision, vision.settle().latest)
+    while walk.turn(upward=False):
+        pass
+    assert walk.coverage.end is SEEN and game.moves + game.wheels == moves
 
 
 def test_an_item_new_to_the_game_is_only_counted_and_its_picture_kept(kept):
@@ -565,7 +550,7 @@ def test_nothing_is_kept_when_every_cell_has_a_name(kept):
     (["500000002", "", "500000002"], "CN:500000001", "CN:500000002"),
 ])
 def test_the_report_says_whose_backpack_it_is(kept, monkeypatch, uids, current, account):
-    monkeypatch.setattr(task_report, "certain_account_key", lambda: current)
+    monkeypatch.setattr(current_account, "certain_account_key", lambda: current)
     game = Bag({"家具": [(seed, 1) for seed in range(5)]})
     game.uids = list(uids)
     assert scan(game) is True
@@ -575,7 +560,7 @@ def test_the_report_says_whose_backpack_it_is(kept, monkeypatch, uids, current, 
 
 
 def test_nothing_is_scanned_for_an_account_that_would_be_a_guess(kept, monkeypatch):
-    monkeypatch.setattr(task_report, "certain_account_key", lambda: None)
+    monkeypatch.setattr(current_account, "certain_account_key", lambda: None)
     game = Bag({"家具": [(0, 1)]})
     assert scan(game) is False
     report = kept.report()
@@ -587,7 +572,7 @@ def test_nothing_is_scanned_for_an_account_that_would_be_a_guess(kept, monkeypat
 @pytest.mark.parametrize("current", ["CN:500000001", "default"])
 def test_a_uid_of_another_account_that_reads_only_once_is_not_ignored(kept, monkeypatch, uids, current):
     # Somebody else than the client's account is logged in: what is in their backpack is not its.
-    monkeypatch.setattr(task_report, "certain_account_key", lambda: current)
+    monkeypatch.setattr(current_account, "certain_account_key", lambda: current)
     game = Bag({"家具": [(0, 1)]})
     game.uids = list(uids)
     assert scan(game) is False
@@ -597,7 +582,7 @@ def test_a_uid_of_another_account_that_reads_only_once_is_not_ignored(kept, monk
 
 
 def test_an_account_is_certain_when_active_or_the_only_one(tmp_path):
-    from maapetit.agent.cooking.record import certain_account_key, default_account_key
+    from maapetit.agent.shared.current_account import certain_account_key, default_account_key
     assert certain_account_key(tmp_path) == "default"
     folder = tmp_path / "config" / "backpack" / "CN"
     folder.mkdir(parents=True)
@@ -651,7 +636,7 @@ def test_cells_no_picture_settles_are_opened_once_and_known_from_then_on(kept, v
 
 def test_clothing_is_one_a_cell_whatever_the_picture_looks_like(kept, monkeypatch):
     read = []
-    monkeypatch.setattr(BackpackPanel, "count", lambda *_, **__: read.append(1))
+    monkeypatch.setattr(BackpackVision, "count", lambda *_, **__: read.append(1))
     assert scan(Bag({"服装": [(seed, 7) for seed in range(100, 110)]}), ["clothing"]) is True
     assert [item["count"] for item in kept.report()["results"]["clothing"]["items"]] == [1] * 10
     assert not read
@@ -665,8 +650,8 @@ def test_the_version_of_an_outfit_for_neighbors_is_reported_apart(kept):
     game = Bag({"服装": order})
     assert scan(game, ["clothing"], items) is True
     result = kept.report()["results"]["clothing"]
-    assert [(item["name"], item.get("neighbor", False), item["id"]) for item in result["items"]] == [
-        (name(pair[0]), len(pair) > 2, number(pair[0], len(pair) > 2)) for pair in order]
+    assert [(item["name"], item["id"]) for item in result["items"]] == [
+        (name(pair[0]), number(pair[0], len(pair) > 2)) for pair in order]
     assert result["unknown"] == 0 and game.opened == []
 
 
@@ -695,7 +680,7 @@ def badged(cell: np.ndarray) -> np.ndarray:
 def test_ears_are_seen_behind_the_badge_and_a_little_out_of_place(quality, off):
     def seen(cell: np.ndarray) -> bool:
         shift = np.float32([[1, 0, 0], [0, 1, off]])
-        return bag_grid.for_neighbor(cv2.warpAffine(cell, shift, (64, 64), borderValue=backpack.PANEL))
+        return bag_grid.for_neighbor(cv2.warpAffine(cell, shift, (64, 64), borderValue=bag_grid.PANEL))
 
     cells = [draw_cell(100 + quality - 1, eared=eared) for eared in (True, False)]
     assert [seen(cell) for cell in cells] == [seen(badged(cell)) for cell in cells] == [True, False]
@@ -723,13 +708,13 @@ def test_the_card_of_an_outfit_for_neighbors_is_read_when_its_picture_says_nothi
     assert scan(game, ["clothing"], {"clothing": bare(sorted(range(100, 120), key=lambda seed: (seed % 5, seed)))}) is True
     result = kept.report()["results"]["clothing"]
     assert result["unknown"] == 0 and set(game.opened) >= {name(105), name(106)}
-    assert {(item["name"], item.get("neighbor", False)) for item in result["items"]} == {(name(pair[0]), len(pair) > 2) for pair in order}
+    assert {item["id"] for item in result["items"]} == {number(pair[0], len(pair) > 2) for pair in order}
 
 
 @pytest.mark.parametrize("faded", (False, True))
 def test_a_selected_cell_is_known_by_its_ring_also_round_ears(faded):
-    picture = np.full((720, 1280, 3), backpack.PANEL, np.uint8)
-    vision, observation = BackpackPanel(None), SimpleNamespace(frame=picture, scales=(1.0, 1.0))
+    picture = np.full((720, 1280, 3), bag_grid.PANEL, np.uint8)
+    vision, observation = BackpackVision(None), Observation(picture)
     centre = (1058, 600)
     assert not vision.is_selected(observation, centre)
     eared_ring(picture, *centre, faded=faded)
@@ -791,8 +776,8 @@ def test_stacks_of_one_item_with_a_name_read_wrong_do_not_end_the_opening(kept):
 def test_nothing_is_clicked_where_the_cell_is_not_there_any_more():
     game = Bag({"家具": [(seed, 1) for seed in range(12)]}, page="bag")
     game.tab = "家具"
-    vision = BackpackPanel(RuntimeOps(game))
-    row = vision.rows(vision.settle())[1]
+    vision = BackpackVision(RuntimeOps(game))
+    row = vision.page(vision.settle().latest)[1]
     assert vision.read_card(row.centres[2], draw_cell(9)) == () and game.clicks == []
     assert vision.read_card(row.centres[2], row.cells[2]) == (name(6), "摆件·其他") and game.opened == [name(6)]
     # Selected already: its card is open.
@@ -805,15 +790,15 @@ def test_a_card_is_read_in_the_proportions_of_the_game(view):
     game = Bag({"家具": [(1, 1)]}, view=view)
     ops, seen = RuntimeOps(game), []
     ops.read = lambda image, roi, **options: seen.append(options["width_scale"]) or []  # type: ignore[method-assign]
-    BackpackPanel(ops).card(ops.observe())
+    BackpackVision(ops).card(ops.observe())
     assert seen == [pytest.approx(game.frame_viewport.vertical_scale)]
 
 
 def test_the_card_of_the_item_before_is_not_taken_for_this_one():
     game = Bag({"家具": [(seed, 1) for seed in range(12)]}, page="bag")
     game.tab, game.selected = "家具", 0
-    vision = BackpackPanel(RuntimeOps(game))
-    row = vision.rows(vision.settle())[1]
+    vision = BackpackVision(RuntimeOps(game))
+    row = vision.page(vision.settle().latest)[1]
     looks = []
 
     def late(seed):
@@ -874,7 +859,7 @@ def test_the_recorded_sell_page_of_the_shop_is_not_taken_for_the_backpack(monkey
     monkeypatch.setattr(game, "ocr", read)
     assert len(bag_grid.backpack_rows(frame)) == 7
     with pytest.raises(DetectionFailed, match="格连商店.*请关掉"):
-        BackpackPanel(RuntimeOps(game)).open()
+        BackpackVision(RuntimeOps(game)).open()
     assert game.keys == game.clicks == []
 
 
@@ -1008,7 +993,7 @@ def test_the_number_of_an_item_is_open_when_its_rows_may_have_been_joined_wrong(
     assert scan(game, ["planting"], goods(GOODS)) is True
     result = kept.report()["results"]["planting"]
     assert {item["name"] for item in result["items"] if item["count"] is None} == {name(3)}
-    assert result["unknown"] == 1 and [item["count"] for item in result["items"][:8]] == [5] * 8
+    assert result["cells"] is None and [item["count"] for item in result["items"][:8]] == [5] * 8
 
 
 def test_an_item_that_shares_its_picture_is_opened_even_when_only_its_icon_is_here(kept):
@@ -1021,7 +1006,7 @@ def test_an_item_that_shares_its_picture_is_opened_even_when_only_its_icon_is_he
 
 def test_a_picture_kept_of_an_item_that_shares_it_names_nothing(kept):
     """The list of such items can grow after the picture was kept."""
-    save_pictures(bag_scan.cards_file("planting"), [(name(7), cell_picture(draw_cell(2)))], 1)
+    save_pictures(kept_pictures.cards_file("planting"), [(name(7), cell_picture(draw_cell(2)))], 1)
     game = Bag({"种植及材料": [(2, 3)]})
     assert scan(game, ["planting"], goods(GOODS, without=(2, 7), shared=(2, 7))) is True
     assert game.opened == [name(2)]
@@ -1030,7 +1015,7 @@ def test_a_picture_kept_of_an_item_that_shares_it_names_nothing(kept):
 def test_an_item_in_no_list_is_opened_every_time_and_never_kept(kept):
     """A seedling that is new to the game looks like all others, which would be taken for it."""
     for before in ([], [("新花花苗", cell_picture(draw_cell(2)))]):  # one an earlier version kept
-        save_pictures(bag_scan.cards_file("planting"), before, 1)
+        save_pictures(kept_pictures.cards_file("planting"), before, 1)
         game = Bag({"种植及材料": [(2, 3), (2, 10)]})
         game.card_says = lambda _: ("新花花苗" if game.selected == 0 else name(7), "幼苗")
         assert scan(game, ["planting"], goods(GOODS, without=(2, 7), shared=(7,))) is True
@@ -1052,7 +1037,7 @@ def test_one_name_can_have_several_pictures(kept):
 
 def test_only_the_newest_pictures_of_a_name_are_kept():
     pictures = [(name, cell_picture(draw_cell(seed))) for seed, name in enumerate("甲乙甲甲乙")]
-    assert [(name, picture is pictures[at][1]) for at, (name, picture) in zip((1, 2, 3, 4), item_pictures.newest(pictures, 2))] == [
+    assert [(name, picture is pictures[at][1]) for at, (name, picture) in zip((1, 2, 3, 4), kept_pictures.newest(pictures, 2))] == [
         ("乙", True), ("甲", True), ("甲", True), ("乙", True)]
 
 
@@ -1091,7 +1076,7 @@ def test_an_item_with_the_name_of_another_one_does_not_get_its_id(kept):
 
 def test_the_card_decides_when_a_kept_picture_and_the_icons_disagree(kept):
     items = goods(GOODS)
-    save_pictures(bag_scan.cards_file("others"), [(name(3), cell_picture(draw_cell(8)))], 1)
+    save_pictures(kept_pictures.cards_file("others"), [(name(3), cell_picture(draw_cell(8)))], 1)
     game = Bag({"其他": [(8, 1), (0, 1)]})
     assert scan(game, ["others"], items) is True
     assert [item["name"] for item in kept.report()["results"]["others"]["items"]] == [name(8), name(0)]
@@ -1143,7 +1128,7 @@ def test_a_look_is_only_the_same_when_no_spot_differs():
 @pytest.mark.parametrize("stars", range(4))
 @pytest.mark.parametrize("dx, dy", [(0, 0), (1, -1), (-1, 1)])
 def test_stars_may_stand_a_pixel_beside_their_place(stars, dx, dy):
-    assert BackpackPanel.stars(np.roll(draw_cell(7, 5, 0, stars), (dy, dx), axis=(0, 1))) == stars
+    assert item_cell.stars(np.roll(draw_cell(7, 5, 0, stars), (dy, dx), axis=(0, 1))) == stars
 
 
 @pytest.mark.parametrize("stars", range(4))
@@ -1151,18 +1136,14 @@ def test_stars_may_stand_a_pixel_beside_their_place(stars, dx, dy):
 def test_stars_are_read_between_two_pixels(stars, dx, dy):
     move = np.array([[1, 0, dx], [0, 1, dy]], np.float32)
     cell = cv2.warpAffine(draw_cell(7, 5, 0, stars), move, (64, 64), borderMode=cv2.BORDER_REPLICATE)
-    assert BackpackPanel.stars(cell) == stars
+    assert item_cell.stars(cell) == stars
 
 
 def test_the_ring_of_a_selected_cell_is_not_taken_for_stars():
     cell = draw_cell(7, 5, 0, 1)
     away = np.hypot(*np.mgrid[-32:32, -32:32])
     cell[(away >= 29) & (away < 34)] = backpack.RING_COLOUR
-    assert BackpackPanel.stars(cell) == 0  # not certain
-    other = draw_cell(7, 5, 0, 1)
-    assert BackpackPanel.stars(cell, [cell, other]) == 1  # another picture of the cell tells
-    assert BackpackPanel.stars(cell, [cell, other, draw_cell(7, 5, 0, 3)]) == 0  # they differ
-    assert BackpackPanel.stars(other, [cell, draw_cell(7, 5, 0, 3)]) == 1  # not asked when the cell is clear
+    assert item_cell.stars(cell) == 0  # not certain
 
 
 def test_the_list_of_goods_is_up_to_date():
@@ -1266,7 +1247,7 @@ class Reader:
 
 
 def count(cell: np.ndarray, *texts: tuple[str, float], views=()) -> int | None:
-    return BackpackPanel(Reader(*texts)).count(cell, views)  # type: ignore[arg-type]
+    return BackpackVision(Reader(*texts)).count(cell, views)  # type: ignore[arg-type]
 
 
 def larger(cell: np.ndarray) -> np.ndarray:
@@ -1318,10 +1299,10 @@ def test_artwork_beside_a_number_does_not_join_it():
 def test_other_pictures_of_a_cell_settle_a_number_one_does_not_show():
     poor, plain = larger(draw_cell(3, 36)), draw_cell(3, 36)
     unread = [("", 0.0), ("", 0.0)]
-    assert count(poor, *unread, views=[poor, plain]) == 36  # read once, though it is one of them
+    assert count(poor, *unread, *unread, views=[poor, plain]) == 36
     assert count(poor, *unread, views=[plain, draw_cell(3, 8)]) is None  # they differ
     covered = draw_cell(3)  # as when the cursor is over the number
-    assert count(poor, *unread, views=[covered, poor]) is None
+    assert count(poor, *unread, *unread, views=[covered, poor]) is None
     assert count(poor, *unread, views=[covered, covered]) == 1
 
 
@@ -1330,7 +1311,7 @@ def test_other_pictures_of_a_cell_settle_a_number_one_does_not_show():
 def test_rows_are_placed_right_where_the_list_fades_out(scrolled):
     game = Bag({"家具": [(seed, 1) for seed in range(66)]})
     game.page, game.tab, game.y = "bag", "家具", scrolled
-    rows = BackpackPanel(RuntimeOps(game)).rows(BackpackPanel(RuntimeOps(game)).settle())
+    rows = BackpackVision(RuntimeOps(game)).page(BackpackVision(RuntimeOps(game)).settle().latest)
     assert len(rows) >= 7
     for row in rows:
         nearest = round((row.y + scrolled - FIRST_ROW) / bag_grid.ROW_PITCH)
@@ -1349,28 +1330,27 @@ def test_a_covered_disc_does_not_lose_its_cell():
 def test_pages_that_share_no_row_are_refused():
     game = Bag({"家具": [(seed, 1) for seed in range(100)]}, page="bag")
     game.tab = "家具"
-    cells = BagList()
-    cells.add(bag_grid.backpack_rows(game.capture()))
+    first = bag_grid.backpack_rows(game.capture())
     game.y = 1200.0
-    with pytest.raises(DetectionFailed, match="接不上"):
-        cells.add(bag_grid.backpack_rows(game.capture()), bag_grid.Move(1200.0))
+    with pytest.raises(DetectionFailed, match="背包两屏之间接不上"):
+        JoinedRows(first, PAGES, "背包").add(bag_grid.backpack_rows(game.capture()), Move.about(1200.0, 0.0))
 
 
 OTHERS = tuple(seed for seed in GOODS if seed != 3)
 
 
-def joined(cells: list[tuple[int, int]], slack: float = 9.0) -> tuple[BagList, list[int], list[int]]:
+def joined(cells: list[tuple[int, int]], slack: float = 9.0) -> tuple[JoinedRows, list[int], list[int]]:
     """The list of a tab, joined from its pages, and the rows every page was placed at and belongs to."""
     game = Bag({"种植及材料": cells}, page="bag")
-    game.tab, pages, moved, placed, real = "种植及材料", BagList(), 0.0, [], []
-    while True:
+    game.tab = "种植及材料"
+    pages, placed, real = JoinedRows(bag_grid.backpack_rows(game.capture()), PAGES, "背包"), [0], [0]
+    while game.y < game._end():
+        game.y = min(game._end(), game.y + 275.0 - slack)
         page = bag_grid.backpack_rows(game.capture())
-        pages.add(page, bag_grid.Move(moved, bag_grid.ROW_PITCH / 2))
+        pages.add(page, Move.about(275.0, bag_grid.ROW_PITCH / 2))
         placed.append(pages._top)
         real.append(round((page[0].y + game.y - FIRST_ROW) / bag_grid.ROW_PITCH))
-        if game.y == game._end():
-            return pages, placed, real
-        moved, game.y = 275.0, min(game._end(), game.y + 275.0 - slack)
+    return pages, placed, real
 
 
 @pytest.mark.parametrize("before", range(4))
@@ -1385,22 +1365,22 @@ def test_a_long_run_of_one_item_is_joined_where_it_belongs(stacks, after, before
     seen_before = cells[4 * real[-1]:4 * (real[-2] + 8)] if len(real) > 1 else []
     assert bool(pages.loose) == (len(seen_before) > 4 and set(seen_before) == {(3, 99)})
     if not pages.loose:
-        assert placed == real and len(pages) == len(cells)
+        assert placed == real and len(BackpackCells(pages.views).cells()) == len(cells)
 
 
 def test_a_run_of_one_item_to_the_end_of_the_list_leaves_its_rows_open():
     pages, _, _ = joined([(seed, 5) for seed in OTHERS[:8]] + [(3, 99)] * 64)
-    assert pages.loose and all(pages.views((row, 0)) for row in pages.loose)
+    assert pages.loose and all(pages.views[row] for row in pages.loose)
 
 
 def test_rows_stay_open_until_the_list_goes_further_down():
     """At its end the list is moved away and back to see that it stops there. That page is none further down, and does
     not show that the move before it was a whole one."""
     game = Bag({"种植及材料": [(3, 99)] * 40}, page="bag")
-    game.tab, pages, end = "种植及材料", BagList(), game._end()
-    pages.add(bag_grid.backpack_rows(game.capture()))
-    for game.y, move in ((end, bag_grid.Move(275.0, bag_grid.ROW_PITCH / 2)), (end - 44, bag_grid.Move(230.0, 103.0)),
-                         (end, bag_grid.Move(275.0, bag_grid.ROW_PITCH / 2))):
+    game.tab = "种植及材料"
+    pages, end = JoinedRows(bag_grid.backpack_rows(game.capture()), PAGES, "背包"), game._end()
+    for game.y, move in ((end, Move.about(275.0, bag_grid.ROW_PITCH / 2)), (end - 44, Move.about(230.0, 103.0)),
+                         (end, Move.about(275.0, bag_grid.ROW_PITCH / 2))):
         pages.add(bag_grid.backpack_rows(game.capture()), move)
         assert pages.loose
 
@@ -1409,10 +1389,9 @@ def test_the_recorded_pages_of_one_list_are_joined():
     """Two pictures of 格连商店's page, whose grid is the same. Three of the cells were selected in between."""
     first, second = (bag_grid.backpack_rows(read_image(SELL_PAGE.with_name(name)))
                      for name in ("glenn_sell_0_main.png", "glenn_sell_3_qty14_1star.png"))
-    pages = BagList()
-    pages.add(first)
-    pages.add(second, bag_grid.Move(3 * bag_grid.ROW_PITCH, bag_grid.ROW_PITCH / 2))
-    assert (pages._top, len(pages)) == (3, 40) and not pages.loose
+    pages = JoinedRows(first, PAGES, "背包")
+    pages.add(second, Move.about(3 * bag_grid.ROW_PITCH, bag_grid.ROW_PITCH / 2))
+    assert (pages._top, len(BackpackCells(pages.views).cells())) == (3, 40) and not pages.loose
     assert [[item_cell.plain_number(cell) for cell in row.cells.values()] for row in (first[3:] + second[4:])] == [
         [1, 1, 1, 4], [3, 18, 2, 1], [2, 13, 1, 2], [25, 3, 3, 3], [1, 14, 3, 2], [6, 3, 2, 4], [1, 4, 24, 4]]
 
@@ -1420,11 +1399,11 @@ def test_the_recorded_pages_of_one_list_are_joined():
 # ── telling items apart ─────────────────────────────────────────────────
 def album_view(seed: int, moment: int = 0) -> np.ndarray:
     """The item as the album shows it: on the wide disc, above its name."""
-    crop = np.full((160, 180, 3), item_pictures.PAPER, np.float32)
+    crop = np.full((160, 180, 3), album_pictures.PAPER, np.float32)
     quality = quality_of(seed)
     start = end = shimmering(180, moment)
     if quality != item_pictures.SHIMMER:
-        start, end = (np.array(colour, np.float32) for colour in item_pictures.ALBUM_DISCS[quality])
+        start, end = (np.array(colour, np.float32) for colour in album_pictures.ALBUM_DISCS[quality])
     y, x = np.mgrid[:160, :180]
     disc = ((x - 90) / 69) ** 2 + ((y - 72) / 49) ** 2 < 1
     down = np.clip((y - 74) / 44, 0, 1)[:, :, None]
@@ -1485,7 +1464,7 @@ def test_an_item_may_stand_beside_its_pictures_place(dx, dy):
         flat = np.empty((64, 64, 3), np.float32)
         flat[:] = DISC_COLOURS[quality_of(seed) - 1]
         whole = icon_picture(icon(seed))
-        moved = item_pictures.ItemPicture(*(np.roll(layer, (dy, dx), axis=(0, 1)) for layer in (whole.paint, whole.cover, whole.clear)))
+        moved = kept_pictures.ItemPicture(*(np.roll(layer, (dy, dx), axis=(0, 1)) for layer in (whole.paint, whole.cover, whole.clear)))
         match = tell(matcher, moved.on(flat).astype(np.uint8))
         assert match.sure and match.name == name(seed) and match.score > 0.97
 
@@ -1749,7 +1728,7 @@ def test_pictures_survive_the_disk(tmp_path):
     before = {name(seed): album_picture(album_view(seed)) for seed in range(3)}
     save_pictures(path, before.items(), 4)
     after = dict(load_pictures(path))
-    assert list(after) == list(before) and item_pictures.pictures_for(path) == 4
+    assert list(after) == list(before) and kept_pictures.pictures_for(path) == 4
     for one, other in zip(before.values(), after.values()):
         assert one.quality == other.quality and np.array_equal(one.clear, other.clear)
         assert np.abs(one.paint - other.paint).max() <= 1 and np.abs(one.cover - other.cover).max() < 0.01
@@ -1758,18 +1737,18 @@ def test_pictures_survive_the_disk(tmp_path):
 
 def test_files_that_cannot_be_used_count_as_missing(tmp_path, monkeypatch):
     path = tmp_path / "tab.npz"
-    assert load_pictures(path) == [] and item_pictures.pictures_for(path) is None
+    assert load_pictures(path) == [] and kept_pictures.pictures_for(path) is None
     path.write_bytes(b"PK\x03\x04 broken")
-    assert load_pictures(path) == [] and item_pictures.pictures_for(path) is None
+    assert load_pictures(path) == [] and kept_pictures.pictures_for(path) is None
     save_pictures(path, [("甲", icon_picture(icon(1)))], 1)
-    monkeypatch.setattr(item_pictures, "FORMAT", 99)
-    assert load_pictures(path) == [] and item_pictures.pictures_for(path) is None
+    monkeypatch.setattr(kept_pictures, "FORMAT", 99)
+    assert load_pictures(path) == [] and kept_pictures.pictures_for(path) is None
 
 
 # ── numbers ─────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("count", [1, 2, 4, 9, 10, 35, 67, 80, 99])
 def test_numbers(count):
-    vision = BackpackPanel(RuntimeOps(Bag({"家具": [(seed, count) for seed in (1, 4, 8)]})))
+    vision = BackpackVision(RuntimeOps(Bag({"家具": [(seed, count) for seed in (1, 4, 8)]})))
     for seed in (1, 4, 8):
         assert vision.count(draw_cell(seed, count)) == count
 

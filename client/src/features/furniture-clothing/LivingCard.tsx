@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { entryOf, type BagShelf } from '@/records/inventory';
+import { entryOf, type Inventory } from '@/records/inventory';
 import { livingItemName, livingLabel, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
 import { neighborVersionId } from '@/catalog/neighborVersion';
 import { ShopSearchButton } from '@/components/items/ShopSearchButton';
@@ -15,11 +15,12 @@ const CARD = 'relative min-w-0 rounded-panel border border-border bg-bg-elevated
 const LIST_ROW = 'flex flex-wrap items-center gap-x-3 gap-y-1 @min-[760px]:grid @min-[760px]:grid-cols-[minmax(0,1.4fr)_150px_minmax(0,1.1fr)_minmax(0,1.2fr)]';
 
 /** 家具和服饰图鉴共用的卡片：图标、名称、怎么获得，最后是「想要」「自动制作」和「聚合站」。分类和套组在详情里 */
-export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onToggle, onSearchAggregator, neighborVersion }: {
+export function LivingCard({ catalog, item, checked, inventory, layout, onOpen, onToggle, onSearchAggregator, neighborVersion }: {
   catalog: LivingCatalog;
   item: LivingItem;
-  checked: boolean;
-  bag: BagShelf | undefined;
+  /** null 是不知道 */
+  checked: boolean | null;
+  inventory: Inventory | null;
   layout: HandbookLayout;
   onOpen: (id: string) => void;
   onToggle: (id: string) => void;
@@ -33,7 +34,7 @@ export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onTogg
   const name = livingItemName(item, language);
   const place = livingPlace(catalog, item, language);
   const icon = (size: 48 | 72) => (
-    <LivingThumb item={item} size={size} checked={checked} onToggle={() => onToggle(id)} bag={entryOf(bag, neighborVersion ? neighborVersionId(id) : id)} />
+    <LivingThumb item={item} size={size} checked={checked} onToggle={() => onToggle(id)} bag={entryOf(inventory, neighborVersion ? neighborVersionId(id) : id)} />
   );
   const title = (
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">

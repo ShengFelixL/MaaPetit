@@ -10,30 +10,8 @@ import {
 import { availableStock, LEDGER_KEY, loadLedger, reconcileStockNotes, type Ledger } from '@/utils/flowerJournal';
 import { flowerHandbook, isShopFlower } from '@/catalog/handbookFlowers';
 import { withShopFlowers } from '@/records/inventory';
-import { marksKeyOf } from '@/records/marks';
-
-const OWNED_STORAGE_KEY = marksKeyOf(flowerHandbook.id);
-const RENAMED: Readonly<Record<string, string>> = flowerHandbook.renamed;
-
-function loadOwnedSet(): ReadonlySet<string> {
-  try {
-    const raw = localStorage.getItem(OWNED_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return new Set(
-          parsed
-            .filter((item): item is string => typeof item === 'string')
-            .map((item) => RENAMED[item] ?? item)
-            .filter((item) => flowerHandbook.ids.has(item)),
-        );
-      }
-    }
-  } catch {
-    // 忽略损坏的本地存储
-  }
-  return new Set(flowerHandbook.assumed);
-}
+import { markSeen } from '@/records/marks/store';
+import { ticked, useEditableMarks } from '@/records/marks/store';
 
 // 扫描与试算统一按商店花无限计算，扫描数量变化不会冲掉手填的试算值。
 function availableForLayout(inventory: FlowerInventory, ledger: Ledger) {
@@ -53,17 +31,13 @@ export function previewParentCounts(
 }
 
 export function useFlowerInventory(open: boolean) {
-  // 收集进度（本地持久化）
-  const [owned, setOwned] = useState(loadOwnedSet);
+  /** 收集了哪些花色；null 是还不知道 */
+  const { marked: owned, setMarked: setOwned, notice, otherAccount } = useEditableMarks(flowerHandbook, open);
 
   const [inventory, setInventory] = useState(readInventory);
   const [ledger, setLedger] = useState(loadLedger);
   const ledgerFailed = useSaveWorkbenchProgress(LEDGER_KEY, ledger, open, undefined, { load: loadLedger, apply: setLedger });
   const available = useMemo(() => availableForLayout(inventory, ledger), [inventory, ledger]);
-  const saveFailed = useSaveWorkbenchProgress(OWNED_STORAGE_KEY, owned, open, undefined, {
-    load: loadOwnedSet,
-    apply: setOwned,
-  });
   const inventorySaveFailed = useSaveWorkbenchProgress(FLOWER_INVENTORY_KEY, inventory, open, undefined, {
     load: readInventory,
     apply: setInventory,
@@ -71,27 +45,12 @@ export function useFlowerInventory(open: boolean) {
 
   const toggleOwned = (family: FlowerFamilyId, color: FlowerColorId) => {
     const key = flowerKey(family, color);
-    setOwned((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    setOwned((prev) => ticked(prev, [key], !prev.has(key)));
   };
 
-  const markOwned = (keys: readonly string[], checked: boolean) => {
-    setOwned(prev => {
-      const next = new Set(prev);
-      for (const key of keys) {
-        if (checked) next.add(key);
-        else next.delete(key);
-      }
-      return next;
-    });
-  };
-  const collectOwned = useCallback((keys: readonly string[]) => {
-    setOwned((prev) => collectFlowers(prev, keys));
-  }, []);
+  const markOwned = (keys: readonly string[], checked: boolean) => setOwned((prev) => ticked(prev, keys, checked));
+  /** 扫描看到的花一定收集过。扫描不说是谁的，当作现在这个账号的；没存下时和手动勾的一样会提示 */
+  const collectOwned = useCallback((keys: readonly string[]) => void markSeen(flowerHandbook, keys), []);
   const resetOwned = () => setOwned(new Set(getAllBaseFlowerKeys()));
 
   const setFamilyOwnedAll = (family: FlowerFamilyId, selectAll: boolean) => {
@@ -126,6 +85,6 @@ export function useFlowerInventory(open: boolean) {
   return {
     owned, toggleOwned, markOwned, collectOwned, resetOwned, setFamilyOwnedAll,
     inventory, ledger, available, commitInventory, clearInventory, setStock,
-    saveFailed, inventorySaveFailed, ledgerFailed,
+    notice, inventorySaveFailed, ledgerFailed, otherAccount,
   };
 }

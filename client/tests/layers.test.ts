@@ -23,7 +23,7 @@ import { report } from './report';
  * Store or Record, and in hooks. All its other files only calculate, from what they are handed, as `catalog` does.
  *
  * Every task goes through `runs`, so it knows nobody's record. What a task has read is put into one by its flow, or by the host
- * (`maapetit-account/src/scan_reports.rs`).
+ * (`maapetit-account/src/scan_reports.rs`). In the end `runs` says for whom it was, and the open pages read their records again by themselves.
  *
  * Where a new file goes is asked in `docs/zh-cn/develop/layered-framework.md`. Of a wrong answer this test sees three things. Two
  * are in a folder that sorts by kind: a file whose name says that it is about these pages and that has to do with their files,
@@ -32,10 +32,10 @@ import { report } from './report';
  * wants. What a page works out for itself from a record, and whether something in `records` is the same for everybody, a reviewer
  * has to see.
  *
- * What is wrong inside the layers is refused: which way files use each other, and what nobody can open. What went that way before there
- * were places is on the list `old-crossings.txt`, with the thing that belongs elsewhere. Lines only leave it. A name may mean something
- * else, so it is only reported (`advise`). So is all that is found in a file outside the layers: there somebody may know nothing of
- * them, or this test may be wrong about his file.
+ * What is wrong inside the layers is refused: which way files use each other, what is saved or sent past its owner, what nobody can
+ * open. What went that way before there were places is on the list `old-crossings.txt`, with the thing that belongs elsewhere. Lines only
+ * leave it. A name, or a word that looks like a second answer, may mean something else, so it is only reported (`advise`). So is all
+ * that is found in a file outside the layers: there somebody may know nothing of them, or this test may be wrong about his file.
  * To refuse that as well is for the maintainers to decide, once nothing of these pages stands in those folders any more: then
  * `refuse` and `misplaced` expect nothing at all.
  *
@@ -49,8 +49,8 @@ const WORDS = new Set(('album backpack bag clothing cook cooking craft creature 
   + 'islet living material neighbor recipe starsea stock wish wishlist').split(' '));
 /** Words that the glossary (`docs/zh-cn/develop/layered-framework.md`) has another one for */
 const RETIRED = { cuisine: 'cooking', bag: 'backpack', owned: 'collected', tier: 'quality or proficiency' };
-/** All of `records` that is the same whatever a task is about: whose a reading is and what became of it, and how something is kept on this device */
-const OF_ANY_TASK = /^records\/(?:reading|device)(?:\/|$)/;
+/** All of `records` that is the same whatever a task is about: whose a reading is and what became of it, whose things the pages show, and how something is kept on this device */
+const OF_ANY_TASK = /^records\/(?:reading|account|device)(?:\/|$)/;
 /** What asks the network, by itself or by way of the host: the search of the community market, and the download of pictures */
 const ASKS_NETWORK = ['services/aggregatorService', 'services/livingIconService'];
 /** Components outside the layers that the layers may use: general controls, and the item icons and names kept with the community market */
@@ -65,11 +65,71 @@ const UI_LANGUAGE = 'i18n/index.ts';
 const PLAIN_PACKAGES = ['pinyin-pro'];
 const BROWSER = /\b(?:localStorage|sessionStorage|indexedDB|(?:window|document|navigator)(?=\??\.)|fetch(?=\())/g;
 
+/**
+ * What one place decides for all of these pages, by a word that nobody who decides it himself gets around: what he looks at
+ * for it, not what the owner calls its answer, which he would not know. Found in another file it is decided a second time,
+ * and soon says something else: ask the owner instead. The guide lists all the owners, with what guards each; those without
+ * such a word only a reviewer can hold to. A word is worth its place only as long as it leaves honest lines alone: tried
+ * on all the pages of others, none of these gives wrong advice.
+ */
+const OWNERS: {
+  /** The word shows that it is done past the owner, in what is saved or in what runs, so it is refused. Without this it may only look so, and is reported */
+  certain?: true;
+  decides: string;
+  word: RegExp;
+  files: string[];
+  /** Who does this has the word and asks the owner */
+  asks?: RegExp;
+  /** Only here it means that: elsewhere it is the usual way to do something else */
+  within?: RegExp;
+}[] = [
+  // The hook is how the pages of flowers and crops save.
+  { certain: true, decides: 'how something is kept on this device (`createDeviceRecord`)', files: ['records/device/deviceRecord.ts'],
+    word: /\b(?:localStorage|sessionStorage|indexedDB)\b|\buseSaveWorkbenchProgress[<(]/ },
+  // They are in the record of each account since then, and nobody keeps these lists up any more
+  { certain: true, decides: 'what becomes of the marks from before each account had its own', files: ['records/marks/oldMarksStore.ts'],
+    word: /\bmaapetit-(?:(?:creature|crop|flower|furniture|clothing)-owned|neighbor-met|starsea-(?:visited|chest))-v1\b/ },
+  { certain: true, decides: 'how many there are of a thing', word: /\bHost(?:Inventory|Item|Level)\b/, files: ['records/inventory/inventory.ts'] },
+  // Two changes sent by themselves can be saved the wrong way round
+  { certain: true, decides: 'how a change to a record is sent to the host, and in which order (`createAccountRecordStore`)',
+    word: /\b(?:command|api(?:Post|Put|Delete))(?:<[^(]*>)?\(/, within: /^records\//, files: ['records/account/accountRecord.ts'] },
+  { certain: true, decides: 'whether what was read of a record is still known (`record`, and `lastRead` for a page that says it is not)', files: ['records/account/accountRecord.ts'],
+    word: /\.told\b|\{[^{}=]*\btold\b[^{}=]*\}\s*(?:=(?!>)|:)/ },
+  { certain: true, decides: 'when the record of an account is read again, and which answer counts', files: ['records/account/accountRecord.ts'],
+    word: /['"](?:account-record-changed|records-written)['"]/ },
+  // As each flow said it for itself, six of them by three rules: a new one that forgets it, or goes by another rule, leaves the player with somebody else's things on the page
+  { certain: true, decides: 'whose things the pages show after a task (`taskEnded`)', word: /\btaskEnded\(|export \{[^}]*\btaskEnded\b/,
+    files: ['records/account/shownAccount.ts', 'records/account/store.ts', 'runs/workbenchRun.ts', 'runs/reportRun.ts', 'runs/checklistRun.ts'] },
+  // Not where the current one among several gets its label
+  { decides: 'which account the client is at', word: /\.(?:find|findIndex|some|filter)\([^;\n]*\bis_active\b/, asks: /\bisActive\(/, files: ['records/account/accountRecord.ts'] },
+  { decides: 'whether a dish is learned', word: /\brecord\??\.recipes\b/, files: ['records/recipeStatus/recipeStatus.ts', 'records/cooking/cookingRecordStore.ts'] },
+  { decides: 'whether a dish is collected, and whether anybody knows', word: /\bcollected_recipes\b/,
+    files: ['records/cooking/collectedRecipes.ts', 'records/cooking/cookingRecord.ts', 'records/cooking/cookingRecordStore.ts', 'records/cooking/dishMarksStore.ts'] },
+  // Whoever goes by what the plan allows, and by how much there is
+  { decides: 'how many servings 自动做菜 makes', files: ['records/cookingPlan/cookingAutoCookPlan.ts'],
+    word: /^(?=[\s\S]*\bmax(?:Quality|Stars)\b)(?=[\s\S]*\b(?:heldCount|heldForDish|countedLevels|knownCounts|shownItem)\b)/ },
+  { decides: 'how many pieces of furniture the materials give', files: ['records/crafts/craftsFromStock.ts'],
+    word: /^(?=[\s\S]*\.craft\b)(?=[\s\S]*\b(?:heldCount|heldForDish|countedLevels|knownCounts|shownItem)\b)/ },
+  // Whoever looks for something on their lists, not whoever shows them. `neighborProgress` looks at what was found out. The gift
+  // suggestions go through the lists by themselves: see the guide
+  { decides: 'whether a neighbor likes something', files: ['catalog/giftReactions.ts', 'records/neighbors/neighborProgress.ts'],
+    word: /(?:\bgifts(?:\.(?:love|like|dislike)\b|(?:\?\.)?\[)|\bObject\.(?:values|entries)\((?:\w+\.)?gifts\))[^;\n]*\.(?:some|find|findIndex|includes|filter)\(/ },
+  { decides: 'whether a number is certain (`certainCount`)', word: /\b(?:known\s*[!=]==\s*(?:\w+\.)?possible|possible\s*[!=]==\s*(?:\w+\.)?known)\b/, files: ['records/inventory/inventory.ts'] },
+  { certain: true, decides: 'how a task starts, stops and ends', word: /\/workbenchTask'/, files: ['runs/workbenchRun.ts'] },
+  // Whoever has both and none of the runs that read the report by themselves: the next one would copy it, with what was left out
+  { decides: 'how a page follows the report of a task, and comes back to it after a reload', files: ['runs/index.ts'],
+    word: /^(?=[\s\S]*\bcreateWorkbenchRun\b)(?=[\s\S]*\breportReader\b)/, asks: /\bcreate(?:Report|Checklist)Run\b/ },
+];
+/** Who asks the host for what these pages need. Each command and each path in one file: a second one would have an order of its own */
+const ASKS = /^(?:records|runs)\//;
 /** Who shows whichever page is open, and so loads all of them */
 const OPEN_PAGES = ['components/shell/DesktopAppShell.tsx', 'App.tsx'];
 
 /** Two files, or a file and what it must not touch: the first uses the second */
 const OLD_CROSSINGS = new Set(readFileSync('tests/old-crossings.txt', 'utf8').split(/\r?\n/).filter((line) => line.includes(' -> ')).map((line) => line.trim()));
+
+/** What a flow, what shows a thing and a page leave to `records` and `services`: to keep something on this device, be it by a record of their own, and to ask the host */
+const KEEPS_OR_ASKS = /\b(?:localStorage|sessionStorage|indexedDB|createDeviceRecord|createWorkingCopy|saved?Text)\b|\b(?:fetch|invoke|api(?:Get|Put|Post|Delete))[<(]|\/hostClient'/;
 
 /** In no page yet, and why */
 const HELD_BACK = { 'features/cooking/DishShopPanel.tsx': 'the maintainers have not opened the dish shop to players yet (#1542)' };
@@ -97,7 +157,16 @@ function importsOf(file: string, source: string): string[] {
 const fileOf = (sources: Sources, module: string) =>
   ['', '.ts', '.tsx', '/index.ts', '/index.tsx'].map((end) => module + end).find((file) => sources.has(file));
 
-const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+/** Remembers what was found out about a text. Each example below is looked at together with all the files, and those are the same every time */
+function once<T>(find: (source: string) => T): (source: string) => T {
+  const found = new Map<string, T>();
+  return (source) => {
+    if (!found.has(source)) found.set(source, find(source));
+    return found.get(source)!;
+  };
+}
+
+const withoutComments = once((source) => source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''));
 
 /** Where something lies now, when all that a file does is pass it on to those who still import it by its old name */
 const movedTo = (source: string) => /^export (?:\*|\{[^}]*\}) from '@\/([^']+)';$/.exec(withoutComments(source).trim())?.[1];
@@ -141,7 +210,71 @@ const pastRuns = (sources: Sources): string[] => [...sources].filter(([file, sou
 const recordsInRuns = (sources: Sources): string[] => [...sources].filter(([file]) => file.startsWith('runs/')).flatMap(([file, source]) =>
   importsOf(file, source).filter((module) => module.startsWith('records/') && !OF_ANY_TASK.test(module))
     .map((module) => `${file} uses ${module}: every task goes through runs/, so it knows nobody's record. The flow (flows/) that runs the task asks that `
-      + 'record, and hands in what is needed of it here'));
+      + 'record, and hands in what is needed of it here. What an open page shows of it is read again without that'));
+
+/**
+ * Who shows the things of an account of his own choice, beside what the other parts of the page show. With a store for each account the marks once
+ * went over to whoever signed in to the game, while the page stayed with whom the player had picked
+ */
+const ownAccounts = (sources: Sources): string[] => [...sources].filter(([file]) => inLayers(file)).flatMap(([file, source]) => {
+  const says = withoutComments(source);
+  const many = /(?:=>|\breturn)\s*createAccountRecordStore\b/.test(says);
+  const past = /^(?:features|components\/items)\//.test(file) && /\.getState\(\)\.read\(|\{[^{}=]*\bread\b[^{}=]*\}\s*=\s*use[A-Z]\w*(?:\.getState)?\(/.test(says);
+  return [
+    ...many ? [`${file}: a record has one store, which goes along with whom the pages show. With one for each account two parts of a page speak of two`] : [],
+    ...past ? [`${file}: a page shows the \`record\` of the store. Whose that is, is decided for all pages in records/account: \`showAccount\` picks another`] : [],
+  ];
+});
+
+/** Which flows go by what was in a record before it could not be read any more. A page may show that and say so; what is done for the player has to be done by what is so */
+const byWhatWasRead = (sources: Sources): string[] => [...sources].filter(([file, source]) => file.startsWith('flows/') && /\blastRead\b/.test(withoutComments(source)))
+  .map(([file]) => `${file}: this is what was read once (\`lastRead\`), for a page that says so. A flow goes by \`record\`, which is null as long as nobody knows, or reads it (\`read\`)`);
+
+/**
+ * Who looks for himself at why a record is not there, or was not saved. What he finds is what the host or the browser said, for the log. And whoever has words of his own for
+ * it says of an unreadable record that something was not saved, or that there is none: the pages had nine ways of saying it
+ */
+function ownWords(sources: Sources): string[] {
+  const stores = [...sources.values()].flatMap((source) => [...withoutComments(source).matchAll(/\bconst (use\w+) = createAccountRecordStore\b/g)].map(([, name]) => name)).join('|');
+  const [why, asked] = ['\\b(?:error|unsaved)\\b', `\\b(?:${stores})`];
+  const looks = new RegExp(`\\{[^{}=]*${why}[^{}=]*\\}\\s*=\\s*${asked}(?:\\.getState)?\\(|${asked}(?:\\.getState\\(\\)|\\([^;\\n]*)\\.${why}|${asked}\\(\\(\\{[^{}]*${why}`);
+  return [...sources].filter(([file, source]) => stores && inLayers(file) && !file.startsWith('records/account/') && looks.test(withoutComments(source)))
+    .map(([file]) => `${file}: what there is to say of a record is said in records/account, for every page and in every language: \`useRecordNotice\`. Its \`error\` is for the log`);
+}
+
+/** The records of accounts that a file keeps, by the names the host has for them */
+const recordsKept = (source: string) => [...source.matchAll(/\bcreateAccountRecordStore\b[^(]*\(\s*'([a-z_]+)'/g)].map(([, record]) => record);
+
+/** The commands and paths by which a file asks the host, and the records of accounts, which are all asked for in one way */
+const questionsOf = once((source) => [
+  ...[...source.matchAll(/[`'"](\/[a-z][a-z-]+|(?:get|update|edit|read)_[a-z_]+)(?=[`'"?])/g)].map(([, question]) => question),
+  ...recordsKept(source).map((record) => `the ${record} record`),
+]);
+
+/** Which of `OWNERS` it answers itself */
+const answersOf = once((source) => new Set(OWNERS.filter(({ word, asks }) => word.test(source) && !asks?.test(source))));
+
+/** Who decides something that is decided elsewhere already: for certain, or by the look of it */
+function secondAnswers(sources: Sources): { certain: string[]; likely: string[] } {
+  const all = [...sources].map(([file, source]) => [file, withoutComments(source)]);
+  const ours = all.filter(([file]) => inLayers(file));
+  const isOld = (file: string, word: RegExp) => word.test('localStorage') && OLD_CROSSINGS.has(`${file} -> localStorage`);
+  const again = (surely: boolean) => OWNERS.filter(({ certain = false }) => certain === surely).flatMap((owner) => ours
+    .filter(([file, source]) => answersOf(source).has(owner) && !owner.files.includes(file) && (owner.within?.test(file) ?? true) && !isOld(file, owner.word))
+    .map(([file]) => `${file}: ${owner.decides} is decided in ${owner.files[0]}`));
+  const themselves = ours.filter(([file, source]) => /^(?:flows|components\/items|features)\//.test(file) && KEEPS_OR_ASKS.test(source));
+  const asked = all.filter(([file]) => inLayers(file) || file.startsWith('services/')).map(([file, source]) => [file, questionsOf(source)] as const);
+  const questions = new Set(asked.filter(([file]) => ASKS.test(file)).flatMap(([, theirs]) => theirs));
+  const askers = [...questions].map((question) => [question, asked.filter(([, theirs]) => theirs.includes(question)).map(([file]) => file)] as const);
+  return {
+    certain: [
+      ...themselves.map(([file]) => `${file}: what is kept on this device goes to records/, and what the host is asked for to records/ or services/`),
+      ...again(true),
+      ...askers.filter(([, files]) => files.length > 1).map(([question, files]) => `${files.join(' and ')}: both ask the host for ${question}. One of them does, and is asked by the others`),
+    ],
+    likely: again(false),
+  };
+}
 
 /** Type imports are gone at run time: they cannot bring in state */
 const atRunTime = (source: string) => source.replace(/^(?:import|export) type [^;'"]*\bfrom\s*['"][^'"]+['"]/gm, '');
@@ -226,40 +359,65 @@ function stateBehind(sources: Sources, answers: (file: string) => boolean, but =
   });
 }
 
+/** The module of records/ that a file is part of */
+const recordOf = (file: string) => /^records\/(\w+)\//.exec(file)?.[1];
+
 /**
- * The modules of records/ that only say what is so: what all of them rest on, and what is recorded of the player, each for itself. Whoever works
- * something out asks them, so they ask one another at most: a module that one of them leans on can never ask it, and whoever wants the one fact
- * gets all of that module as well. `cooking` is not among them, as it also works out what the stock is enough for.
+ * The modules of records/ that only say what is so: what all of them rest on (`OF_ANY_TASK`), and each that keeps a record of an account, a new one from the day
+ * it is there. Whoever works something out asks them. What takes two records is worked out in a module above both, as `recipeStatus` stands above `cooking`
+ * and `inventory`: else whoever wants the one fact gets the other record as well, and that one can never ask it. A type is no asking: it only says
+ * what is to be handed in.
  */
-const FACTS = ['ingredientGroups', 'inventory', 'neighbors', 'wishlist'];
+const factsOf = (sources: Sources): ReadonlySet<string | undefined> => new Set([...sources]
+  .filter(([file, source]) => OF_ANY_TASK.test(file) || (file.startsWith('records/') && recordsKept(withoutComments(source)).length)).map(([file]) => recordOf(file)));
+
+/** The one record that rests on another: a dish is marked as everything else in the handbooks is. Its marks are here because a task that cooks adds to them as it goes */
+const RESTS_ON: Readonly<Record<string, string>> = { cooking: 'marks' };
+
+/**
+ * What the workspace loads before any page is opened, and every player waits for. Whoever takes one thing there from a module that works something out gets
+ * all that this one asks as well: for the summary of a task's option it was the recipes, how each of them stands, and what is known of the ingredients.
+ */
+function heavyAtTheStart(sources: Sources): string[] {
+  const atOnce = (source: string) => atRunTime(source).replace(/\bimport\s*\([^)]*\)/g, '');
+  const start = [...loadedBy(sources, ['App.tsx'].filter((file) => sources.has(file)), undefined, atOnce).keys()].filter((file) => !inLayers(file));
+  const facts = factsOf(sources);
+  return start.flatMap((file) => [...new Set(importsOf(file, atOnce(sources.get(file)!)))].flatMap((module) => {
+    const target = fileOf(sources, module);
+    const loaded = target && inLayers(target) ? [...loadedBy(sources, [target], undefined, atOnce).keys()].map(recordOf) : [];
+    const answers = [...new Set(loaded)].filter((name) => name !== undefined && !facts.has(name));
+    return answers.length > 1 ? [`${file} uses ${target}: the workspace loads that before any page is opened, and with it records/${answers.join(', records/')}. Put what is needed `
+      + 'there into a small module below, as records/cookingOption is below records/cookingPlan, or load it when it is needed (`import()`)'] : [];
+  }));
+}
 
 /**
  * A folder in records/ is a module: one thing, and what others may ask of it. They use its openings only: `index.ts`, which works
  * something out of what it is given and has the types, and `store.ts`, which reads and saves. No two modules lean on each other,
  * not by way of a third either. Nothing lies beside the folders: of such a file nobody can say whose it is, or which way it leans.
  */
-function modules(sources: Sources): { loose: string[]; past: string[]; upward: string[]; round: string[]; leaning: string[] } {
-  const moduleOf = (file: string) => /^records\/(\w+)\//.exec(file)?.[1];
+function modules(sources: Sources): { loose: string[]; past: string[]; upward: string[]; round: string[] } {
   /** The files beside the folders, each with the modules it has to do with */
   const beside = new Map([...sources.keys()].filter((file) => /^records\/[^/]+$/.test(file)).map((file) => [file, new Set<string>()]));
   const past: string[] = [];
   const upward = new Set<string>();
-  const leaning: string[] = [];
   const leans = new Map<string, Set<string>>();
+  const facts = factsOf(sources);
   for (const [file, source] of sources) {
-    for (const target of importsOf(file, source).map((module) => fileOf(sources, module))) {
-      const [from, to] = [moduleOf(file), target && moduleOf(target)];
+    const loaded = importsOf(file, atRunTime(source));
+    for (const [target, asked] of importsOf(file, source).map((module) => [fileOf(sources, module), loaded.includes(module)] as const)) {
+      const [from, to] = [recordOf(file), target && recordOf(target)];
       if (to) beside.get(file)?.add(to);
       if (from && target) beside.get(target)?.add(from);
       if (!target || !to || from === to) continue;
       if (!/^records\/\w+\/(?:index|store)\.ts$/.test(target)) past.push(`${file} uses ${target}: ask records/${to} for it, by its index.ts or store.ts`);
-      if (!from) continue;
-      leaning.push(`${file} -> ${target}`);
-      if (OLD_CROSSINGS.has(`${file} -> ${target}`)) continue;
-      leans.set(from, (leans.get(from) ?? new Set()).add(to));
-      if (FACTS.includes(from) && !FACTS.includes(to)) upward.add(`${file} uses records/${to}, which could then never ask records/${from}. Work out what takes `
-        + 'both in a module above them, as records/giftPlan is above records/neighbors, or let whoever asks hand in what is needed. If that one only says what is so itself, '
-        + 'it belongs into FACTS of client/tests/layers.test.ts');
+      if (from) leans.set(from, (leans.get(from) ?? new Set()).add(to));
+      if (!from || !facts.has(from)) continue;
+      if (!facts.has(to)) upward.add(`${file} uses records/${to}, which could then never ask records/${from}. Work out what takes `
+        + 'both in a module above them, as records/giftPlan is above records/neighbors, or let whoever asks hand in what is needed');
+      else if (asked && (OF_ANY_TASK.test(file) || !OF_ANY_TASK.test(target)) && RESTS_ON[from] !== to) upward.add(`${file} asks records/${to}: whoever wants what records/${from} has gets `
+        + 'that record as well. Work out what takes both in a module above them, as records/recipeStatus is above records/cooking, or have it handed in, and name its type alone '
+        + '(import type)');
     }
   }
   const reaches = (from: string, seen = new Set<string>()): Set<string> => {
@@ -268,7 +426,7 @@ function modules(sources: Sources): { loose: string[]; past: string[]; upward: s
   };
   const loose = [...beside].map(([file, near]) => `${file}: everything in records/ is part of a module. Put it into the folder of what it is about`
     + `${[...near].map((module, index) => `${index ? ' or' : ', here perhaps'} records/${module}/`).join('')}; something of its own gets a new folder, with an index.ts for the others`);
-  return { loose, past, upward: [...upward], leaning, round: [...leans.keys()].filter((module) => reaches(module).has(module)).sort() };
+  return { loose, past, upward: [...upward], round: [...leans.keys()].filter((module) => reaches(module).has(module)).sort() };
 }
 
 /** What `catalog` loads that has, or could have, state */
@@ -302,7 +460,8 @@ function refuse(problems: string[]) {
 const advise = (problems: string[]) => report(problems.map((problem) => ({ file: `client/src/${problem.split(':')[0]}`, problem })));
 
 /** The client without the files that are only reported, so that an example added to it is all there is to see */
-const reported = new Set(misplaced(client).map((problem) => problem.split(':')[0]));
+const { certain: refused, likely: hinted } = secondAnswers(client);
+const reported = new Set([...[...misplaced(client), ...hinted].map((problem) => problem.split(':')[0]), ...refused.flatMap(others)]);
 const tidy: Sources = new Map([...client].filter(([file]) => !reported.has(file)));
 
 describe('client layers', () => {
@@ -310,14 +469,14 @@ describe('client layers', () => {
     const files = [...client.keys()].filter((file) => layerOf(file) >= 0);
     for (const layer of LAYERS) expect(files.some((file) => file.startsWith(`${layer}/`)), layer).toBe(true);
     refuse([...crossings(client)].filter(([pair]) => !OLD_CROSSINGS.has(pair)).map(([, why]) => why));
-    expect(['services/hostClient', 'services/workbenchTask', 'services/configService'].map((module) => nowAt(client, module)))
-      .toEqual(['utils/hostClient', 'runs/workbenchTask', 'services/configService.ts']);
+    expect(['services/hostClient', 'services/workbenchTask', 'services/configService', 'records/device'].map((module) => nowAt(client, module)))
+      .toEqual(['utils/hostClient', 'runs/workbenchTask', 'services/configService.ts', 'records/device/index.ts']);
   });
 
   it('list only crossings that are still there', () => {
     const all = new Set<string>();
     const steps = [...stateInCatalog(client, all), ...stateInCalculations(client, all)].map((found) => found.split('. ')[0].split(/ -> | uses /));
-    const found = new Set([...crossings(client).keys(), ...modules(client).leaning, ...steps.flatMap((way) => way.slice(1).map((next, step) => `${way[step]} -> ${next}`))]);
+    const found = new Set([...crossings(client).keys(), ...steps.flatMap((way) => way.slice(1).map((next, step) => `${way[step]} -> ${next}`))]);
     expect([...OLD_CROSSINGS].filter((pair) => !found.has(pair)), 'not any more: take these lines out of old-crossings.txt').toEqual([]);
   });
 
@@ -339,18 +498,18 @@ describe('client layers', () => {
     advise(misplaced(client));
     const adding = (file: string, source = '', user = 'components/shell/DesktopAppShell.tsx') => misplaced(new Map([...tidy, [file, source],
       [user, `${tidy.get(user) ?? ''}\nimport '@/${file.replace(/\.tsx?$/, '')}';`]]));
-    expect(adding('components/CookingTimer.tsx', "import { cookingItems } from '@/catalog/handbookCooking';")).toHaveLength(1);
+    expect(adding('components/CookingTimer.tsx', "import { cuisineById } from '@/catalog/handbookCooking';")).toHaveLength(1);
     expect(adding('components/living/Shelf.tsx')).toHaveLength(1);
     expect(adding('hooks/useRecipeNotes.ts', '', 'features/cooking/CookingWorkbenchModal.tsx')).toHaveLength(1);
     expect(adding('services/wishNotes.ts', "import { x } from '@/records/wishlist/wishlist';")).toHaveLength(1);
-    expect(adding('utils/whatIsMissing.ts', "import { knownTotal } from '@/records/inventory/inventory';", 'features/cooking/RecipeCards.tsx')).toHaveLength(1);
+    expect(adding('utils/whatIsMissing.ts', "import { heldCount } from '@/records/inventory/inventory';", 'features/cooking/RecipeCards.tsx')).toHaveLength(1);
     // What asks the network is a service. A task is none: with the record that it fills it is a thing done with both, however few use it
     expect(adding('services/wishOffers.ts', "import { aggregatorFetch } from './aggregatorService';", 'flows/wishShops.ts')).toEqual([]);
     expect(adding('services/recipeWatchService.ts', "import { createScanRun } from '@/runs';")).toHaveLength(1);
     expect(adding('flows/recipeWatch.ts', "import { createScanRun } from '@/runs';\nimport { useCookingRecordStore } from '@/records/cooking/store';")).toEqual([]);
     // Neither what a scan found nor what is worked out from it asks anybody any more
-    expect(adding('services/recipeWatchReport.ts', '', 'flows/cookingRun.ts')).toHaveLength(1);
-    expect(adding('services/dishPrices.ts', "import type { DishStack } from '@/records/dishShop/dishShopPlan';", 'features/cooking/DishShopPanel.tsx')).toHaveLength(1);
+    expect(adding('services/recipeWatchReport.ts', '', 'flows/cookingScan.ts')).toHaveLength(1);
+    expect(adding('services/dishPrices.ts', "import type { DishStack } from '@/records/dishShop/dishShopReport';", 'features/cooking/DishShopPanel.tsx')).toHaveLength(1);
     expect(adding('features/cooking/CookingTimer.tsx')).toEqual([]);
     expect(adding('components/FishingTimer.tsx')).toEqual([]);
     // Of the photo album and the gift codes, not of the handbooks: the name says one of their words, and nothing else does
@@ -371,6 +530,77 @@ describe('client layers', () => {
     expect(wrong('records/bagStore.ts')).toEqual(['records/bagStore.ts: say backpack, not bag']);
     expect(['features/cooking/useOwnedDishes.ts', 'components/items/IsletTiers.tsx'].flatMap(wrong)).toHaveLength(2);
     expect(['features/neighbors/CabbageNote.tsx', 'flows/frontierScan.ts', 'catalog/drownedBell.ts'].flatMap(wrong)).toEqual([]);
+  });
+
+  it('decide a thing in one place', () => {
+    const { certain, likely } = secondAnswers(client);
+    refuse(certain);
+    advise(likely);
+    expect(questionsOf(client.get('records/account/accountRecord.ts')!)).toEqual(['get_account_record', '/account-record', 'update_account_record', '/account-record']);
+    for (const { decides, word, files } of OWNERS) {
+      expect(files.filter((file) => !word.test(withoutComments(client.get(file) ?? ''))), `${decides}: not decided there any more`).toEqual([]);
+    }
+    const adding = (file: string, source: string) => Object.values(secondAnswers(new Map([...tidy, [file, source]]))).flat();
+    expect(adding('features/cooking/dishMarks.ts', 'export const has = (record) => record.collected_recipes?.items.length;')[0])
+      .toContain('decided in records/cooking/collectedRecipes.ts');
+    expect(adding('features/furniture-clothing/enough.ts', "import { heldCount } from '@/records/inventory/inventory';\nexport const enough = (item) => item.craft;")).toHaveLength(1);
+    expect(adding('features/neighbors/giftLack.ts', 'export const lack = (held, pieces) => (held.known === held.possible ? pieces - held.known : null);')[0]).toContain('(`certainCount`) is decided in records/inventory/inventory.ts');
+    expect(adding('features/neighbors/giftLack.ts', 'export const lack = (held, pieces) => { const sure = certainCount(held); return sure === null ? null : pieces - sure; };')).toEqual([]);
+    // Started past `runs` it goes on when somebody stops it, by the old name as well, and a second click starts the next one
+    for (const place of ['runs', 'services']) {
+      expect(adding('flows/cropScan.ts', `import { runWorkbenchTask } from '@/${place}/workbenchTask';`)[0]).toContain('decided in runs/workbenchRun.ts');
+    }
+    expect(adding('flows/cropScan.ts', "export const read = () => query('read_scan_report', '/scan-report?report=crop-scan');")).toHaveLength(2);
+    // As 「自动制作」 did it before: what is done just before a stop is missed, or done again after a reload, if one does not think of it
+    expect(adding('flows/giveGifts.ts', "const run = createWorkbenchRun('gifts', show);\nconst read = reportReader('gifts');")[0]).toContain('comes back to it after a reload is decided in runs/');
+    expect(adding('flows/giveGifts.ts', "const run = createChecklistRun({ read: reportReader('gifts'), list });")).toEqual([]);
+    expect(adding('flows/mail.ts', "export const send = () => apiPost('/mail', {});")[0]).toContain('to records/ or services/');
+    expect(adding('flows/mail.ts', "import { useMail } from '@/records/mail/store';\nexport const send = () => useMail.getState().change({ sent: true });")).toEqual([]);
+    expect(adding('records/plans/planSets.ts', 'export const load = (key: string) => query(`get_account_record`, `/account-record?accountKey=${key}`);')[0])
+      .toContain('records/account/accountRecord.ts and records/plans/planSets.ts: both ask the host for get_account_record');
+    expect(adding('records/umbrellas/umbrellas.ts', "export const load = () => query('get_umbrellas', '/umbrellas');")).toEqual([]);
+    expect(adding('records/umbrellas/umbrellas.ts', "export const buy = (id) => command<View>('update_umbrellas', '/umbrellas', { id });")[0]).toContain('createAccountRecordStore');
+    expect(adding('records/dishHints/dishHints.ts', 'export const portions = (id, plan) => (plan.maxQuality ? heldForDish(inventory, id).known : 0);')).toHaveLength(1);
+    expect(adding('records/mine/mine.ts', 'export const mine = ({ accounts, accountKey }) => accounts.find((account) => account.is_active)?.key === accountKey;')).toHaveLength(1);
+    expect(adding('records/dishFans/dishFans.ts', 'export const fans = (dish) => neighbors.filter(({ gifts }) => Object.values(gifts).flat().some(({ name }) => name === dish));')).toHaveLength(1);
+    // Refused: whoever adds up the numbers himself takes what nobody saw for none, and whoever hears of a change himself shows an older answer over a newer one
+    const refusing = (file: string, source: string) => secondAnswers(new Map([...tidy, [file, source]])).certain;
+    expect(refusing('records/kinds/kinds.ts', "import type { HostInventory } from '@/records/inventory';\nexport const sum = ({ items }: HostInventory) => Object.values(items).length;")).toHaveLength(1);
+    expect(refusing('records/kinds/kinds.ts', "import { heldCount, type Inventory } from '@/records/inventory';\nexport const some = (inventory: Inventory | null) => heldCount(inventory, '1').known > 0;")).toEqual([]);
+    expect(refusing('records/catchPlan/catchPlanStore.ts', "import { savedText } from '@/records/device';\nexport const caught = () => new Set(JSON.parse(savedText('maapetit-creature-owned-v1') ?? '[]'));")[0]).toContain('decided in records/marks/oldMarksStore.ts');
+    expect(refusing('records/catchPlan/catchPlanStore.ts', "import { creatureHandbook } from '@/catalog/handbookCreatures';\nimport { useMarks } from '@/records/marks/store';\nexport const useCaught = () => useMarks(creatureHandbook);")).toEqual([]);
+    expect(refusing('records/wishWatch/wishWatchStore.ts', "watchJournal('account-record-changed', () => void read());")).toHaveLength(1);
+    expect(refusing('records/umbrellas/umbrellaStore.ts', "watchJournal('umbrellas-changed', () => void read());")).toEqual([]);
+    // It was another player's game, and the page goes back to the one before: what was given is there, and he does not see it
+    const gifts = "import { createReportRun, reportReader } from '@/runs';\nconst run = createReportRun<GiftReport>({ instanceId, read: reportReader('gifts') });";
+    expect(refusing('flows/giveGifts.ts', `${gifts}\nimport { taskEnded } from '@/records/account/store';\nexport const start = () => run.start({ succeeded: async () => taskEnded({}) });`)[0]).toContain('whose things the pages show after a task');
+    expect(refusing('flows/giveGifts.ts', `${gifts}\nexport const start = () => run.start({ succeeded: async ({ lines }) => say(lines) });`)).toEqual([]);
+    // What there is of an ingredient is in one record, with one store that writes it
+    expect(refusing('records/cooking/pantryStore.ts', "export const usePantry = createAccountRecordStore<{ inventory: Inventory }>('backpack', 'line');")[0])
+      .toContain('records/cooking/pantryStore.ts: both ask the host for the backpack record');
+    // Only a word: it may be another account, and then the line is right
+    expect(refusing('records/mine/mine.ts', 'export const mine = ({ accounts, accountKey }) => accounts.find((account) => account.is_active)?.key === accountKey;')).toEqual([]);
+    // As others write them, and nothing is decided there
+    for (const [file, honest] of [
+      ['features/redeem/codes.ts', "interface View { accounts: { uid: string; is_active: boolean }[] }"],
+      ['features/redeem/label.ts', "export const label = (account) => (account.is_active ? ` · ${t('current')}` : '');"],
+      ['features/neighbors/Card.tsx', 'const loved = neighbor.gifts.love ?? [];'],
+      ['services/statsService.ts', "export const clear = () => command<number>('clear_harvest_stats', '/harvest-stats/clear');"],
+      ['records/stats/stats.ts', "export const watch = (refresh) => watchJournal('harvest-stats-changed', refresh);"],
+    ]) expect(adding(file, honest), honest).toEqual([]);
+    expect(adding('records/mine/mine.ts', "import { isActive } from '@/records/account';\nexport const mine = ({ accountKey, accounts }) => isActive(accountKey, accounts);")).toEqual([]);
+    expect(adding('features/cooking/lastTab.ts', "export const tab = () => localStorage.getItem('tab');")[0]).toContain('goes to records/');
+    expect(adding('features/cooking/note.ts', '// not localStorage')).toEqual([]);
+    // Under a key of its own a flow finds its last run again also where that one has not started, and the next flow does it once more in its own way
+    expect(refusing('flows/giveGifts.ts', "import { saveText } from '@/records/device';\nexport const begin = (session) => saveText('maapetit-gifts-session-v1', session);")[0]).toContain('goes to records/');
+    expect(refusing('flows/giveGifts.ts', "const run = createReportRun({ read: reportReader('gifts'), lastKey: 'maapetit-gifts-session-v1' });\nexport const again = () => run.last();")).toEqual([]);
+    expect(refusing('features/neighbors/GiftDays.tsx', "import { createDeviceRecord } from '@/records/device';\nconst days = createDeviceRecord('maapetit-gift-days-v1', { read: Number });")).toHaveLength(1);
+    expect(refusing('features/neighbors/GiftDays.tsx', "import { useDeviceRecord } from '@/records/device';\nimport { giftPlanOptions } from '@/records/giftPlan/store';\nconst { days } = useDeviceRecord(giftPlanOptions);")).toEqual([]);
+    expect(adding('records/lastTab/lastTab.ts', "export const tab = () => localStorage.getItem('tab');")[0]).toContain('createDeviceRecord');
+    expect(adding('runs/lastRun.ts', "export const keep = (session) => localStorage.setItem('last', session);")).toHaveLength(1);
+    expect(adding('features/cooking/Notes.tsx', "useSaveWorkbenchProgress<Notes>('notes', notes, true);")).toHaveLength(1);
+    expect(adding('services/routeNotes.ts', "export const keep = () => localStorage.setItem('x', 'y');")).toEqual([]);
+    expect(adding('records/lastTab/lastTab.ts', "import { createDeviceRecord } from '@/records/device';\nexport const tab = createDeviceRecord('tab', { read: String });")).toEqual([]);
   });
 
   it('have a page to open for everything in them', () => {
@@ -409,30 +639,101 @@ describe('client layers', () => {
 
   it('let whoever works something out ask what is recorded', () => {
     refuse(modules(client).upward);
-    expect(FACTS.filter((name) => !client.has(`records/${name}/index.ts`)), 'gone, or called something else: then nothing is looked at here').toEqual([]);
+    const facts = factsOf(client);
+    for (const known of ['account', 'device', 'reading', 'inventory']) expect(facts, 'not found any more: then nothing is looked at here').toContain(known);
+    for (const [from, to] of Object.entries(RESTS_ON)) {
+      expect([...client].some(([file, source]) => recordOf(file) === from && importsOf(file, atRunTime(source)).some((module) => recordOf(`${module}/`) === to)), `${from} rests on ${to} no more: its line can go`).toBe(true);
+    }
     // Not among the files there are: the first of these may be one of them one day
+    const kept = (name: string) => [`records/${name}/${name}Store.ts`, `export const useIt = createAccountRecordStore<Row>('${name}', 'line');`] as const;
     const made = (files: Record<string, string>) => modules(new Map([
-      ...['cooking', 'giftPlan', 'inventory', 'neighbors', 'wishlist'].map((name) => [`records/${name}/index.ts`, ''] as const), ...Object.entries(files),
+      ...['cooking', 'giftPlan', 'inventory', 'neighbors', 'recipeStatus', 'wishlist'].map((name) => [`records/${name}/index.ts`, ''] as const),
+      ...['cooking', 'inventory', 'neighbors', 'wishlist'].map(kept), ...Object.entries(files),
     ]));
-    const downward = { 'records/cooking/giftDishes.ts': "import { foundState } from '@/records/neighbors';" };
-    const upward = { 'records/neighbors/giftIdeas.ts': "import { dishesFromStock } from '@/records/cooking';" };
+    const downward = { 'records/recipeStatus/giftDishes.ts': "import { foundState } from '@/records/neighbors';" };
+    const upward = { 'records/neighbors/giftIdeas.ts': "import { dishesFromStock } from '@/records/recipeStatus';" };
     expect(made(downward)).toMatchObject({ upward: [], round: [] });
     // This one alone goes round nowhere. Let in, it is found only when somebody writes the one above, who does nothing wrong and is refused
-    expect(made(upward)).toMatchObject({ upward: [expect.stringMatching(/^records\/neighbors\/giftIdeas\.ts uses records\/cooking, /)], round: [] });
-    expect(made({ ...upward, ...downward }).round).toEqual(['cooking', 'neighbors']);
-    // The same idea in a module above both, or with the dishes handed in; and a fact that asks another one
+    expect(made(upward)).toMatchObject({ upward: [expect.stringMatching(/^records\/neighbors\/giftIdeas\.ts uses records\/recipeStatus, /)], round: [] });
+    expect(made({ ...upward, ...downward }).round).toEqual(['neighbors', 'recipeStatus']);
+    // The same idea in a module above both, or with the dishes handed in
     expect(made({ 'records/giftPlan/giftIdeas.ts': `${Object.values(upward)[0]}\n${Object.values(downward)[0]}` })).toMatchObject({ upward: [], round: [] });
     expect(made({ 'records/neighbors/giftIdeas.ts': 'export const ideas = (found: FoundGifts, dishes: Iterable<string>) => [...dishes].filter((dish) => !(dish in found));' }).upward).toEqual([]);
+    // What the stock is enough for stood beside what is recorded of the dishes once, and the button that ticks a dish brought the backpack along
+    const enough = "import { heldForDish, type Inventory } from '@/records/inventory';\nexport const enough = (inventory: Inventory, ids: string[]) => ids.every((id) => heldForDish(inventory, id).known > 0);";
+    expect(made({ 'records/cooking/enough.ts': enough }).upward).toEqual([expect.stringMatching(/^records\/cooking\/enough\.ts asks records\/inventory: .* records\/recipeStatus /)]);
+    expect(made({ 'records/recipeStatus/enough.ts': enough }).upward).toEqual([]);
     expect(made({ 'records/wishlist/enough.ts': "import type { HeldCount } from '@/records/inventory';\nexport const enough = (held: HeldCount, count: number) => held.known >= count;" }))
       .toMatchObject({ upward: [], round: [] });
+    // A record of the host that this test has never heard of is one from the day it is there: nobody has to think of it
+    const [garden, store] = kept('garden');
+    const ripe = "import { dishesFromStock } from '@/records/recipeStatus';\nexport const ripeFor = (beds: string[]) => beds.filter((bed) => dishesFromStock.has(bed));";
+    expect(made({ [garden]: store, 'records/garden/ripeFor.ts': ripe }).upward).toEqual([expect.stringMatching(/^records\/garden\/ripeFor\.ts uses records\/recipeStatus, /)]);
+    expect(made({ [garden]: store, 'records/garden/ripeFor.ts': enough }).upward).toEqual([expect.stringMatching(/^records\/garden\/ripeFor\.ts asks records\/inventory: /)]);
+    expect(made({ [garden]: store, 'records/gardenPlan/ripeFor.ts': `${ripe}\nimport { useIt } from '@/records/garden/store';` }).upward).toEqual([]);
+    // What all of them rest on asks none of them, and none of its own kind
+    expect(made({ 'records/account/shown.ts': "import { heldCount } from '@/records/inventory';" }).upward).toHaveLength(1);
+    expect(made({ 'records/device/index.ts': '', 'records/reading/last.ts': "import { savedText } from '@/records/device';" }).upward).toHaveLength(1);
+  });
+
+  it('show the things of one account side by side', () => {
+    refuse(ownAccounts(client));
+    const adding = (file: string, source: string) => ownAccounts(new Map([[file, source]]));
+    const garden = "createAccountRecordStore<Garden>('garden', 'line')";
+    expect(adding('records/garden/gardenStore.ts', `const chosen = new Map();\nconst newStore = () => ${garden};`)).toHaveLength(1);
+    expect(adding('records/garden/gardenStore.ts', `export const useGarden = ${garden};`)).toEqual([]);
+    const [own, shown] = ['const [account, setAccount] = useState(mine);\nuseEffect(() => { void useGarden.getState().read(account).then(setGarden); }, [account]);',
+      'const garden = useGarden((state) => state.record);\nconst choice = useAccountChoice(garden?.accounts);'];
+    expect([own, shown].map((source) => adding('features/garden/GardenPage.tsx', source).length)).toEqual([1, 0]);
+    // A flow works for the account that was in the game, whoever is shown, and looks at what was there before
+    expect(adding('flows/gardenScan.ts', 'const before = await useGarden.getState().read(report.account);')).toEqual([]);
+    // Whose they are nobody decides from outside
+    expect([...client].filter(([file, source]) => /\buseAccounts\b/.test(source) && !file.startsWith('records/account/')).map(([file]) => file)).toEqual([]);
+  });
+
+  it('go by a record only as long as it is known', () => {
+    refuse(byWhatWasRead(client));
+    const flow = (source: string) => byWhatWasRead(new Map([['flows/waterGarden.ts', source]]));
+    expect(flow('const dry = driest(lastRead(useGarden.getState())?.beds ?? {});')).toHaveLength(1);
+    for (const honest of ['const { record } = useGarden.getState();\nif (record) water(driest(record.beds));', 'water(driest((await useGarden.getState().read(null)).beds)); // not lastRead']) expect(flow(honest)).toEqual([]);
+    // Past the name that says what it is, nobody sees that it is old
+    const again = (source: string) => secondAnswers(new Map([...tidy, ['features/garden/GardenPage.tsx', source]])).certain;
+    expect(again('const beds = useGarden((state) => state.told?.beds);')[0]).toContain('`lastRead`');
+    expect(again('const { error, ...state } = useGarden();\nconst beds = lastRead(state)?.beds;')).toEqual([]);
+  });
+
+  it('say of a record that is not known what is said of all of them', () => {
+    refuse(ownWords(client));
+    const page = (source: string) => ownWords(new Map([
+      ['records/garden/gardenStore.ts', "export const useGarden = createAccountRecordStore<Garden>('garden', 'line');"], ['features/garden/GardenPage.tsx', source]]));
+    // The player reads `API GET /account-record?record=garden failed (500)`, and not whether it is the garden or the wishes beside it
+    for (const own of ["const { error, ...state } = useGarden();\nconst line = error && t('garden.loadFailed', { error });", 'const why = useGarden((state) => state.error ?? state.unsaved);',
+      'const why = useGarden(({ unsaved }) => unsaved);']) expect(page(own), own).toEqual([expect.stringMatching(/^features\/garden\/GardenPage\.tsx: .*`useRecordNotice`/)]);
+    expect(page('const notice = useRecordNotice(useGarden);\nconst beds = useGarden(lastRead)?.beds;')).toEqual([]);
+    // Of a task the page that runs it says itself why it failed
+    expect(page('const { error } = useGardenRun();\nconst garden = useGarden((state) => state.record);')).toEqual([]);
+  });
+
+  it('leave to the pages what only they need, when the workspace starts', () => {
+    refuse(heavyAtTheStart(client));
+    const made = (app: string, files: Record<string, string> = {}) => heavyAtTheStart(new Map(Object.entries({
+      'App.tsx': "import { TaskList } from '@/components/TaskList';", 'components/TaskList.tsx': app, 'records/cookingOption/index.ts': '',
+      'records/cookingPlan/index.ts': "import { ingredientsFor } from '@/records/recipeStatus';\nimport { heldForDish } from '@/records/inventory';",
+      'records/recipeStatus/index.ts': '', 'records/inventory/index.ts': "export const useBackpack = createAccountRecordStore<Backpack>('backpack', 'message');",
+      'records/marks/store.ts': "import { savedText } from '@/records/device';\nexport const useMarks = createAccountRecordStore<Marks>('marks', 'line');", 'records/device/index.ts': '', ...files,
+    })));
+    expect(made("import { cookingOptionKind } from '@/records/cookingPlan';")).toEqual([expect.stringMatching(/^components\/TaskList\.tsx uses records\/cookingPlan\/index\.ts: .* records\/cookingPlan, records\/recipeStatus\. /)]);
+    // The small one, one that only says what is recorded, a type, and what comes with the page that needs it
+    expect(made("import { cookingOptionKind } from '@/records/cookingOption';\nimport { marked } from '@/records/marks/store';")).toEqual([]);
+    expect(made("import type { AutoCookPlan } from '@/records/cookingPlan';\nconst Editor = lazy(() => import('@/records/cookingPlan'));")).toEqual([]);
   });
 
   it('run a task without knowing whose record it is about', () => {
     refuse(recordsInRuns(client));
     const made = (source: string) => recordsInRuns(new Map([['runs/scanRun.ts', source]]));
-    expect(made("import { fetchBackpack } from '@/records/inventory/store';\nconst ended = () => fetchBackpack();")).toHaveLength(1);
-    // How its record is shown the flow hands in. Whose a reading is, and what became of it, is the same for every scan
-    expect(made("import type { Kept } from '@/records/reading';\nimport { saveTexts } from '@/records/device';\nconst ended = (kept: Kept, show: (account: string) => Promise<void>) => kept.outcome === 'saved' && show(kept.account);")).toEqual([]);
+    expect(made("import { loadBackpack } from '@/records/inventory/store';\nconst ended = () => loadBackpack();")).toHaveLength(1);
+    // Whose a reading is, what became of it, and that this account is shown, is the same for every scan
+    expect(made("import { taskEnded } from '@/records/account/store';\nimport type { Kept } from '@/records/reading';\nimport { saveText } from '@/records/device';\nconst ended = (kept: Kept) => kept.outcome === 'saved' && taskEnded(kept);")).toEqual([]);
   });
 
   it('ask runs for a task by its one opening', () => {
@@ -458,13 +759,13 @@ describe('client layers', () => {
     // Handed in, however it is written: a value, a question to ask, the shape of a record
     for (const honest of [
       "import type { Wishes } from '@/records/wishlist';\nexport const wanted = (wishes: Wishes) => Object.keys(wishes).length;",
-      "import { knownTotal } from '@/records/inventory';\nimport type { Inventory } from '@/records/cooking';\nexport const enough = (inventory: Inventory | null, held = (id: string) => knownTotal(inventory, id)) => held('1') > 0;",
+      "import { heldCount, type Inventory } from '@/records/inventory';\nexport const enough = (inventory: Inventory | null, held = (id: string) => heldCount(inventory, id)) => held('1').known > 0;",
       "import i18n from '@/i18n';\nexport const title = (count: number) => i18n.t('common.save', { count });",
     ]) expect(adding(honest), honest).toEqual([]);
     // Whoever looks at the record of the moment gives another answer once the account changes, and nobody who asked hears of it
-    expect(adding("import { useWishlistStore } from '@/records/wishlist/store';\nexport const any = () => useWishlistStore.getState().record !== null;")[0])
-      .toMatch(/^records\/dishHints\/dishHints\.ts -> records\/wishlist\/store\.ts\. A file of records\/ .* only calculates/);
-    expect(adding("import { fetchBackpack } from '@/records/inventory/store';")).toHaveLength(1);
+    expect(adding("import { useBackpack } from '@/records/inventory/store';\nexport const enough = () => useBackpack.getState().record !== null;")[0])
+      .toMatch(/^records\/dishHints\/dishHints\.ts -> records\/inventory\/store\.ts\. A file of records\/ .* only calculates/);
+    expect(adding("import { loadBackpack } from '@/records/inventory/store';")).toHaveLength(1);
     expect(adding("import { query } from '@/utils/hostClient';")[0]).toContain('only calculates');
     expect(adding("export const last = () => sessionStorage.getItem('dish');")[0]).toContain('uses sessionStorage');
     expect(adding("import { create } from 'zustand';\nexport const useHints = create(() => ({}));")[0]).toContain('uses zustand');

@@ -1,6 +1,17 @@
-/** 愿望单的计算：按怎么获得分组，合计材料和价钱 */
-import type { Wish, WishChanges, Wishes } from './wishlistRecord';
+/** 愿望单里记什么，和照着它算的：按怎么获得分组，合计材料和价钱 */
 import type { LivingCatalog, LivingItem } from '@/catalog/livingCatalog';
+
+export interface Wish {
+  /** 想要几件，1～999 */
+  count: number;
+  /** 又能自己做、又能在格连商店买的，走哪边；不写是自己做 */
+  way?: 'craft' | 'glenn';
+}
+
+/** 物品编号 → 想要几件 */
+export type Wishes = Readonly<Record<string, Wish>>;
+/** 逐件修改，null 是移出清单；别处同时改的其他物品不受影响 */
+export type WishChanges = Readonly<Record<string, Wish | null>>;
 
 export const MAX_WISH_COUNT = 999;
 /** 资料里碎钱的叫法 */

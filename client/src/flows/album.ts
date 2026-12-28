@@ -1,57 +1,26 @@
+/**
+ * 「同步万象收藏」：在游戏里读出收集了哪些，给那个账号的几本图鉴和料理记录补上，再问要不要取消游戏里没有的。
+ *
+ * 名字要对照图鉴的资料才知道是哪样东西，所以这一步由页面做。扫描完时页面已经关了，读到的还留着：玩家点「重放上次结果」时才补上、才问，
+ * 不自己弹出来。
+ */
 import { create } from 'zustand';
-import { invoke } from '@tauri-apps/api/core';
-import { randomUUID } from '@/utils/randomUUID';
 import {
-  ALBUM_SECTIONS,
-  commitAlbumSync,
-  CREATURE_TABS,
-  livingSectionOf,
-  loadLivingNames,
-  resolveAlbumItemId,
-  type CreatureTab,
-  planAlbumSync,
-  prepareDishProgress,
-  setDishProgressStorage,
-  unmarkStale,
-  type AlbumResults,
-  type AlbumSectionKey,
-  type AlbumStale,
-  type AlbumSyncPlan,
-  type AlbumSuggestion,
-  type AlbumTab,
-  type MarksAtStart,
+  ALBUM_SECTIONS, CREATURE_TABS, livingSectionOf, loadLivingNames, readNothing, resolveAlbumItemId, suggestionsIn, type AlbumOwner, type AlbumResults,
+  type AlbumSectionKey, type AlbumStale, type AlbumSuggestion, type AlbumSyncPlan, type AlbumTab, type CreatureTab,
 } from '@/records/album';
-import { recallChoices, rememberChoices, askableMarks, keepMarks, readCreatureCounts, takeMarks } from '@/records/album/store';
-import { apiGet } from '@/utils/backendApi';
+import { keepMarks, recallChoices, rememberChoices } from '@/records/album/store';
+import { createReportRun, linesOf, reportReader, type TaskReport } from '@/runs';
 import i18n from '@/i18n';
 import { loggers } from '@/utils/logger';
-import { isTauri } from '@/utils/paths';
-import { syncCollectedIngredients } from './collectedIngredients';
-import { cuisineDishProgressStorage } from '@/records/cooking/store';
+import { notifyToast } from '@/utils/notifyToast';
 import { nameList } from '@/utils/uiText';
+import { commitAlbumSync, planAlbumSync, readCreatureCounts, unmarkStale } from './albumMarks';
 
-// 菜品收集写进扫描时登录的账号的料理记录，和料理食谱工作台里的勾选是同一份
-setDishProgressStorage(cuisineDishProgressStorage);
-
-/** 最近一次打开的料理记录账号：菜品收集写进它，食材收集也写进它 */
-let dishAccount: string | null = null;
-
-/**
- * 打开扫描的那个账号的料理记录，不管游戏和工作台现在是哪个账号；写入前都要调用。
- * 旧报告没写账号，就用游戏当前账号
- */
-async function openDishRecord(account: string | null = null): Promise<void> {
-  dishAccount = (await prepareDishProgress(account)) ?? account;
-}
-
-/**
- * Commit album progress (the cooking record write is awaited and rolled back as a whole on failure),
- * then mirror the collected ingredients into the same account's cooking record for the inventory scan.
- */
-async function commitAndRecordAlbum(plan: AlbumSyncPlan): Promise<string> {
-  const message = await commitAlbumSync(plan);
-  await syncCollectedIngredients(dishAccount);
-  return message;
+/** Mark what was read, and say so when that is not the account in use */
+async function commitAndSay(account: string, plan: AlbumSyncPlan): Promise<{ message: string; notices: string[] }> {
+  const { marks, message } = await commitAlbumSync(account, plan);
+  return { message, notices: marks.inUse ? [] : [i18n.t('album.otherAccount')] };
 }
 
 /** 正在写入：期间不接受新的确认、扫描或选项修改 */
@@ -60,20 +29,10 @@ function albumLocked(): boolean {
   return busy || saving;
 }
 
-const INSTANCE_ID = 'maapetit-album-sync';
-const LAST_SESSION_KEY = 'maapetit-album-session-v1';
-
-export type AlbumSyncReport = {
+export type AlbumSyncReport = TaskReport & AlbumOwner & {
   session?: string;
-  status?: 'running' | 'succeeded' | 'failed' | 'stopped';
   sections?: AlbumSectionKey[];
   lines: string[];
-  /** 扫描的是哪个账号的图鉴；认不出时没有 */
-  account?: string | null;
-  /** 游戏里显示的 UID 就是这个账号，不只是推测 */
-  account_certain?: boolean;
-  /** 这台电脑上还有别的账号的记录 */
-  other_accounts?: boolean;
   results: AlbumResults | null;
   skipped?: Partial<Record<AlbumTab, number>>;
 };
@@ -82,22 +41,24 @@ export interface AlbumReview {
   report: AlbumSyncReport;
   rows: AlbumSuggestion[];
   sourceResults?: AlbumResults;
-  /** 见 `applyReport` */
-  marks?: MarksAtStart;
 }
 
-type AlbumState = {
-  busy: boolean;
-  retrying: boolean;
-  stopping: boolean;
+/** What the player chooses for it. The case of this task has to choose something for each (`client/tests/cases/tasks`) */
+export interface AlbumChoices {
   speed: number;
   sections: AlbumSectionKey[];
   creatureTabs: CreatureTab[];
   skipUnchanged: boolean;
+}
+
+type AlbumState = AlbumChoices & {
+  busy: boolean;
+  retrying: boolean;
+  stopping: boolean;
   lines: string[];
   lastPlan: AlbumSyncPlan | null;
   /** 游戏里没有收集、等着确认取消的标记，都属于 `account` */
-  pendingStale: { stale: AlbumStale[]; account: string | null } | null;
+  pendingStale: { stale: AlbumStale[]; account: string } | null;
   review: AlbumReview | null;
   /** 正在取消标记，或者保存纠错框里的选择 */
   saving: boolean;
@@ -118,26 +79,7 @@ export const useAlbum = create<AlbumState>(() => ({
   saving: false,
 }));
 
-let cancellation: AbortController | null = null;
-
-function notifyToast(kind: 'success' | 'error' | 'warning', message: string): void {
-  void import('sonner').then(({ toast }) => {
-    toast[kind](message);
-  });
-}
-
-function safeReportLines(report: AlbumSyncReport | null | undefined): string[] {
-  return Array.isArray(report?.lines)
-    ? report.lines.filter((line): line is string => typeof line === 'string')
-    : [];
-}
-
-async function readAlbumReport(session: string): Promise<AlbumSyncReport | null> {
-  if (isTauri()) {
-    return invoke<AlbumSyncReport | null>('read_album_sync', { session });
-  }
-  return apiGet<AlbumSyncReport | null>(`/album-sync?session=${encodeURIComponent(session)}`);
-}
+const readAlbumReport = reportReader<AlbumSyncReport>('album-sync');
 
 /** 读扫描的最终结果，并准备好核对名字要用的物品表 */
 async function readFinalReport(session: string): Promise<AlbumSyncReport | null> {
@@ -183,19 +125,15 @@ export function toggleCreatureTab(tab: CreatureTab): void {
 // do not commit a partially scanned batch.
 function reviewFailedScan(report: AlbumSyncReport): void {
   if (report.status !== 'failed' || !report.results || !Object.keys(report.results).length) return;
-  const rows = planAlbumSync(report.results).summaries.flatMap((summary) => summary.suggestions);
+  const rows = suggestionsIn(report.results);
   if (rows.length) useAlbum.setState({ review: { report, rows, sourceResults: report.results } });
 }
 
-/** `marks` 是开始扫描时标着的，只问这些要不要取消。重放以前的扫描时没有：那之后可能又收集了新的，只补充 */
-async function applyReport(
-  report: AlbumSyncReport,
-  marks?: MarksAtStart,
-  sourceResults?: AlbumResults,
-): Promise<void> {
+/** 补上读到的，再问开始扫描以前就标着、游戏里却没有的要不要取消。刚扫描完和重放以前的结果都一样 */
+async function applyReport(report: AlbumSyncReport, sourceResults?: AlbumResults): Promise<void> {
   if (!report.results) throw new Error(i18n.t('album.noCache'));
   const originalResults = sourceResults ?? report.results;
-  const reportLines = safeReportLines(report);
+  const reportLines = linesOf(report);
   if (
     !Object.keys(report.results).length &&
     report.status === 'succeeded' &&
@@ -206,8 +144,7 @@ async function applyReport(
     notifyToast('success', message);
     return;
   }
-  const askable = marks && askableMarks(marks, report.account ?? null);
-  let plan = planAlbumSync(report.results, askable);
+  let { account, plan } = await planAlbumSync(report.results, report);
   if (report.status === 'succeeded' && plan.totalUnmatched) {
     const hits = recallChoices(report.results, plan.summaries.flatMap((s) => s.suggestions));
     if (hits.length) {
@@ -218,14 +155,14 @@ async function applyReport(
         names[index] = label;
         results[tab] = { ...source, names };
       }
-      plan = planAlbumSync(results, askable);
+      ({ account, plan } = await planAlbumSync(results, report));
       const message = i18n.t('album.recalled', { count: hits.length });
       report = { ...report, results, lines: [...reportLines, message] };
     }
   }
-  await applyAlbumPlan(plan, report);
+  await applyAlbumPlan(account, plan, report);
   const rows = plan.summaries.flatMap((summary) => summary.suggestions);
-  useAlbum.setState({ review: rows.length ? { report, rows, sourceResults: originalResults, marks } : null });
+  useAlbum.setState({ review: rows.length ? { report, rows, sourceResults: originalResults } : null });
 }
 
 export async function applyAlbumChoices(
@@ -263,11 +200,10 @@ export async function applyAlbumChoices(
   }
   useAlbum.setState({ saving: true });
   try {
-    await openDishRecord(review.report.account);
-    if (stale()) return;
     if (review.report.status === 'failed') {
-      const plan = planAlbumSync(selected);
-      const message = await commitAndRecordAlbum(plan);
+      const { account, plan } = await planAlbumSync(selected, review.report);
+      if (stale()) return;
+      const { message, notices } = await commitAndSay(account, plan);
       const rows = review.rows
         .filter((_, index) => !choices.has(index))
         .map((row) => ({
@@ -279,7 +215,7 @@ export async function applyAlbumChoices(
         }))
         .filter((row) => row.candidates.length > 0);
       useAlbum.setState((current) => ({
-        lines: [...current.lines, message],
+        lines: [...current.lines, message, ...notices],
         review: rows.length ? { ...review, rows } : null,
       }));
       notifyToast('success', message);
@@ -288,14 +224,8 @@ export async function applyAlbumChoices(
     const originalResults = review.sourceResults ?? review.report.results;
     // 接着现在的日志写：里面可能有刚取消了哪些标记
     const { lines } = useAlbum.getState();
-    await applyReport({ ...review.report, results, lines }, review.marks, originalResults ?? undefined);
-    if (remember && review.report.status === 'succeeded' && originalResults) {
-      try {
-        rememberChoices(originalResults, review.rows, choices);
-      } catch {
-        notifyToast('warning', i18n.t('album.memoryFailed'));
-      }
-    }
+    await applyReport({ ...review.report, results, lines }, originalResults ?? undefined);
+    if (remember && review.report.status === 'succeeded' && originalResults) rememberChoices(originalResults, review.rows, choices);
     if (useAlbum.getState().review === review) useAlbum.setState({ review: null });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -314,26 +244,15 @@ export const staleNames = (stale: readonly AlbumStale[]) =>
 const pageName = (tabs: readonly AlbumTab[]) => i18n.t(tabs.length === 1 ? `album.${tabs[0]}`
   : livingSectionOf(tabs[0]) === 'furniture' ? 'album.sectionFurniture' : 'album.sectionClothing');
 
-/** 保存要补上的，再问要不要取消游戏里没有的标记；只问肯定属于扫描的那个账号的 */
-export async function applyAlbumPlan(plan: AlbumSyncPlan, report: AlbumSyncReport): Promise<void> {
-  const message = await commitAndRecordAlbum(plan);
-  const certain = report.account_certain === true;
-  // 菜品按账号记；别的标记几个账号共用，这台电脑只有这一个账号时才肯定是它的
-  const own = ({ group }: Pick<AlbumStale, 'group'>) =>
-    certain && (group === 'cuisine' || report.other_accounts === false);
-  const asked = plan.stale.filter(own);
-  const shared = certain ? plan.stale.filter((entry) => !own(entry)) : [];
-  const notices = plan.uncovered.filter(own).map(({ tabs, total, known }) =>
-    i18n.t('album.staleUncovered', { page: pageName(tabs), total, known }));
-  if (shared.length) notices.push(i18n.t('album.staleShared', { count: staleCount(shared) }));
-  if (asked.length) notices.push(i18n.t('album.staleToast', { count: staleCount(asked) }));
-  useAlbum.setState({
-    lines: [...safeReportLines(report), message, ...notices],
-    lastPlan: plan,
-    pendingStale: asked.length ? { stale: asked, account: report.account ?? null } : null,
-  });
-  if (asked.length) notifyToast('warning', notices[notices.length - 1]);
-  else notifyToast(plan.totalMatched === 0 && plan.totalMissing > 0 ? 'warning' : 'success', message);
+/** 保存要补上的，再问要不要取消游戏里没有的标记 */
+export async function applyAlbumPlan(account: string, plan: AlbumSyncPlan, report: AlbumSyncReport): Promise<void> {
+  const { message, notices } = await commitAndSay(account, plan);
+  const { stale, uncovered } = plan;
+  notices.push(...uncovered.map(({ tabs, total, known }) => i18n.t('album.staleUncovered', { page: pageName(tabs), total, known })));
+  if (stale.length) notices.push(i18n.t('album.staleToast', { count: staleCount(stale) }));
+  useAlbum.setState({ lines: [...linesOf(report), message, ...notices], lastPlan: plan, pendingStale: stale.length ? { stale, account } : null });
+  if (stale.length) notifyToast('warning', notices[notices.length - 1]);
+  else notifyToast(readNothing(plan) ? 'warning' : 'success', message);
 }
 
 /** 取消那些游戏里没有收集的标记 */
@@ -343,9 +262,7 @@ export async function confirmStale(): Promise<void> {
   useAlbum.setState({ saving: true });
   let line: string;
   try {
-    await openDishRecord(pendingStale.account);
-    await unmarkStale(pendingStale.stale);
-    await syncCollectedIngredients(dishAccount);
+    await unmarkStale(pendingStale.account, pendingStale.stale);
     const message = i18n.t('album.staleDone', { count: staleCount(pendingStale.stale) });
     // 点错了可以照着标回来
     line = `${message}\n${staleNames(pendingStale.stale)}`;
@@ -361,11 +278,7 @@ export async function confirmStale(): Promise<void> {
 export function keepStale(): void {
   const { pendingStale, saving } = useAlbum.getState();
   if (!pendingStale || saving) return;
-  try {
-    keepMarks(pendingStale.stale, pendingStale.account);
-  } catch {
-    /* 记不下来，下次同步会再问 */
-  }
+  keepMarks(pendingStale.stale, pendingStale.account);
   useAlbum.setState((state) => ({ lines: [...state.lines, i18n.t('album.staleKept')], pendingStale: null }));
 }
 
@@ -373,21 +286,15 @@ export async function retryAlbum(): Promise<void> {
   if (albumLocked()) return;
   useAlbum.setState({ busy: true, retrying: true, pendingStale: null, review: null, lastPlan: null });
   try {
-    let session: string | null = null;
-    try {
-      session = localStorage.getItem(LAST_SESSION_KEY);
-    } catch {
-      session = null;
-    }
-    const report = session ? await readFinalReport(session) : null;
-    if (!report?.results) throw new Error(i18n.t('album.noCache'));
-    await openDishRecord(report.account);
-    if (report.status === 'running') {
-      const reportLines = safeReportLines(report);
-      if (reportLines.length) useAlbum.setState({ lines: reportLines });
-      throw new Error(i18n.t('album.failed'));
-    }
-    await applyReport(report);
+    await sync.again(async (report) => {
+      if (!report?.results) throw new Error(i18n.t('album.noCache'));
+      if (report.status === 'running') {
+        const reportLines = linesOf(report);
+        if (reportLines.length) useAlbum.setState({ lines: reportLines });
+        throw new Error(i18n.t('album.failed'));
+      }
+      await applyReport(report);
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     useAlbum.setState((state) => ({ lines: [...state.lines, message] }));
@@ -397,125 +304,33 @@ export async function retryAlbum(): Promise<void> {
   }
 }
 
-export function stopAlbum(): void {
-  if (!cancellation) return;
-  useAlbum.setState({ stopping: true });
-  cancellation.abort();
-}
+const sync = createReportRun<AlbumSyncReport>({
+  instanceId: 'maapetit-album-sync',
+  taskName: 'album_sync',
+  entry: 'MaaPetit_AlbumScanNext',
+  texts: 'album',
+  store: useAlbum,
+  read: readAlbumReport,
+  readLast: readFinalReport,
+  lastKey: 'maapetit-album-session-v1',
+});
+
+export const stopAlbum = sync.stop;
 
 export async function startAlbum(): Promise<void> {
-  if (cancellation || albumLocked()) return;
+  if (albumLocked()) return;
   const { speed, sections, creatureTabs, skipUnchanged } = useAlbum.getState();
   if (!sections.length || (sections.includes('creature') && !creatureTabs.length)) return;
   const tabs = ALBUM_SECTIONS.filter(({ key }) => sections.includes(key))
     .flatMap<AlbumTab>(({ key, tabs: all }) => (key === 'creature' ? creatureTabs : all));
-  const options = {
-    tabs,
-    ...(sections.includes('creature') && skipUnchanged ? { known_counts: readCreatureCounts() } : {}),
-  };
-
-  const session = randomUUID().replace(/-/g, '');
-  cancellation = new AbortController();
-  const signal = cancellation.signal;
-  const onGlobalStop = () => stopAlbum();
-  if (typeof document !== 'undefined') {
-    document.addEventListener('mxu-stop-tasks', onGlobalStop);
-  }
-  useAlbum.setState({
-    busy: true,
-    retrying: false,
-    stopping: false,
-    review: null,
-    lastPlan: null,
-    pendingStale: null,
-    lines: [i18n.t('album.connecting')],
+  const known = sections.includes('creature') && skipUnchanged ? readCreatureCounts() : null;
+  useAlbum.setState({ review: null, lastPlan: null, pendingStale: null });
+  await sync.start({
+    params: { speed, tabs, ...(known && { known_counts: known }) },
+    succeeded: async (report) => {
+      if (!report.results) throw new Error(i18n.t('album.failed'));
+      await applyReport(report);
+    },
+    failed: async (report) => reviewFailedScan(report),
   });
-
-  let reading = false;
-  let finished = false;
-  const pollStatus = async () => {
-    if (reading || finished || signal.aborted) return;
-    reading = true;
-    try {
-      const report = await readAlbumReport(session);
-      if (report && !finished && !signal.aborted) {
-        useAlbum.setState({ lines: safeReportLines(report) });
-      }
-    } catch {
-      /* Next poll or final read will retry. */
-    } finally {
-      reading = false;
-    }
-  };
-
-  try {
-    const marks = await takeMarks().catch(() => undefined);
-    const { runWorkbenchTask } = await import('@/runs');
-    await runWorkbenchTask({
-      instanceId: INSTANCE_ID,
-      taskName: 'album_sync',
-      label: i18n.t('album.task'),
-      entry: 'MaaPetit_AlbumScanNext',
-      params: { session, speed, ...options },
-      signal,
-      allowWeb: true,
-      pollIntervalMs: 750,
-      onStarted: () => {
-        try {
-          localStorage.setItem(LAST_SESSION_KEY, session);
-        } catch {
-          /* Ignore storage quota or private-mode restriction when persisting last session id. */
-        }
-      },
-      poll: pollStatus,
-      failureDetail: async () => {
-        finished = true;
-        const report = await readFinalReport(session).catch(() => null);
-        if (report && !signal.aborted) {
-          // 失败时可能还会在纠错框里保存部分菜品，先加载料理记录（保存时会再打开一次）
-          await openDishRecord(report.account);
-          reviewFailedScan(report);
-        }
-        const lines = safeReportLines(report);
-        if (lines.length) {
-          useAlbum.setState({ lines });
-          if (report?.status === 'failed') {
-            return lines[lines.length - 1] || i18n.t('album.failed');
-          }
-        }
-        return i18n.t('album.failed');
-      },
-      onSuccess: async () => {
-        finished = true;
-        const report = await readFinalReport(session);
-        if (signal.aborted) throw new Error(i18n.t('album.stopped'));
-        const lines = safeReportLines(report);
-        if (report) useAlbum.setState({ lines });
-        if (!report?.results || report.status !== 'succeeded') throw new Error(i18n.t('album.failed'));
-        await openDishRecord(report.account);
-        if (signal.aborted) throw new Error(i18n.t('album.stopped'));
-        await applyReport(report, marks);
-      },
-      onError: (message, aborted) => {
-        finished = true;
-        const line = aborted ? i18n.t('album.stopped') : message;
-        useAlbum.setState((state) => ({
-          lines: state.lines[state.lines.length - 1] === line ? state.lines : [...state.lines, line],
-        }));
-      },
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    useAlbum.setState((state) => ({
-      lines: state.lines[state.lines.length - 1] === message ? state.lines : [...state.lines, message],
-    }));
-    notifyToast('error', message);
-  } finally {
-    finished = true;
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('mxu-stop-tasks', onGlobalStop);
-    }
-    cancellation = null;
-    useAlbum.setState({ busy: false, retrying: false, stopping: false });
-  }
 }

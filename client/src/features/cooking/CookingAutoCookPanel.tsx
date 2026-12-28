@@ -6,8 +6,10 @@ import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { IngredientGroupManager } from './IngredientGroupManager';
 import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from './CookingAutoCookPlanEditor';
-import { type Inventory, hasCuisineAlbumData, collectedRecipeIds } from '@/records/cooking';
-import { cookingRunAvailable, startAutoCook, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
+import { wholeRecipeMarks } from '@/records/cooking';
+import type { Inventory } from '@/records/inventory';
+import { startAutoCook } from '@/flows/autoCook';
+import { cookingRunAvailable, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/records/cookingPlan/store';
 import { useCookingRecordStore } from '@/records/cooking/store';
 import { useIngredientGroups } from '@/records/ingredientGroups/store';
@@ -185,15 +187,15 @@ export function AutoCookToggleButton({
  * 没给 info 时按当前料理记录算（友邻那边没有工作台的状态表），记录还没读过就先读一次。和别的按钮排在一起时用 look 换样子。
  */
 export function PlanButton({ recipe, info, look, portions }: { recipe: Recipe; info?: RecipeStatusInfo; look?: (added: boolean) => string; portions?: number }) {
-  const record = useCookingRecordStore((state) => state.view?.record ?? null);
-  const loaded = useCookingRecordStore((state) => state.view !== null);
+  const record = useCookingRecordStore((state) => state.record);
+  const loaded = record !== null;
   useEffect(() => {
     if (!info && !loaded) void useCookingRecordStore.getState().load();
   }, [info, loaded]);
-  const owned = useMemo(() => collectedRecipeIds(record), [record]);
+  const marks = useMemo(() => wholeRecipeMarks(record), [record]);
   // 自由烹饪专属菜只认图鉴收集：没同步过万象收藏时不知道（null）
-  const collected = hasCuisineAlbumData(record, owned) ? owned.has(recipe.id) : null;
-  const status = info ?? getRecipeStatus(recipe, record, owned.has(recipe.id));
+  const collected = marks?.has(recipe.id) ?? null;
+  const status = info ?? getRecipeStatus(recipe, record, collected ?? false);
   return plannable(recipe) ? <AutoCookToggleButton recipe={recipe} info={status} collected={collected} look={look} portions={portions} /> : null;
 }
 
@@ -204,11 +206,14 @@ export function PlanButton({ recipe, info, look, portions }: { recipe: Recipe; i
 export function CookingAutoCookPanel({
   statusById,
   inventory,
+  noStock,
   mode = 'cook',
   collected,
 }: {
   statusById: Map<string, RecipeStatusInfo>;
   inventory: Inventory | null;
+  /** 还没有库存记录（`useNoStock`）；`inventory` 是 null 也可能是读不出来 */
+  noStock: boolean;
   mode?: PanelMode;
   /**
    * 图鉴已收集的菜：自由烹饪专属的菜只在没收集时能探索、自动做菜只做收集了的；null 是没同步过万象收藏，
@@ -318,6 +323,7 @@ export function CookingAutoCookPanel({
         entries={plan.entries}
         reserve={plan.reserve}
         inventory={inventory}
+        noStock={noStock}
         limits={limits}
         onChange={setReserveAll}
         label={t('cookingWorkbench.autoCookReserve')}
@@ -335,6 +341,7 @@ export function CookingAutoCookPanel({
         entries={plan.entries}
         statusById={statusById}
         inventory={inventory}
+        noStock={noStock}
         limits={limits}
         onChange={setEntries}
         emptyText={t(explore ? 'cookingWorkbench.exploreEmpty' : 'cookingWorkbench.autoCookEmpty')}

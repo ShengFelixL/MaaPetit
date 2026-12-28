@@ -29,7 +29,8 @@ export function FlowerFormula({ recipe, onFlower }: { recipe: FlowerRecipe; onFl
 interface Props {
   family: FlowerFamilyId;
   color: FlowerColorId;
-  owned: boolean;
+  /** null 是不知道 */
+  owned: boolean | null;
   onToggle: () => void;
   onFlower: (color: FlowerColorId) => void;
   onSimulate: (recipe: FlowerRecipe) => void;
@@ -54,7 +55,7 @@ export function FlowerHandbookDetail({ family, color, owned, onToggle, onFlower,
       <HandbookHero name={getFlowerDisplayName(family, color)} icon={getFlowerIconName(family, color)} caption={getFamilyName(family)}>
         {details && <p className="text-sm">{t(`handbook.labels.${details.quality}`)} · {t('handbook.price', { price: details.price })}</p>}
         {readsChinese && details?.description && <p className="whitespace-pre-line text-sm text-text-secondary">{details.description}</p>}
-        <button type="button" className={handbookControl} aria-pressed={owned} onClick={onToggle}>
+        <button type="button" className={handbookControl} aria-pressed={owned ?? undefined} disabled={owned === null} onClick={onToggle}>
           {t(owned ? 'handbook.labels.owned' : 'handbook.markOwned')}
         </button>
       </HandbookHero>

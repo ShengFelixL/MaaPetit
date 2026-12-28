@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import clsx from 'clsx';
 import type { Islet, StarMap } from '@/catalog/handbookStarsea';
+import { isMarked, type Marked } from '@/records/marks';
 import { getStarseaPinSrc, STARSEA_OPTION_B_REGIONS } from './starseaMapAssets';
 
 interface Props {
@@ -10,7 +11,7 @@ interface Props {
   stationLabel: string;
   islets: readonly Islet[];
   selected: string | null;
-  visited: ReadonlySet<string>;
+  visited: Marked;
   highlighted: ReadonlySet<string>;
   getName: (islet: Islet) => string;
   getRegion?: (id: string) => string;
@@ -89,7 +90,7 @@ export function StarseaMap({
             if (!coord) return null;
             const active = selected === islet.id;
             const lit = highlighted.has(islet.id);
-            const isVisited = visited.has(islet.id);
+            const isVisited = isMarked(visited, islet.id);
             const isletName = getName(islet);
             return (
               <button
@@ -238,7 +239,7 @@ export function StarseaMap({
               stroke="#eff5ff"
               strokeWidth={1.5}
             />
-            {visited.has(islet.id) && (
+            {isMarked(visited, islet.id) && (
               <text x={13} y={-11} fill="#ffe0a1" fontSize={12}>
                 ✓
               </text>

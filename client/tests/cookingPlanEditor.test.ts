@@ -14,6 +14,8 @@ import {
 } from '@/records/cookingPlan/cookingAutoCookPlan';
 import { RECIPES, getCategoryLabel, getRecipeName, getSlotLabel } from '@/catalog/recipes';
 import type { RecipeStatusInfo } from '@/records/recipeStatus/recipeStatus';
+import { forget, readRecord } from './stubs/accountRecord';
+import { inventoryOf, partlyKnown } from './stubs/inventory';
 import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
 vi.mock('react-i18next', () => ({
@@ -63,9 +65,10 @@ vi.mock('@/features/cooking/CookingSlotIngredients', () => ({
     ),
 }));
 const records = vi.hoisted(() => {
-  const state = { view: null as null | { record: unknown }, loading: false, load: () => Promise.resolve() };
+  const state = { record: null as unknown, load: () => Promise.resolve() };
   return { state };
 });
+vi.mock('@/utils/hostClient', async () => (await import('./stubs/accountRecord')).withRecords({ read: () => { throw new Error('not here'); } }));
 vi.mock('@/records/cooking/cookingRecordStore', () => ({
   useCookingRecordStore: Object.assign((select: (state: typeof records.state) => unknown) => select(records.state), {
     getState: () => records.state,
@@ -74,6 +77,7 @@ vi.mock('@/records/cooking/cookingRecordStore', () => ({
 
 import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from '@/features/cooking/CookingAutoCookPlanEditor';
 import { CookingPlanOptionEditor } from '@/features/cooking/CookingPlanOptionEditor';
+import { useBackpack } from '@/records/inventory/backpackStore';
 
 const soup = RECIPES.find((recipe) => recipe.name === '时鱼汤')!;
 const [fish, otherFish] = slotCandidates(soup)[0];
@@ -86,13 +90,12 @@ const entries: AutoCookPlanEntry[] = sanitizePlan({
 const info = (status: RecipeStatusInfo['status'], proficiency: RecipeStatusInfo['proficiency'] = null): RecipeStatusInfo =>
   ({ status, proficiency, basis: 'record', unlockLevel: null });
 const statusById = new Map([['时鱼汤', info('unlocked', 2)], ['菌菇汤', info('locked')], ['天然沙拉', info('unlocked', 0)]]);
-const record = (items: Record<string, number[]>): CookingRecord => ({
-  schema_version: 1,
-  cooking_level: null,
-  recipes: {},
-  inventory: { items, source: 'manual', updated_at: null },
-  updated_at: null,
-});
+const cooked: CookingRecord = { cooking_level: null, recipes: {} };
+/** Both records of the account were read, and these ingredients are there */
+const stocked = (items: Record<string, number[]>) => {
+  records.state.record = cooked;
+  useBackpack.setState({ record: readRecord({ inventory: inventoryOf(items) }) });
+};
 
 let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;
@@ -102,8 +105,8 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('document', dom.document);
   vi.stubGlobal('window', dom.document.defaultView);
-  records.state.view = null;
-  records.state.loading = false;
+  records.state.record = null;
+  forget(useBackpack);
   records.state.load = vi.fn(() => Promise.resolve());
   const { createRoot } = await import('react-dom/client');
   root = createRoot(dom.document.body.appendChild(dom.document.createElement('div')) as unknown as HTMLElement);
@@ -137,7 +140,7 @@ describe('the plan list as a controlled component', () => {
   it('hands every change back without keeping its own copy', async () => {
     const onChange = vi.fn();
     await render(React.createElement(AutoCookPlanList, {
-      entries, statusById, inventory: null, limits: {}, onChange, emptyText: 'empty',
+      entries, statusById, inventory: null, noStock: true, limits: {}, onChange, emptyText: 'empty',
     }));
     await click(find('data-autocook-remove', '时鱼汤'));
     await click(find('data-autocook-down', '时鱼汤'));
@@ -176,7 +179,7 @@ describe('the plan list as a controlled component', () => {
     const onChange = vi.fn();
     await render(React.createElement(AutoCookPlanList, {
       entries: [{ ...entries[0], portions: 20, materials: [fish, fish] }], statusById,
-      inventory: record({ [fish]: [13, 0, 0] }).inventory, limits: { reserve: { [fish]: { keep: { 1: 4 } } } },
+      inventory: inventoryOf({ [fish]: [13, 0, 0] }), limits: { reserve: { [fish]: { keep: { 1: 4 } } } },
       onChange, emptyText: 'empty',
     }));
     expect(find('data-autocook-short').textContent).toContain('portions=4');
@@ -187,7 +190,7 @@ describe('the plan list as a controlled component', () => {
   });
 
   it('omits unread fish counts and shortages but shows a measured zero', async () => {
-    const inventory = { ...record({ [otherFish]: [0, 0, 0] }).inventory!, coverage: 'partial' as const };
+    const inventory = partlyKnown({ [otherFish]: [0, 0, 0] });
     await render(React.createElement(AutoCookPlanList, {
       entries: entries.slice(0, 1), statusById, inventory, limits: {}, onChange: vi.fn(), emptyText: 'empty',
     }));
@@ -208,7 +211,7 @@ describe('the plan list as a controlled component', () => {
   });
 
   it('shows zero and shortages for a missing item on a complete scan', async () => {
-    const inventory = record({}).inventory;
+    const inventory = inventoryOf({});
     await render(React.createElement(AutoCookPlanList, {
       entries: entries.slice(0, 1), statusById, inventory, limits: {}, onChange: vi.fn(), emptyText: 'empty',
     }));
@@ -222,8 +225,7 @@ describe('the plan list as a controlled component', () => {
   });
 
   it('shows positive partial counts in the slot, reserve picker and reserve row without claiming a shortage', async () => {
-    const inventory = { ...record({ [fish]: [34, 0, 0] }).inventory!,
-      coverage: 'partial' as const, unread_levels: { [fish]: [2, 3] } };
+    const inventory = partlyKnown({ [fish]: [34, null, null] });
     const plan = [{ ...entries[0], portions: 50 }];
     await render(React.createElement(AutoCookPlanList, {
       entries: plan, statusById, inventory, limits: { maxStars: 3 }, onChange: vi.fn(), emptyText: 'empty',
@@ -311,10 +313,18 @@ describe('the plan list as a controlled component', () => {
     expect(find('data-select', `cookingWorkbench.autoCookMaterial(slot=${label})`)).toBeDefined();
   });
 
+  it('does not say that there is no record of the stock when nobody could read it', async () => {
+    const props = { entries: entries.slice(0, 1), inventory: null, limits: {}, onChange: vi.fn() };
+    await render(React.createElement(React.Fragment, null, React.createElement(AutoCookPlanList, { statusById, emptyText: 'empty', ...props }),
+      React.createElement(AutoCookReserveList, { reserve: { [fish]: { keep: { 1: 3 } } }, ...props })));
+    expect(find('data-autocook-reserve-item', fish)).toBeDefined();
+    expect(html()).not.toMatch(/autoCookStock/);
+  });
+
   it('edits per star level how many of an ingredient to keep, or all of them', async () => {
     const onChange = vi.fn();
     await render(React.createElement(AutoCookReserveList, {
-      entries: entries.slice(0, 1), reserve: { [fish]: { keep: { 1: 3 } } }, inventory: null, onChange,
+      entries: entries.slice(0, 1), reserve: { [fish]: { keep: { 1: 3 } } }, inventory: null, noStock: true, onChange,
     }));
     // No record: no estimate, and the row says so.
     expect(find('data-autocook-reserve-usable').getAttribute('data-autocook-reserve-usable')).toBe('unknown');
@@ -371,7 +381,7 @@ describe('the plan list as a controlled component', () => {
   it('places the shared rule first, shows no stock warning for the group and steps between zero and infinity', async () => {
     const onChange = vi.fn();
     const show = (count: number) => render(React.createElement(AutoCookReserveList, {
-      entries: entries.slice(0, 1), inventory: record({ [fish]: [5, 0, 0] }).inventory, reserve: { [fish]: { keep: {} }, all_fish: { keep: { 1: count } } }, onChange,
+      entries: entries.slice(0, 1), inventory: inventoryOf({ [fish]: [5, 0, 0] }), reserve: { [fish]: { keep: {} }, all_fish: { keep: { 1: count } } }, onChange,
     }));
     await show(0);
     const row = () => find('data-autocook-reserve-item', 'all_fish');
@@ -404,7 +414,7 @@ describe('the plan list as a controlled component', () => {
   it('marks an old-format row and switches it to per star level on the first change', async () => {
     const onChange = vi.fn();
     await render(React.createElement(AutoCookReserveList, {
-      entries: entries.slice(0, 1), reserve: { [fish]: 4 }, inventory: record({ [fish]: [10, 5, 0] }).inventory, onChange,
+      entries: entries.slice(0, 1), reserve: { [fish]: 4 }, inventory: inventoryOf({ [fish]: [10, 5, 0] }), onChange,
     }));
     expect(find('data-autocook-reserve-legacy', '4').textContent).toBe('cookingWorkbench.autoCookReserveLegacy(count=4)');
     // The agent keeps 4 of all stars together: 15 - 4 = 11 usable.
@@ -417,7 +427,7 @@ describe('the plan list as a controlled component', () => {
   });
 
   it('shows what is left to use and flags a reserve beyond the stock', async () => {
-    const inventory = record({ [fish]: [10, 5, 0] }).inventory;
+    const inventory = inventoryOf({ [fish]: [10, 5, 0] });
     const show = (value: unknown, limits = {}) =>
       render(React.createElement(AutoCookReserveList, {
         entries: entries.slice(0, 1), reserve: { [fish]: value as never }, inventory, limits, onChange: vi.fn(),
@@ -469,7 +479,7 @@ describe('the task option editor', () => {
     const value = planOptionValue([{ recipe: assorted.id, portions: 1, materials: [] } as unknown as AutoCookPlanEntry]);
     const marked = () => dom.document.body.elements().filter((element) => element.getAttribute('data-autocook-unlearned') !== null).length;
     for (const [collection, count] of [[undefined, 0], [[], 1], [[assorted.id], 0]] as const) {
-      records.state.view = { record: { ...record({}), ...(collection && { collected_recipes: { items: collection, updated_at: null } }) } };
+      records.state.record = { ...cooked, ...(collection && { collected_recipes: { items: collection, updated_at: null } }) };
       await render(React.createElement(CookingPlanOptionEditor, { ...props(value), key: String(collection) }));
       expect(marked(), String(collection)).toBe(count);
     }
@@ -497,9 +507,9 @@ describe('the task option editor', () => {
     expect(html()).not.toContain('statusNotApplicable');
   });
 
-  it('estimates the servings from the record within the ranges and the reserve the task sends', async () => {
+  it('estimates the servings from the backpack within the ranges and the reserve the task sends', async () => {
     // The chosen fish in the first slot limits it; the second slot takes any fish.
-    records.state.view = { record: record({ [fish]: [4, 0, 6], [otherFish]: [20, 0, 0] }) };
+    stocked({ [fish]: [4, 0, 6], [otherFish]: [20, 0, 0] });
     await render(React.createElement(CookingPlanOptionEditor, props(planOptionValue(entries.slice(0, 1)))));
     expect(html()).toContain('cookingWorkbench.autoCookStock(count=10)');
     expect(records.state.load).not.toHaveBeenCalled();
@@ -515,7 +525,7 @@ describe('the task option editor', () => {
   });
 
   it('estimates again only when the dishes, the ranges or the record change', async () => {
-    records.state.view = { record: record({ [fish]: [4, 0, 6], [otherFish]: [20, 0, 0] }) };
+    stocked({ [fish]: [4, 0, 6], [otherFish]: [20, 0, 0] });
     const estimates = vi.mocked(estimateServings);
     estimates.mockClear();
     const value = planOptionValue(entries.slice(0, 1));
@@ -558,7 +568,7 @@ describe('the task option editor', () => {
   });
 
   it('counts what is left of a reserve within the task\'s own ranges', async () => {
-    records.state.view = { record: record({ [fish]: [10, 5, 8] }) };
+    stocked({ [fish]: [10, 5, 8] });
     const value = JSON.stringify({ [fish]: { keep: { 1: 4 } }, [otherFish]: 3 });
     const editor = props(value, { kind: 'reserve', params: { plan: planOptionValue(entries.slice(0, 1)), max_stars: 1 } });
     await render(React.createElement(CookingPlanOptionEditor, editor));

@@ -120,8 +120,8 @@ flowchart LR
   A["玩家在页面上点开始"]
   B["主机端叫起智能体"]
   C["智能体一页页看完背包，写一份报告"]
-  D["页面读到报告，请主机端存进这个账号的记录"]
-  E["页面显示出来"]
+  D["主机端把报告存进这个账号的记录"]
+  E["页面重新读记录，显示出来"]
   A --> B --> C --> D --> E
 ```
 
@@ -154,6 +154,7 @@ flowchart LR
 | 页面上的数算错了 | `client/src/records/` 里管它的那个模块。页面只显示答案，不自己算 |
 | 游戏更新了，补家具、菜谱、作物 | 资料在 `client/src/data/`、`client/src/catalog/` 和 `resource/data/`。不少是脚本从网上整理出来的，先看 `scripts/` 里有没有对应的 `sync_…`、`build_…`，有就重跑，不手改 |
 | 助手认不出某个画面 | 灶台、背包这些在各自的包里；常驻辅助和别的任务在 `src/maapetit/agent/action/` |
+| 加一个页面、一份记录、一项设置、一种扫描 | [照着写：每一样要写哪几处](docs/zh-cn/develop/layered-framework.md#加一样同类的东西写哪几处) |
 | 知道一个新文件放哪 | [从上往下问，第一个答「是」的就是](docs/zh-cn/develop/layered-framework.md#一个新文件放哪) |
 | 找某件事在哪里决定 | [要改这件事，去哪里](docs/zh-cn/develop/layered-framework.md#要改这件事去哪里) |
 

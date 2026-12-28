@@ -2,25 +2,35 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
-import type { Wish, WishChanges } from '@/records/wishlist/wishlistRecord';
+import type { Wish, WishChanges } from '@/records/wishlist/wishlist';
+import { freshMarks } from './stubs/marks';
+import { marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
-const disk = vi.hoisted(() => ({ wishes: {} as Record<string, Wish>, fail: false, writes: [] as unknown[] }));
-vi.mock('@/utils/hostClient', async (original) => ({ ...await original<object>(), watchJournal: () => () => {} }));
-vi.mock('@/records/wishlist/wishlistRecord', () => ({
-  fetchWishlist: async () => ({ account_key: 'CN:1', wishes: structuredClone(disk.wishes) }),
-  updateWishlist: async (key: string, changes: WishChanges) => {
-    if (disk.fail) throw new Error('磁盘已满');
-    disk.writes.push([key, changes]);
-    for (const [id, change] of Object.entries(changes)) {
-      if (change) disk.wishes[id] = change;
-      else delete disk.wishes[id];
-    }
-    return { account_key: key, wishes: structuredClone(disk.wishes) };
-  },
-}));
+const disk = vi.hoisted(() => ({ wishes: {} as Record<string, Wish>, fail: false, writes: [] as unknown[], reading: Promise.resolve() as Promise<unknown> }));
+vi.mock('@/utils/hostClient', async (original) => {
+  const real = await original<typeof import('@/utils/hostClient')>();
+  const { withMarks } = await import('./stubs/marksHost');
+  const view = (key: string) => ({ account_key: key, accounts: [], wishes: structuredClone(disk.wishes) });
+  return withMarks({
+    ...real,
+    watchJournal: () => () => {},
+    query: async (name: string, path: string, args?: { record?: string; accountKey?: string | null }) =>
+      (args?.record === 'wishlist' ? disk.reading.then(() => view(args.accountKey ?? 'CN:1')) : real.query(name, path, args)),
+    command: async (name: string, path: string, body: { record?: string; accountKey: string; changes: WishChanges }) => {
+      if (body.record !== 'wishlist') return real.command(name, path, body);
+      if (disk.fail) throw new Error('磁盘已满');
+      disk.writes.push([body.accountKey, body.changes]);
+      for (const [id, change] of Object.entries(body.changes)) {
+        if (change) disk.wishes[id] = change;
+        else delete disk.wishes[id];
+      }
+      return view(body.accountKey);
+    },
+  });
+});
 vi.mock('react-i18next', async (original) => ({
   ...await original<object>(),
   useTranslation: () => ({
@@ -47,7 +57,6 @@ import { FurnitureWorkbenchModal } from '@/features/furniture-clothing/Furniture
 import { removeWishes, useWishlistStore } from '@/records/wishlist/wishlistStore';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
-import { marksKeyOf } from '@/records/marks/handbookMarks';
 import { groupWishes, wishMaterials, wishPrices } from '@/records/wishlist/wishlist';
 
 const byName = (name: string) => furnitureCatalog.items.find((item) => item.name === name)!;
@@ -61,7 +70,9 @@ beforeEach(() => {
   disk.wishes = {};
   disk.fail = false;
   disk.writes = [];
-  useWishlistStore.setState({ accountKey: null, wishes: {}, failed: false });
+  useWishlistStore.setState(useWishlistStore.getInitialState(), true);
+  freshMarks();
+  Object.assign(marksHost, { active: 'CN:1', accounts: ['CN:1'] });
 });
 
 describe('the sums of the wishlist', () => {
@@ -99,31 +110,31 @@ describe('saving the wishlist', () => {
     await store().load();
     const first = store().change({ 1: { count: 1 } });
     const second = store().change({ 1: { count: 2 } });
-    expect(store().wishes).toEqual({ 1: { count: 2 } });
+    expect(store().record?.wishes).toEqual({ 1: { count: 2 } });
     await store().load(); // a reload in between must not bring the old list back
     await Promise.all([first, second]);
     expect(disk.writes).toEqual([['CN:1', { 1: { count: 1 } }], ['CN:1', { 1: { count: 2 } }]]);
-    expect(store()).toMatchObject({ wishes: { 1: { count: 2 } }, failed: false });
+    expect(store()).toMatchObject({ record: { wishes: { 1: { count: 2 } } }, unsaved: null });
   });
 
   it('goes back to what is saved when a write fails, and changes nothing before the list was read', async () => {
     await store().change({ 1: { count: 1 } });
-    expect([store().wishes, disk.writes]).toEqual([{}, []]);
+    expect([store().record, disk.writes]).toEqual([null, []]);
     disk.wishes = { 1: { count: 4 } };
     await store().load();
     disk.fail = true;
     await store().change({ 1: null });
-    expect(store()).toMatchObject({ wishes: { 1: { count: 4 } }, failed: true });
+    await vi.waitFor(() => expect(store()).toMatchObject({ record: { wishes: { 1: { count: 4 } } }, unsaved: expect.any(String) }));
   });
 
   it('forgets the failure as soon as a later write is saved', async () => {
     await store().load();
     disk.fail = true;
     await store().change({ 1: { count: 1 } });
-    expect(store().failed).toBe(true);
+    await vi.waitFor(() => expect(store().unsaved).not.toBeNull());
     disk.fail = false;
     await store().change({ 1: { count: 2 } }); // no wishlist-changed event arrives here
-    expect(store()).toMatchObject({ wishes: { 1: { count: 2 } }, failed: false });
+    expect(store()).toMatchObject({ record: { wishes: { 1: { count: 2 } } }, unsaved: null });
   });
 });
 
@@ -173,6 +184,40 @@ describe('the furniture and clothing pages', () => {
     expect(disk.wishes).toEqual({});
   });
 
+  it('does not call a wishlist empty that was not read, or could not be', async () => {
+    // The backpack cannot be read either: this test has none
+    const said = () => [/Wishlist[^:]*: (loading|cannot be read)/.exec(dom.document.body.textContent)?.[1], at('data-wish-empty') !== undefined];
+    let refuse = (_why: Error) => {};
+    disk.reading = new Promise((_, reject) => { refuse = reject; });
+    await show(FurnitureWorkbenchModal);
+    await click(at('data-tab', 'wishlist'));
+    await vi.waitFor(() => expect(said()).toEqual(['loading', false]));
+    await React.act(async () => refuse(new Error('坏了')));
+    expect(said()).toEqual(['cannot be read', false]);
+    await click(at('data-tab', 'browse'));
+    expect(at('data-wish').getAttribute('disabled')).not.toBeNull();
+    disk.reading = Promise.resolve();
+    await React.act(async () => store().load());
+    expect(at('data-wish').getAttribute('disabled')).toBeNull();
+    await click(at('data-tab', 'wishlist'));
+    expect(said()).toEqual([undefined, true]);
+  });
+
+  it('says that it could not be read, not that something was not saved, and goes on showing what it has', async () => {
+    const text = () => dom.document.body.textContent;
+    disk.wishes = { [id(BENCH)]: { count: 2 } };
+    await show(FurnitureWorkbenchModal);
+    await click(at('data-tab', 'wishlist'));
+    disk.reading = Promise.reject(new Error('坏了'));
+    await React.act(async () => store().load());
+    const says = () => [/Wishlist[^:]*: cannot be read/, /Wishlist: could not be saved/].map((sentence) => sentence.test(text()));
+    expect([...says(), at('data-wish-row', id(BENCH)) !== undefined]).toEqual([true, false, true]);
+    disk.reading = Promise.resolve();
+    disk.fail = true;
+    await React.act(async () => { await store().change({ [id(BENCH)]: null }); });
+    await vi.waitFor(() => expect(says()).toEqual([false, true]));
+  });
+
   it('gives clothing a wishlist of its own, saved together with the furniture', async () => {
     const coat = clothingCatalog.items.find((item) => item.currency === '络米足迹')!;
     disk.wishes = { [id(BENCH)]: { count: 2 }, [coat.id]: { count: 1 } };
@@ -208,10 +253,7 @@ describe('the furniture and clothing pages', () => {
   });
 
   it('removes what is already collected in one go', async () => {
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => (key === marksKeyOf(furnitureCatalog.id) ? JSON.stringify([id(BENCH)]) : null),
-      setItem: () => {}, removeItem: () => {},
-    });
+    marksHost.mark('furniture', [id(BENCH)]);
     disk.wishes = { [id(BENCH)]: { count: 2 }, [id(POST)]: { count: 1 } };
     await show(FurnitureWorkbenchModal);
     await click(at('data-tab', 'wishlist'));
@@ -232,13 +274,25 @@ describe('the furniture and clothing pages', () => {
   it('undoes for the account the wishes came from, and leaves what was added since', async () => {
     disk.wishes = { [id(BENCH)]: { count: 2 }, [id(POST)]: { count: 1 } };
     await store().load();
-    const undo = removeWishes([id(BENCH), id(POST)]);
+    const undo = await removeWishes([id(BENCH), id(POST)]);
     await store().change({ [id(POST)]: { count: 9 } });
-    undo();
+    undo!();
     await vi.waitFor(() => expect(disk.wishes).toEqual({ [id(BENCH)]: { count: 2 }, [id(POST)]: { count: 9 } }));
-    const later = removeWishes([id(BENCH)]);
-    useWishlistStore.setState({ accountKey: 'CN:2' });
-    later();
+    const later = await removeWishes([id(BENCH)]);
+    useWishlistStore.setState(({ record }) => ({ record: record && { ...record, accountKey: 'CN:2' } }));
+    later!();
     await vi.waitFor(() => expect(disk.writes.at(-1)).toEqual(['CN:1', { [id(BENCH)]: { count: 2 } }]));
+  });
+
+  it('does not say that they are off the list when that was not saved', async () => {
+    marksHost.mark('furniture', [id(BENCH)]);
+    disk.wishes = { [id(BENCH)]: { count: 2 } };
+    await show(FurnitureWorkbenchModal);
+    await click(at('data-tab', 'wishlist'));
+    disk.fail = true;
+    toast.success.mockClear();
+    await click(at('data-wish-remove-owned'));
+    await vi.waitFor(() => expect(dom.document.body.textContent).toContain('Wishlist: could not be saved'));
+    expect([toast.success.mock.calls, at('data-wish-row', id(BENCH)) !== undefined]).toEqual([[], true]);
   });
 });

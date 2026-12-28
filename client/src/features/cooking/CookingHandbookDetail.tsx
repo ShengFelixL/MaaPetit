@@ -18,12 +18,13 @@ import { handbookName, handbookRecipeDescription, neighborText } from '@/catalog
 import { cookingDetails, cookingItems, relatedRecipes } from '@/catalog/handbookCooking';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { GIFT_REACTIONS } from '@/catalog/neighborGifts';
+import { isMarked, type Marked } from '@/records/marks';
 import { CookingSale } from './CookingSale';
 import { HandbookHero, HandbookLink, HandbookSection, handbookControl } from '@/components/ui/HandbookUI';
 
 interface Props {
   recipe: Recipe;
-  owned: ReadonlySet<string>;
+  owned: Marked;
   buff: ReactNode;
   onToggleOwned: () => void;
   onRecipe: (id: string) => void;
@@ -55,7 +56,7 @@ export function CookingHandbookDetail({
     reaction,
     matches: neighbors.map((neighbor) => ({ neighbor, gifts: matchingGifts(recipe, neighbor.id, reaction) })).filter(({ gifts }) => gifts.length),
   })).filter(({ matches }) => matches.length), [recipe]);
-  const learned = owned.has(recipe.id);
+  const learned = isMarked(owned, recipe.id);
   const category = getCategoryLabel(recipe.category);
   const quality = getQualityLabel(recipe.quality);
   const name = getRecipeName(recipe);
@@ -99,7 +100,8 @@ export function CookingHandbookDetail({
           {statusSlot}
           <button
             type="button"
-            aria-pressed={learned}
+            aria-pressed={learned ?? undefined}
+            disabled={learned === null}
             onClick={onToggleOwned}
             className={handbookControl}
           >
@@ -212,7 +214,7 @@ export function CookingHandbookDetail({
           <div className="flex flex-wrap gap-2">
             {similar.map((item) => (
               <HandbookLink key={item.id} icon={item.name} onClick={() => onRecipe(item.id)}>
-                {getRecipeName(item)} {owned.has(item.id) && '✓'}
+                {getRecipeName(item)} {isMarked(owned, item.id) && '✓'}
               </HandbookLink>
             ))}
           </div>

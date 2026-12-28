@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DOCS_SITE_ORIGIN,
   buildDocsUrl,
-  getPageDocsPath,
   getTaskDocsPath,
   openDocsPage,
 } from '@/utils/docsLinks';
@@ -63,16 +62,6 @@ describe('docsLinks URL builder and contextual mapping', () => {
 
     expect(getTaskDocsPath('auto_recovery')).toBe('manual/features/');
     expect(getTaskDocsPath('')).toBe('manual/features/');
-  });
-
-  it('maps top-level client pages to relevant docs routes', () => {
-    expect(getPageDocsPath('crop')).toBe('manual/features/workbenches/');
-    expect(getPageDocsPath('flower')).toBe('manual/features/workbenches/');
-    expect(getPageDocsPath('cooking')).toBe('manual/features/workbenches/');
-    expect(getPageDocsPath('assist')).toBe('manual/features/resident-assist/');
-    expect(getPageDocsPath('minigames')).toBe('manual/features/minigames/');
-    expect(getPageDocsPath('settings')).toBe('manual/settings/');
-    expect(getPageDocsPath('main')).toBe('');
   });
 
   it('opens resolved docs URLs via window.open outside Tauri', async () => {

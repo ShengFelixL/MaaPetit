@@ -1,247 +1,114 @@
 /**
- * Start the agent's cooking scans from the workbench, without touching the user's task queue.
- *
- * The scan writes the account's cooking record itself (`config/cuisine/`); when it
- * finishes the workbench follows the game's current account again and reloads it, so the
- * new counts show even if another account was picked by hand.
+ * The run that the tasks of the cooking workbench share: its scans (`cookingScan.ts`), cooking a plan (`autoCook.ts`) and the dish
+ * shop (`dishShop.ts`). Each of them drives the game window by itself, without touching the user's task queue, so only one goes at a
+ * time, every page shows which one, and one stop ends it. All else about a scan is as everywhere (`runs/scanRun.ts`).
  */
 import { create } from 'zustand';
 import i18n from '@/i18n';
-import { useCookingRecordStore } from '@/records/cooking/store';
-import { parseDishScan, type DishScan, type Policy } from '@/records/dishShop';
-import { getConfigDir, joinPath, isTauri, isWindowsOS } from '@/utils/paths';
+import { createWorkbenchRun, type RunProgress, type WorkbenchRunner, type WorkbenchTask } from '@/runs';
+import { notifyToast } from '@/utils/notifyToast';
+import { isTauri } from '@/utils/paths';
 
-const INSTANCE_ID = 'maapetit-cuisine-scan';
+type CookingRunKind = 'inventory' | 'recipes' | 'autoCook' | 'foodScan' | 'foodSelect';
+/** Exploring is the auto-cook task with texts of its own. */
+type CookingTaskName = CookingRunKind | 'explore';
 
-// Load the toast library lazily so that importing the workbench stays cheap.
-function notifyToast(kind: 'success' | 'error', message: string): void {
-  void import('sonner').then(({ toast }) => {
-    toast[kind](message);
-  });
-}
-
-/**
- * Which workbench run is going: the inventory scan (free cooking list), the recipe scan
- * (烹饪台菜谱) or auto-cooking a workbench plan. Only one runs at a time.
- */
-export type CookingRunKind = 'inventory' | 'recipes' | 'autoCook' | 'foodScan' | 'foodSelect';
-
-interface DishDraft {
-  mode: Policy['mode'];
-  values: Record<Policy['mode'], string>;
-  buff: boolean;
-  perfect: boolean;
-  edits: ReadonlyMap<string, number>;
+/** One of these tasks: what the agent runs, and its texts */
+export interface CookingTask {
+  name: CookingTaskName;
+  taskName: string;
+  entry: string;
+  label: string;
+  running: string;
+  done: string;
 }
 
 interface CookingRun {
-  draft: DishDraft;
-  editPlan: (patch: Partial<DishDraft>) => void;
-  food: DishScan | null;
   active: AbortController | null;
+  /** Which of them is going */
   kind: CookingRunKind | null;
   /** Stop was asked for and the agent is winding down: the stop button takes no more clicks. */
   stopping: boolean;
   message: string;
-  /** The scan the message belongs to, so each button shows only its own result. */
-  messageKind: CookingRunKind | 'explore' | null;
+  /** The task the message belongs to, so each button shows only its own result. */
+  messageKind: CookingTaskName | null;
 }
 
-export const useCookingRun = create<CookingRun>((set) => ({
-  draft: { mode: 'ratio', values: { ratio: '2', reserve: '5000' }, buff: false, perfect: false, edits: new Map() },
-  editPlan: patch => set(state => {
-    if (state.active) return state;
-    return {
-      draft: { ...state.draft, ...patch },
-      // A previous preselection only describes the submitted plan.
-      ...(state.messageKind === 'foodSelect' ? { messageKind: null, message: '' } : {}),
-    };
-  }),
-  food: null,
-  active: null,
-  kind: null,
-  stopping: false,
-  message: '',
-  messageKind: null,
-}));
+export const useCookingRun = create<CookingRun>(() => ({ active: null, kind: null, stopping: false, message: '', messageKind: null }));
 
-/** The scan drives the game window on this computer, so only the desktop client can start it. */
+/** They drive the game window on this computer, so only the desktop client can start one. */
 export function cookingRunAvailable(): boolean {
   return isTauri();
 }
 
-// The serving picker uses the Win32 foreground wheel under the pointer.
-export function dishScanAvailable(): boolean {
-  return cookingRunAvailable() && isWindowsOS();
+const INSTANCE = 'maapetit-cuisine-scan';
+const run = createWorkbenchRun(INSTANCE, ({ active, stopping }) =>
+  useCookingRun.setState(active ? { active, stopping } : { active, stopping, kind: null }));
+
+export const stopCookingRun = run.stop;
+
+export const say = (message: string): void => useCookingRun.setState({ message });
+
+export function sayDone({ done }: CookingTask): void {
+  const message = i18n.t(done);
+  say(message);
+  notifyToast('success', message);
 }
 
-export function stopCookingRun(): void {
-  const { active, stopping } = useCookingRun.getState();
-  if (!active || stopping) return;
-  useCookingRun.setState({ stopping: true });
-  active.abort();
-}
+const sayRunning = ({ name, running }: Pick<CookingTask, 'name' | 'running'>): void =>
+  useCookingRun.setState({ kind: name === 'explore' ? 'autoCook' : name, message: i18n.t(running), messageKind: name });
 
-/** The scan wrote the game's current account: follow it again, then reload. */
-async function showCurrentAccount(): Promise<void> {
-  if (useCookingRecordStore.getState().chosenKey !== null) useCookingRecordStore.setState({ chosenKey: null });
-  await useCookingRecordStore.getState().load();
-}
-
-const SCANS: Record<CookingRunKind, { taskName: string; entry: string; label: string; running: string; done: string }> = {
-  foodScan: {
-    taskName: 'glenn_food',
-    entry: 'MaaPetit_GlennFood',
-    label: 'dishShop.scan',
-    running: 'dishShop.scanning',
-    done: 'dishShop.scanned',
-  },
-  foodSelect: {
-    taskName: 'glenn_food',
-    entry: 'MaaPetit_GlennFood',
-    label: 'dishShop.select',
-    running: 'dishShop.selecting',
-    done: 'dishShop.selected',
-  },
-  inventory: {
-    taskName: 'cooking_inventory_scan_next',
-    entry: 'MaaPetit_CookingInventoryScanNext',
-    label: 'cookingWorkbench.inventoryScan',
-    running: 'cookingWorkbench.inventoryScanRunning',
-    done: 'cookingWorkbench.inventoryScanDone',
-  },
-  recipes: {
-    taskName: 'cooking_recipe_scan_next',
-    entry: 'MaaPetit_CookingRecipeScanNext',
-    label: 'cookingWorkbench.syncStation',
-    running: 'cookingWorkbench.syncStationRunning',
-    done: 'cookingWorkbench.syncStationDone',
-  },
-  autoCook: {
-    taskName: 'auto_cook',
-    entry: 'MaaPetit_AutoCook',
-    label: 'cookingWorkbench.autoCookStart',
-    running: 'cookingWorkbench.autoCookRunning',
-    done: 'cookingWorkbench.autoCookDone',
-  },
-};
-
-async function startScan(kind: CookingRunKind, params: Record<string, unknown> = {}): Promise<void> {
-  const shop = kind === 'foodScan' || kind === 'foodSelect';
-  if (useCookingRun.getState().active || !(shop ? dishScanAvailable() : cookingRunAvailable())) return;
-  const exploring = kind === 'autoCook' && params.explore === true;
-  const scan = exploring ? {
-    ...SCANS.autoCook,
-    label: 'cookingWorkbench.exploreStart',
-    running: 'cookingWorkbench.exploreRunning',
-    done: 'cookingWorkbench.exploreDone',
-  } : SCANS[kind];
-  const active = new AbortController();
-  let startedRecordTask = false;
-  let reloaded = false;
-  useCookingRun.setState({ active, kind, stopping: false, message: i18n.t(scan.running), messageKind: exploring ? 'explore' : kind });
-  document.addEventListener('mxu-stop-tasks', stopCookingRun);
-  try {
-    if (shop) {
-      const { RECIPES, getRecipeName } = await import('@/catalog/recipes');
-      const { EN_RECIPE_NAMES } = await import('@/catalog/recipesEn');
-      const { localizedPackName } = await import('@/catalog/gameNames');
-      params.request = crypto.randomUUID();
-      params.names = Object.fromEntries(RECIPES.map(recipe => [
-        recipe.id, [EN_RECIPE_NAMES[recipe.name], localizedPackName(recipe.name, 'zh-TW'), getRecipeName(recipe)],
-      ]));
-    }
-    if (kind === 'inventory') {
-      // 扫描前把万象收藏的最新收集情况写进料理记录，扫描用它缩小识别候选
-      const { syncCollectedIngredients } = await import('./collectedIngredients');
-      await syncCollectedIngredients();
-      if (active.signal.aborted) {
-        // 同步收藏期间点了停止：不再启动扫描
-        useCookingRun.setState({ message: '' });
-        return;
-      }
-    }
-    let completed = false;
-    async function readProgress() {
-      const { readTextFile } = await import('@tauri-apps/plugin-fs');
-      const path = joinPath(await getConfigDir(), 'glenn-food-progress.json');
-      const raw = await readTextFile(path).catch(() => '');
-      if (!raw) return;
-      const state = JSON.parse(raw);
-      if (state?.request === params.request) return state;
-    }
-    // Progress is optional, including while the agent is replacing the file.
-    const progress = () => readProgress().catch(() => undefined);
-    const { runWorkbenchTask } = await import('@/runs');
-    startedRecordTask = !shop;
-    await runWorkbenchTask({
-      instanceId: INSTANCE_ID,
-      taskName: scan.taskName,
-      label: i18n.t(scan.label),
-      entry: scan.entry,
-      params,
-      signal: active.signal,
-      pollIntervalMs: 1000,
-      poll: shop ? async () => {
-        if (completed) return;
-        const state = await progress();
-        if (state?.slot && !completed && useCookingRun.getState().active === active) {
-          const counts = i18n.t('dishShop.progress', { slot: state.slot, checked: state.checked });
-          useCookingRun.setState({ message: i18n.t(scan.running) + ' ' + counts });
-        }
-      } : undefined,
-      failureDetail: shop ? async () => (await progress())?.error ?? '' : undefined,
-      onSuccess: async () => {
-        completed = true;
-        if (kind === 'foodScan') {
-          const { readTextFile } = await import('@tauri-apps/plugin-fs');
-          const raw = await readTextFile(joinPath(await getConfigDir(), 'glenn-food.json'));
-          const food = parseDishScan(raw, String(params.scan));
-          useCookingRun.setState(state => ({ food, draft: { ...state.draft, edits: new Map() } }));
-        } else if (kind !== 'foodSelect') {
-          reloaded = true;
-          await showCurrentAccount();
-        }
-        const message = i18n.t(scan.done);
-        useCookingRun.setState({ message });
-        notifyToast('success', message);
-      },
-      onError: (message, aborted) => {
-        completed = true;
-        useCookingRun.setState({ message: aborted ? (shop ? i18n.t('dishShop.stopped') : '') : message });
-      },
+/**
+ * What makes a scan (`createScanRun`) one of these tasks: it takes its turn with the others in the one run. Its log is not on the page,
+ * where there is room for one line beside the button: that says that it is going, and in the end how that went.
+ */
+export function scanHere(task: Pick<CookingTask, 'name' | 'running'>) {
+  let lines: string[] = [];
+  const start: WorkbenchRunner['start'] = async (work) => {
+    if (run.running()) return;
+    sayRunning(task);
+    let stopped = false;
+    await run.start(async (its) => {
+      await work(its);
+      stopped = its.signal.aborted;
     });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    useCookingRun.setState({ message });
-    notifyToast('error', message);
-  } finally {
-    document.removeEventListener('mxu-stop-tasks', stopCookingRun);
-    useCookingRun.setState({ active: null, kind: null, stopping: false });
-    // 停止或出错时，智能体已经写进记录的（比如探索成功的菜）也要显示出来；看的账号不变
-    if (startedRecordTask && !reloaded) await useCookingRecordStore.getState().load().catch(() => undefined);
-  }
+    say((!stopped && lines[lines.length - 1]) || '');
+  };
+  return {
+    instanceId: INSTANCE,
+    run: { ...run, start },
+    store: {
+      getState: (): RunProgress => ({ busy: run.running(), stopping: useCookingRun.getState().stopping, lines }),
+      setState: (progress: Partial<RunProgress>): void => { lines = progress.lines ?? lines; },
+    },
+  };
 }
 
-/** 扫描库存：自由烹饪的食材列表 */
-export function startInventoryScan(): Promise<void> {
-  return startScan('inventory');
+type Perform = (options: Omit<WorkbenchTask, 'taskName' | 'entry' | 'label'>) => Promise<void>;
+
+/** Nothing happens while another one goes. What `work` throws is shown. */
+export async function startCookingRun(task: CookingTask, work: (perform: Perform) => Promise<void>): Promise<void> {
+  if (run.running()) return;
+  const { taskName, entry, label } = task;
+  sayRunning(task);
+  await run.start(async ({ perform }) => {
+    try {
+      await work((options) => perform({ taskName, entry, label: i18n.t(label), ...options }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      say(message);
+      notifyToast('error', message);
+    }
+  });
 }
 
-/** 同步烹饪台：读取菜谱列表四个分类里每道菜的解锁状态和熟练度 */
-export function startRecipeScan(): Promise<void> {
-  return startScan('recipes');
-}
-
-/** 按工作台「自动做菜」页签的方案做菜；参数整份交给智能体，不读自动流里的选项 */
-export function startAutoCook(params: Record<string, unknown>): Promise<void> {
-  return startScan('autoCook', params);
-}
-
-export function scanDishes(): Promise<void> {
-  return startScan('foodScan', { scan: crypto.randomUUID() });
-}
-
-export function selectDishes(scan: string, sell: Record<number, number[]>, reserve: number): Promise<void> {
-  return startScan('foodSelect', { scan, sell, reserve });
+/** A task in which the agent writes the records of the account itself, because what it made and used up is so, whatever comes after. */
+export async function startRecordRun(task: CookingTask, params: Record<string, unknown> = {}): Promise<void> {
+  if (!cookingRunAvailable()) return;
+  await startCookingRun(task, (perform) => perform({
+    params,
+    writesRecords: true,
+    onSuccess: async () => sayDone(task),
+    onError: (message, aborted) => say(aborted ? '' : message),
+  }));
 }

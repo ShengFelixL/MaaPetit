@@ -7,7 +7,7 @@ const person = (id: string, likes: GiftLike[], more: Partial<Receiver> = {}): Re
   ({ id, likes, dislikes: [], skipped: new Set(), ...more });
 /** What it has is known by no id: that is only for what is noted afterwards */
 const supply = ({ bag = {}, shop = {}, ...more }: { bag?: Record<string, [count: number, value: number | null]>; shop?: Record<string, number> } & Partial<Omit<GiftSupply, 'bag' | 'shop'>>): GiftSupply => ({
-  bag: new Map(Object.entries(bag).map(([name, [count, value]]) => [name, { id: name, count, value }])),
+  bag: new Map(Object.entries(bag).map(([name, [count, value]]) => [name, { id: name, known: count, possible: count, value }])),
   ids: new Map(), made: new Map(), materials: new Map(), shop: new Map(Object.entries(shop)), purchases: 5, ...more,
 });
 const names = (receivers: Receiver[], have: GiftSupply, goal: GiftGoal = 'cost') => {
@@ -35,7 +35,7 @@ describe('what to give the neighbors today', () => {
   });
 
   it('uses an outfit bought for neighbors first where it discovers something, and keeps it elsewhere', () => {
-    const have = { ...supply({ shop: { 水缸: 20 } }), bag: new Map([['睡袍', { id: '1', count: 2, value: 500, outfit: true }], ['石头', { id: '2', count: 9, value: 300 }]]) };
+    const have = { ...supply({ shop: { 水缸: 20 } }), bag: new Map([['睡袍', { id: '1', known: 2, possible: 2, value: 500, outfit: true }], ['石头', { id: '2', known: 9, possible: 9, value: 300 }]]) };
     const fresh = person('a', [like('浪漫', ['睡袍', '石头', '水缸'])]);
     const known = person('b', [like('白色', ['睡袍', '石头'], { found: true })]);
     expect(names([fresh, known], have)).toEqual({ a: '睡袍', b: '石头', 花费: 800, 家数: 0 });
@@ -226,7 +226,7 @@ describe('what is promised, whatever there is', () => {
     for (const held of have.bag.values()) {
       held.keepLast = random(3) === 0;
       // Of some it is only known how many were read, or that there is one.
-      if (random(5) === 0) Object.assign(held, { count: null }, random(2) ? { read: held.count } : {});
+      if (random(5) === 0) Object.assign(held, { possible: Infinity }, random(2) ? {} : { known: 1 });
     }
     const people = Array.from({ length: 8 }, (_, i) => person(`p${i}`, [
       like('新', some(4)), like('旧', [...some(4), ...[...materials.keys()].filter(() => random(4) === 0)], { found: true })], {
@@ -247,8 +247,8 @@ describe('what is promised, whatever there is', () => {
         else if (source === 'cook' || source === 'craft') for (const [id, count] of have.made.get(name)!.materials) use(id, count);
       }
       expect(Math.min(...left.values()), `round ${round}: ${JSON.stringify([...gifts])}`).toBeGreaterThanOrEqual(0);
-      for (const [name, { count, read = 1, keepLast }] of have.bag) {
-        expect([...gifts.values()].filter((gift) => gift.source === 'bag' && gift.name === name).length).toBeLessThanOrEqual((count ?? read) - (keepLast ? 1 : 0));
+      for (const [name, { known, keepLast }] of have.bag) {
+        expect([...gifts.values()].filter((gift) => gift.source === 'bag' && gift.name === name).length).toBeLessThanOrEqual(known - (keepLast ? 1 : 0));
       }
       const bought = [...gifts.values()].filter(({ source }) => source === 'shop').map(({ name }) => name);
       expect(bought.length).toBeLessThanOrEqual(have.purchases);

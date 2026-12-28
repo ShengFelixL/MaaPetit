@@ -1,7 +1,7 @@
-"""L2 for backpack cells that were named by their cards before: one that looks the same is the same item.
+"""Cells that were named by their cards before: one that looks the same is the same item.
 
 Many things in the backpack have no picture in the program: seeds, plants, wood, tickets. Their
-names are read on their cards once, and the cell is kept (``shared.kept_pictures.cell_picture``). A later
+names are read on their cards once, and the cell is kept (``item_pictures.cell_picture``). A later
 cell gets that name only when it is the same picture all over, not merely the most alike: two items
 may differ by a flower as large as a few pixels. One name can have several pictures: 南天竹丛 is green
 or red, and a dish carries the marks of who cooked it.
@@ -18,8 +18,8 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
-
-from .item_pictures import CELL, COMPARED, DISC_COLOURS, SHIMMER, ItemPicture, cell_disc, cell_picture, moved, softened
+from maapetit.agent.shared.item_pictures import CELL, COMPARED, DISC_COLOURS, SHIMMER, cell_disc, cell_picture, moved, softened
+from maapetit.agent.shared.kept_pictures import ItemPicture
 
 SOFTEN = 1.2   # a cell moves by parts of a pixel
 BLOCK = 7      # the side of the spots that are compared, in pixels

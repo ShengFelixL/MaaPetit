@@ -34,20 +34,20 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     RING_RADIUS,
     TRACK_X,
     IngredientListVision,
-    DetectionFailed,
     ListLayout,
-    StaleBudget,
     badges,
     cell_centers,
     identify,
     thumb_step,
 )
 from maapetit.agent.cooking.stove.l2.stove import VK_ESCAPE
-from maapetit.agent.cooking.vision.ingredients import SWATCHES, stack_stars, star_mask
+from maapetit.agent.cooking.vision.ingredients import SWATCHES, stack_stars
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import NOT_SENT, REPEAT_INTERVAL, STALE, BasicOps, Command, Observation
 from maapetit.agent.layers.l1.ops import text_key
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget, aim
+from maapetit.agent.shared.item_cell import star_mask
 
 TITLE_ROI = (100, 26, 260, 40)  # 需放入<类>, top left
 # A slot that takes one ingredient opens a list titled 当前菜谱需要<名> instead (realtest 2026-12-20).
@@ -244,23 +244,6 @@ def _ring_rank(panel: Frame, center: tuple[int, int]) -> int:
     shares = [float((np.abs(pixels - np.array(color, np.int16)).max(axis=1) <= 20).mean()) for color in SWATCHES]
     best = int(np.argmax(shares))
     return best if shares[best] >= 0.15 else 0
-
-
-def aim(ops: BasicOps, observation: Observation, locate: Callable[[Observation], tuple[int, int] | None], *,
-        delay: float, action: str) -> tuple[Command, tuple[int, int] | None]:
-    """Click where ``locate`` finds the target on ``observation``, aimed from it. When L1 refuses
-    the click as stale, look again and locate the target anew on the new picture, never at the
-    old point (``StaleBudget``: past its looks, ``DetectionFailed``). Returns the command and the
-    point clicked; not sent, and no point, when the target is not found."""
-    looks = StaleBudget(ops, action)
-    while True:
-        point = locate(observation)
-        if point is None:
-            return NOT_SENT, None
-        command = ops.click(*point, post_delay=delay, basis=observation)
-        if not command.stale:
-            return command, point
-        observation = looks.look_again()
 
 
 class IngredientPicker:

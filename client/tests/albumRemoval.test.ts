@@ -1,9 +1,10 @@
 /**
- * What 「同步万象收藏」 may ask to unmark, from the report of a scan to what is stored: the real service, rules and
- * record store, with the host's records and the scan itself played by the test.
+ * What 「同步万象收藏」 may ask to unmark, from the report of a scan to what is stored: the real flow and rules, with the
+ * records of the host and the scan itself played by the test.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CookingRecord, CookingChanges, CuisineRecordView } from '@/records/cooking/cookingRecord';
+import type { CookingChanges, CookingRecord } from '@/records/cooking/cookingRecord';
+import { accountsOf, forget, toldRecord } from './stubs/accountRecord';
 
 const host = vi.hoisted(() => ({
   records: new Map<string, CookingRecord>(),
@@ -20,69 +21,76 @@ const mocks = vi.hoisted(() => ({
 vi.mock('sonner', () => ({ toast: mocks.toast }));
 vi.mock('@/utils/backendApi', () => ({ apiGet: mocks.apiGet }));
 vi.mock('@/utils/paths', () => ({ isTauri: () => false }));
-vi.mock('../src/runs/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
-vi.mock('@/utils/hostClient', () => ({ watchJournal: () => () => undefined }));
-vi.mock('@/records/cooking/cookingRecord', async () => {
+vi.mock('@/runs/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
+vi.mock('@/utils/hostClient', async () => {
   const { withChanges } = await import('@/records/cooking/cookingRecordStore');
-  const empty = (): CookingRecord => ({ schema_version: 1, cooking_level: null, recipes: {}, inventory: null, updated_at: null });
-  const view = (key: string): CuisineRecordView => ({
-    selected_key: key,
-    active_key: host.active,
-    accounts: [...new Set([host.active, ...[...host.records.keys()].sort(), key])]
-      .map((account) => ({ key: account, uid: account.slice(3), is_active: account === host.active })),
-    record: host.records.get(key) ?? empty(),
-  });
-  const reachable = () => { if (host.offline) throw new Error('offline'); };
-  return {
-    fetchCuisineRecord: async (key: string | null) => { reachable(); return view(key ?? host.active); },
-    updateCuisineRecord: async (key: string | null, patch: CookingChanges) => {
-      reachable();
-      const account = key ?? host.active;
-      host.writes.push(account);
-      const { record } = withChanges(view(account), patch);
-      host.records.set(account, patch.collected ? { ...record, collected: { ...patch.collected, updated_at: null } } : record);
-      return view(account);
-    },
+  const { withRecords } = await import('./stubs/accountRecord');
+  const recordOf = (key: string): CookingRecord => host.records.get(key) ?? { cooking_level: null, recipes: {} };
+  const read = (key: string) => {
+    if (host.offline) throw new Error('offline');
+    return toldRecord(key, recordOf(key), { accounts: accountsOf([...new Set([host.active, ...[...host.records.keys()].sort(), key])], host.active) });
   };
+  return (await import('./stubs/marksHost')).withMarks(withRecords({
+    read: (_record, key) => read(key ?? host.active),
+    change: (_record, key, changes: CookingChanges) => {
+      if (host.offline) throw new Error('offline');
+      host.writes.push(key);
+      const before = recordOf(key).collected_recipes;
+      const record = withChanges(recordOf(key), changes);
+      // The host notes since when a dish is marked
+      const items = record.collected_recipes?.items ?? [];
+      const since = Object.fromEntries(items.map((id) => [id, before?.items.includes(id) ? before.since?.[id] ?? before.updated_at : new Date().toISOString()]));
+      host.records.set(key, {
+        ...record, ...(record.collected_recipes && { collected_recipes: { items, since, updated_at: null } }),
+      });
+      return read(key);
+    },
+  }));
 });
 
 import { setLanguage } from '@/i18n';
 import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
-import { applyAlbumChoices, confirmStale, keepStale, startAlbum, useAlbum, type AlbumSyncReport } from '@/flows/album';
+import { applyAlbumChoices, confirmStale, keepStale, retryAlbum, startAlbum, useAlbum, type AlbumSyncReport } from '@/flows/album';
 import { CLOTHING_TABS, FURNITURE_TABS, resolveAlbumItemId, type AlbumResults } from '@/records/album/albumSync';
-import { marksKeyOf } from '@/records/marks/handbookMarks';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { RECIPES } from '@/catalog/recipes';
 import { getAllBaseFlowerKeys } from '@/utils/flowerHybrid';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
-import { creatures } from '@/catalog/handbookCreatures';
 import type { LivingCatalog } from '@/catalog/livingCatalog';
-import { getMaterialByName } from '@/catalog/materialPrices';
+import { creatureHandbook, creatures } from '@/catalog/handbookCreatures';
+import { showAccount, useAccounts } from '@/records/account/shownAccount';
+import { loadMarks, readMarks } from '@/records/marks/handbookMarksStore';
+import { freshMarks } from './stubs/marks';
+import { LONG_AGO, marksHost } from './stubs/marksHost';
 
 const ME = 'CN:500000001';
 const OTHER = 'CN:500000002';
-const CREATURES = 'maapetit-creature-owned-v1';
-const FLOWERS = 'maapetit-flower-owned-v1';
+/** When the scan began, and a time while it runs */
+const [BEGAN, SINCE] = ['2026-12-01T00:00:00Z', '2026-12-01T00:05:00Z'];
 const [soup, stew, cake, salad] = RECIPES;
-const [carp, eel, trout] = creatures.filter(({ kind }) => kind === 'fish');
+const [carp, eel, trout, goby] = creatures.filter(({ kind }) => kind === 'fish');
 const fishName = (fish: typeof carp) => fish.names['zh-CN'];
 /** A page read to its end. The total is as large as any list of the handbook. */
-const page = (...names: string[]) => ({ count: names.length, total: 2000, names });
+const page = (...names: string[]) => ({ count: names.length, total: 2000, names, whole: true });
 
 const local = new Map<string, string>();
-const marked = (key: string) => JSON.parse(local.get(key) ?? 'null');
-const mark = (key: string, ids: readonly (string | number)[]) => local.set(key, JSON.stringify(ids));
+/** The ids of these creatures, in the order in which `marked` has them */
+const idsOf = (...things: { id: string }[]) => things.map(({ id }) => id).sort();
+/** What is marked among the creatures, or in another handbook */
+const marked = (account = ME, handbook = 'creature') => marksHost.marked(handbook, account).sort();
+/** These creatures are marked, and no others */
+const caught = (...things: { id: string }[]) => marksHost.mark('creature', idsOf(...things), { account: ME });
 const dishesOf = (account: string) => host.records.get(account)?.collected_recipes?.items;
 const cook = (account: string, ...dishes: { id: string }[]) => host.records.set(account, {
-  schema_version: 1, cooking_level: null, recipes: {}, inventory: null, updated_at: null,
-  collected_recipes: { items: dishes.map(({ id }) => id), updated_at: null },
+  cooking_level: null, recipes: {},
+  collected_recipes: { items: dishes.map(({ id }) => id), updated_at: LONG_AGO },
 });
 const idOf = (catalog: LivingCatalog, name: string) => String(catalog.items.find((item) => item.name === name)!.id);
 const asked = () => useAlbum.getState().pendingStale?.stale.flatMap(({ names }) => names) ?? null;
 const lines = () => useAlbum.getState().lines;
 
 function report(results: AlbumResults, extra: object = {}): AlbumSyncReport {
-  return { status: 'succeeded', lines: ['扫描完成'], account: ME, account_certain: true, other_accounts: false, results, ...extra } as AlbumSyncReport;
+  return { status: 'succeeded', lines: ['扫描完成'], account: ME, account_certain: true, started_at: BEGAN, results, ...extra } as AlbumSyncReport;
 }
 
 /** Start a sync whose scan reports ``result``; ``during`` happens while it runs. */
@@ -112,7 +120,9 @@ beforeEach(() => {
   host.records.clear();
   host.writes.length = 0;
   Object.assign(host, { active: ME, offline: false });
-  useCookingRecordStore.setState({ view: null, chosenKey: null, error: null, loading: false });
+  freshMarks();
+  Object.assign(marksHost, { active: ME, accounts: [ME, OTHER] });
+  forget(useCookingRecordStore);
   useAlbum.setState({ busy: false, saving: false, sections: ['creature', 'plant', 'dishes'], lines: [], lastPlan: null, pendingStale: null, review: null });
 });
 
@@ -136,9 +146,12 @@ describe('whose album was scanned', () => {
 
   it('starts a record for an account that is new here with what was read, and asks nothing', async () => {
     cook(ME, soup, stew);
-    await sync(report({ dishes: page(cake.name) }, { account: OTHER, other_accounts: true }));
+    caught(carp, eel);
+    await sync(report({ fish: page(fishName(carp)), dishes: page(cake.name) }, { account: OTHER }));
     expect([dishesOf(OTHER), dishesOf(ME)]).toEqual([[cake.id], [soup.id, stew.id]]);
+    expect([marked(OTHER), marked(ME)]).toEqual([idsOf(carp), idsOf(carp, eel)]);
     expect(asked()).toBeNull();
+    expect(lines().some((line) => line.includes('已存到扫描时的账号'))).toBe(true);
   });
 
   it('answers for that account when another one is current by then', async () => {
@@ -153,67 +166,103 @@ describe('whose album was scanned', () => {
   });
 
   it.each([
-    ['an old report does not say', { account: undefined, account_certain: undefined, other_accounts: undefined }],
+    ['an old report does not say', { account: undefined, account_certain: undefined, started_at: undefined }],
     ['the account was only assumed', { account_certain: false }],
-    ['it could be any of several', { account: null, account_certain: false, other_accounts: true }],
-  ])('only adds when %s', async (_why, extra) => {
+    ['it could be any of several', { account: null, account_certain: false }],
+  ])('only adds when %s, and does not take what was not read for not collected', async (_why, extra) => {
     cook(ME, soup, stew);
-    mark(CREATURES, [carp.id, eel.id]);
-    await sync(report({ fish: page(fishName(carp)), dishes: page(soup.name, cake.name) }, extra));
-    expect(dishesOf(ME)).toEqual([soup.id, stew.id, cake.id]);
+    marksHost.mark('creature', idsOf(carp, eel), { account: ME, whole: false });
+    await sync(report({ fish: page(fishName(carp), fishName(trout)), dishes: page(soup.name, cake.name) }, extra));
+    expect([marked(), dishesOf(ME)]).toEqual([idsOf(carp, eel, trout), [soup.id, stew.id, cake.id]]);
     expect(asked()).toBeNull();
+    expect((await readMarks(ME)).whole(creatureHandbook, ['fish'])).toBeNull();
+  });
+});
+
+describe('a scan that ended without its page', () => {
+  it('is only added to the marks, and only asked about, when the player has it replayed', async () => {
+    cook(ME, soup, stew);
+    caught(carp, eel);
+    // The page that started it is gone before the scan ends; what was read is kept by the host
+    mocks.apiGet.mockResolvedValue(report({ fish: page(fishName(carp), fishName(trout)), dishes: page(soup.name) }));
+    local.set('maapetit-album-session-v1', 'a'.repeat(32));
+    marksHost.also('creature', [goby.id], { since: SINCE }); // the player, since then
+    expect([asked(), marked()]).toEqual([null, idsOf(carp, eel, goby)]);
+    await retryAlbum();
+    expect(marked()).toEqual(idsOf(carp, eel, goby, trout));
+    expect(asked()).toEqual([fishName(eel), stew.name]);
+    await confirmStale();
+    expect([marked(), dishesOf(ME)]).toEqual([idsOf(carp, goby, trout), [soup.id]]);
+    await retryAlbum(); // again: there is nothing left to do
+    expect([asked(), marked()]).toEqual([null, idsOf(carp, goby, trout)]);
+  });
+
+  it('is shown for the account whose album it was, scanned just now or replayed, and the pages go along with the game again when that is the one in use', async () => {
+    const shown = () => useAccounts.getState().picked;
+    await loadMarks();
+    for (const [account, picked] of [[OTHER, OTHER], [ME, null]] as const) {
+      showAccount('CN:9');
+      await sync(report({ fish: page(fishName(carp)) }, { account }));
+      expect(shown()).toBe(picked);
+      showAccount('CN:9');
+      await retryAlbum();
+      expect(shown()).toBe(picked);
+    }
   });
 });
 
 describe('a record that cannot be reached', () => {
-  it('at the start leaves its dishes out of the question', async () => {
+  it('when the scan ends takes nothing in and says why; a replay does all of it, and asks', async () => {
     cook(ME, soup, stew);
-    mark(CREATURES, [carp.id, eel.id]);
+    caught(carp, eel);
     host.offline = true;
-    await sync(report({ fish: page(fishName(carp)), dishes: page(soup.name) }), () => { host.offline = false; });
-    expect(asked()).toEqual([fishName(eel)]);
+    await sync(report({ fish: page(fishName(carp), fishName(trout)), dishes: page(soup.name) }));
+    expect([marked(), asked(), lines()[lines().length - 1]]).toEqual([idsOf(carp, eel), null, 'offline']);
+    host.offline = false;
+    await retryAlbum();
+    expect([marked(), asked()]).toEqual([idsOf(carp, eel, trout), [fishName(eel), stew.name]]);
   });
 
   it('when the marks are to go leaves every one of them, and says why', async () => {
     cook(ME, soup, stew);
-    mark(CREATURES, [carp.id, eel.id]);
+    caught(carp, eel);
     await sync(report({ fish: page(fishName(carp)), dishes: page(soup.name) }));
     host.offline = true;
     await confirmStale();
-    expect(marked(CREATURES)).toEqual([carp.id, eel.id]);
+    expect(marked()).toEqual(idsOf(carp, eel));
     expect(dishesOf(ME)).toEqual([soup.id, stew.id]);
     expect(lines()[lines().length - 1]).toBe('offline');
   });
 });
 
-describe('marks that several accounts share', () => {
-  it('are left alone when this computer knows more than one, and the log says so', async () => {
-    cook(ME, soup, stew);
-    mark(CREATURES, [carp.id, eel.id, trout.id]);
-    await sync(report({ fish: page(fishName(carp)), dishes: page(soup.name) }, { other_accounts: true }));
-    expect(asked()).toEqual([stew.name]);
-    expect(lines().some((line) => line.includes('2 种') && line.includes('共用'))).toBe(true);
+describe('marks from before each account had its own', () => {
+  it('were given to all of them, and the album of each says which are not its own', async () => {
+    for (const account of [ME, OTHER]) marksHost.mark('creature', idsOf(carp, eel, trout), { account, whole: false });
+    await sync(report({ fish: page(fishName(carp)) }));
+    expect(asked()).toEqual([fishName(eel), fishName(trout)]);
     await confirmStale();
-    expect(marked(CREATURES)).toEqual([carp.id, eel.id, trout.id]);
-    expect(dishesOf(ME)).toEqual([soup.id]);
+    expect([marked(ME), marked(OTHER)]).toEqual([idsOf(carp), idsOf(carp, eel, trout)]);
+    await sync(report({ fish: page(fishName(eel), fishName(trout)) }, { account: OTHER }));
+    expect(asked()).toEqual([fishName(carp)]);
   });
 });
 
 describe('what was marked when the scan started', () => {
   it('is all that can be asked about, however long an answer takes', async () => {
     cook(ME, soup, stew);
-    mark(CREATURES, [carp.id, eel.id]);
+    caught(carp, eel);
     const misread = 'n海胆'; // 海胆 or 绿海胆
     await sync(report({ fish: page(fishName(carp)), star: page(misread), dishes: page(soup.name) }), () => {
-      mark(CREATURES, [carp.id, eel.id, trout.id]);
+      marksHost.also('creature', [trout.id], { since: SINCE });
       cook(ME, soup, stew, cake);
+      host.records.get(ME)!.collected_recipes!.since = { [cake.id]: SINCE };
     });
     expect(asked()).toEqual([fishName(eel), stew.name]);
     await confirmStale();
     const shore = creatures.filter(({ kind }) => kind === 'shore');
-    mark(CREATURES, [...marked(CREATURES), shore.find((item) => !fishName(item).includes('海胆'))!.id]);
+    marksHost.also('creature', [shore.find((item) => !fishName(item).includes('海胆'))!.id], { since: SINCE });
     await applyAlbumChoices(useAlbum.getState().review!, new Map([[0, '海胆']]));
-    expect(marked(CREATURES)).toHaveLength(4);
+    expect(marked()).toHaveLength(4);
     expect(dishesOf(ME)).toEqual([soup.id, cake.id]);
     expect(asked()).toBeNull();
   });
@@ -224,15 +273,15 @@ describe('what the album cannot settle', () => {
     const skins = clothingCatalog.items.filter(({ kind }) => kind === 'skin-tone').map(({ id }) => String(id));
     expect(skins).toHaveLength(7);
     const [shovel, rod] = ['缀绿铲子', '缀绿钓竿'].map((name) => idOf(clothingCatalog, name));
-    mark(marksKeyOf(clothingCatalog.id), [...skins, shovel, rod]);
+    marksHost.mark('clothing', [...skins, shovel, rod]);
     await sync(report({ ...Object.fromEntries(CLOTHING_TABS.map((tab) => [tab, page()])), 'clothing-tools': page('缀绿铲子') }));
     expect(asked()).toEqual(['缀绿钓竿']);
     await confirmStale();
-    expect(marked(marksKeyOf(clothingCatalog.id))).toEqual([...skins, shovel]);
+    expect(marked(ME, 'clothing')).toEqual([...skins, shovel].sort());
   });
 
   it('asks nothing about a page with fewer things than the handbook lists for it', async () => {
-    mark(CREATURES, [carp.id, eel.id]);
+    caught(carp, eel);
     const all = creatures.filter(({ kind }) => kind === 'fish').length;
     await sync(report({ fish: { ...page(fishName(carp)), total: all - 1 } }));
     expect(asked()).toBeNull();
@@ -244,17 +293,28 @@ describe('what the album cannot settle', () => {
   it('does not ask again about what the player kept', async () => {
     cook(ME, soup, stew);
     cook(OTHER, stew);
-    mark(CREATURES, [carp.id, eel.id]);
+    caught(carp, eel);
+    marksHost.mark('creature', [eel.id], { account: OTHER });
     const results = { fish: page(fishName(carp)), dishes: page(soup.name) };
     await sync(report(results));
     expect(asked()).toEqual([fishName(eel), stew.name]);
     keepStale();
-    mark(CREATURES, [carp.id, eel.id, trout.id]);
+    caught(carp, eel, trout);
     await sync(report(results));
     expect(asked()).toEqual([fishName(trout)]);
-    // What was kept for one account says nothing about the dishes of another.
-    await sync(report({ dishes: page(soup.name) }, { account: OTHER }));
-    expect(asked()).toEqual([stew.name]);
+    // What was kept for one account says nothing about another.
+    await sync(report(results, { account: OTHER }));
+    expect(asked()).toEqual([fishName(eel), stew.name]);
+  });
+
+  it('nor about what he kept when all accounts shared the marks', async () => {
+    local.set('maapetit-album-kept-v1', JSON.stringify({ creature: [eel.id] }));
+    caught(carp, eel, trout);
+    await sync(report({ fish: page(fishName(carp)) }));
+    expect(asked()).toEqual([fishName(trout)]);
+    keepStale();
+    await sync(report({ fish: page(fishName(carp)) }));
+    expect(asked()).toBeNull();
   });
 });
 
@@ -262,21 +322,8 @@ describe('names picked after a scan broke off', () => {
   it('do not stand for a page that was read: the default flowers stay and nothing is asked', async () => {
     await sync(report({ flower: { count: 1, total: 2000, names: ['某粉风铃草'] } }, { status: 'failed' }));
     await applyAlbumChoices(useAlbum.getState().review!, new Map([[0, '浅粉风铃草']]));
-    expect(marked(FLOWERS)).toEqual([...getAllBaseFlowerKeys(), resolveAlbumItemId('flower', '浅粉风铃草')]);
+    expect(marked(ME, 'flower')).toEqual([...getAllBaseFlowerKeys(), resolveAlbumItemId('flower', '浅粉风铃草')].sort());
     expect(asked()).toBeNull();
-  });
-});
-
-describe('the stove', () => {
-  it('is told what the game has on a page that was read, and that a page nobody read is as before', async () => {
-    const [caught, missed] = creatures.filter((item) => item.kind === 'fish' && getMaterialByName(fishName(item)));
-    mark(CREATURES, [caught.id, missed.id]);
-    await sync(report({ fish: page(fishName(caught)) }));
-    const told = () => host.records.get(ME)!.collected!;
-    const { categories, items } = told();
-    expect(items).toHaveLength(2);
-    await confirmStale();
-    expect(told()).toMatchObject({ categories, items: [String(getMaterialByName(fishName(caught))!.id)] });
   });
 });
 
@@ -284,10 +331,10 @@ describe('the names', () => {
   it('follow the language of the client, in the question and in the log of what was unmarked', async () => {
     setLanguage('en-US');
     cook(ME, soup, stew);
-    mark(CREATURES, [carp.id, eel.id]);
-    mark('maapetit-crop-owned-v1', [30215]);
-    mark(FLOWERS, ['daisy:white']);
-    mark(marksKeyOf(furnitureCatalog.id), [idOf(furnitureCatalog, '灿烂月亮椅')]);
+    caught(carp, eel);
+    marksHost.mark('crop', [30215]);
+    marksHost.mark('flower', ['daisy:white']);
+    marksHost.mark('furniture', [idOf(furnitureCatalog, '灿烂月亮椅')]);
     await sync(report({
       fish: page(fishName(carp)), crop: page(), flower: page(), dishes: page(soup.name),
       ...Object.fromEntries(FURNITURE_TABS.map((tab) => [tab, page()])),
@@ -303,7 +350,7 @@ describe('the names', () => {
 
   it('stay in the log when names are picked after that', async () => {
     cook(ME, soup, stew);
-    mark(CREATURES, [carp.id]);
+    caught(carp);
     await sync(report({ star: page('n海胆'), dishes: page(soup.name) }));
     await confirmStale();
     const unmarked = lines()[lines().length - 1];

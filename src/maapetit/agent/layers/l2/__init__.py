@@ -1,6 +1,6 @@
-"""Detections within one observation and closed-loop actions.
+"""L2 combinations: detections within one observation and closed-loop actions.
 
-``Observation``: of the layer below, passed on for the one above.
+``Observation`` is re-exported as the opaque handle L3 passes back to L2 detections.
 """
 
 from maapetit.agent.layers.l1 import Observation

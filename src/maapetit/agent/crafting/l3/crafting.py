@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
 from maapetit.agent.crafting.l2.crafting import (
     ALL,
     MAX_COUNT,
@@ -18,6 +16,8 @@ from maapetit.agent.crafting.l2.crafting import (
     CraftResult,
 )
 from maapetit.agent.layers.l2 import Observation
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed
+from maapetit.agent.layers.l3.failure import MacroFailed
 
 MAX_DRAGS = 220
 END_REPEATS = 2      # drags in a row that move nothing: an end of the list
@@ -40,7 +40,7 @@ class CraftMacros:
     piece is found without going through the list again."""
 
     def __init__(self, vision: CraftTableVision):
-        self._vision = vision
+        self._vision, self.task = vision, vision.task
         self._rows: dict[str, int] = {}
         self._ends = {True: False, False: False}  # whether the top (True) and the foot were reached
         self._unread: set[str] = set()
@@ -49,18 +49,6 @@ class CraftMacros:
         self._list: tuple[Observation, CraftList] | None = None
         self._result: tuple[Observation, CraftResult] | None = None
         self.awaiting = False  # 确认制作 was pressed, and what came of it is not known
-
-    # ── passthroughs for the layer above ────────────────────────────────
-    @property
-    def stopped(self) -> bool:
-        return self._vision.stopped
-
-    def log(self, text: str) -> None:
-        self._vision.log(text)
-
-    def account_key(self) -> str | None:
-        """The account the game shows (``CraftTableVision.account_key``)."""
-        return self._vision.account_key()
 
     @property
     def crafted(self) -> frozenset[str]:
@@ -185,7 +173,7 @@ class CraftMacros:
                 self._leave(*vision.find_page(CraftDetail))
                 raise MacroFailed(f"「{detail.name}」的制作数量没有读清，没有制作。")
             if count < target:
-                self.log(f"「{detail.name}」只能调到 {count} 件，按 {count} 件制作。")
+                self.task.log(f"「{detail.name}」只能调到 {count} 件，按 {count} 件制作。")
             self.awaiting = True
             command = vision.confirm(observation, detail)
             self.awaiting = not (command.stale or command.not_sent)
@@ -208,10 +196,10 @@ class CraftMacros:
     def _await_result(self, detail: CraftDetail) -> CraftResult:
         """Skip the animation and wait for the result. 确认制作 is not pressed again."""
         vision = self._vision
-        began, left = vision.now(), False
+        began, left = self.task.now(), False
         last: CraftResult | None = None
         observation = vision.observe()
-        while (waited := vision.now() - began) < RESULT_SECONDS:
+        while (waited := self.task.now() - began) < RESULT_SECONDS:
             if vision.cutscene(observation):
                 vision.skip()
                 left, last = True, None
@@ -225,7 +213,7 @@ class CraftMacros:
                     last, left = page, True
                 elif isinstance(page, CraftDetail) and not left and waited > NO_ANSWER_SECONDS:
                     break
-                vision.wait(0.12)
+                self.task.wait(0.12)
             observation = vision.observe()
         vision.keep("no_result", observation, {"name": detail.name})
         raise MacroFailed(f"「{detail.name}」点了确认制作，但没有看到「制作完成」，不确定做没做成，已停下。")

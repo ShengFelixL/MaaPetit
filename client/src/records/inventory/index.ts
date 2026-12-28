@@ -1,4 +1,3 @@
-export { entryOf, bagShelves, certainCount, collectedInBag, countBag, craftStock, findInBag, heldCount, materialShelf, type Entry, type BagResults, type BagShelf, type BagShelves, type HeldCount } from './backpackCounts';
-export type { BackpackView } from './backpackStore';
+export type { Backpack } from './backpackStore';
 export { withShopFlowers } from './flowerStock';
-export { editInventoryItems, isPartial, knownCounts, knownTotal, mayBe, noStock, possibleTotal, starSlots, stockLevels, unresolvedStacks, type StockLevels } from './inventory';
+export { certainCount, countedLevels, entryOf, everScanned, hasGaps, heldCount, heldForDish, ingredientsDamaged, ingredientsThere, isStocked, knownCounts, knowsIngredients, noneOf, oldestNumber, recordedIds, recordedIngredients, shownItem, starSlots, type EnteredCounts, type Entry, type HeldCount, type Inventory, type LastScan, type ShownItem, type ShownLevel, type UnreadStack } from './inventory';

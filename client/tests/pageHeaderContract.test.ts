@@ -1,9 +1,32 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PageHeader } from '@/components/ui/PageFrame';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 describe('unified page header contract', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('gives the account a row of its own on a phone, so that it takes no room from the tabs and the commands', () => {
+    const parts = { navigation: 'the tabs', context: 'the count', account: 'UID 2', actions: 'the commands' };
+    const shown = (phone: boolean) => {
+      vi.stubGlobal('window', { matchMedia: () => ({ matches: phone }) });
+      const page = renderToStaticMarkup(createElement(PageHeader, { title: 'Furniture', ...parts }));
+      const header = page.slice(0, page.indexOf('</header>'));
+      return [header, page].map((markup) => Object.values(parts).filter((part) => markup.includes(part)));
+    };
+    const all = Object.values(parts);
+    expect(shown(false)).toEqual([all, all]);
+    expect(shown(true)).toEqual([all.filter((part) => part !== parts.account), all]);
+    // Every page goes that way: put anywhere else in the header, the picker pushes the tabs out of a phone
+    const pages = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx'))
+      .map((file) => [file, readFileSync(`src/${file}`, 'utf8')]).filter(([, source]) => source.includes('<AccountPicker') && /<(?:PageHeader|HandbookModal)\b/.test(source));
+    expect(pages.length).toBeGreaterThan(5);
+    for (const [file, source] of pages) expect(source, file).toMatch(/\baccount=\{/);
+  });
+
   it('labels the header without a visible heading and keeps navigation on the same header line', () => {
     const source = read('../src/components/ui/PageFrame.tsx');
     expect(source).toContain('title: string;');

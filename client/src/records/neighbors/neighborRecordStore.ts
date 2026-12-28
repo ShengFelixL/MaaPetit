@@ -1,84 +1,50 @@
-/** 一个账号的友邻记录（`records/neighbors/neighborRecord`） */
-import { create } from 'zustand';
-import i18n from '@/i18n';
-import { watchJournal } from '@/utils/hostClient';
-import { fetchNeighborRecord, updateNeighborRecord, type NeighborChanges, type NeighborRecord, type NeighborsFound } from './neighborRecord';
-import { loggers } from '@/utils/logger';
+/**
+ * 一个账号的友邻记录：每位友邻的送礼偏好解锁了哪些，入住了没有，最近哪天送过。
+ *
+ * 存在应用数据目录 `config/neighbors/CN/<uid>.json`，还没有识别到游戏账号时用 `config/neighbors/default.json`，
+ * 识别到的第一个账号会接手它。桌面端和局域网页面读写同一份。
+ */
+import type { ItemId } from '@/catalog/backpackItemIds';
+import type { GiftReaction } from '@/catalog/neighborGifts';
+import { createAccountRecordStore } from '@/records/account';
 
-interface NeighborRecordState {
-  /** 记录是哪个账号的；还没读到时为 null，这时不能改 */
-  accountKey: string | null;
-  /** 能换着看的账号 */
-  accounts: NeighborRecord['accounts'];
-  /** 用户选的账号；没选过时为 null，打开页面时看当前账号的 */
-  chosenKey: string | null;
-  found: NeighborsFound;
-  settled: NeighborRecord['settled'];
-  sent: NeighborRecord['sent'];
-  /** 上一次没有读出来的原因；这时 found 是之前读到的，从没读到过就是空的 */
-  error: string | null;
-  /** 读一个账号的记录；不写时是用户选的，没选过就是当前账号 */
-  load: (accountKey?: string | null) => Promise<void>;
-  selectAccount: (accountKey: string) => Promise<void>;
-  /** 存下修改，返回存下没有；没有存下时弹出提示 */
-  change: (changes: NeighborChanges) => Promise<boolean>;
+/** 一条喜好在记录里怎么认：东西按编号，标签没有编号，按它的名字。由 `giftKey` 给出，写成东西的名字编译不过 */
+export type GiftKey = ItemId | `#${string}`;
+/** 解锁了没有；没写的是不知道 */
+export type FoundGifts = Partial<Record<GiftReaction, Readonly<Record<GiftKey, boolean>>>>;
+/** 友邻编号 → 解锁了哪些；没有这位友邻是从没记过 */
+export type NeighborsFound = Readonly<Record<string, FoundGifts>>;
+/** 只改写到的，null 是改回不知道 */
+export interface NeighborChanges {
+  found?: Readonly<Record<string, Partial<Record<GiftReaction, Readonly<Record<GiftKey, boolean | null>>>>>>;
+  settled?: Readonly<Record<string, boolean | null>>;
+  sent?: Readonly<Record<string, GivenGift | null>>;
 }
 
-let watching = false;
-/** 读和存按发出的先后编号，只用最后发出的那次的结果 */
-let requests = 0;
-/** 最近一次要看的账号，读到后是实际读到的 */
-let viewing: string | null = null;
+/** 最近送的一次 */
+export interface SentGift {
+  /** 游戏里的哪一天 */
+  day: string;
+  /** 送了什么；不知道时为 null */
+  gift: ItemId | null;
+  /** 这次解锁的喜好 */
+  learned?: { kind: GiftReaction; key: GiftKey };
+  /** 在别人店里买的，算在当天能买的件数里 */
+  bought?: true;
+}
 
-export const useNeighborRecord = create<NeighborRecordState>((set, get) => {
-  const show = (request: number, { account_key: accountKey, accounts, found, settled, sent }: NeighborRecord) => {
-    if (request !== requests) return;
-    viewing = accountKey;
-    set({ accountKey, accounts, found, settled, sent, error: null });
-  };
-  return {
-    accountKey: null,
-    accounts: [],
-    chosenKey: null,
-    found: {},
-    settled: {},
-    sent: {},
-    error: null,
-    load: async (accountKey = get().chosenKey) => {
-      const request = ++requests;
-      viewing = accountKey;
-      try {
-        if (!watching) {
-          // 记录变了，只重读正看着的账号：游戏里换了账号，开着的页面跟着换，刚点的就像没记上
-          watchJournal('account-record-changed', () => void get().load(viewing));
-          // 任务做完后，游戏里登录的可能是另一个账号了，那时只有 cuisine-record-changed 会来。用户选过账号的不换
-          watchJournal('cuisine-record-changed', () => void get().load());
-          watching = true;
-        }
-        show(request, await fetchNeighborRecord(accountKey));
-      } catch (error) {
-        loggers.app.warn('读取友邻记录失败:', error);
-        if (request === requests) set({ error: error instanceof Error ? error.message : String(error) });
-      }
-    },
-    selectAccount: async (accountKey) => {
-      set({ chosenKey: accountKey });
-      await get().load();
-    },
-    change: async (changes) => {
-      const { accountKey, load } = get();
-      const request = ++requests;
-      try {
-        if (accountKey === null) throw new Error('还没有读到友邻记录');
-        show(request, await updateNeighborRecord(accountKey, changes));
-        return true;
-      } catch (error) {
-        loggers.app.warn('保存友邻记录失败:', error);
-        void import('sonner').then(({ toast }) => toast.error(i18n.t('handbook.neighborSaveFailed')));
-        // 存不下可能是文件坏了，重读一次，读不出来页面上会写明。这期间换看了别的账号就不用了
-        if (request === requests) void load(accountKey);
-        return false;
-      }
-    },
-  };
-});
+/** 要记下的一次。`uses` 是背包里用掉的，编号 → 几件：宿主从同一个账号的背包里减掉，撤销时加回去 */
+export interface GivenGift extends SentGift {
+  uses?: Readonly<Record<string, number>>;
+}
+
+export interface NeighborRecord {
+  found: NeighborsFound;
+  /** 友邻编号 → 入住了没有；没有的是不知道 */
+  settled: Readonly<Record<string, boolean>>;
+  sent: Readonly<Record<string, SentGift>>;
+}
+
+export const useNeighborRecord = createAccountRecordStore<NeighborRecord, NeighborChanges>(
+  'neighbors', 'message',
+);

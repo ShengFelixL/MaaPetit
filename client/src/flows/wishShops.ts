@@ -50,7 +50,7 @@ export const useWishShops = create<WishShops>(() => ({
 }));
 
 /** 今天买来送友邻的。记在友邻记录里，撤销送礼、换账号都跟着变 */
-const gifts = () => giftsBought(useNeighborRecord.getState().sent, petitServerDayKey(Date.now(), useAppStore.getState().gameServer));
+const gifts = () => giftsBought(useNeighborRecord.getState().record?.sent ?? {}, petitServerDayKey(Date.now(), useAppStore.getState().gameServer));
 const pieces = (count: number) => Math.min(DAILY_PURCHASES, Math.max(0, Math.round(count)));
 
 /** 今天还能买几件；换了一天就重新是全部 */
@@ -66,9 +66,9 @@ export function skipShop(star: string): void {
 
 /** 在一家买好了：从愿望单里减掉，今天还能买的也减掉 */
 export function markBought(items: readonly { id: string; count: number }[]): void {
-  const { wishes, change } = useWishlistStore.getState();
+  const { record, change } = useWishlistStore.getState();
   const changes = items.flatMap(({ id, count }) => {
-    const wish = wishes[id];
+    const wish = record?.wishes[id];
     return wish ? [[id, wish.count > count ? { ...wish, count: wish.count - count } : null] as const] : [];
   });
   setPurchasesLeft(purchasesLeft(useWishShops.getState()) - items.reduce((sum, { count }) => sum + count, 0));
@@ -80,9 +80,9 @@ export async function shopWishes(): Promise<Map<string, LivingItem>> {
   const [{ furnitureCatalog }, { clothingCatalog }] = await Promise.all([
     import('@/catalog/furnitureCatalog'), import('@/catalog/clothingCatalog'),
   ]);
-  const { wishes } = useWishlistStore.getState();
+  const { record } = useWishlistStore.getState();
   return new Map([furnitureCatalog, clothingCatalog]
-    .flatMap((catalog) => groupWishes(catalog, wishes).glenn)
+    .flatMap((catalog) => (record ? groupWishes(catalog, record.wishes).glenn : []))
     .map(({ id, item }) => [id, item]));
 }
 

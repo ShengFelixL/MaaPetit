@@ -3,18 +3,15 @@
 //! an item id, so one list holds both.
 //!
 //! Stored in `config/wishlist` (`account_files`). The desktop and web clients edit it.
-use std::path::Path;
-
 use serde_json::{json, Map, Value};
 
-use super::account_files::{now, AccountFiles};
-use maapetit_storage::get_app_data_dir;
+use super::account_files::{now, LockedFiles};
+pub(super) use super::account_files::WISHLIST as FILES;
+use super::entries::{as_it_stands, Entries, Form, Part};
 
-const SCHEMA_VERSION: u64 = 1;
-const FILES: AccountFiles = AccountFiles {
-    folder: "wishlist",
-    label: "愿望单",
-};
+/// `{"wishes": {"<item id>": wish}}`
+pub(super) const FORM: Form = Form { version: 1, parts: &[WISHES], whole: false, from_earlier: |file| file, told: as_it_stands };
+const WISHES: Part = Part { name: "wishes", depth: 1, read: read_wish };
 const MAX_WISHES: usize = 2048;
 const MAX_COUNT: u64 = 999;
 const MAX_ID_LEN: usize = 10;
@@ -25,8 +22,8 @@ fn valid_item_id(id: &str) -> bool {
 }
 
 /// `{"count": 1..=999, "way"?: "craft" | "glenn"}`; without `way` the client uses its default.
-fn clean_wish(value: &Value) -> Option<Value> {
-    let wish = value.as_object()?;
+fn read_wish(id: &[&str], value: &Value) -> Option<Value> {
+    let wish = value.as_object().filter(|_| valid_item_id(id[0]))?;
     if wish.keys().any(|key| key != "count" && key != "way") {
         return None;
     }
@@ -40,84 +37,22 @@ fn clean_wish(value: &Value) -> Option<Value> {
     }
 }
 
-fn parse(value: &Value) -> Option<Map<String, Value>> {
-    if value.get("schema_version")?.as_u64()? != SCHEMA_VERSION {
-        return None;
-    }
-    let wishes = value.get("wishes")?.as_object()?;
-    wishes
-        .iter()
-        .map(|(id, wish)| valid_item_id(id).then(|| Some((id.clone(), clean_wish(wish)?)))?)
-        .collect()
-}
-
-fn response(key: &str, wishes: Map<String, Value>) -> Value {
-    json!({ "account_key": key, "wishes": wishes })
-}
-
-fn read_wishlist_in(root: &Path) -> Result<Value, String> {
-    let _lock = FILES.lock(root)?;
-    let key = FILES.shown_key(root, None)?;
-    let wishes = FILES.load(root, &key, parse)?.unwrap_or_default();
-    Ok(response(&key, wishes))
-}
-
 /// Apply `{item id: {"count", "way"?} | null}` to one account's list: each piece is set or
 /// removed on its own, so two clients editing different pieces keep each other's changes.
-fn update_wishlist_in(
-    root: &Path,
-    key: &str,
-    changes: &Map<String, Value>,
-) -> Result<Value, String> {
-    let _lock = FILES.lock(root)?;
-    let key = FILES.changed_key(root, key)?;
-    let mut wishes = FILES.load(root, &key, parse)?.unwrap_or_default();
-    for (id, change) in changes {
-        if !valid_item_id(id) {
-            return Err("物品编号无效。".into());
-        }
-        if change.is_null() {
-            wishes.remove(id);
-        } else {
-            wishes.insert(id.clone(), clean_wish(change).ok_or("想要的件数无效。")?);
-        }
-    }
-    if wishes.len() > MAX_WISHES {
+pub(super) fn update(locked: &LockedFiles, key: &str, entries: &mut Entries, changes: &Map<String, Value>) -> Result<(), String> {
+    entries.change(&WISHES, changes).ok_or("愿望单的内容无效。")?;
+    if entries.count(&[WISHES.name]) > MAX_WISHES {
         return Err(format!("愿望单最多 {MAX_WISHES} 种物品。"));
     }
-    let file = json!({ "schema_version": SCHEMA_VERSION, "wishes": wishes, "updated_at": now() });
-    FILES.save(root, &key, &file)?;
-    Ok(response(&key, wishes))
-}
-
-pub async fn get_wishlist() -> Result<Value, String> {
-    let root = get_app_data_dir()?;
-    tokio::task::spawn_blocking(move || read_wishlist_in(&root))
-        .await
-        .map_err(|error| error.to_string())?
-}
-
-/// Apply the changes, then call `notify` so other clients reload.
-pub async fn update_wishlist(
-    notify: impl FnOnce(),
-    account_key: String,
-    changes: Map<String, Value>,
-) -> Result<Value, String> {
-    let root = get_app_data_dir()?;
-    let result = tokio::task::spawn_blocking(move || {
-        update_wishlist_in(&root, &account_key, &changes)
-    })
-    .await
-    .map_err(|error| error.to_string())??;
-    notify();
-    Ok(result)
+    FILES.save(locked, key, &entries.file(&FORM, &now()))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use super::*;
+    use crate::account_records::AccountRecord;
     use crate::account_rules::DEFAULT_KEY;
 
     const ACCOUNT: &str = "CN:100000001";
@@ -130,8 +65,18 @@ mod tests {
         }
     }
 
+    /// Whose list it is, and what is on it.
+    fn list(mut told: Value) -> Value {
+        told.as_object_mut().unwrap().remove("accounts");
+        told
+    }
+
+    fn read_in(root: &Path, key: Option<&str>) -> Result<Value, String> {
+        AccountRecord::wishlist.read(root, key).map(list)
+    }
+
     fn update(root: &Path, key: &str, changes: Value) -> Result<Value, String> {
-        update_wishlist_in(root, key, changes.as_object().unwrap())
+        AccountRecord::wishlist.update(root, key, changes.as_object().unwrap()).map(list)
     }
 
     fn sign_in(root: &Path, key: &str) {
@@ -147,14 +92,14 @@ mod tests {
         let root = &temp.0;
         sign_in(root, ACCOUNT);
         assert_eq!(
-            read_wishlist_in(root).unwrap(),
+            read_in(root, None).unwrap(),
             json!({ "account_key": ACCOUNT, "wishes": {} })
         );
         update(root, ACCOUNT, json!({ "1001": { "count": 2 } })).unwrap();
         update(root, ACCOUNT, json!({ "1002": { "count": 1, "way": "glenn" } })).unwrap();
         update(root, ACCOUNT, json!({ "1001": { "count": 3, "way": null }, "9": null })).unwrap();
         let wishes = json!({ "1001": { "count": 3 }, "1002": { "count": 1, "way": "glenn" } });
-        assert_eq!(read_wishlist_in(root).unwrap()["wishes"], wishes);
+        assert_eq!(read_in(root, None).unwrap()["wishes"], wishes);
         let saved = update(root, ACCOUNT, json!({ "1001": null })).unwrap();
         assert_eq!(saved["wishes"], json!({ "1002": { "count": 1, "way": "glenn" } }));
     }
@@ -164,12 +109,12 @@ mod tests {
         let temp = TempRoot(crate::make_temp_root("wishes-lock"));
         let root = &temp.0;
         update(root, ACCOUNT, json!({ "1001": { "count": 1 } })).unwrap();
-        read_wishlist_in(root).unwrap();
+        read_in(root, None).unwrap();
         assert!(root.join("config/wishlist/store.lock").exists());
         assert!(!root.join("config/cuisine").exists());
         std::fs::remove_dir_all(root.join("config/wishlist")).unwrap();
         std::fs::create_dir_all(root.join("config/wishlist/store.lock")).unwrap();
-        assert_eq!(read_wishlist_in(root).unwrap_err(), "无法打开愿望单锁文件。");
+        assert_eq!(read_in(root, None).unwrap_err(), "无法打开愿望单锁文件。");
     }
 
     #[test]
@@ -178,15 +123,15 @@ mod tests {
         let root = &temp.0;
         update(root, DEFAULT_KEY, json!({ "1001": { "count": 2 } })).unwrap();
         sign_in(root, ACCOUNT);
-        let seen = read_wishlist_in(root).unwrap();
+        let seen = read_in(root, None).unwrap();
         assert_eq!(seen, json!({ "account_key": ACCOUNT, "wishes": { "1001": { "count": 2 } } }));
         update(root, ACCOUNT, json!({ "1002": { "count": 1 } })).unwrap();
         assert_eq!(
-            read_wishlist_in(root).unwrap()["wishes"],
+            read_in(root, None).unwrap()["wishes"],
             json!({ "1001": { "count": 2 }, "1002": { "count": 1 } })
         );
         sign_in(root, "CN:100000002");
-        assert_eq!(read_wishlist_in(root).unwrap()["wishes"], json!({}));
+        assert_eq!(read_in(root, None).unwrap()["wishes"], json!({}));
     }
 
     #[test]
@@ -194,7 +139,7 @@ mod tests {
         let temp = TempRoot(crate::make_temp_root("wishes-look"));
         let root = &temp.0;
         let other = "CN:100000002";
-        let wishes = || read_wishlist_in(root).unwrap()["wishes"].clone();
+        let wishes = || read_in(root, None).unwrap()["wishes"].clone();
         let two = json!({ "1101": { "count": 2 } });
         update(root, DEFAULT_KEY, two.clone()).unwrap();
         sign_in(root, ACCOUNT);
@@ -208,7 +153,7 @@ mod tests {
         assert_eq!(wishes(), two);
         // An edit still on its way from before the account was known goes to the account.
         let saved = update(root, DEFAULT_KEY, json!({ "1103": { "count": 1 } })).unwrap();
-        assert_eq!(saved["account_key"], ACCOUNT);
+        assert_eq!((&saved["account_key"], &saved["wishes"]), (&json!(DEFAULT_KEY), &wishes()));
         assert_eq!(wishes(), json!({ "1101": { "count": 2 }, "1103": { "count": 1 } }));
         assert!(!FILES.path(root, DEFAULT_KEY).exists());
         sign_in(root, other);
@@ -223,7 +168,7 @@ mod tests {
         let path = FILES.path(root, DEFAULT_KEY);
         std::fs::write(&path, r#"{"schema_version": 2, "wishes": {}}"#).unwrap();
         sign_in(root, ACCOUNT);
-        assert!(read_wishlist_in(root).is_err());
+        assert!(read_in(root, None).is_err());
         assert!(path.exists() && !FILES.path(root, ACCOUNT).exists());
     }
 
@@ -248,8 +193,7 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), before);
         for text in [
             r#"{"schema_version": 2, "wishes": {}}"#,
-            r#"{"schema_version": 1}"#,
-            r#"{"schema_version": 1, "wishes": {"1001": {"count": 0}}}"#,
+            r#"{"schema_version": 1, "wishes": [1001]}"#,
         ] {
             std::fs::write(&path, text).unwrap();
             assert!(update(root, ACCOUNT, json!({ "1002": { "count": 1 } })).is_err(), "{text}");

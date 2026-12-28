@@ -63,7 +63,7 @@ cargo test --locked
 Pop-Location
 ```
 
-`pnpm test` runs tests matching `tests/**/*.test.ts` as configured in `client/vitest.config.ts`. CI runs tests and builds in `client-checks`, and runs `uv run --frozen ty check` and pytest in `python-checks`. On every change `preflight` runs `test_ci_filters.py` and `test_framework_docs.py`: when a file changes that the code or the tests of a language read, its checks have to run, and the names in the framework docs have to be in the code. For docs changes, `preflight` also runs `test_docs_and_mcp.py` to check navigation, links and heading anchors in both languages.
+`pnpm test` first checks the types of the handbook and cooking tests (those listed in `client/tests/tsconfig.json`; the others are not checked yet), then runs tests matching `tests/**/*.test.ts` as configured in `client/vitest.config.ts`. To run one file, use `pnpm vitest run tests/<file>`. CI runs tests and builds in `client-checks`, and runs `uv run --frozen ty check` and pytest in `python-checks`. On every change `preflight` runs `test_ci_filters.py` and `test_framework_docs.py`: when a file changes that the code or the tests of a language read, its checks have to run, and the names in the framework docs have to be in the code. For docs changes, `preflight` also runs `test_docs_and_mcp.py` to check navigation, links and heading anchors in both languages.
 
 ### Island timeline and Windows baseline
 
@@ -120,6 +120,7 @@ gh workflow run build-windows.yml --ref release/0.2.5 -f version=0.2.5
 5. **Major/minor releases**: Either rename the top `CHANGELOG.md` heading to `## [0.10.0]` beforehand or pass `-f version=minor` / `-f version=0.10.0` to `workflow_dispatch`.
 6. **Tagging & integrity verification**: After `build` succeeds on `windows-2022`, `publish` creates tag `v{version}` pointing to the exact prepared commit SHA, rewrites relative `docs/...` links in release notes to GitHub blob URLs, uploads all archives and SHA-256 manifests, verifies remote asset hashes on GitHub, and marks the release as a pre-release.
 7. **Failure safety**: If `publish` fails midway, the incomplete GitHub Release stays in **draft** state. You can re-run the failed `publish` job on the same workflow run to resume uploading from the identical commit. If an existing tag or draft belongs to a different commit SHA, `publish` halts rather than moving tags or mixing artifacts across commits.
+8. **Keeping what this version saves**: `prepare` runs `scripts/saved_files.py`, which copies whatever is written in a new way since the last release from the shared cases into `tests/fixtures/saved/v<version>/`. Players have such files from then on, and the tests of every later version have to read them with nothing lost. The folder is only ever added to: CI reports a changed file of an earlier release. For a release without the workflow, run `python scripts/saved_files.py v<version>` by hand and commit it with the version numbers.
 
 ## Incremental Delta Updates (`scripts/incremental.py`)
 

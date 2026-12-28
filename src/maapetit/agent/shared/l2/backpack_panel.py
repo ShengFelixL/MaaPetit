@@ -1,5 +1,13 @@
-"""L2 for the backpack (背包): which tab is open, what one cell and the card of an item say, and single
-closed-loop actions. The grid of items is in ``backpack_grid``, the number on a cell in ``item_cell``.
+"""The panel with what is in the backpack (背包): open it, open a tab, go through the tab a page at a time, select an item
+and read its card. The game shows it in the backpack, and where 格连商店 buys from the player. Which tabs there are is in
+``backpack_tabs``, the grid of the cells on a picture in ``backpack_grid``, the number and the stars on a cell in ``item_cell``.
+
+Any task can go through a tab, whole and without missing a row when the game does not answer an input:
+
+    panel = BackpackPanel(RuntimeOps(runtime))
+    seen, opened = panel.open_tab(tab, panel.open())
+    reader = ListReader(panel, seen, "背包的「消耗品」", opened=opened)
+    reader.read()
 
 The panel slides in from the right: the open tab's name at the top, tab icons down the right edge,
 and four columns of discs that follow a shallow curve. Items have no names there. A stack shows its
@@ -18,54 +26,34 @@ the right edge; the tab icons and the curve are centred on the height.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 import re
 
-import cv2
 import numpy as np
 
-from maapetit.agent.album.l2.album import uniform_picture
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed, StaleBudget
-from maapetit.agent.cooking.vision.ingredients import star_mask
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget, text_place
+from maapetit.agent.layers.l2.paging import Move, RowList, Settled, Way, push, until_still
+from maapetit.agent.layers.task import Task
+from maapetit.agent.shared import item_cell
 from maapetit.agent.shared.backpack_grid import (
-    PANEL,
+    REST_FOOT,
+    REST_TOP,
     ROW_PITCH,
     SAME_CELL,
     BackpackRow,
-    Move,
     backpack_rows,
     cell_difference,
     ends_below,
-    for_neighbor,
-    rest_at_end,
     stands_still,
+    unlike,
 )
-from maapetit.agent.shared.item_cell import read_number
-from maapetit.agent.shared.item_pictures import CELL, cell_disc
+from maapetit.agent.shared.backpack_tabs import BACKPACK_TABS, BackpackTab
+from maapetit.agent.shared.item_pictures import CELL
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.zh_text import normalize_zh_ocr
 
 
-@dataclass(frozen=True)
-class BackpackTab:
-    key: str      # its name in the report
-    title: str    # its name in the game's title
-    y: int        # its icon on a 720 px high picture
-    stacks: bool  # an item takes one cell and a number, not a cell for every piece
-    stars: bool = False  # its items have stars
-    versions: bool = False  # it can hold the version of an item that neighbors wear
-
-
-BACKPACK_TABS = (  # from the top
-    BackpackTab("consumables", "消耗品", 215, True),
-    BackpackTab("planting", "种植及材料", 273, True),
-    BackpackTab("creatures", "生物", 331, True, stars=True),
-    BackpackTab("clothing", "服装", 389, False, versions=True),
-    BackpackTab("furniture", "家具", 447, True),
-    BackpackTab("others", "其他", 505, True),
-)
 TAB_X = 1222
 
 HEADER_ROI = (840, 0, 270, 82)
@@ -95,7 +83,7 @@ CARD_ROI = (590, 200, 270, 78)
 CARD_KIND = 245  # the name is above, the kind of the item below
 CARD_LOOKS, CARD_TRIES = 8, 2
 RING_COLOUR, RING_DELTA = (226, 254, 254), 14
-RING_SHOWN = 0.6  # of it; the cursor may cover some
+RING_SHOWN = item_cell.RING_SHOWN
 PARK = (700, 360)  # beside the panel, where the cursor covers no item
 _down, _right = np.mgrid[-37:38, -37:38]
 _off, _angle = np.hypot(_down, _right), np.degrees(np.arctan2(-_down, _right)) % 360
@@ -105,40 +93,25 @@ _SELECTED = (_off > 30.5) & (_off < 32.5)
 _EARED = np.interp(_angle, (0, 15, 30, 45, 135, 150, 165, 180, 195, 340, 360), (32, 32, 32.5, 35.5, 34.5, 32.5, 32, 32.5, 34, 34, 32))
 _SELECTED_EARED = np.where((_angle > 80) & (_angle < 100), np.abs(_off - 26) < 1, np.abs(_off - _EARED) < 1)
 _SELECTED_EARED &= (_angle > 340) | (_angle < 48) | (_angle > 80) & (_angle < 100) | (_angle > 132) & (_angle < 200)
-_ringed = np.hypot(*np.mgrid[-CELL // 2:CELL // 2, -CELL // 2:CELL // 2])
-_SELECTED_CELL = (_ringed > 30.5) & (_ringed < 32.0)  # what a cell's picture shows of the ring
-# The stars of a creature, from the first on, and how many of the 25 pixels there are cream when one
-# is: 11 or more for 517 stars on a recording, 2 at most without one. They may stand a little off.
-STARS = ((-17, -23), (-23, -17), (-10, -26))
-STAR_STEPS = (-1.0, -0.5, 0.0, 0.5, 1.0)
-MIN_STAR = 7
-
-SHEET_COLUMNS, SHEET_ROWS = 10, 5  # of the picture kept of cells that could not be named
 
 
-class BackpackPanel:
-    """L2 for the backpack. Holds only an L1 ``BasicOps``."""
+class BackpackPanel(RowList[BackpackRow]):
+    """The panel, whose open tab is a list that shows a page at a time. Holds only an L1 ``BasicOps``.
 
-    def __init__(self, ops: BasicOps):
+    ``task`` and ``does`` are the words it tells the player by: 「背包扫描已停止」, 「不能在这里扫描」."""
+
+    pitch, shared = ROW_PITCH, 5  # in cells
+
+    def __init__(self, ops: BasicOps, task: str = "任务", does: str = "开始"):
         self._ops = ops
+        self.task: Task = ops
+        self._name, self._does = task, does
+        self._tab: BackpackTab | None = None  # the open one
         self._wheel = False  # the wheel moved the list when a drag did not
-
-    # ── passthroughs for the layer above ────────────────────────────────
-    @property
-    def stopped(self) -> bool:
-        return self._ops.stopped
-
-    def log(self, text: str) -> None:
-        self._ops.log(text)
 
     def check(self) -> None:
         if self._ops.stopped:
-            raise TaskStopped("背包扫描已停止。")
-
-    def account_key(self) -> str | None:
-        """The account whose UID the game shows now, or None. The open backpack covers it."""
-        self.check()
-        return self._ops.account_key(self._ops.observe())
+            raise TaskStopped(f"{self._name}已停止。")
 
     # ── detections ──────────────────────────────────────────────────────
     @staticmethod
@@ -155,7 +128,7 @@ class BackpackPanel:
     def _refuse_shop(self, observation: Observation) -> None:
         """Raise on the page of 格连商店. Asked when the panel is open, before every click and move on it."""
         if SHOP in self._text(observation, SHOP_ROI):
-            raise DetectionFailed("现在打开的是格连商店的出售页，不能在这里扫描。请关掉商店，回到能走动的主界面，再重试。")
+            raise DetectionFailed(f"现在打开的是格连商店的出售页，不能在这里{self._does}。请关掉商店，回到能走动的主界面，再重试。")
 
     def is_open(self, observation: Observation) -> bool:
         title = re.sub(r"[^\u4e00-\u9fff]", "", self._text(observation, HEADER_ROI))
@@ -173,22 +146,12 @@ class BackpackPanel:
     def shows(self, observation: Observation, tab: BackpackTab) -> bool:
         return tab.title in self._text(observation, HEADER_ROI)
 
-    def rows(self, observation: Observation) -> list[BackpackRow]:
-        return backpack_rows(uniform_picture(observation.frame, observation.scales))
-
-    def at_end(self, observation: Observation, rows: Sequence[BackpackRow], *, top: bool, stopped: bool) -> bool:
-        """Whether the list goes no further up (``top``) or down. A row where a list comes to rest shows that only
-        when the last move was ``stopped`` there: by chance about every 14th place looks the same."""
-        picture = uniform_picture(observation.frame, observation.scales)
-        return ends_below(rows, picture) or stopped and rest_at_end(rows, picture.shape[0], top=top)
-
     def count(self, cell: Frame, views: Sequence[Frame] = ()) -> int | None:
         """How many the cell says there are, or None when that is not certain. ``views``, all pictures
         taken of the cell, have to agree. One that shows a number counts more than one that shows
         none, where the cursor may cover it; two must show none for a single item, or ``cell`` itself."""
         own = self._number(cell)
-        read = [own if view is cell else self._number(view) for view in views]  # ``cell`` is one of them
-        said = [number for number in read if number is not None] if read else [own]
+        said = [own] if not views else [number for number in map(self._number, views) if number is not None]
         numbers = {number for number in said if number is not None and number > 1}
         if numbers:
             return numbers.pop() if len(numbers) == 1 else None
@@ -199,54 +162,11 @@ class BackpackPanel:
             hits = self._ops.read(picture, part, zoom=2.0, min_score=0.0)
             return (hits[0].text.strip(), hits[0].score) if hits else ("", 0.0)
 
-        return read_number(cell, read)
-
-    @staticmethod
-    def quality(cell: Frame) -> int:
-        """The quality the disc of the cell shows, 1 to 5."""
-        return cell_disc(cell)[0]
-
-    @staticmethod
-    def for_neighbor(cell: Frame) -> bool:
-        """Whether the cell shows the version of an outfit for neighbors."""
-        return for_neighbor(cell)
-
-    @classmethod
-    def stars(cls, cell: Frame, views: Sequence[Frame] = ()) -> int:
-        """How many stars the cell shows, 1 to 3; 0 when that is not certain. What ``views``, all pictures
-        taken of the cell, agree on counts when the cell itself does not tell."""
-        own = cls._stars(cell)
-        said = {own} if own else {cls._stars(view) for view in views} - {0}
-        return said.pop() if len(said) == 1 else 0
-
-    @staticmethod
-    def _stars(cell: Frame) -> int:
-        """The stars on one picture. 0 for a selected cell as well, whose ring has the colour of the stars
-        and passes through them."""
-        if star_mask(cell)[_SELECTED_CELL].mean() >= 255 * RING_SHOWN:
-            return 0
-        pixels, middle = cell.astype(np.float32), CELL // 2
-        for count, (x, y) in enumerate(STARS):
-            shown = max(cv2.countNonZero(star_mask(
-                cv2.getRectSubPix(pixels, (5, 5), (middle + x + dx, middle + y + dy)).round().astype(np.uint8)))
-                for dx in STAR_STEPS for dy in STAR_STEPS)
-            if shown < MIN_STAR:
-                return count
-        return len(STARS)
-
-    def keep_cells(self, reason: str, cells: Sequence[Frame], details: dict[str, object]) -> None:
-        """Keep a picture of ``cells``, twice as large and row by row, for a later look at them."""
-        sheet = np.full((720, 1280, 3), PANEL, np.uint8)
-        for index, cell in enumerate(cells[:SHEET_COLUMNS * SHEET_ROWS]):
-            row, column = divmod(index, SHEET_COLUMNS)
-            size = 2 * CELL
-            sheet[row * size:(row + 1) * size, column * size:(column + 1) * size] = cv2.resize(
-                cell, (size, size), interpolation=cv2.INTER_NEAREST)
-        self._ops.diagnostic("bag_scan", reason, Observation(sheet), details)
+        return item_cell.read_number(cell, read)
 
     def is_selected(self, observation: Observation, centre: tuple[int, int]) -> bool:
         """Whether the bright ring is round the cell at ``centre`` of the uniform picture."""
-        picture = uniform_picture(observation.frame, observation.scales)
+        picture = observation.uniform()
         half, (x, y) = _SELECTED.shape[0] // 2, centre
         around = picture[y - half:y + half + 1, x - half:x + half + 1].astype(np.int16)
         if around.shape[:2] != _SELECTED.shape:
@@ -282,14 +202,13 @@ class BackpackPanel:
         for _ in range(CARD_TRIES):
             while not self.is_selected(observation, centre):
                 self.check()
-                picture = uniform_picture(observation.frame, observation.scales)
+                picture = observation.uniform()
                 x, y = centre
                 now = picture[y - half:y + half, x - half:x + half]
                 if now.shape != cell.shape or cell_difference(now, cell) > SAME_CELL:
                     return ()
                 self._refuse_shop(observation)
-                sx, sy = observation.scales
-                if not self._ops.click(round(x * sx), round(y * sy), post_delay=0.2, basis=observation).stale:
+                if not self._ops.click(*observation.uniform_point(x, y), post_delay=0.2, basis=observation).stale:
                     break
                 observation = looks.look_again()
             same, last = 0, ()
@@ -329,16 +248,15 @@ class BackpackPanel:
 
     def _press_entry(self, observation: Observation, *, by_key: bool) -> None:
         """The backpack key, or its button on the main screen when the key did nothing."""
-        if not by_key:
-            for hit in self._ops.read(observation.frame, ENTRY_ROI, min_score=0.0, anchor="hud"):
-                if hit.box is not None and ENTRY in normalize_zh_ocr(hit.text.replace(" ", "")):
-                    x, y, w, h = hit.box
-                    self._ops.click(x + w // 2, y + h // 2, post_delay=0.8, basis=observation)
-                    return  # sent, uncertain or stale: the next look decides
+        if not by_key and (place := text_place(self._ops, observation, ENTRY, ENTRY_ROI, anchor="hud")) is not None:
+            self._ops.click(*place, post_delay=0.8, basis=observation)
+            return  # sent, uncertain or stale: the next look decides
         self._ops.press("backpack", post_delay=0.8)
 
-    def open_tab(self, tab: BackpackTab, observation: Observation) -> Observation:
-        """Open one tab of the open backpack, and wait until its grid stands still."""
+    def open_tab(self, tab: BackpackTab, observation: Observation) -> tuple[Observation, bool]:
+        """Open one tab of the open backpack, and wait until its grid stands still. Returns what it shows then, and
+        whether it had to be opened: only then does its list stand at the top. One that was open already is where
+        the player left it."""
         looks = StaleBudget(self._ops, f"切换到背包的「{tab.title}」")
         tries = 0
         while not self.shows(observation, tab):
@@ -352,59 +270,64 @@ class BackpackPanel:
                 continue
             tries += 1
             observation = self._ops.observe()
-        return self.settle()
+        self._tab = tab
+        return self.settle().latest, tries > 0
 
-    def scroll(self, observation: Observation, *, upward: bool, other_way: bool = False) -> Move:
-        """Move the list once, by a drag or the wheel. Returns how far that is, in pixels of the uniform
-        picture. The caller looks where it ended.
+    # ── the open tab, a page at a time ──────────────────────────────────
+    def scroll(self, seen: Observation, *, upward: bool, other_way: bool, half: bool) -> Move:
+        usual, other = (self._way(upward, half, wheel=wheel) for wheel in (self._wheel, not self._wheel))
+        return push(self._ops, seen, (other, usual) if other_way else (usual, other), action="翻动背包")
 
-        ``other_way``: the last try moved nothing, so use the way it did not use."""
-        looks, wheel = StaleBudget(self._ops, "翻动背包"), self._wheel != other_way
-        while True:
-            self.check()
-            self._refuse_shop(observation)
-            command = self._move(observation, upward=upward, wheel=wheel)
-            if not command.stale:
-                break
-            observation = looks.look_again()
-        if command.not_sent:
-            wheel = not wheel
-            command = self._move(self._ops.observe(), upward=upward, wheel=wheel)
-            if command.not_sent:
-                raise DetectionFailed("翻动背包失败，请确认游戏窗口在前台。")
+    def _way(self, upward: bool, half: bool, *, wheel: bool) -> Way:
         start, end = DRAG_UP if upward else DRAG_DOWN
-        if wheel:
-            return Move(WHEEL_TICKS * WHEEL_STEP * (-1 if upward else 1), WHEEL_OFF)
-        return Move(start - end, DRAG_OFF)
+        end = (start + end) // 2 if half else end
+        ticks = WHEEL_TICKS // 2 if half else WHEEL_TICKS
 
-    def _move(self, observation: Observation, *, upward: bool, wheel: bool) -> Command:
-        if wheel:
-            x, y = self._aim(observation, DRAG_X, 360)
-            return self._ops.wheel(x, y, dy=120 if upward else -120, ticks=WHEEL_TICKS, basis=observation)
-        start, end = (self._aim(observation, DRAG_X, y) for y in (DRAG_UP if upward else DRAG_DOWN))
-        return self._ops.drag(start, end, duration_ms=450, end_hold_ms=260, post_delay=0.3, basis=observation)
+        def send(seen: Observation) -> Command:
+            self.check()
+            self._refuse_shop(seen)
+            if wheel:
+                x, y = self._aim(seen, DRAG_X, 360)
+                return self._ops.wheel(x, y, dy=120 if upward else -120, ticks=ticks, basis=seen)
+            return self._ops.drag(self._aim(seen, DRAG_X, start), self._aim(seen, DRAG_X, end), duration_ms=450,
+                                  end_hold_ms=260, post_delay=0.3, basis=seen)
+
+        turned = ticks * WHEEL_STEP * (-1 if upward else 1)
+        return Way(send, Move.about(turned, WHEEL_OFF) if wheel else Move.about(start - end, DRAG_OFF))
 
     def prefer_other_way(self) -> None:
-        """The way ``scroll`` was told to try instead moved the list: use it from now on."""
         self._wheel = not self._wheel
 
-    def settle(self) -> Observation:
+    def settle(self) -> Settled:
         """Move the cursor off the grid and wait until the list stands still."""
         observation = self._ops.observe()
         if self._ops.can_move:
             self._ops.move(*self._aim(observation, *PARK), basis=observation)
             observation = self._ops.observe()
-        for _ in range(14):
-            self.check()
-            self._ops.wait(0.12)
-            latest = self._ops.observe()
-            if self._still(observation, latest):
-                return latest
-            observation = latest
-        return observation
+        return until_still(observation, self._next_look, lambda seen: seen.uniform(),
+                           self._still, most=14)
 
-    def _still(self, before: Observation, after: Observation) -> bool:
-        a, b = (uniform_picture(seen.frame, seen.scales) for seen in (before, after))
-        if a.shape != b.shape:
+    def _next_look(self) -> Observation:
+        self.check()
+        self._ops.wait(0.12)
+        return self._ops.observe()
+
+    @staticmethod
+    def _still(before: Frame, after: Frame) -> bool:
+        if before.shape != after.shape:
             raise DetectionFailed("扫描期间游戏窗口尺寸发生变化，请保持窗口大小稳定后重试。")
-        return stands_still(a, b)
+        return stands_still(before, after)
+
+    def page(self, seen: Observation) -> Sequence[BackpackRow]:
+        if self._tab is not None and not self.shows(seen, self._tab):
+            raise DetectionFailed(f"背包已经不在「{self._tab.title}」，请不要操作游戏，重新{self._does}。")
+        return backpack_rows(seen.uniform())
+
+    def against(self, one: BackpackRow, other: BackpackRow) -> list[int]:
+        return [unlike(one.cells[column], other.cells[column]) for column in one.cells.keys() & other.cells.keys()]
+
+    def rests(self, seen: Observation) -> tuple[float, float]:
+        return REST_TOP, seen.uniform().shape[0] - REST_FOOT
+
+    def room_below(self, seen: Observation, page: Sequence[BackpackRow]) -> bool:
+        return ends_below(page, seen.uniform())

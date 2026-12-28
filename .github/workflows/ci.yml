@@ -27,6 +27,7 @@ jobs:
       rust: ${{ steps.changes.outputs.rust }}
       docs: ${{ steps.changes.outputs.docs }}
       github_yaml: ${{ steps.changes.outputs.github_yaml }}
+      released_files: ${{ steps.changes.outputs.released_files }}
     steps:
       # Pull requests use the files API. Only push comparisons need Git history.
       - uses: actions/checkout@v6
@@ -126,6 +127,8 @@ jobs:
             github_yaml:
               - '.github/**/*.yml'
               - '.github/**/*.yaml'
+            released_files:
+              - modified|deleted: 'tests/fixtures/saved/v*/**'
 
   preflight:
     name: Preflight & Manifest Checks
@@ -141,6 +144,11 @@ jobs:
         run: uv run --no-project python scripts/release.py check
       - name: Check what the languages read of each other, and the names in the framework docs
         run: PYTHONPATH=src uv run --no-project --with pytest pytest tests/test_ci_filters.py tests/test_i18n_integrity.py tests/test_framework_docs.py
+      - name: Files that a release saved stay as they were
+        if: needs.changes.outputs.released_files == 'true'
+        run: |
+          echo '::error::A file in tests/fixtures/saved/v* was changed or removed. Players have it like that: the code has to go on reading it.'
+          exit 1
       - name: Validate .github YAML files
         if: needs.changes.outputs.github_yaml == 'true'
         run: |

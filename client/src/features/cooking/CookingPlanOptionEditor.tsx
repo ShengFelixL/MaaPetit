@@ -3,13 +3,14 @@
  * `cooking_plan`、`cooking_reserve`）。用工作台「自动做菜」页签的同一组组件，选项值是
  * 和页签交给智能体的参数同形状的 JSON 文本（见 records/cookingOption/cookingOption.ts）。
  *
- * 能读到当前账号的料理记录时显示菜谱状态、库存估算和每种食材还能用几个，读不到就不显示。
+ * 能读到当前账号的料理记录和背包时显示菜谱状态、库存估算和每种食材还能用几个，读不到就不显示。
  * 这个模块带着菜谱和食材资料，由 OptionEditor 按需加载。
  */
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from './CookingAutoCookPlanEditor';
 import { useCookingRecordStore } from '@/records/cooking/store';
+import { loadBackpack, useBackpack, useIngredientStock, useNoStock } from '@/records/inventory/store';
 import { useIngredientGroups } from '@/records/ingredientGroups/store';
 import {
   AUTO_COOK_QUALITIES,
@@ -25,7 +26,7 @@ import {
 import type { CookingOptionKind } from '@/records/cookingOption';
 import { RECIPES } from '@/catalog/recipes';
 import { getRecipeStatus } from '@/records/recipeStatus';
-import { hasCuisineAlbumData, collectedRecipeIds } from '@/records/cooking';
+import { wholeRecipeMarks } from '@/records/cooking';
 
 interface Props {
   kind: CookingOptionKind;
@@ -41,14 +42,17 @@ interface Props {
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
-/** 当前账号的料理记录：没加载过就加载一次，失败时只是没有记录 */
+/** 当前账号的料理记录和食材：没加载过就加载一次，失败时只是没有记录 */
 function useKitchen() {
-  const record = useCookingRecordStore((state) => state.view?.record ?? null);
+  const record = useCookingRecordStore((state) => state.record);
+  const inventory = useIngredientStock();
+  const noStock = useNoStock();
   useEffect(() => {
     const store = useCookingRecordStore.getState();
-    if (!store.view && !store.loading) store.load().catch(() => undefined);
+    if (!store.record) void store.load();
+    if (!useBackpack.getState().record) void loadBackpack();
   }, []);
-  return record;
+  return { record, inventory, noStock };
 }
 
 function Invalid({ label, error, disabled, onClear }: { label: ReactNode; error: string; disabled: boolean; onClear: () => void }) {
@@ -71,16 +75,14 @@ function Invalid({ label, error, disabled, onClear }: { label: ReactNode; error:
 
 export function CookingPlanOptionEditor({ kind, label, value, error, disabled, onChange, params }: Props) {
   const { t } = useTranslation();
-  const record = useKitchen();
-  const owned = useMemo(() => collectedRecipeIds(record), [record]);
-  const statusById = useMemo(
-    () => new Map(RECIPES.map((recipe) => [recipe.id, getRecipeStatus(recipe, record, owned.has(recipe.id))])),
-    [record, owned],
-  );
-  const inventory = record?.inventory ?? null;
-  const groups = useIngredientGroups();
+  const { record, inventory, noStock } = useKitchen();
   // Unknown without handbook data: an assorted dish is then not marked as skipped.
-  const collected = hasCuisineAlbumData(record, owned) ? owned : null;
+  const collected = useMemo(() => wholeRecipeMarks(record), [record]);
+  const statusById = useMemo(
+    () => new Map(RECIPES.map((recipe) => [recipe.id, getRecipeStatus(recipe, record, collected?.has(recipe.id))])),
+    [record, collected],
+  );
+  const groups = useIngredientGroups();
   // The task's own ranges, as the agent will get them: the reserve's "usable" and the estimates go by them.
   const ranges: StockLimits = {
     maxQuality: AUTO_COOK_QUALITIES.find((quality) => quality === params.max_quality) as AutoCookQuality | undefined,
@@ -97,6 +99,7 @@ export function CookingPlanOptionEditor({ kind, label, value, error, disabled, o
           entries={planFromOption(text(params.plan)) ?? []}
           reserve={reserve}
           inventory={inventory}
+          noStock={noStock}
           limits={ranges}
           onChange={(next) => onChange(reserveOptionValue(next))}
           emptyText={t('cookingPlanOption.reserveEmpty')}
@@ -129,7 +132,6 @@ export function CookingPlanOptionEditor({ kind, label, value, error, disabled, o
         limits={limits}
         onChange={commit}
         emptyText={t('cookingPlanOption.planEmpty')}
-        showStockUnknown={false}
         disabled={disabled}
       />
       <p className="text-xs text-text-secondary">{t('cookingPlanOption.planHint')}</p>

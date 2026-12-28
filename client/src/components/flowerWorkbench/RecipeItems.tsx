@@ -8,6 +8,7 @@ import {
 } from '@/utils/flowerHybrid';
 import { getColorName, getFlowerDisplayName } from '@/utils/flowerLabels';
 import { isShopFlower, shopSeedName } from '@/catalog/handbookFlowers';
+import { isMarked, type Marked } from '@/records/marks';
 import { ColorChip } from '../FlowerColorChip';
 import { ShopSearchButton } from '@/components/items/ShopSearchButton';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
@@ -35,7 +36,8 @@ function FlowerStockThumb({
   name: string;
   icon: string;
   quality: string;
-  owned: boolean;
+  /** null 是不知道，不能点 */
+  owned: boolean | null;
   stock: number;
   /** 格连商店能买，要多少有多少：角上标 ∞，不填数量 */
   unlimited: boolean;
@@ -58,11 +60,12 @@ function FlowerStockThumb({
     <div className={clsx('relative z-10 shrink-0', className)}>
       <button
         type="button"
-        aria-pressed={owned}
+        aria-pressed={owned ?? undefined}
+        disabled={owned === null}
         aria-label={`${t('handbook.markOwned')} · ${name} · ${t(`handbook.labels.${quality}`)}`}
         data-mp-tooltip={`${t(`handbook.labels.${quality}`)} · ${t('handbook.markOwned')}`}
         onClick={onToggleOwned}
-        data-flower-collected={owned ? 'yes' : 'no'}
+        data-flower-collected={owned === null ? 'unknown' : owned ? 'yes' : 'no'}
         className={clsx(
           'w-full h-full border inline-flex items-center justify-center overflow-hidden transition-colors rounded-[inherit] p-[inherit]',
           qualityClass(QUALITY[quality] ?? 1),
@@ -71,7 +74,7 @@ function FlowerStockThumb({
         <HandbookItemIcon
           name={icon}
           size={64}
-          className={clsx('!bg-transparent', iconClassName, !owned && 'grayscale opacity-40')}
+          className={clsx('!bg-transparent', iconClassName, owned === null ? 'opacity-50' : !owned && 'grayscale opacity-40')}
         />
       </button>
       {unlimited ? (
@@ -141,7 +144,7 @@ interface FlowerRecipeItemProps {
   price?: number;
   source?: string | null;
   recipe?: FlowerRecipe;
-  isOwned: boolean;
+  isOwned: boolean | null;
   stock: number;
   onOpen: () => void;
   onToggleOwned: () => void;
@@ -415,12 +418,12 @@ export function BreedingTreeView({
   depth = 0,
 }: {
   node: BreedingTreeNode;
-  owned: ReadonlySet<string>;
+  owned: Marked;
   onSimulateRecipe: (recipe: FlowerRecipe) => void;
   depth?: number;
 }) {
   const { t } = useTranslation();
-  const isOwned = owned.has(flowerKey(node.family, node.color));
+  const isOwned = isMarked(owned, flowerKey(node.family, node.color));
   return (
     <div className={clsx('space-y-2.5', depth > 0 && 'ml-4 pl-4 border-l-2 border-accent/25')}>
       <div className="flex flex-wrap items-center gap-2">

@@ -79,22 +79,25 @@ pub async fn get_account_state() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn read_scan_report(report: ScanReport, session: String) -> Result<Option<Value>, String> {
+pub async fn read_scan_report(
+    report: ScanReport,
+    session: Option<String>,
+) -> Result<Option<Value>, String> {
     maapetit_account::read_scan_report(report, session)
         .await
         .map_err(|e| e.to_string())
 }
 
-// 早先发布过的名字，读的是同一份报告；新的报告不再另起
+// Released under a name of their own, before there was one for all. A new report needs none.
 
 #[tauri::command]
 pub async fn read_album_sync(session: String) -> Result<Option<Value>, String> {
-    read_scan_report(ScanReport::AlbumSync, session).await
+    read_scan_report(ScanReport::AlbumSync, Some(session)).await
 }
 
 #[tauri::command]
 pub async fn read_bag_scan(session: String) -> Result<Option<Value>, String> {
-    read_scan_report(ScanReport::BagScan, session).await
+    read_scan_report(ScanReport::BagScan, Some(session)).await
 }
 
 #[tauri::command]
@@ -150,27 +153,6 @@ pub async fn set_redeem_code_status(
 }
 
 #[tauri::command]
-pub async fn get_cuisine_record(account_key: Option<String>) -> Result<Value, String> {
-    maapetit_account::get_cuisine_record(account_key).await
-}
-
-#[tauri::command]
-pub async fn update_cuisine_record(
-    events: State<'_, Arc<EventBus>>,
-    account_key: Option<String>,
-    patch: Value,
-) -> Result<Value, String> {
-    maapetit_account::update_cuisine_record(
-        || {
-            events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
-        },
-        account_key,
-        patch,
-    )
-    .await
-}
-
-#[tauri::command]
 pub fn get_fertilizer_timer(
     config: State<'_, Arc<AppConfigState>>,
 ) -> Result<Option<maapetit_app::fertilizer::TimerView>, String> {
@@ -184,64 +166,6 @@ pub fn clear_fertilizer_timer(
     id: String,
 ) -> Result<(), String> {
     maapetit_app::fertilizer::clear(&config, &events, &id)
-}
-
-#[tauri::command]
-pub async fn get_backpack(account_key: Option<String>) -> Result<Value, String> {
-    maapetit_account::get_backpack(account_key).await
-}
-
-#[tauri::command]
-pub async fn save_backpack_scan(
-    events: State<'_, Arc<EventBus>>,
-    account_key: String,
-    sections: serde_json::Map<String, Value>,
-    ingredients: Option<Value>,
-) -> Result<Value, String> {
-    maapetit_account::save_backpack_scan(
-        || {
-            events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
-        },
-        account_key,
-        sections,
-        ingredients,
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn edit_backpack(
-    events: State<'_, Arc<EventBus>>,
-    account_key: String,
-    changes: serde_json::Map<String, Value>,
-) -> Result<Value, String> {
-    maapetit_account::edit_backpack(
-        || {
-            events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
-        },
-        account_key,
-        changes,
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn get_ingredient_groups() -> Result<Value, String> {
-    maapetit_account::get_ingredient_groups().await
-}
-
-#[tauri::command]
-pub async fn update_ingredient_groups(
-    events: State<'_, Arc<EventBus>>,
-    groups: serde_json::Map<String, Value>,
-) -> Result<Value, String> {
-    maapetit_account::update_ingredient_groups(
-        || {
-            events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
-        },
-        groups,
-    )
-    .await
 }
 
 #[tauri::command]
@@ -260,34 +184,10 @@ pub async fn update_account_record(
     changes: serde_json::Map<String, Value>,
 ) -> Result<Value, String> {
     maapetit_account::update_account_record(
-        |backpack_changed| {
+        || {
             events.emit(maapetit_maa::CoreEvent::AccountRecordChanged);
-            if backpack_changed {
-                events.emit(maapetit_maa::CoreEvent::CuisineRecordChanged);
-            }
         },
         record,
-        account_key,
-        changes,
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn get_wishlist() -> Result<Value, String> {
-    maapetit_account::get_wishlist().await
-}
-
-#[tauri::command]
-pub async fn update_wishlist(
-    events: State<'_, Arc<EventBus>>,
-    account_key: String,
-    changes: serde_json::Map<String, Value>,
-) -> Result<Value, String> {
-    maapetit_account::update_wishlist(
-        || {
-            events.emit(maapetit_maa::CoreEvent::WishlistChanged);
-        },
         account_key,
         changes,
     )

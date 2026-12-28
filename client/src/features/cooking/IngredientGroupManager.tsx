@@ -5,13 +5,19 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, Layers, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { type IngredientGroupItem, GROUPS_MAX, GROUP_NAME_MAX, groupRef, listGroups, newGroupId, type GroupInfo } from '@/records/ingredientGroups';
+import { lastRead } from '@/records/account';
+import { useRecordNotice } from '@/records/account/store';
+import type { IngredientGroupItem } from '@/records/ingredientGroups';
+import { deleteIngredientGroup } from '@/flows/ingredientGroups';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/records/cookingPlan/store';
-import { useIngredientGroupStore } from '@/records/ingredientGroups/store';
-import { AUTO_COOK_STARS, NO_STAR_LEVEL, dishesUsingGroup, reserveLevels, type AutoCookStars } from '@/records/cookingPlan';
+import { saveIngredientGroup, useIngredientGroupStore } from '@/records/ingredientGroups/store';
+import { dishesUsingGroup } from '@/records/cookingPlan';
+import { AUTO_COOK_STARS, NO_STAR_LEVEL, reserveLevels, type AutoCookStars } from '@/records/cookingPlan';
 import { localizedItemName, matchesHandbookQuery } from '@/catalog/gameNames';
 import { cookingItems } from '@/catalog/handbookCooking';
+import { GROUPS_MAX, GROUP_NAME_MAX, groupRef, listGroups, newGroupId, type GroupInfo } from '@/records/ingredientGroups';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { RecordLine } from '@/components/items/RecordLine';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
@@ -151,8 +157,8 @@ function GroupEditor({ draft, onChange }: { draft: Draft; onChange: (draft: Draf
 
 export function IngredientGroupManager({ disabled = false }: { disabled?: boolean }) {
   const { t } = useTranslation();
-  const custom = useIngredientGroupStore((state) => state.groups);
-  const loadError = useIngredientGroupStore((state) => state.error);
+  const custom = useIngredientGroupStore((state) => lastRead(state)?.groups ?? null);
+  const notice = useRecordNotice(useIngredientGroupStore);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [deleting, setDeleting] = useState<GroupInfo | null>(null);
@@ -184,14 +190,12 @@ export function IngredientGroupManager({ disabled = false }: { disabled?: boolea
   const save = () => run(async () => {
     if (!draft) return;
     const id = draft.id ?? newGroupId(new Set((custom ?? []).map((group) => group.id)));
-    await useIngredientGroupStore.getState().save(id, { name: draft.name.trim(), items: draft.items });
+    await saveIngredientGroup(id, { name: draft.name.trim(), items: draft.items });
     setDraft(null);
   });
   const remove = (group: GroupInfo) => run(async () => {
     setDeleting(null);
-    await useIngredientGroupStore.getState().save(idOf(group), null);
-    useAutoCookPlanStore.getState().dropGroup(group.ref);
-    useExplorePlanStore.getState().dropGroup(group.ref);
+    await deleteIngredientGroup(idOf(group));
   });
 
   const row = (group: GroupInfo) => (
@@ -269,7 +273,7 @@ export function IngredientGroupManager({ disabled = false }: { disabled?: boolea
           </>
         ) : undefined}
       >
-        {(error || (!draft && loadError)) && <p className="mb-2 text-xs text-error" role="alert">{error || loadError}</p>}
+        {error ? <p className="mb-2 text-xs text-error" role="alert">{error}</p> : !draft && <RecordLine notice={notice} />}
         {draft ? (
           <GroupEditor draft={draft} onChange={setDraft} />
         ) : (
@@ -287,7 +291,8 @@ export function IngredientGroupManager({ disabled = false }: { disabled?: boolea
                 {t('cookingWorkbench.groupNew')}
               </button>
             </div>
-            {own.length ? <ul className="space-y-1.5">{own.map(row)}</ul> : <p className="py-2 text-text-muted">{t('cookingWorkbench.groupsNone')}</p>}
+            {own.length > 0 && <ul className="space-y-1.5">{own.map(row)}</ul>}
+            {custom?.length === 0 && <p className="py-2 text-text-muted">{t('cookingWorkbench.groupsNone')}</p>}
             <h4 className="font-semibold text-text-primary">{t('cookingWorkbench.groupsPreset')}</h4>
             <ul className="space-y-1.5">{groups.filter((group) => group.preset).map(row)}</ul>
           </div>

@@ -17,7 +17,16 @@ import {
   type CreatureAreaFilter,
 } from '@/catalog/handbookCreatures';
 import { isletById } from '@/catalog/handbookStarsea';
-import { buildTargetPlans, comparePlans, refreshPlanOwnedStats, type CompanionScope, type FarmingPlan, type PlanSortMode } from '@/records/creaturePlan';
+import { isMarked, type Marked } from '@/records/marks';
+import { countText } from '@/utils/uiText';
+import {
+  buildTargetPlans,
+  comparePlans,
+  refreshPlanOwnedStats,
+  type CompanionScope,
+  type FarmingPlan,
+  type PlanSortMode,
+} from '@/records/creaturePlan';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookChoice, HandbookLink, HandbookSearch, HandbookSection, handbookSelected } from '@/components/ui/HandbookUI';
 
@@ -25,7 +34,7 @@ interface Props {
   language: string;
   area: CreatureAreaFilter;
   onAreaChange: (area: CreatureAreaFilter) => void;
-  owned: ReadonlySet<string>;
+  owned: Marked;
   targetIds: readonly string[];
   pinnedPlans: readonly FarmingPlan[];
   onToggleTarget: (id: string) => void;
@@ -126,7 +135,7 @@ export function CreaturePlannerPanel({
     const trimmed = targetQuery.trim();
     const list = trimmed
       ? creatures.filter((item) => matchesHandbookQuery(trimmed, ...Object.values(item.names)))
-      : creatures.filter((item) => !owned.has(item.id) && item.rank >= 2);
+      : creatures.filter((item) => !isMarked(owned, item.id) && item.rank >= 2);
     return list.slice(0, 12);
   }, [targetQuery, owned]);
 
@@ -314,7 +323,8 @@ export function CreaturePlannerPanel({
           <label className="ml-auto inline-flex cursor-pointer items-center gap-1.5 text-xs text-text-secondary">
             <input
               type="checkbox"
-              checked={onlyMissingCompanions}
+              disabled={!owned}
+              checked={owned !== null && onlyMissingCompanions}
               onChange={(event) => setOnlyMissingCompanions(event.target.checked)}
             />
             <span>{t('handbook.onlyMissingCompanions')}</span>
@@ -394,14 +404,14 @@ export function CreaturePlannerPanel({
                       className={clsx(
                         'rounded-sm border p-2',
                         livePinnedPlans.length >= 2 &&
-                          plan.companionMissingCount === comparison.bestCompanionMissingCount &&
-                          plan.companionMissingCount > 0
+                          Boolean(plan.companionMissingCount) &&
+                          plan.companionMissingCount === comparison.bestCompanionMissingCount
                           ? 'border-accent/45 bg-[var(--mp-accent-soft)]'
                           : 'border-border bg-bg-elevated',
                       )}
                     >
                       <dt className="text-text-secondary">{t('handbook.compareMetricMissing')}</dt>
-                      <dd className="mt-0.5 font-semibold text-text-primary">{plan.companionMissingCount}</dd>
+                      <dd className="mt-0.5 font-semibold text-text-primary">{countText(plan.companionMissingCount)}</dd>
                     </div>
                     <div
                       className={clsx(
@@ -449,7 +459,7 @@ export function CreaturePlannerPanel({
                               onClick={() => onOpenCreature(cid)}
                               className={clsx(
                                 'mp-pill cursor-pointer hover:brightness-95',
-                                owned.has(cid) ? 'neutral' : 'warn',
+                                isMarked(owned, cid) === false ? 'warn' : 'neutral',
                               )}
                             >
                               <span>{handbookName(item.names, language)}</span>
@@ -483,7 +493,7 @@ export function CreaturePlannerPanel({
                 const companionItems = plan.companionIds
                   .map((cid) => creatureById.get(cid))
                   .filter((item): item is Creature => Boolean(item))
-                  .filter((item) => !onlyMissingCompanions || !owned.has(item.id));
+                  .filter((item) => !onlyMissingCompanions || !isMarked(owned, item.id));
                 const expanded = expandedPlanIds.has(plan.id);
                 const visibleCompanions = expanded ? companionItems : companionItems.slice(0, DEFAULT_COMPANION_PREVIEW);
                 const targetPct = Math.round(plan.targetHitRatio * 100);
@@ -541,9 +551,11 @@ export function CreaturePlannerPanel({
                         {t('handbook.planPoolSize', { count: plan.totalCount })}
                         {targetPct > 0 ? ` · ${t('handbook.planTargetShare', { pct: targetPct })}` : ''}
                       </span>
-                      <span className="mp-pill warn">
-                        {t('handbook.planCompanionMissing', { count: plan.companionMissingCount })}
-                      </span>
+                      {plan.companionMissingCount !== null && (
+                        <span className="mp-pill warn">
+                          {t('handbook.planCompanionMissing', { count: plan.companionMissingCount })}
+                        </span>
+                      )}
                       <span className="mp-pill purple">
                         {t('handbook.planCompanionRare', { count: plan.companionRareCount })}
                       </span>
@@ -563,7 +575,7 @@ export function CreaturePlannerPanel({
                             active
                             onClick={() => onOpenCreature(cid)}
                           >
-                            {handbookName(target.names, language)} {owned.has(cid) && '✓'}
+                            {handbookName(target.names, language)} {isMarked(owned, cid) && '✓'}
                           </HandbookLink>
                         );
                       })}
@@ -579,15 +591,15 @@ export function CreaturePlannerPanel({
                         <>
                           <div className="flex flex-wrap gap-1.5">
                             {visibleCompanions.map((item) => {
-                              const isOwned = owned.has(item.id);
+                              const isOwned = isMarked(owned, item.id);
                               return (
                                 <div
                                   key={item.id}
                                   className={clsx(
                                     'inline-flex items-center gap-1.5 rounded-md border bg-bg-elevated px-2 py-1 text-xs transition-colors',
-                                    isOwned
-                                      ? 'border-border text-text-secondary'
-                                      : 'border-accent/35 text-text-primary',
+                                    isOwned === false
+                                      ? 'border-accent/35 text-text-primary'
+                                      : 'border-border text-text-secondary',
                                   )}
                                 >
                                   <button
@@ -596,7 +608,7 @@ export function CreaturePlannerPanel({
                                     className="inline-flex items-center gap-1.5 hover:underline"
                                   >
                                     <HandbookItemIcon name={item.names['zh-CN']} size={20} />
-                                    <span className={clsx(!isOwned && 'font-medium')}>
+                                    <span className={clsx(isOwned === false && 'font-medium')}>
                                       {handbookName(item.names, language)}
                                     </span>
                                     <span className="text-text-muted">{'★'.repeat(item.rank)}</span>

@@ -24,6 +24,7 @@ import {
   getSlotCandidateMaterials,
   isMaterialAllowedForAppliance,
 } from '@/catalog/materialPrices';
+import { inventoryOf } from './stubs/inventory';
 
 function findRecipe(name: string): Recipe {
   const found = RECIPES.find((r) => r.name === name);
@@ -184,14 +185,10 @@ describe('juicer recipes exclude fish across data, slot candidates, and handbook
     expect(fishSoupRelated).not.toContain('梦幻什锦饮');
 
     // Fish-only inventory cannot cook juicer mixed drinks, but can cook pot mixed dishes
-    const fishOnlyInventory = {
-      items: {
-        [String(grassCarp.id)]: [5, 0, 0],
-        [String(redSalmon.id)]: [5, 0, 0],
-      },
-      coverage: 'full' as const,
-      updated_at: '2026-12-21T00:00:00Z',
-    };
+    const fishOnlyInventory = inventoryOf({
+      [String(grassCarp.id)]: [5, 0, 0],
+      [String(redSalmon.id)]: [5, 0, 0],
+    });
     expect(hasIngredientsFor(findRecipe('家常什锦饮'), fishOnlyInventory)).toBe(false);
     expect(hasIngredientsFor(findRecipe('珍稀什锦饮'), fishOnlyInventory)).toBe(false);
     expect(hasIngredientsFor(dreamyDrink, fishOnlyInventory)).toBe(false);

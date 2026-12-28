@@ -7,9 +7,9 @@
  * 解锁状态的来源依次是：手动或扫描记录；图鉴已收集（做过的菜一定已解锁）；
  * 按烹饪等级解锁的菜由等级推算。库存只用来判断「现在能不能做」，不改变状态。
  */
-import type { Inventory, CookingRecord, ProficiencyLevel } from '@/records/cooking';
+import type { CookingRecord, ProficiencyLevel } from '@/records/cooking';
 import type { Recipe } from '@/catalog/recipes';
-import { knownTotal, possibleTotal } from '@/records/inventory';
+import { heldForDish, type Inventory } from '@/records/inventory';
 import { cookingDetails } from '@/catalog/handbookCooking';
 
 export type UnlockStatus = 'locked' | 'unlocked' | 'unknown' | 'na';
@@ -99,8 +99,8 @@ export function hasIngredientsFor(
     };
     return fill(0);
   };
-  if (canFill(new Map(ids.map((id) => [id, knownTotal(inventory, id)])))) return true;
-  if (!canFill(new Map(ids.map((id) => [id, possibleTotal(inventory, id)])))) return false;
+  if (canFill(new Map(ids.map((id) => [id, heldForDish(inventory, id).known])))) return true;
+  if (!canFill(new Map(ids.map((id) => [id, heldForDish(inventory, id).possible])))) return false;
   return null;
 }
 

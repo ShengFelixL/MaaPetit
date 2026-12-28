@@ -3,7 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
 import { CollectIcon, CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
-import { matchesProgress } from '@/records/marks';
+import { lastRead } from '@/records/account';
+import { isMarked, matchesProgress } from '@/records/marks';
+import { together, useAccountChoice, useRecordNotice } from '@/records/account/store';
+import { useCookingRecordStore } from '@/records/cooking/store';
+import { useBackpack } from '@/records/inventory/store';
 import { useHandbookMarks } from '@/records/marks/store';
 import { daysUntilBirthday, handbookName, hasNeighborText, neighborBondUnlock, neighborText } from '@/catalog/gameNames';
 import { recipeByName } from '@/catalog/handbookCooking';
@@ -27,7 +31,8 @@ import type { SearchMarket } from '@/components/items/ShopSearchButton';
 import { giftItem } from '@/catalog/handbookGiftItems';
 import { BACKPACK_SECTIONS } from '@/catalog/backpackTabs';
 import type { GiftReaction } from '@/catalog/neighborGifts';
-import { foundCount, foundState, giftKey, metByRecord, NEXT_FOUND, type NeighborsFound } from '@/records/neighbors';
+import { countText } from '@/utils/uiText';
+import { foundCount, foundState, giftKey, metNeighbors, NEXT_FOUND, type MetNeighbors, type NeighborsFound } from '@/records/neighbors';
 import { useNeighborRecord } from '@/records/neighbors/store';
 import {
   HandbookChoice,
@@ -43,6 +48,7 @@ import {
   type HandbookLayout,
   type ProgressFilter,
 } from '@/components/ui/HandbookUI';
+import { RecordLine } from '@/components/items/RecordLine';
 
 const TABS = ['browse', 'gifts'] as const;
 
@@ -50,19 +56,18 @@ type NeighborItem = (typeof neighbors)[number];
 
 interface NeighborCollectionViewProps {
   items: readonly NeighborItem[];
-  owned: ReadonlySet<string>;
-  /** 记录里肯定已经结识的（`metByRecord`），不能取消 */
-  certain: ReadonlySet<string>;
+  known: MetNeighbors;
   language: string;
-  found: NeighborsFound;
+  /** 解锁过哪些喜好；还没读到记录时没有 */
+  found: NeighborsFound | undefined;
   onSelect: (id: string) => void;
   onToggle: (id: string) => void;
 }
 
 /** 解锁了几条喜好；没有记录的不写 */
-function FoundBadge({ neighbor, found }: { neighbor: NeighborItem; found: NeighborsFound }) {
+function FoundBadge({ neighbor, found }: { neighbor: NeighborItem; found: NeighborsFound | undefined }) {
   const { t } = useTranslation();
-  const counted = foundCount(neighbor, found[neighbor.id]);
+  const counted = foundCount(neighbor, found?.[neighbor.id]);
   return counted && (
     <span className="mp-badge mp-badge-neutral shrink-0 font-medium text-text-secondary tabular-nums" data-neighbor-found={neighbor.id}>
       {t('handbook.giftsFound', counted)}
@@ -71,7 +76,7 @@ function FoundBadge({ neighbor, found }: { neighbor: NeighborItem; found: Neighb
 }
 
 /** 头像，点它切换已结识；肯定已经结识的只显示 */
-function MetIcon({ id, label, owned, certain, onToggle, className, children }: Pick<NeighborCollectionViewProps, 'owned' | 'certain' | 'onToggle'> & {
+function MetIcon({ id, label, known: { met, certain }, onToggle, className, children }: Pick<NeighborCollectionViewProps, 'known' | 'onToggle'> & {
   id: string;
   label: string;
   className: string;
@@ -80,13 +85,13 @@ function MetIcon({ id, label, owned, certain, onToggle, className, children }: P
   const { t } = useTranslation();
   if (certain.has(id)) return <span role="img" aria-label={`${t('handbook.met')} · ${label}`} className={className}>{children}</span>;
   return (
-    <CollectIcon checked={owned.has(id)} label={`${t('handbook.markMet')} · ${label}`} onToggle={() => onToggle(id)} className={className}>
+    <CollectIcon checked={isMarked(met, id)} label={`${t('handbook.markMet')} · ${label}`} onToggle={() => onToggle(id)} className={className}>
       {children}
     </CollectIcon>
   );
 }
 
-function NeighborListView({ items, owned, certain, language, found, onSelect, onToggle }: NeighborCollectionViewProps) {
+function NeighborListView({ items, known, language, found, onSelect, onToggle }: NeighborCollectionViewProps) {
   const { t } = useTranslation();
   return (
     <div className="@container w-full" data-neighbor-list-stage="true">
@@ -112,8 +117,7 @@ function NeighborListView({ items, owned, certain, language, found, onSelect, on
                 <MetIcon
                   id={item.id}
                   label={displayName}
-                  owned={owned}
-                  certain={certain}
+                  known={known}
                   onToggle={onToggle}
                   className="w-[72px] h-[72px] p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:p-[3px] rounded-full shrink-0 bg-bg-panel border border-border/70 inline-flex items-center justify-center overflow-hidden"
                 >
@@ -182,7 +186,7 @@ function NeighborListView({ items, owned, certain, language, found, onSelect, on
   );
 }
 
-function NeighborGridView({ items, owned, certain, language, found, onSelect, onToggle }: NeighborCollectionViewProps) {
+function NeighborGridView({ items, known, language, found, onSelect, onToggle }: NeighborCollectionViewProps) {
   const { t } = useTranslation();
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pt-2 pr-2 items-stretch" data-neighbor-grid="true">
@@ -201,8 +205,7 @@ function NeighborGridView({ items, owned, certain, language, found, onSelect, on
               <MetIcon
                 id={item.id}
                 label={displayName}
-                owned={owned}
-                certain={certain}
+                known={known}
                 onToggle={onToggle}
                 className="w-[72px] h-[72px] rounded-full p-1 bg-bg-panel border border-border/70 shrink-0 inline-flex items-center justify-center overflow-hidden"
               >
@@ -288,30 +291,26 @@ export function NeighborWorkbenchModal({
   const [peekTag, setPeekTag] = useState<(Gift & { reaction: GiftReaction }) | null>(null);
   const [peekLiving, setPeekLiving] = useState<{ name: string; gift: boolean } | null>(null);
   const [peekItem, setPeekItem] = useState<string | null>(null);
-  const { owned: marked, saveFailed, toggle, mark } = useHandbookMarks(
-    'maapetit-neighbor-met-v1',
-    neighborHandbook.ids,
+  const { load: loadRecord, change: changeRecord, ...recordState } = useNeighborRecord();
+  const record = lastRead(recordState);
+  const recordNotice = useRecordNotice(useNeighborRecord);
+  // 礼物推荐照这两份挑
+  const [backpackNotice, cookingNotice] = [useRecordNotice(useBackpack), useRecordNotice(useCookingRecordStore)];
+  const { marked, notice, toggle, mark } = useHandbookMarks(
+    neighborHandbook,
     open,
     (neighborId) => {
       const neighbor = neighborById.get(neighborId);
       return neighbor ? handbookName(neighbor.names, language) : undefined;
     },
   );
-
-  const { accountKey, accounts, found, settled, error: recordError, load: loadRecord, selectAccount, change: changeRecord } = useNeighborRecord();
-  const accountPicker = accountKey !== null && accounts.length > 1 && (
-    <AccountPicker accounts={accounts} selected={accountKey} onSelect={(key) => void selectAccount(key)} />
-  );
-  /** 读不出来不能像是没记过，列表和详情里都写 */
-  const unread = recordError !== null && (
-    <p role="alert" className="text-xs text-error [overflow-wrap:anywhere]">{t('handbook.neighborLoadFailed', { error: recordError })}</p>
-  );
+  const accountChoice = useAccountChoice(record?.accounts);
+  const accountPicker = accountChoice && accountChoice.accounts.length > 1 && <AccountPicker {...accountChoice} />;
   useEffect(() => {
     if (open) void loadRecord();
   }, [open, loadRecord]);
-  // 解锁过喜好的、入住了的肯定已经结识。手动标的几个账号共用，这个账号的记录不写进去，只在显示时合起来
-  const certain = useMemo(() => new Set(metByRecord(found, settled).filter((known) => neighborHandbook.ids.has(known))), [found, settled]);
-  const owned = useMemo(() => new Set([...marked, ...certain]), [marked, certain]);
+  const knownMet = useMemo(() => metNeighbors(marked, record), [marked, record]);
+  const { met: owned, certain, count: metCount } = knownMet;
 
   const lastAppliedJumpSeqRef = useRef<number>(0);
   const initializedModalRef = useRef(false);
@@ -333,16 +332,16 @@ export function NeighborWorkbenchModal({
   const neighbor = id ? neighborById.get(id) : undefined;
   const choosing = isPage && tab === 'gifts';
   const living = useLivingEntries(open && (neighbor !== undefined || choosing));
-  const met = useMemo(() => neighbors.filter(({ id: known }) => owned.has(known)), [owned]);
-  const counted = neighbor && foundCount(neighbor, found[neighbor.id]);
+  const met = useMemo(() => neighbors.filter(({ id: known }) => (owned ?? certain).has(known)), [owned, certain]);
+  const counted = neighbor && foundCount(neighbor, record?.found[neighbor.id]);
   /** 手动改一条喜好解锁了没有 */
   const toggleFound = (reaction: GiftReaction, gift: Gift) => {
-    if (!neighbor) return;
-    const next = NEXT_FOUND[foundState(found[neighbor.id], reaction, gift)];
+    if (!neighbor || !record) return;
+    const next = NEXT_FOUND[foundState(record.found[neighbor.id], reaction, gift)];
     void changeRecord({ found: { [neighbor.id]: { [reaction]: { [giftKey(gift)]: next } } } });
   };
   const outfit = neighbor?.bestieOutfit?.names['zh-CN'];
-  const visible = filterNeighbors(query).filter(({ id: known }) => matchesProgress(mode, owned.has(known)));
+  const visible = filterNeighbors(query).filter(({ id: known }) => matchesProgress(mode, certain.has(known) || isMarked(owned, known)));
   const name = neighbor && handbookName(neighbor.names, language);
   const nt = (text: string) => neighborText(text, language);
   /** 物品的名字：友邻资料的译名只覆盖一部分，没有的用聚合站的物品译名 */
@@ -390,10 +389,11 @@ export function NeighborWorkbenchModal({
           <button
             type="button"
             onClick={() => toggle(neighbor.id, name)}
-            aria-pressed={owned.has(neighbor.id)}
+            aria-pressed={isMarked(owned, neighbor.id) ?? undefined}
+            disabled={!owned}
             className={handbookControl}
           >
-            {t(owned.has(neighbor.id) ? 'handbook.met' : 'handbook.markMet')}
+            {t(isMarked(owned, neighbor.id) ? 'handbook.met' : 'handbook.markMet')}
           </button>
         )}
       </HandbookHero>
@@ -405,16 +405,17 @@ export function NeighborWorkbenchModal({
         <p className="text-xs text-text-secondary" data-gifts-hint>
           {t('handbook.giftsOpen')}
         </p>
-        {unread}
+        {/* 页面上的详情是另一个窗口，盖住了页头下面的那句 */}
+        {isPage && <RecordLine notice={recordNotice} />}
         <NeighborGifts
           neighbor={neighbor}
           living={living}
-          found={found[neighbor.id]}
+          found={record?.found[neighbor.id]}
           tagLabel={nt}
           itemLabel={itemLabel}
           opener={openGift}
           onOpenTag={(reaction, tag) => setPeekTag({ ...tag, reaction })}
-          onToggle={accountKey === null ? undefined : toggleFound}
+          onToggle={record ? toggleFound : undefined}
         />
       </HandbookSection>
 
@@ -535,7 +536,7 @@ export function NeighborWorkbenchModal({
       navigationBack={navigationBack}
       onBack={!isPage && neighbor ? () => setId(null) : undefined}
       title={isPage ? t('handbook.neighbors', '友邻手册') : t('handbook.neighborsTitle')}
-      saveFailed={saveFailed}
+      notices={together([notice, recordNotice, ...(choosing ? [backpackNotice, cookingNotice] : [])])}
       tabKey={tab}
       navigation={isPage ? (
         <PageHeaderTabs
@@ -547,21 +548,8 @@ export function NeighborWorkbenchModal({
           onSelect={setTab}
         />
       ) : undefined}
-      context={
-        isPage && (accountPicker || !choosing) ? (
-          <>
-            {accountPicker}
-            {!choosing && (
-              <HandbookProgressPill
-                label={t('handbook.met')}
-                current={owned.size}
-                total={neighbors.length}
-                tone="ok"
-              />
-            )}
-          </>
-        ) : undefined
-      }
+      account={accountPicker}
+      context={isPage && !choosing ? <HandbookProgressPill label={t('handbook.met')} current={metCount} total={neighbors.length} tone="ok" /> : undefined}
       actions={isPage ? <>{choosing && <BackpackControls section={BACKPACK_SECTIONS} />}<NeighborScanControls /></> : undefined}
     >
       {!isPage && accountPicker && <div className="mb-3">{accountPicker}</div>}
@@ -570,6 +558,7 @@ export function NeighborWorkbenchModal({
       ) : choosing ? (
         <GiftPlanPanel
           met={met}
+          whole={metCount !== null}
           living={living}
           neighborLabel={(item) => handbookName(item.names, language)}
           tagLabel={nt}
@@ -579,7 +568,6 @@ export function NeighborWorkbenchModal({
         />
       ) : (
         <div className="space-y-3">
-          {unread}
           <div className="mp-surface px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
               <HandbookSearch
@@ -593,8 +581,8 @@ export function NeighborWorkbenchModal({
                 onChange={setMode}
                 options={[
                   { id: 'all', label: `${t('handbook.all')} ${neighbors.length}` },
-                  { id: 'missing', label: `${t('handbook.unmet')} ${neighbors.length - owned.size}` },
-                  { id: 'owned', label: `${t('handbook.met')} ${owned.size}` },
+                  { id: 'missing', label: `${t('handbook.unmet')} ${countText(metCount === null ? null : neighbors.length - metCount)}` },
+                  { id: 'owned', label: `${t('handbook.met')} ${countText(metCount)}` },
                 ]}
               />
             </div>
@@ -608,26 +596,24 @@ export function NeighborWorkbenchModal({
             </div>
           </div>
 
-          <CollectIconHint>{t('handbook.collectIconHint', { state: t('handbook.met') })}</CollectIconHint>
+          <CollectIconHint known={owned !== null}>{t('handbook.collectIconHint', { state: t('handbook.met') })}</CollectIconHint>
 
           {visible.length ? (
             layout === 'list' ? (
               <NeighborListView
                 items={visible}
-                owned={owned}
-                certain={certain}
+                known={knownMet}
                 language={language}
-                found={found}
+                found={record?.found}
                 onSelect={setId}
                 onToggle={(neighborId) => toggle(neighborId, handbookName(neighborById.get(neighborId)!.names, language))}
               />
             ) : (
               <NeighborGridView
                 items={visible}
-                owned={owned}
-                certain={certain}
+                known={knownMet}
                 language={language}
-                found={found}
+                found={record?.found}
                 onSelect={setId}
                 onToggle={(neighborId) => toggle(neighborId, handbookName(neighborById.get(neighborId)!.names, language))}
               />
@@ -662,8 +648,8 @@ export function NeighborWorkbenchModal({
         living={living}
         opener={openGift}
         market={Boolean(onSearchAggregator)}
-        found={neighbor && peekTag ? foundState(found[neighbor.id], peekTag.reaction, peekTag) : 'unknown'}
-        onToggleFound={accountKey === null ? undefined : () => peekTag && toggleFound(peekTag.reaction, peekTag)}
+        found={neighbor && peekTag ? foundState(record?.found[neighbor.id], peekTag.reaction, peekTag) : 'unknown'}
+        onToggleFound={record ? () => peekTag && toggleFound(peekTag.reaction, peekTag) : undefined}
       />
       <LivingPeekCard
         entry={(peekLiving && living.get(peekLiving.name)) || null}

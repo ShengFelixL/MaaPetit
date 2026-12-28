@@ -2,11 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { undoToast } from '@/components/ui/undoToast';
+import type { Marked } from '@/records/marks';
+import { notifyToast } from '@/utils/notifyToast';
 
 export interface HandbookBatchMarkButtonProps {
   ids: readonly string[];
-  owned: ReadonlySet<string>;
-  onApply: (ids: readonly string[], checked: boolean) => void;
+  /** 还不知道标了哪些时不能点 */
+  owned: Marked;
+  /** 返回存下了没有 */
+  onApply: (ids: readonly string[], checked: boolean) => Promise<boolean>;
   className?: string;
   showWhenEmpty?: boolean;
   /** ids 还没跟上屏幕上的筛选条件（搜索结果还在更新）时不能点 */
@@ -25,95 +30,50 @@ export function HandbookBatchMarkButton({
   const [pendingClearIds, setPendingClearIds] = useState<string[] | null>(null);
   const onApplyRef = useRef(onApply);
   const ownedRef = useRef(owned);
-  const mountedRef = useRef(true);
-  const activeToastIdRef = useRef<string | number | undefined>(undefined);
-  const toastSeqRef = useRef(0);
+  const dismissRef = useRef(() => {});
+  const here = useRef(true);
 
   onApplyRef.current = onApply;
   ownedRef.current = owned;
 
   useEffect(() => {
-    mountedRef.current = true;
+    here.current = true;
     return () => {
-      mountedRef.current = false;
-      toastSeqRef.current += 1;
-      const toastId = activeToastIdRef.current;
-      activeToastIdRef.current = undefined;
-      if (toastId !== undefined) {
-        void import('sonner')
-          .then(({ toast }) => toast.dismiss?.(toastId))
-          .catch(() => undefined);
-      }
+      here.current = false;
+      dismissRef.current();
     };
   }, []);
 
   const uniqueIds = useMemo(() => Array.from(new Set(ids)), [ids]);
-  const allOwned = uniqueIds.length > 0 && uniqueIds.every((id) => owned.has(id));
+  const allOwned = uniqueIds.length > 0 && owned !== null && uniqueIds.every((id) => owned.has(id));
 
-  const showUndoToast = (
-    message: string,
-    changedIds: readonly string[],
-    undoChecked: boolean,
-  ) => {
-    const seq = ++toastSeqRef.current;
-    const prevToastId = activeToastIdRef.current;
-    activeToastIdRef.current = undefined;
-    const undoLabel = t('handbook.batchUndo');
-    const undoneMessage = t('handbook.batchUndoneToast', { count: changedIds.length });
-
-    void import('sonner')
-      .then(({ toast }) => {
-        if (prevToastId !== undefined) {
-          toast.dismiss?.(prevToastId);
-        }
-        if (!mountedRef.current || toastSeqRef.current !== seq) return;
-        let undone = false;
-        activeToastIdRef.current = toast.success(message, {
-          duration: 8000,
-          action: {
-            label: undoLabel,
-            onClick: () => {
-              if (undone || !mountedRef.current) return;
-              undone = true;
-              onApplyRef.current(changedIds, undoChecked);
-              toast.info(undoneMessage);
-            },
-          },
-        });
-      })
-      .catch(() => undefined);
+  /** 改掉这些，存下了才提示，提示里能撤销；上一次的提示收起来 */
+  const apply = async (changed: readonly string[], checked: boolean) => {
+    const count = changed.length;
+    // 撤销用的也是现在这个：过一会儿页面上可能已经是另一个账号的标记
+    const applyNow = onApplyRef.current;
+    dismissRef.current();
+    if (!(await applyNow(changed, checked)) || !here.current) return;
+    dismissRef.current = undoToast(t(checked ? 'handbook.batchMarkedToast' : 'handbook.batchClearedToast', { count }), async () => {
+      if (await applyNow(changed, !checked)) notifyToast('info', t('handbook.batchUndoneToast', { count }));
+    }, t);
   };
 
   const handleClick = () => {
-    if (uniqueIds.length === 0) return;
+    if (uniqueIds.length === 0 || !owned) return;
 
     if (!allOwned) {
-      const addedIds = uniqueIds.filter((id) => !owned.has(id));
-      if (addedIds.length === 0) return;
-      onApply(addedIds, true);
-      showUndoToast(
-        t('handbook.batchMarkedToast', { count: addedIds.length }),
-        addedIds,
-        false,
-      );
+      void apply(uniqueIds.filter((id) => !owned.has(id)), true);
       return;
     }
 
-    const clearIds = uniqueIds.filter((id) => owned.has(id));
-    if (clearIds.length === 0) return;
-    setPendingClearIds(clearIds);
+    setPendingClearIds(uniqueIds);
   };
 
   const handleConfirmClear = () => {
-    const targetIds = (pendingClearIds ?? []).filter((id) => ownedRef.current.has(id));
+    const targetIds = (pendingClearIds ?? []).filter((id) => ownedRef.current?.has(id));
     setPendingClearIds(null);
-    if (targetIds.length === 0) return;
-    onApplyRef.current(targetIds, false);
-    showUndoToast(
-      t('handbook.batchClearedToast', { count: targetIds.length }),
-      targetIds,
-      true,
-    );
+    if (targetIds.length > 0) void apply(targetIds, false);
   };
 
   const shouldRenderButton = showWhenEmpty || uniqueIds.length > 0;
@@ -125,7 +85,7 @@ export function HandbookBatchMarkButton({
           type="button"
           data-testid="handbook-batch-mark-btn"
           data-batch-action={allOwned ? 'clear' : 'mark'}
-          disabled={pending || uniqueIds.length === 0}
+          disabled={pending || owned === null || uniqueIds.length === 0}
           data-mp-tooltip={
             uniqueIds.length > 0
               ? t(allOwned ? 'handbook.unmarkAllTip' : 'handbook.markAllTip', {

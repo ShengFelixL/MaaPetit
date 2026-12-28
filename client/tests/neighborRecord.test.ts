@@ -2,10 +2,12 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
-import type { NeighborChanges, NeighborsFound } from '@/records/neighbors/neighborRecord';
-import { neighborById, neighbors } from '@/catalog/handbookNeighbors';
+import type { NeighborChanges, NeighborsFound } from '@/records/neighbors/neighborRecordStore';
+import { neighborById } from '@/catalog/handbookNeighbors';
 import { loadLivingEntries } from '@/catalog/livingLookup';
-import { foundCount, giftKey } from '@/records/neighbors/neighborProgress';
+import { foundCount } from '@/records/neighbors/neighborProgress';
+import { freshMarks } from './stubs/marks';
+import { marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 type Found = Record<string, Record<string, Record<string, boolean>>>;
@@ -13,8 +15,9 @@ const ACCOUNT = 'CN:100000001';
 const OTHER = 'CN:100000002';
 /** The records of the host by account, the account of the game, and what tells the page of a change. */
 const host = vi.hoisted(() => ({
-  records: {} as Record<string, Found>, account: 'CN:100000001', broken: false, unreadable: '', changed: () => {}, query: vi.fn(),
+  records: {} as Record<string, Found>, account: 'CN:100000001', broken: false, unreadable: '', watching: [] as (() => void)[], query: vi.fn(),
 }));
+const changed = () => host.watching.forEach((refresh) => refresh());
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
@@ -24,15 +27,9 @@ vi.mock('@/components/ui/SelectDropdown', async (original) => ({
     React.createElement('div', { 'data-selected': value }, options.map((option) =>
       React.createElement('button', { key: option.value, type: 'button', 'data-option': option.value, onClick: () => onChange(option.value) }, option.label))),
 }));
-vi.mock('@/utils/hostClient', async (original) => ({
-  ...await original<object>(),
-  query: host.query,
-  watchJournal: (event: string, refresh: () => void) => {
-    if (event === 'account-record-changed') host.changed = refresh;
-    return () => {};
-  },
-}));
-vi.mock('@/records/neighbors/neighborRecord', () => {
+vi.mock('@/utils/hostClient', async (original) => {
+  const real = await original<typeof import('@/utils/hostClient')>();
+  const { withMarks } = await import('./stubs/marksHost');
   const view = (key: string) => ({
     account_key: key,
     accounts: Object.keys(host.records).map((account) => ({ key: account, uid: account.slice(3), is_active: account === host.account })),
@@ -40,29 +37,38 @@ vi.mock('@/records/neighbors/neighborRecord', () => {
     settled: {},
     sent: {},
   });
-  return {
-    fetchNeighborRecord: async (key: string | null = null) => {
+  return withMarks({
+    ...real,
+    query: async (name: string, path: string, args?: { record?: string; accountKey?: string | null }) => {
+      if (args?.record !== 'neighbors') return real.query(name, path, args);
+      host.query(name, path, args);
       if (host.unreadable) throw new Error(host.unreadable);
-      return view(key ?? host.account);
+      return view(args.accountKey ?? host.account);
     },
-    updateNeighborRecord: async (key: string, changes: NeighborChanges) => {
+    command: async (name: string, path: string, body: { record?: string; accountKey: string; changes: NeighborChanges }) => {
+      if (body.record !== 'neighbors') return real.command(name, path, body);
       if (host.broken) throw new Error('refused');
-      const found = (host.records[key] ??= {});
+      const found = (host.records[body.accountKey] ??= {});
       const some = <T>(entries: Record<string, T>, keep: (value: T) => boolean) => Object.fromEntries(Object.entries(entries).filter(([, value]) => keep(value)));
       const nonEmpty = (value: object) => Object.keys(value).length > 0;
-      for (const [id, kinds] of Object.entries(changes.found ?? {})) {
+      for (const [id, kinds] of Object.entries(body.changes.found ?? {})) {
         for (const [kind, names] of Object.entries(kinds)) {
           (found[id] ??= {})[kind] = some<boolean | null>({ ...found[id][kind], ...names }, (value) => value !== null) as Record<string, boolean>;
         }
         found[id] = some(found[id], nonEmpty);
       }
-      host.records[key] = some(found, nonEmpty);
-      return view(key);
+      host.records[body.accountKey] = some<Found[string]>(found, nonEmpty);
+      return view(body.accountKey);
     },
-  };
+    watchJournal: (event: string, refresh: () => void) => {
+      if (event === 'account-record-changed') host.watching.push(refresh);
+      return () => {};
+    },
+  });
 });
 
 import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
+import { showAccount } from '@/records/account/shownAccount';
 import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
 
 let dom: ReturnType<typeof makeWorkbenchDom>;
@@ -72,6 +78,8 @@ beforeEach(async () => {
   setLanguage('zh-CN');
   Object.assign(host, { records: {}, account: ACCOUNT, broken: false, unreadable: '' });
   useNeighborRecord.setState(useNeighborRecord.getInitialState(), true);
+  freshMarks();
+  Object.assign(marksHost, { active: ACCOUNT, accounts: [ACCOUNT, OTHER] });
   dom = makeWorkbenchDom();
   const store = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -116,13 +124,6 @@ async function open(neighbor: string | null, variant: 'modal' | 'page' = 'modal'
 }
 
 describe('what the player has found out about a neighbor', () => {
-  it('is known by the id of the thing, and by the name of a tag', () => {
-    const gifts = neighbors.flatMap((neighbor) => Object.values(neighbor.gifts).flat());
-    expect(gifts.filter((gift) => !(gift.kind === 'tag' ? /^#\D/ : /^\d+$/).test(giftKey(gift)))).toEqual([]);
-    // Two things have this name: the wood, and the plant it comes from.
-    expect(giftKey(neighborById.get('yunguo')!.gifts.love.find(({ name }) => name === '竹子')!)).toBe('30109');
-  });
-
   it('says nothing about a neighbor without a record', async () => {
     await show('heyu');
     expect(marked('data-gifts-found')).toBeUndefined();
@@ -181,29 +182,46 @@ describe('what the player has found out about a neighbor', () => {
 
 describe('who has been met', () => {
   const button = (label: string) => elements().find((element) => element.localName === 'button' && element.textContent === label);
-  const shared = () => JSON.parse(localStorage.getItem('maapetit-neighbor-met-v1') ?? '[]') as string[];
+  const met = (account = ACCOUNT) => marksHost.marked('neighbor', account);
   const icon = (id: string) => marked('data-neighbor-card', id)!.elements('button').find((element) => element.getAttribute('data-collect-icon') !== null);
   const found = { heyu: { like: { '#白色': true } }, tika: { like: { '#绿色': false } } };
 
-  it('is told by the record of the account, and stays out of the marks all accounts share', async () => {
+  it('is told by what the account has found out, without a mark', async () => {
     await show(null, found, { [OTHER]: {} });
     expect(button('已结识 1')).toBeDefined();
-    expect(shared()).toEqual([]);
+    expect(met()).toEqual([]);
     await click(marked('data-option', OTHER)!);
     expect(button('已结识 0')).toBeDefined();
+  });
+
+  it('narrows the list to them, or to the others', async () => {
+    await show(null, found);
+    const cards = () => elements().map((element) => element.getAttribute('data-neighbor-card')).filter((id) => id !== null);
+    await click(button('已结识 1')!);
+    expect(cards()).toEqual(['heyu']);
+    await click(button('未结识 9')!);
+    expect(cards()).toHaveLength(9);
+    expect(cards()).not.toContain('heyu');
   });
 
   it('cannot be denied where something was discovered, and is marked by hand elsewhere', async () => {
     await show(null, found);
     expect(icon('heyu')).toBeUndefined();
     await click(icon('tika')!);
-    expect(shared()).toEqual(['tika']);
+    expect(met()).toEqual(['tika']);
     expect(button('已结识 2')).toBeDefined();
     await click(marked('data-testid', 'handbook-batch-mark-btn')!);
-    expect(shared()).toHaveLength(9);
-    expect(shared()).not.toContain('heyu');
+    expect(met()).toHaveLength(9);
+    expect(met()).not.toContain('heyu');
     await open('heyu');
     expect(button('已结识')).toBeUndefined();
+  });
+
+  it('is marked for the account whose record the page shows', async () => {
+    await show(null, {}, { [OTHER]: {} });
+    await click(marked('data-option', OTHER)!);
+    await click(icon('tika')!);
+    expect([met(), met(OTHER)]).toEqual([[], ['tika']]);
   });
 
   it('is taken back with the last discovery, when that was a slip', async () => {
@@ -218,7 +236,7 @@ describe('who has been met', () => {
 describe('a record that cannot be read or saved', () => {
   const alerts = () => elements().filter((element) => element.getAttribute('role') === 'alert').map((element) => element.textContent);
   const states = () => elements().map((element) => element.getAttribute('data-gift-state')).filter((value) => value !== null);
-  const unread = '友邻记录读取失败：友邻记录文件格式无效。';
+  const unread = '友邻记录现在读不出来，重新打开这一页试试。';
 
   it.each([['heyu', 'modal'], [null, 'modal'], ['heyu', 'page']] as const)('is not shown as one with nothing in it (%s, %s)', async (neighbor, variant) => {
     host.records = { [ACCOUNT]: { heyu: { love: { 2289: true } } } };
@@ -228,7 +246,7 @@ describe('a record that cannot be read or saved', () => {
     expect(alerts()).toEqual(Array(variant === 'page' ? 2 : 1).fill(unread));
     expect(states()).toEqual([]);
     host.unreadable = '';
-    await React.act(async () => host.changed());
+    await React.act(async () => changed());
     expect(alerts()).toEqual([]);
     if (neighbor) expect(state('得闲茶炉')).toBe('found');
   });
@@ -251,7 +269,7 @@ describe('a record that cannot be read or saved', () => {
     await show('heyu', { heyu: { love: { 2289: true } } });
     host.broken = true;
     await click(toggle('地三鲜'));
-    expect(toast.error.mock.calls).toEqual([['无法保存友邻记录']]);
+    expect(toast.error.mock.calls).toEqual([['友邻记录保存失败，刚才的更改没有存下。']]);
     expect([state('地三鲜'), state('得闲茶炉')]).toEqual(['unknown', 'found']);
     // The banner speaks of collection marks that are lost when the client closes. This one is already.
     expect(alerts()).toEqual([]);
@@ -281,9 +299,9 @@ describe('whose record the page shows', () => {
   it('is the chosen one, also when a change is announced while it is being read', async () => {
     await show('heyu', mine, { [OTHER]: theirs });
     await React.act(async () => {
-      const chosen = useNeighborRecord.getState().selectAccount(OTHER);
-      host.changed();
-      await chosen;
+      showAccount(OTHER);
+      changed();
+      await useNeighborRecord.getState().load();
     });
     expect(marked('data-selected')!.getAttribute('data-selected')).toBe(OTHER);
     // It is remembered for the next time, although the game has another account.
@@ -299,9 +317,10 @@ describe('whose record the page shows', () => {
   });
 
   it('is asked for by its key, on the desktop and on the web page', async () => {
-    const { fetchNeighborRecord } = await vi.importActual<typeof import('@/records/neighbors/neighborRecord')>('@/records/neighbors/neighborRecord');
-    await fetchNeighborRecord(OTHER);
-    await fetchNeighborRecord();
+    host.query.mockClear();
+    showAccount(OTHER);
+    await useNeighborRecord.getState().load();
+    showAccount(null);
     expect(host.query.mock.calls).toEqual([
       ['get_account_record', '/account-record?record=neighbors&accountKey=CN%3A100000002', { record: 'neighbors', accountKey: OTHER }],
       ['get_account_record', '/account-record?record=neighbors', { record: 'neighbors', accountKey: null }],
@@ -310,9 +329,9 @@ describe('whose record the page shows', () => {
 
   it('stays the same while the page is open, whoever signs in to the game', async () => {
     await show('heyu', mine, { [OTHER]: theirs });
-    host.account = OTHER;
+    host.account = marksHost.active = OTHER;
     await click(toggle('地三鲜'));
-    await React.act(async () => host.changed()); // the host tells every page of the change
+    await React.act(async () => changed()); // the host tells every page of the change
     expect(marked('data-selected')!.getAttribute('data-selected')).toBe(ACCOUNT);
     expect([state('地三鲜'), host.records[ACCOUNT].heyu.love[2010075]]).toEqual(['found', true]);
     expect(marked('data-selected')!.textContent).toContain('UID 100000002 · 当前');

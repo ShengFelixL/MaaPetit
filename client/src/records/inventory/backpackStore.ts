@@ -1,76 +1,42 @@
 /**
- * 按账号的背包：「扫描背包」数出来的物品，每个页签一份；件数也可以手动改。
+ * 「背包」：一个账号每样东西有几件，食材也在里面。扫描背包读到的由宿主存进来，页面上手动改的也只从这里存。
  *
- * 存储在应用数据目录 `config/backpack/CN/<uid>.json`，还没有识别到游戏账号时用 `config/backpack/default.json`，
- * 桌面端和局域网 Web 读写同一份。食材不在这几份里，只记在同一个文件的食材库存（料理「库存」，
- * 平时通过 `records/cooking` 读写），一种食材只有一个数量。
+ * 存在应用数据目录 `config/backpack/CN/<uid>.json`，还没有识别到游戏账号时用 `config/backpack/default.json`。桌面端和局域网页面读写同一份。
  */
-import type { BackpackSectionId } from '@/catalog/backpackTabs';
-import type { Inventory, EnteredCounts, UnreadStack } from '@/records/cooking';
-import { command, query } from '@/utils/hostClient';
+import { useTranslation } from 'react-i18next';
+import { createAccountRecordStore } from '@/records/account';
+import { useRecordNotice, type RecordNotice } from '@/records/account/store';
+import { ingredientsDamaged, knowsIngredients, withTyped, type EnteredCounts, type Inventory } from './inventory';
 
-/** 物品 id → 件数；null 是在背包里但没看清数量 */
-export type BackpackItems = Record<string, number | null>;
-
-/** 一类物品的一次扫描 */
-export interface BackpackScan {
-  items: BackpackItems;
-  /** 没认准的格数 */
-  unknown: number;
-}
-export type BackpackScans = Partial<Record<BackpackSectionId, BackpackScan>>;
-
-/** 一次扫描里的食材。没扫的页签里的食材，数量不动 */
-export interface ScannedIngredients {
-  /** 食材 id → 各星级的数量 */
-  items: Record<string, number[]>;
-  /** 认出了食材，没看清数量或星级的格子 */
-  unresolved: (UnreadStack & { material: string })[];
-  /** 能看全这种食材的页签读完了，也没有没认准的格子，却没看到它：已经用完 */
-  gone: string[];
-  /** 能看全这种食材的页签里有没认准的格子，可能就是它：没读到的星级只能算旧数，不管这次有没有看到它 */
-  doubtful: string[];
-  /** 所有食材都这样看过：这就是完整的库存 */
-  full: boolean;
-}
-
-export interface BackpackSection extends BackpackScan {
-  /** manual：从没扫描过这个页签，只有手动填的物品，没写到的不代表没有 */
-  source: 'scan' | 'manual';
-  updated_at: string;
-  /** 扫描后手动改过的物品是什么时候改的；在 items 里没有件数的是手动拿掉的 */
-  edited?: Record<string, string>;
-  /** 这次没看到、因为有格子没认准而沿用的旧件数；没有这个字段表示没有 */
-  carried?: BackpackItems;
-  /** carried 里最早的件数是什么时候读到的 */
-  carried_at?: string;
-}
-export type BackpackSections = Partial<Record<BackpackSectionId, BackpackSection>>;
-
-export interface BackpackView {
-  selected_key: string;
-  active_key: string | null;
-  sections: BackpackSections;
-  /** 食材库存；没有记录或读不出来时为 null */
-  ingredients: Inventory | null;
+export interface Backpack {
+  /** 背包里的每样东西，有几件、多确定 */
+  inventory: Inventory;
   /** 识别到账号以前记下的还单独留着，没有并进这个账号 */
   before_account?: boolean;
 }
 
-/** 当前游戏账号的背包 */
-export function fetchBackpack(): Promise<BackpackView> {
-  return query<BackpackView>('get_backpack', '/backpack');
+/** 改的时候给编号和数量，见 `EnteredCounts`。页面先照填的显示，没存下再退回去 */
+export const useBackpack = createAccountRecordStore<Backpack, Readonly<Record<string, EnteredCounts>>>(
+  'backpack', 'message', (now, typed) => ({ ...now, inventory: withTyped(now.inventory, typed) }),
+);
+
+/** 灶台照着用的库存：就是背包那一份，谁都没看过、也没填过食材时是 null，还没读到时也是 */
+export const useIngredientStock = (): Inventory | null => useBackpack(({ record }) => (record && knowsIngredients(record.inventory) ? record.inventory : null));
+
+/** 灶台的页面关于库存要说的话：整份背包的，或者只有食材读不出来 */
+export function useStockNotice(): RecordNotice | null {
+  const { t } = useTranslation();
+  const notice = useRecordNotice(useBackpack);
+  const damaged = useBackpack(({ record }) => record !== null && ingredientsDamaged(record.inventory));
+  return notice ?? (damaged ? { tone: 'error', text: t('records.ingredientsDamaged') } : null);
 }
 
-/** 手动改的件数，按页签；null 是拿掉。食材按星级分开，记在料理「库存」用的那一份 */
-export type BackpackChanges = Partial<Record<BackpackSectionId, BackpackItems>> & { ingredients?: Record<string, EnteredCounts> };
+/** 读到了，里面一种食材也没记过：这时才能说「没有库存记录」。还没读到、读不出来时谁也不知道有没有 */
+export const useNoStock = (): boolean =>
+  useBackpack(({ record }) => record !== null && !knowsIngredients(record.inventory) && !ingredientsDamaged(record.inventory));
 
-/** 只改写到的物品，另外的保持不变。`accountKey` 是页面上显示的那个账号 */
-export function editBackpack(accountKey: string, changes: BackpackChanges): Promise<BackpackView> {
-  return command<BackpackView>('edit_backpack', '/backpack/edit', { accountKey, changes });
-}
+/** 读出当前账号的背包；之后别处存了新的会自动重读 */
+export const loadBackpack = (): Promise<void> => useBackpack.getState().load();
 
-/** 存下扫到的几类和食材，另外的保持不变。`accountKey` 是扫描时登录的账号，不是现在客户端打开的账号 */
-export function saveBackpackScan(accountKey: string, sections: BackpackScans, ingredients: ScannedIngredients): Promise<BackpackView> {
-  return command<BackpackView>('save_backpack_scan', '/backpack/scan', { accountKey, sections, ingredients });
-}
+/** 手动改一样东西的数量，食材也一样。记给页面上显示的那个账号。没有存下时提示并返回 false */
+export const setMaterialCount = (id: string, counts: EnteredCounts): Promise<boolean> => useBackpack.getState().change({ [id]: counts });

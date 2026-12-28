@@ -806,6 +806,8 @@ export const maaService = {
         taskerInited: boolean;
         isRunning: boolean;
         activeRun?: ActiveRun;
+        /** Under which its task reports, from when it has started until the run is over */
+        session?: string;
         taskRunState: {
           statuses: Record<string, string>;
           mappings: Record<string, string>;
@@ -834,6 +836,7 @@ export const maaService = {
         tasker_inited: boolean;
         is_running: boolean;
         active_run?: ActiveRun | null;
+        session?: string | null;
         task_run_state: RawTaskRunState;
       };
       type RawAllStates = {
@@ -858,6 +861,7 @@ export const maaService = {
           taskerInited: boolean;
           isRunning: boolean;
         activeRun?: ActiveRun;
+          session?: string;
           taskRunState: {
             statuses: Record<string, string>;
             mappings: Record<string, string>;
@@ -876,6 +880,7 @@ export const maaService = {
           taskerInited: state.tasker_inited,
           isRunning: state.is_running,
           activeRun: state.active_run ?? undefined,
+          session: state.session ?? undefined,
           taskRunState: {
             statuses: trs.statuses ?? {},
             mappings: trs.mappings ?? {},

@@ -5,7 +5,7 @@ import { livingGiftReactions } from '@/catalog/giftReactions';
 import { livingItemName, livingLabel, livingWays, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
 import { matchesGiftFilter, type NeighborGiftFilter } from '@/catalog/neighborGifts';
 import { neighborVersionId } from '@/catalog/neighborVersion';
-import { matchesProgress } from '@/records/marks';
+import { isMarked, matchesProgress, missingFirst, type Marked } from '@/records/marks';
 
 export type LivingSort = 'default' | 'missingFirst' | 'qualityDesc' | 'priceAsc' | 'profitDesc';
 
@@ -50,7 +50,7 @@ function profit(item: LivingItem): number {
 export function filterLiving(
   catalog: LivingCatalog,
   filters: LivingFilters,
-  owned: ReadonlySet<string>,
+  owned: Marked,
   language: string,
   gifts: NeighborGiftFilter,
   inBag: (id: string) => boolean = () => false,
@@ -66,7 +66,7 @@ export function filterLiving(
     && (filters.color === ANY || (item.colors?.includes(filters.color) ?? false))
     && (filters.style === ANY || (item.styles?.includes(filters.style) ?? false))
     && (filters.quality === ANY || item.quality === Number(filters.quality))
-    && (filters.progress === 'bag' ? inBag(neighborVersion ? neighborVersionId(item.id) : String(item.id)) : matchesProgress(filters.progress, owned.has(String(item.id))))
+    && (filters.progress === 'bag' ? inBag(neighborVersion ? neighborVersionId(item.id) : String(item.id)) : matchesProgress(filters.progress, isMarked(owned, String(item.id))))
     && (!filters.neighborOnly || item.neighbor)
     && matchesGiftFilter(gifts, (neighborId) => livingGiftReactions(catalog, item, neighborId))
     && (!query || matchesHandbookQuery(
@@ -78,7 +78,7 @@ export function filterLiving(
   const coins = (item: LivingItem) => item[price] ?? Number.POSITIVE_INFINITY;
   switch (filters.sortBy) {
     case 'missingFirst':
-      return found.sort((a, b) => Number(owned.has(String(a.id))) - Number(owned.has(String(b.id))));
+      return found.sort((a, b) => missingFirst(isMarked(owned, String(a.id)), isMarked(owned, String(b.id))));
     case 'qualityDesc':
       return found.sort((a, b) => b.quality - a.quality);
     case 'priceAsc':

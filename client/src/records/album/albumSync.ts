@@ -1,22 +1,22 @@
+/** 「同步万象收藏」：读到的名字是图鉴里的哪些东西，照它们该补上哪些收集标记，又有哪些可以问要不要取消 */
 import i18n, { uiLanguage } from '@/i18n';
-import { dispatchWorkbenchProgressReload } from '@/hooks/useSaveWorkbenchProgress';
 import { creatureById, creatureHandbook, creatures, findFishCreatureId } from '@/catalog/handbookCreatures';
 import { cropHandbook } from '@/catalog/handbookCrops';
 import { FISH_TRAD_TO_SIMP } from '@/utils/fishRarity';
 import { CROP_CATALOG } from '@/utils/cropPlantingData';
-import { RECIPES, getRecipeName, LEGACY_RECIPE_ID_MAP } from '@/catalog/recipes';
+import { RECIPES, getRecipeName } from '@/catalog/recipes';
 import { flowerHandbook, flowerTargets } from '@/catalog/handbookFlowers';
 import { flowerKey, getFlowerIconName } from '@/utils/flowerHybrid';
-import { getFlowerDisplayName } from '@/utils/flowerLabels';
 import { handbookName, localizedItemName } from '@/catalog/gameNames';
-import { getMaterialByName } from '@/catalog/materialPrices';
+import { getFlowerDisplayName } from '@/utils/flowerLabels';
+import { recipeHandbook } from '@/records/cooking';
+import { listOf, type Handbook, type MarkId, type Marks, type Things } from '@/records/marks';
 import type { LivingCatalogId } from '@/catalog/livingCatalog';
 import { livingCatalog, loadedItemName, loadLivingCatalogs } from '@/catalog/livingCatalogs';
-import { marksKeyOf } from '@/records/marks';
 
 export const CREATURE_TABS = ['fish', 'land', 'star'] as const;
 export type CreatureTab = (typeof CREATURE_TABS)[number];
-const CREATURE_KINDS = { fish: 'fish', land: 'insect', star: 'shore' } as const;
+export const CREATURE_KINDS = { fish: 'fish', land: 'insect', star: 'shore' } as const;
 /** 家具和服饰的页签，名字和 agent 的 album/l2/album.py 一致 */
 export const FURNITURE_TABS = [
   'furniture-living', 'furniture-functional', 'furniture-interior', 'furniture-decor', 'furniture-plants',
@@ -26,9 +26,17 @@ export const CLOTHING_TABS = [
   'clothing-one-pieces', 'clothing-tops', 'clothing-bottoms', 'clothing-socks', 'clothing-shoes',
   'clothing-accessories', 'clothing-hair', 'clothing-brows', 'clothing-eyes', 'clothing-tools',
 ] as const;
-export type AlbumTab = CreatureTab | 'crop' | 'flower' | 'dishes'
-  | (typeof FURNITURE_TABS)[number] | (typeof CLOTHING_TABS)[number];
-export type AlbumSectionKey = 'creature' | 'plant' | 'dishes' | LivingCatalogId;
+type LivingTab = (typeof FURNITURE_TABS)[number] | (typeof CLOTHING_TABS)[number];
+/** 同步时能选的几类，和它们在万象收藏的页签。多读一页先加在这里，别处还要写什么，类型检查会说 */
+const SECTIONS = {
+  creature: CREATURE_TABS,
+  plant: ['crop', 'flower'],
+  dishes: ['dishes'],
+  furniture: FURNITURE_TABS,
+  clothing: CLOTHING_TABS,
+} as const;
+export type AlbumSectionKey = keyof typeof SECTIONS;
+export type AlbumTab = (typeof SECTIONS)[AlbumSectionKey][number];
 /** 每个页签读到的已收集物品 */
 export type AlbumResults = Partial<Record<AlbumTab, {
   /** 标题里写的已收集数 */
@@ -36,17 +44,14 @@ export type AlbumResults = Partial<Record<AlbumTab, {
   names: string[];
   /** 标题里写的总数；旧报告没有 */
   total?: number;
+  /** 智能体从头到尾都读到了，数目和标题对得上。旧报告没有，当作说不准 */
+  whole?: boolean;
   /** 只是玩家从中断的扫描里挑的几个名字，不是整页读到的 */
   picked?: true;
 }>>;
 
-export const ALBUM_SECTIONS: readonly { key: AlbumSectionKey; tabs: readonly AlbumTab[] }[] = [
-  { key: 'creature', tabs: CREATURE_TABS },
-  { key: 'plant', tabs: ['crop', 'flower'] },
-  { key: 'dishes', tabs: ['dishes'] },
-  { key: 'furniture', tabs: FURNITURE_TABS },
-  { key: 'clothing', tabs: CLOTHING_TABS },
-];
+export const ALBUM_SECTIONS: readonly { key: AlbumSectionKey; tabs: readonly AlbumTab[] }[] =
+  (Object.keys(SECTIONS) as AlbumSectionKey[]).map((key) => ({ key, tabs: SECTIONS[key] }));
 export const ALBUM_TABS: readonly AlbumTab[] = ALBUM_SECTIONS.flatMap(({ tabs }) => tabs);
 
 /** 页签属于家具还是服饰；其他分类为 null */
@@ -59,8 +64,6 @@ export function livingSectionOf(tab: AlbumTab): LivingCatalogId | null {
 export async function loadLivingNames(results: AlbumResults | null | undefined): Promise<void> {
   await loadLivingCatalogs((Object.keys(results ?? {}) as AlbumTab[]).map(livingSectionOf));
 }
-
-type Id = number | string;
 
 /** 默认同步的页签：生物、植物、菜肴 */
 const DEFAULT_TABS: readonly AlbumTab[] = ALBUM_TABS.filter((tab) => livingSectionOf(tab) === null);
@@ -81,64 +84,58 @@ export interface AlbumTabSummary {
   blankCount: number;
 }
 
-/** 菜品收集按账号存在料理记录里，由料理记录 store 提供读写；值是菜谱 id 数组的 JSON */
-export interface DishProgressStorage {
-  /** 知道的每个账号现在标着哪些菜，值和 `getItem` 的一样；有一个读不到就 reject */
-  marks?: () => Promise<ReadonlyMap<string, string | null>>;
-  /** 读写前调用：打开这个账号的记录并读到最新的，null 是游戏当前账号。返回打开的账号，读不到时为 null */
-  prepare?: (account: string | null) => Promise<string | null>;
-  getItem: (key: string) => string | null;
-  /** 写入菜品收集；返回 Promise 时等它写完，写盘失败时 reject */
-  setItem: (key: string, value: string) => void | Promise<void>;
+/** 收集标记分成的几组，都是一个账号的。菜品（cuisine）在它的料理记录里，其余几本图鉴的在标记的记录里（`flows/albumMarks.ts`） */
+export type AlbumGroup = 'cuisine' | HandbookGroup;
+export type HandbookGroup = 'creature' | 'crop' | 'flower' | LivingCatalogId;
+
+/** 菜品以外的 */
+export const inHandbook = (group: AlbumGroup): group is HandbookGroup => group !== 'cuisine';
+
+/** 一组标记是哪本图鉴的。家具和服饰先调用 `loadLivingCatalogs` */
+export function handbookOf(group: HandbookGroup): Handbook<MarkId> {
+  switch (group) {
+    case 'creature': return creatureHandbook;
+    case 'crop': return cropHandbook;
+    case 'flower': return flowerHandbook;
+    default: return livingCatalog(group);
+  }
 }
 
-/**
- * 有这个键时，生物的收集记录是扫描背包新建的，只有当时背包里有的：没标的不等于没收集。料理的库存扫描会排除没标的鱼，
- * 所以这份记录不给它。万象收藏一次同步过水生和海岸以后去掉
- */
-const CREATURES_FROM_BAG_KEY = 'maapetit-creature-from-bag-v1';
+/** 一组里能标的东西 */
+export const thingsOf = (group: AlbumGroup): Things => (inHandbook(group) ? handbookOf(group) : recipeHandbook);
 
-/** 菜品收集组的键沿用旧的 localStorage 键名，但读写走 DishProgressStorage */
-const DISH_PROGRESS_KEY = 'maapetit-cuisine-owned-v1';
-let dishStorage: DishProgressStorage | null = null;
+/** 每一组在万象收藏的哪几页。`scopes` 里放在一起的几页都读全了，才知道哪些没收集 */
+const GROUPS: Readonly<Record<AlbumGroup, { scopes: readonly (readonly AlbumTab[])[] }>> = {
+  creature: { scopes: CREATURE_TABS.map((tab) => [tab]) },
+  crop: { scopes: [['crop']] },
+  flower: { scopes: [['flower']] },
+  cuisine: { scopes: [['dishes']] },
+  furniture: { scopes: [FURNITURE_TABS] },
+  clothing: { scopes: [CLOTHING_TABS] },
+};
+export const ALBUM_GROUPS = Object.keys(GROUPS) as AlbumGroup[];
 
-export function setDishProgressStorage(storage: DishProgressStorage | null): void {
-  dishStorage = storage;
-}
+/** 一页上是哪一份清单的全部（`listOf`）：每个名字都认准了，那里没标的才是没收集。扫描库存要问的只有这几份 */
+const LISTS: Partial<Record<AlbumTab, string>> = {
+  ...Object.fromEntries(CREATURE_TABS.map((tab) => [tab, listOf(creatureHandbook, CREATURE_KINDS[tab])])),
+  crop: listOf(cropHandbook),
+  flower: listOf(flowerHandbook),
+};
 
-function readAlbumProgress(key: string): string | null {
-  if (key === DISH_PROGRESS_KEY) return dishStorage?.getItem(key) ?? null;
-  return localStorage.getItem(key);
-}
-
-/** 见 `DishProgressStorage.prepare` */
-export async function prepareDishProgress(account: string | null): Promise<string | null> {
-  return (await dishStorage?.prepare?.(account)) ?? null;
-}
-
-/** 见 `DishProgressStorage.marks` */
-export async function readDishMarks(): Promise<ReadonlyMap<string, string | null>> {
-  return (await dishStorage?.marks?.()) ?? new Map();
-}
-
-/** 收集标记分成的几组。菜品（cuisine）每个账号各记各的，其余的存在这台设备上，几个账号共用 */
-export type AlbumGroup = 'creature' | 'crop' | 'flower' | 'cuisine' | LivingCatalogId;
-
-/** 一组里可以拿来问要不要取消的标记（`records/album/albumMarksStore.ts`）；一件也没有的组只补充 */
-export type AlbumMarks = (group: AlbumGroup) => ReadonlySet<Id>;
+/** 一组现在的标记，和其中可以拿来问要不要取消的（`albumMarksStore.ts`） */
+export type AlbumMarks = (group: AlbumGroup) => Pick<Marks, 'marked' | 'begun'> & { askable: ReadonlySet<MarkId> };
 
 export interface AlbumChange {
   group: AlbumGroup;
-  key: string;
-  before: string | null;
-  next: Id[];
+  /** 要补上的。没人标过的一组从它开始，连同照样算有的 */
+  add: readonly MarkId[];
   added: number;
 }
 
-/** 本机标着已收集，而游戏里那一类整个读全了、没有这些。名字用客户端的语言 */
+/** 图鉴里标着已收集，而游戏里那一类整个读全了、没有这些。名字用客户端的语言 */
 export interface AlbumStale {
   group: AlbumGroup;
-  ids: Id[];
+  ids: MarkId[];
   names: string[];
 }
 
@@ -153,14 +150,17 @@ export interface AlbumUncovered {
 export interface AlbumSyncPlan {
   /** 要补上的 */
   changes: AlbumChange[];
+  /**
+   * 补上以后，哪几份清单（`listOf`）没标的就是没收集（true），哪几份肯定还有没标上的（false）。说不准的不在里面，照旧。
+   * 有一个名字没认出来，就不能说那一页是全的：它正是没标上、却收集了的那一种
+   */
+  whole: Readonly<Record<string, boolean>>;
   /** 该取消的，问过再取消（`unmarkStale`） */
   stale: AlbumStale[];
   /** 有标记说不准该不该取消的几页 */
   uncovered: AlbumUncovered[];
   summaries: AlbumTabSummary[];
   completedTabs: AlbumTab[];
-  /** 其中不是玩家挑的，是扫描读到的 */
-  readTabs: AlbumTab[];
   totalMatched: number;
   totalAdded: number;
   totalUnmatched: number;
@@ -257,14 +257,14 @@ function isEditDistanceOne(a: string, b: string): boolean {
 function suggestNames(
   tab: AlbumTab,
   raw: string,
-  entries: readonly [string, Id][],
-  matched: ReadonlySet<Id>,
+  entries: readonly [string, MarkId][],
+  matched: ReadonlySet<MarkId>,
 ): string[] {
   const name = foldVariants(normalizeName(raw));
   const nameLen = [...name].length;
   if (nameLen < 2) return [];
   const knownFish = tab === 'fish' ? findFishCreatureId(name) : undefined;
-  const options = new Map<Id, { label: string; rank: number }>();
+  const options = new Map<MarkId, { label: string; rank: number }>();
   for (const [label, id] of entries) {
     if (matched.has(id)) continue;
     const candidate = foldVariants(normalizeName(label));
@@ -281,11 +281,11 @@ function suggestNames(
  * Looks names up in a catalog: as written, with character variants and known misreadings, and at last
  * a unique name one edit away, which is `guessed`.
  */
-function nameLookup(tab: AlbumTab, entries: readonly [string, Id][]): (raw: string) => { id: Id; guessed: boolean } | null {
-  const byNormalized = new Map<string, Id>();
+function nameLookup(tab: AlbumTab, entries: readonly [string, MarkId][]): (raw: string) => { id: MarkId; guessed: boolean } | null {
+  const byNormalized = new Map<string, MarkId>();
   // A folded name shared by distinct IDs must not fall through to fuzzy matching.
-  const byVariant = new Map<string, Id | null>();
-  const normalizedEntries: [string, Id][] = [];
+  const byVariant = new Map<string, MarkId | null>();
+  const normalizedEntries: [string, MarkId][] = [];
   for (const [label, id] of entries) {
     const norm = normalizeName(label);
     if (!norm) continue;
@@ -305,7 +305,7 @@ function nameLookup(tab: AlbumTab, entries: readonly [string, Id][]): (raw: stri
       (alias ? (byNormalized.get(alias) ?? byVariant.get(foldVariants(alias))) : undefined) ??
       byVariant.get(folded);
     if (known !== undefined) return known === null ? null : { id: known, guessed: false };
-    let matchedId: Id | null | undefined;
+    let matchedId: MarkId | null | undefined;
     // Fishing lookalikes (e.g. 赤紅 → 赤魟).
     if (tab === 'fish') matchedId = findFishCreatureId(clean);
     if (matchedId === undefined && [...clean].length >= 3) {
@@ -329,8 +329,8 @@ function nameLookup(tab: AlbumTab, entries: readonly [string, Id][]): (raw: stri
 }
 
 interface ResolvedTab {
-  ids: Id[];
-  /** 每个名字都认准了（不是猜的），件数也和标题一样：没读到的就是没收集 */
+  ids: MarkId[];
+  /** 智能体读全了，每个名字都认准了（不是猜的），件数也和标题一样：没读到的就是没收集 */
   whole: boolean;
   total: number;
   summary: AlbumTabSummary;
@@ -339,7 +339,7 @@ interface ResolvedTab {
 function resolveTab(
   tab: AlbumTab,
   results: AlbumResults,
-  entries: readonly [string, Id][],
+  entries: readonly [string, MarkId][],
 ): ResolvedTab | null {
   if (!Object.prototype.hasOwnProperty.call(results, tab) || results[tab] === undefined) {
     return null;
@@ -357,7 +357,7 @@ function resolveTab(
   }
 
   const lookup = nameLookup(tab, entries);
-  const ids = new Set<Id>();
+  const ids = new Set<MarkId>();
   const unmatched: string[] = [];
   const missing: number[] = [];
   let blankCount = 0;
@@ -379,7 +379,7 @@ function resolveTab(
 
   return {
     ids: [...ids],
-    whole: !result.picked && !guessed && ids.size === count && names.length === count,
+    whole: result.whole === true && !result.picked && !guessed && ids.size === count && names.length === count,
     total: Number.isSafeInteger(result.total) ? result.total! : 0,
     summary: {
       tab,
@@ -406,102 +406,40 @@ export function creatureCounts(owned: ReadonlySet<string>) {
   return counts;
 }
 
-interface Things {
-  ids: ReadonlySet<Id>;
-  /** 没有人标过时照样算有的 */
-  assumed?: readonly Id[];
-  /** 以前存的 id → 现在的 */
-  renamed?: Readonly<Record<string, Id>>;
-}
-const DISHES: Things = { ids: new Set(RECIPES.map((r) => r.id)), renamed: LEGACY_RECIPE_ID_MAP };
-
-/** 一组里能标的东西。家具和服饰先调用 `loadLivingCatalogs` */
-function thingsOf(group: AlbumGroup): Things {
-  switch (group) {
-    case 'creature': return creatureHandbook;
-    case 'crop': return cropHandbook;
-    case 'flower': return flowerHandbook;
-    case 'cuisine': return DISHES;
-    default: return livingCatalog(group);
-  }
-}
-
-/** Read and normalize existing workbench progress, matching legacy ID migration and corrupt-JSON tolerance. */
-function readStoredOwnedIds(
-  group: AlbumGroup,
-  raw: string | null,
-): { ids: Set<Id>; validStorage: boolean } {
-  const { ids: knownIds, assumed, renamed } = thingsOf(group);
-  if (raw === null) return { ids: new Set(assumed), validStorage: true };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return { ids: new Set(assumed), validStorage: false };
-  }
-  if (!Array.isArray(parsed)) {
-    return { ids: new Set(assumed), validStorage: false };
-  }
-
-  const normalized = new Set<Id>();
-  for (const item of parsed) {
-    if (group === 'crop') {
-      if (typeof item === 'number' && Number.isSafeInteger(item) && knownIds.has(item)) {
-        normalized.add(item);
-      }
-      continue;
-    }
-    if (typeof item !== 'string') continue;
-    const id = renamed?.[item] ?? item;
-    if (knownIds.has(id)) {
-      normalized.add(id);
-    }
-  }
-  return { ids: normalized, validStorage: true };
-}
-
-/** 存着的 JSON 里玩家标了哪些。没存过、存坏了的花会当作有基础花色，那不是玩家标的 */
-export function markedIds(group: AlbumGroup, raw: string | null): Set<Id> {
-  const { ids, validStorage } = readStoredOwnedIds(group, raw);
-  return raw !== null && validStorage ? ids : new Set();
-}
-
-function catalogEntriesForTab(tab: AlbumTab): [string, Id][] {
+function catalogEntriesForTab(tab: AlbumTab): [string, MarkId][] {
   const living = livingSectionOf(tab);
-  if (living) {
-    // 游戏的页签和图鉴的分类不是一一对应，而每边的名字都不重复，所以在整份图鉴里找
-    return livingCatalog(living).items.map((item) => [item.name, String(item.id)]);
+  // 游戏的页签和图鉴的分类不是一一对应，而每边的名字都不重复，所以在整份图鉴里找
+  if (living) return livingCatalog(living).items.map((item) => [item.name, String(item.id)]);
+  const own = tab as Exclude<AlbumTab, LivingTab>;
+  switch (own) {
+    case 'fish': case 'land': case 'star':
+      return creatures.filter((c) => c.kind === CREATURE_KINDS[own]).map((c) => [c.names['zh-CN'], c.id]);
+    case 'crop':
+      return CROP_CATALOG.flatMap((c) => c.fruits.map((f) => [f.name, f.id] as [string, number]));
+    case 'flower':
+      return Array.from(flowerTargets.values()).flatMap(({ family, color }) => {
+        const iconName = getFlowerIconName(family, color);
+        const id = flowerKey(family, color);
+        const pairs: [string, string][] = [[iconName, id]];
+        if (family === 'portulaca') {
+          pairs.push([iconName.replace('大花马齿苋', '马齿苋'), id]);
+        }
+        return pairs;
+      });
+    case 'dishes':
+      return RECIPES.map((r) => [r.name, r.id]);
   }
-  if (tab === 'fish' || tab === 'land' || tab === 'star') {
-    const kind = CREATURE_KINDS[tab];
-    return creatures.filter((c) => c.kind === kind).map((c) => [c.names['zh-CN'], c.id]);
-  }
-  if (tab === 'crop') {
-    return CROP_CATALOG.flatMap((c) => c.fruits.map((f) => [f.name, f.id] as [string, number]));
-  }
-  if (tab === 'flower') {
-    return Array.from(flowerTargets.values()).flatMap(({ family, color }) => {
-      const iconName = getFlowerIconName(family, color);
-      const id = flowerKey(family, color);
-      const pairs: [string, string][] = [[iconName, id]];
-      if (family === 'portulaca') {
-        pairs.push([iconName.replace('大花马齿苋', '马齿苋'), id]);
-      }
-      return pairs;
-    });
-  }
-  return RECIPES.map((r) => [r.name, r.id]);
 }
 
 /** 图鉴里应该在这几页上的物品。肤色没有页签，游戏里看不到收没收集 */
-function itemsOnTabs(tabs: readonly AlbumTab[]): Id[] {
+function itemsOnTabs(tabs: readonly AlbumTab[]): MarkId[] {
   const clothes = livingSectionOf(tabs[0]) === 'clothing' ? livingCatalog('clothing') : undefined;
   if (clothes) return clothes.items.filter(({ kind }) => kind !== 'skin-tone').map(({ id }) => String(id));
   return [...new Set(catalogEntriesForTab(tabs[0]).map(([, id]) => id))];
 }
 
 /** 物品在客户端语言里的名字 */
-function itemName(group: AlbumGroup, id: Id): string {
+function itemName(group: AlbumGroup, id: MarkId): string {
   const language = uiLanguage();
   if (group === 'creature') return handbookName(creatureById.get(String(id))!.names, language);
   if (group === 'crop') {
@@ -516,63 +454,8 @@ function itemName(group: AlbumGroup, id: Id): string {
   return loadedItemName(group, String(id), language);
 }
 
-/** 把扫描读到的物品名换成家具图鉴或服饰图鉴里的 id，和同步万象收藏用同一套规则；找不到时为 null。先调用 `loadLivingCatalogs` */
-export function livingIdResolver(section: LivingCatalogId): (name: string) => string | null {
-  const tab = section === 'furniture' ? FURNITURE_TABS[0] : CLOTHING_TABS[0];
-  const resolve = nameLookup(tab, catalogEntriesForTab(tab));
-  return (name) => {
-    const match = resolve(name);
-    return match && String(match.id);
-  };
-}
-
-/** Material categories that 万象收藏 covers; forage and basic materials are not in it. */
-export type CollectedCategory = 'aquatic' | 'coastal' | 'crop' | 'flower';
-
-/**
- * Cooking ingredients the handbook marks as collected, as material ids.
- * `categories` lists only the groups that have saved progress, so a group the user never
- * synced or ticked reads as "unknown" rather than "nothing collected".
- */
-export function collectedIngredients(): { items: string[]; categories: CollectedCategory[] } {
-  const names = new Set<string>();
-  const categories: CollectedCategory[] = [];
-  const stored = (group: 'creature' | 'crop' | 'flower') => {
-    const raw = localStorage.getItem(marksKeyOf(group));
-    if (raw === null) return null;
-    const { ids, validStorage } = readStoredOwnedIds(group, raw);
-    return validStorage ? ids : null;
-  };
-  const creatureIds = localStorage.getItem(CREATURES_FROM_BAG_KEY) === null ? stored('creature') : null;
-  if (creatureIds) {
-    categories.push('aquatic', 'coastal');
-    for (const creature of creatures) {
-      if (creature.kind !== CREATURE_KINDS.land && creatureIds.has(creature.id)) names.add(creature.names['zh-CN']);
-    }
-  }
-  const cropIds = stored('crop');
-  if (cropIds) {
-    categories.push('crop');
-    for (const crop of CROP_CATALOG) for (const fruit of crop.fruits) if (cropIds.has(fruit.id)) names.add(fruit.name);
-  }
-  const flowerIds = stored('flower');
-  if (flowerIds) {
-    categories.push('flower');
-    for (const { family, color } of flowerTargets.values()) {
-      if (flowerIds.has(flowerKey(family, color))) names.add(getFlowerIconName(family, color));
-    }
-  }
-  const covered = new Set<string>(categories);
-  const items = new Set<string>();
-  for (const name of names) {
-    const material = getMaterialByName(name);
-    if (material && covered.has(material.category)) items.add(String(material.id));
-  }
-  return { items: [...items].sort(), categories };
-}
-
 /** Resolve a catalog label (or variant alias) on a tab to its canonical item ID. */
-export function resolveAlbumItemId(tab: AlbumTab, label: string): Id | null {
+export function resolveAlbumItemId(tab: AlbumTab, label: string): MarkId | null {
   const clean = normalizeName(label);
   if (!clean) return null;
   const folded = foldVariants(clean);
@@ -588,16 +471,15 @@ export function resolveAlbumItemId(tab: AlbumTab, label: string): Id | null {
 }
 
 /**
- * Compute an album sync plan without mutating `localStorage` or the cooking record. Call
- * `loadLivingNames(results)` first.
+ * What an album sync will change, from what it read and the marks there are. Call `loadLivingNames(results)` first.
  *
  * What was read is added even when other names fail OCR; those are in `summaries`. A tab of which every
- * name was told without a guess, as many as its title says, settles what is not collected as well: `marks`
+ * name was told without a guess, as many as its title says, settles what is not collected as well: marks
  * beyond that are `stale`, unless the title counts fewer things than the handbook has for the tab. Then some
  * have no place there, and nothing says which. The tabs of furniture and clothing do not correspond to the
  * handbook's own kinds, so there it takes all of them.
  */
-export function planAlbumSync(results: AlbumResults, marks: AlbumMarks = () => new Set()): AlbumSyncPlan {
+export function planOfSync(results: AlbumResults, marks: AlbumMarks): AlbumSyncPlan {
   const completedTabs = ALBUM_TABS.filter((tab) => results[tab] !== undefined);
   if (!completedTabs.length) throw new Error(i18n.t('album.empty'));
 
@@ -608,20 +490,12 @@ export function planAlbumSync(results: AlbumResults, marks: AlbumMarks = () => n
   }
   const summaries = completedTabs.flatMap((tab) => (resolved[tab] ? [resolved[tab].summary] : []));
 
-  /** 每组有哪些页签；放在一起的要都读全了，才知道哪些没收集 */
-  const groups: { group: AlbumGroup; scopes: readonly (readonly AlbumTab[])[] }[] = [
-    { group: 'creature', scopes: CREATURE_TABS.map((tab) => [tab]) },
-    { group: 'crop', scopes: [['crop']] },
-    { group: 'flower', scopes: [['flower']] },
-    { group: 'cuisine', scopes: [['dishes']] },
-    { group: 'furniture', scopes: [FURNITURE_TABS] },
-    { group: 'clothing', scopes: [CLOTHING_TABS] },
-  ];
-
   const changes: AlbumChange[] = [];
+  const lists: Record<string, boolean> = {};
   const stale: AlbumStale[] = [];
   const uncovered: AlbumUncovered[] = [];
-  for (const { group, scopes } of groups) {
+  for (const group of ALBUM_GROUPS) {
+    const { scopes } = GROUPS[group];
     const present = scopes.flat().filter((tab) => resolved[tab] !== undefined);
     if (!present.length) continue;
     const read = new Set(present.flatMap((tab) => resolved[tab]!.ids));
@@ -630,19 +504,21 @@ export function planAlbumSync(results: AlbumResults, marks: AlbumMarks = () => n
       const total = tabs.reduce((sum, tab) => sum + resolved[tab]!.total, 0);
       return { tabs, ids, total, covered: total >= ids.length };
     });
-    const key = marksKeyOf(group);
-    const before = readAlbumProgress(key);
-    const stored = readStoredOwnedIds(group, before);
+    const { marked, begun, askable } = marks(group);
     // 没标过的花默认算有基础花色，那不是玩家标的：读全了就以读到的为准
-    const guessed = before === null || !stored.validStorage;
     const settled = whole.length === scopes.length && whole.every(({ covered }) => covered);
-    const old = guessed && settled ? new Set<Id>() : stored.ids;
+    const old = !begun && settled ? new Set<MarkId>() : marked;
     const next = new Set([...old, ...read]);
-    if (next.size > old.size || !stored.validStorage || (before === null && old !== stored.ids && stored.ids.size > 0)) {
-      changes.push({ group, key, before, next: [...next], added: next.size - old.size });
+    if (next.size > old.size) changes.push({ group, add: [...next].filter((id) => !begun || !marked.has(id)), added: next.size - old.size });
+    // 只是默认算有、还没有人标过的一组，说它全在里面，默认的就都没了。玩家从中断的扫描里挑的几个名字也不是一整页
+    const onlyAssumed = !begun && next.size > 0 && next.size === old.size;
+    for (const tab of onlyAssumed ? [] : present) {
+      const list = LISTS[tab];
+      if (!list || results[tab]!.picked) continue;
+      if (resolved[tab]!.whole) lists[list] = true;
+      else if (itemsOnTabs([tab]).filter((id) => next.has(id)).length < resolved[tab]!.summary.expected) lists[list] = false;
     }
-    const askable = marks(group);
-    const gone: Id[] = [];
+    const gone: MarkId[] = [];
     for (const { tabs, ids, total, covered } of whole) {
       const absent = ids.filter((id) => old.has(id) && askable.has(id) && !read.has(id));
       if (covered) gone.push(...absent);
@@ -660,11 +536,11 @@ export function planAlbumSync(results: AlbumResults, marks: AlbumMarks = () => n
 
   return {
     changes,
+    whole: lists,
     stale,
     uncovered,
     summaries,
     completedTabs,
-    readTabs: completedTabs.filter((tab) => !results[tab]!.picked),
     totalMatched: summaries.reduce((sum, s) => sum + s.matched, 0),
     totalAdded: changes.reduce((sum, c) => sum + c.added, 0),
     totalUnmatched,
@@ -674,73 +550,12 @@ export function planAlbumSync(results: AlbumResults, marks: AlbumMarks = () => n
   };
 }
 
-/**
- * Save changes atomically and notify all workbenches. The `localStorage` groups are written first; the
- * dishes go to the cooking record last and are awaited, so a refused or failed record write rolls the
- * `localStorage` groups back and rejects without notifying anyone.
- */
-async function commitChanges(changes: readonly Pick<AlbumChange, 'key' | 'before' | 'next'>[]): Promise<void> {
-  const dish = changes.find((change) => change.key === DISH_PROGRESS_KEY);
-  const written: Pick<AlbumChange, 'key' | 'before'>[] = [];
-  try {
-    if (dish && !dishStorage) throw new Error(i18n.t('album.dishRecordUnavailable'));
-    for (const change of changes) {
-      if (change === dish) continue;
-      localStorage.setItem(change.key, JSON.stringify(change.next));
-      written.push(change);
-    }
-    if (dish) await dishStorage!.setItem(dish.key, JSON.stringify(dish.next));
-  } catch (error) {
-    for (const { key, before } of written) {
-      if (before === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, before);
-    }
-    throw error;
-  }
+/** 没认准的名字和它们的候选。只看读到了什么，和现在标着哪些没有关系 */
+export const suggestionsIn = (results: AlbumResults): AlbumSuggestion[] =>
+  planOfSync(results, () => ({ marked: new Set(), begun: true, askable: new Set() })).summaries.flatMap(({ suggestions }) => suggestions);
 
-  for (const { key } of changes) {
-    dispatchWorkbenchProgressReload(key);
-  }
-}
-
-/** Save what the plan adds. */
-export async function commitAlbumSync(plan: AlbumSyncPlan): Promise<string> {
-  await commitChanges(plan.changes);
-  if (plan.readTabs.includes('fish') && plan.readTabs.includes('star')) localStorage.removeItem(CREATURES_FROM_BAG_KEY);
-  return formatAlbumSyncMessage(plan);
-}
-
-/** 扫描背包能认出来、图鉴里又记收集的几类 */
-export type BagCollection = 'creature' | LivingCatalogId;
-
-/**
- * 把背包里有的物品标成已收集，只加不减；图鉴里没有的 id 不管。返回新标的种数。
- * 家具和服饰先调用 `loadLivingCatalogs`
- */
-export function markCollected(group: BagCollection, ids: Iterable<string>): number {
-  const { ids: known } = thingsOf(group);
-  const key = marksKeyOf(group);
-  const before = readAlbumProgress(key);
-  const { ids: owned, validStorage } = readStoredOwnedIds(group, before);
-  const added = new Set([...ids].filter((id) => known.has(id) && !owned.has(id)));
-  if (!added.size) return 0;
-  if (group === 'creature' && (before === null || !validStorage)) localStorage.setItem(CREATURES_FROM_BAG_KEY, '1');
-  localStorage.setItem(key, JSON.stringify([...owned, ...added]));
-  dispatchWorkbenchProgressReload(key);
-  return added.size;
-}
-
-/** 取消这些标记。按现在存着的取消，确认之前手动改过的其他标记不受影响 */
-export async function unmarkStale(stale: readonly AlbumStale[]): Promise<void> {
-  await commitChanges(stale.flatMap(({ group, ids }) => {
-    const key = marksKeyOf(group);
-    const before = readAlbumProgress(key);
-    if (group === 'cuisine' && before === null) throw new Error(i18n.t('album.dishRecordUnavailable'));
-    const owned = readStoredOwnedIds(group, before).ids;
-    const kept = [...owned].filter((id) => !ids.includes(id));
-    return kept.length < owned.size ? [{ key, before, next: kept }] : [];
-  }));
-}
+/** 一个名字也没认出来 */
+export const readNothing = ({ totalMatched, totalMissing }: AlbumSyncPlan): boolean => totalMatched === 0 && totalMissing > 0;
 
 export function formatAlbumSyncMessage(plan: AlbumSyncPlan): string {
   const summaryMap = new Map(plan.summaries.map((s) => [s.tab, s.matched]));
