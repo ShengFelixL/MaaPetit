@@ -1,15 +1,12 @@
 /** 把图鉴、背包、料理记录和友邻记录整理成 `giftPlan` 要的样子：每位友邻喜欢什么，手头有什么 */
-import { craftsFromStock } from '@/records/crafts';
-import { type CookingRecord, collectedRecipeIds } from '@/records/cooking';
-import { type FoundGifts, foundState, giftKey } from '@/records/neighbors';
+import type { CookingRecord } from '@/records/cooking';
 import type { BackpackItemIds, ItemId } from '@/catalog/backpackItemIds';
-import { heldCount, heldForDish, type Inventory } from '@/records/inventory';
-import { plannable } from '@/records/cookingPlan';
+import { craftsFromStock } from '@/records/crafts';
 import { craftProfit } from '@/catalog/craftProfit';
-import { hasIngredientsFor, getRecipeStatus } from '@/records/recipeStatus';
-import { RECIPES, type Recipe } from '@/catalog/recipes';
+import { dishesFromStock } from '@/records/recipeStatus';
+import { heldCount, type Inventory } from '@/records/inventory';
 import { countedAs, type GiftLike, type GiftSupply, type HeldGift, type MadeGift, type Receiver } from './giftPlan';
-import { cookingDetails, recipeByName } from '@/catalog/handbookCooking';
+import { recipeByName } from '@/catalog/handbookCooking';
 import { giftItem } from '@/catalog/handbookGiftItems';
 import { giftTagItems, isGiftable } from '@/catalog/handbookGiftTags';
 import type { neighbors } from '@/catalog/handbookNeighbors';
@@ -17,6 +14,7 @@ import type { LivingItem } from '@/catalog/livingCatalog';
 import type { LivingEntries } from '@/catalog/livingLookup';
 import { getMaterialById, getMaterialSellPrice } from '@/catalog/materialPrices';
 import type { GiftReaction } from '@/catalog/neighborGifts';
+import { foundState, giftKey, type FoundGifts } from '@/records/neighbors';
 import { givenId } from '@/catalog/neighborVersion';
 import { recipeValue } from '@/catalog/recipeValue';
 
@@ -49,23 +47,10 @@ export function giftReceiver(neighbor: Neighbor, found: FoundGifts | undefined, 
   };
 }
 
-/** 每格用手头最便宜的食材；凑不出来时是 null。`hasIngredientsFor` 说够的，偶尔也会因为先用了便宜的而凑不出 */
-function cheapestIngredients(recipe: Recipe, inventory: Inventory): Map<string, number> | null {
-  const used = new Map<string, number>();
-  const price = (id: string) => {
-    const material = getMaterialById(Number(id));
-    return material ? getMaterialSellPrice(material) : Infinity;
-  };
-  const slots = (cookingDetails[recipe.name]?.slotItems ?? [])
-    .map((slot) => [...new Set(slot)].filter((id) => heldForDish(inventory, id).known > 0))
-    .sort((a, b) => a.length - b.length);
-  for (const slot of slots) {
-    const id = slot.filter((item) => heldForDish(inventory, item).known > (used.get(item) ?? 0)).sort((a, b) => price(a) - price(b))[0];
-    if (id === undefined) return null;
-    used.set(id, (used.get(id) ?? 0) + 1);
-  }
-  return used;
-}
+const priceOf = (id: string): number => {
+  const material = getMaterialById(Number(id));
+  return material ? getMaterialSellPrice(material) : Infinity;
+};
 
 const worth = (materials: ReadonlyMap<string, number>): number | null => {
   let sum = 0;
@@ -76,20 +61,6 @@ const worth = (materials: ReadonlyMap<string, number>): number | null => {
   }
   return sum;
 };
-
-/** 学会了、食材也够的菜。没有料理记录或库存时不知道，不列 */
-function cookable(record: CookingRecord | null, inventory: Inventory | null): Map<string, MadeGift> {
-  const made = new Map<string, MadeGift>();
-  if (!record || !inventory) return made;
-  const owned = collectedRecipeIds(record);
-  for (const recipe of RECIPES) {
-    if (!plannable(recipe) || getRecipeStatus(recipe, record, owned.has(recipe.id)).status !== 'unlocked') continue;
-    if (hasIngredientsFor(recipe, inventory) !== true) continue;
-    const materials = cheapestIngredients(recipe, inventory);
-    if (materials) made.set(recipe.name, { source: 'cook', materials, value: worth(materials) });
-  }
-  return made;
-}
 
 export interface GiftStock {
   /** 手头有什么；还没读到时是 null */
@@ -116,11 +87,13 @@ export function giftSupply({ living, ids: plainIds, inventory, record, purchases
       bag.set(name, { id, ...held, value: entry.item.neighborPrice ?? null, outfit: true });
       continue;
     }
-    bag.set(name, { id, ...held, value: sellPrice(name, id, entry?.catalog.id === 'furniture' ? entry.item : undefined),
-      ...(entry?.catalog.id === 'furniture' && !giveLast ? { keepLast: true } : {}) });
+    const piece = entry?.catalog.id === 'furniture' ? entry.item : undefined;
+    bag.set(name, { id, ...held, value: sellPrice(name, id, piece), ...(piece && !giveLast ? { keepLast: true } : {}) });
   }
+  // 每格用手头最便宜的食材
+  const made = new Map<string, MadeGift>([...dishesFromStock(record, inventory, (a, b) => priceOf(a) - priceOf(b))]
+    .map(([{ name }, materials]) => [name, { source: 'cook', materials, value: worth(materials) }]));
   const furniture = [...living.values()].filter(({ catalog }) => catalog.id === 'furniture').map(({ item }) => item);
-  const made = cookable(record, inventory);
   for (const [item, materials] of craftsFromStock(furniture, inventory)) {
     made.set(item.name, { source: 'craft', materials, value: craftProfit(item)?.materials ?? worth(materials),
       ...(collected.has(String(item.id)) ? {} : { untried: true }) });

@@ -3648,7 +3648,7 @@ export default {
     autoCookReserveHave: "{{count}} in stock",
     autoCookFollowPrevious: "Same as previous ({{material}})",
     autoCookReserveCountHint: "0 allows all to be used; -1 or inf is ∞, which keeps everything.",
-    autoCookReserveOverlap: "When a fish has two reserves, the larger one counts.",
+    autoCookReserveOverlap: "When an ingredient has two reserves, the larger one counts.",
     autoCookReserveLevelHint: "Enter 0–999 to set the amount to keep. Enter -1 or inf, or press Down at 0, to display ∞ and keep everything.",
     autoCookReserveAllKept: "∞ keeps all {{level}} {{name}}. Enter 0–999 to set how many to keep.",
     autoCookReserveByDefault: "The default star levels exclude {{level}}, so ∞ keeps all of it. Enter 0–999 to allow {{level}} {{name}} and set how many to keep.",

@@ -46,7 +46,7 @@ MaaPetit 是《星布谷地》的小助手。它看游戏画面、模拟键鼠�
 | 存一样东西、提示、撤销、弹窗、开关、写时间、复制 | 「现成的」 | 用哪个函数。不自己再写一个 |
 | 起名字 | 「词汇」 | 同一件事用哪个词 |
 
-「同类的东西」有这些，一样一行：智能体的一个任务；一种扫描；照着玩家的一份清单做的任务；每个账号一份的记录；留在这台设备上的一样东西；一本能标收集的图鉴；列表的一个筛选条件，只看东西是什么样的；列表的一个筛选条件，要看玩家有什么、做到哪了。
+「同类的东西」有这些，一样一行：智能体的一个任务；一种扫描；照着玩家的一份清单做的任务；每个账号一份的记录；留在这台设备上的一样东西；一本能标收集的图鉴；列表的一个筛选条件，只看东西是什么样的；列表的一个筛选条件，要看玩家有什么、做到哪了；列表怎么显示：格子还是一行，面板开着没有；自动做菜的一项设置；一个页面。
 
 搜的时候可以这样：
 
@@ -95,6 +95,7 @@ grep -n "^| 一个页面 |" docs/zh-cn/develop/layered-framework.md
 - 页面、`components/`、`flows/` 不自己碰浏览器的存储，也不自己问主机端：存东西归 `records/`，问主机端归 `records/` 和 `services/`。留在这台设备上的用 `createDeviceRecord`，每个账号一份的用 `createAccountRecordStore`。
 - `catalog/` 和 `records/` 不用 `services/`。它们要什么，由调用的人当参数交进来。
 - `components/ui/` 里的通用控件哪里都能用，它们谁也不用。
+- 加一个页面写三处：它自己的文件夹 `features/<页面>/`，文案的文件夹 `i18n/locales/<页面>/`，`components/shell/pages.tsx` 里一条。
 
 ### 智能体，在 `src/maapetit/agent/`
 
@@ -139,7 +140,7 @@ grep -n "^| 一个页面 |" docs/zh-cn/develop/layered-framework.md
 
 `client/tests/layers.test.ts` 和 `tests/test_layers.py` 会说错在哪、该放哪。测试不过就照它说的改。输出里写着 `Layers (advisory)` 的只是提醒：照它说的放；觉得它不对，在 PR 里说一句，不用改文件。不要为了让它通过去改这两个测试。
 
-还没做到的列在 `client/tests/old-crossings.txt`、`tests/old_crossings.txt`，只减不增。
+还没做到的列在 `tests/old_crossings.txt`，只减不增。
 
 ## 4. 一定要守的
 

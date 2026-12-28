@@ -3574,7 +3574,7 @@ export default {
     autoCookReserveHave: "庫存 {{count}}",
     autoCookFollowPrevious: "與前一個選項一致（{{material}}）",
     autoCookReserveCountHint: "0 全部可用；填 -1 或 inf 是 ∞，全部保留。",
-    autoCookReserveOverlap: "同一種魚兩處都設了保留時，取較大的。",
+    autoCookReserveOverlap: "同一種食材兩處都設了保留時，取較大的。",
     autoCookReserveLevelHint: "填 0～999 設定保留數量。輸入 -1、inf 或在 0 時按向下鍵，顯示為 ∞，代表全部保留。",
     autoCookReserveAllKept: "∞ 表示全部保留 {{level}} 的{{name}}。填 0～999 可調整保留數量。",
     autoCookReserveByDefault: "「預設可用星級」未包含 {{level}}，因此顯示 ∞（全部保留）。填 0～999 可單獨啟用{{name}}的 {{level}} 並設定保留數量。",

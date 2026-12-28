@@ -24,7 +24,7 @@ from maapetit.agent.layers.l1.ops import NOT_SENT, STALE
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
 from maapetit.agent.layers.l4 import task_report
 from maapetit.agent.neighbors.gifts import GIFT_LIST, REACTIONS, Gifts, NeighborGifts, gift_icons, neighbor_gifts
-from maapetit.agent.neighbors.l2 import neighbors as page
+from maapetit.agent.neighbors.l2 import faces, neighbors as page
 from maapetit.agent.neighbors.l2.neighbors import Mark, NeighborVision
 from maapetit.agent.neighbors.l3.neighbors import NeighborMacros, found_out
 from maapetit.agent.neighbors.l4 import neighbor_scan
@@ -101,6 +101,7 @@ class Stars:
         self.stays = 0    # looks that still show the main screen before that
         self.key_works = self.drag_works = self.wheel_works = True
         self.cut = 0  # drags to the right that are refused midway, before they move anything
+        self.moves, self.deaf = 0, range(0)  # of the faces: how many so far, and which of them the game does not answer
         self.lacks = ""  # "drag" or "wheel": what the controller of this computer does not have
         self.reads: dict[tuple[str, str], str] = {}  # what the text of a neighbor's page is taken for
         self.uid = ""
@@ -111,10 +112,10 @@ class Stars:
 
     # ── the picture ─────────────────────────────────────────────────────
     def _first_face(self) -> float:
-        return self.size[0] / 2 + page.FIRST_FACE - self.faces_at
+        return self.size[0] / 2 + faces.FIRST_FACE - self.faces_at
 
     def _end(self) -> float:
-        return max(0.0, page.FIRST_FACE + (len(self.people) - 1) * page.FACE_PITCH - 166)
+        return max(0.0, faces.FIRST_FACE + (len(self.people) - 1) * faces.FACE_PITCH - 166)
 
     def _slide(self) -> int:
         return 60 if self.sliding else {1: 14, 2: 60}.get(self.late, 0)
@@ -150,13 +151,13 @@ class Stars:
             middle = width // 2
             strip = image[:80, middle - 205:middle + 217]
             for index in self.specks:
-                cv2.circle(strip, (round(self._first_face() + index * page.FACE_PITCH) - middle + 205, page.FACE_Y), 30, FACE, -1)
+                cv2.circle(strip, (round(self._first_face() + index * faces.FACE_PITCH) - middle + 205, faces.FACE_Y), 30, FACE, -1)
             for index in range(len(self.people)):
-                x = round(self._first_face() + index * page.FACE_PITCH) - middle + 205
-                cv2.circle(strip, (x, page.FACE_Y), 30, GROUND if index in self.faint else FACE, -1)
-                cv2.circle(strip, (x, page.FACE_Y), 14, tuple(int(v) for v in icon(str(index))[53, 53, :3]), -1)
+                x = round(self._first_face() + index * faces.FACE_PITCH) - middle + 205
+                cv2.circle(strip, (x, faces.FACE_Y), 30, GROUND if index in self.faint else FACE, -1)
+                cv2.circle(strip, (x, faces.FACE_Y), 19, tuple(int(v) for v in np.random.default_rng(index).integers(30, 250, 3)), -1)
                 if index == self.chosen and self.ring:
-                    cv2.circle(strip, (x, page.FACE_Y), 29, (84, 212, 250), 4)
+                    cv2.circle(strip, (x, faces.FACE_Y), 29, (84, 212, 250), 4)
             if self.where == "profile":
                 for mark, y, place in self._marks():
                     if place is not None:
@@ -232,8 +233,8 @@ class Stars:
             assert abs(y - 211) < 5
             self.where, self.sliding = "profile", self.slides
         else:
-            index = round((x - self._first_face()) / page.FACE_PITCH)
-            assert abs(self._first_face() + index * page.FACE_PITCH - x) < 6 and (0 <= index < len(self.people) or index in self.specks)
+            index = round((x - self._first_face()) / faces.FACE_PITCH)
+            assert abs(self._first_face() + index * faces.FACE_PITCH - x) < 6 and (0 <= index < len(self.people) or index in self.specks)
             if index != self.chosen and index not in self.specks:
                 self.chosen, self.late = index, self.delay
         self.on_click()
@@ -241,19 +242,21 @@ class Stars:
 
     def swipe(self, x1, y1, x2, y2, **_):
         assert y1 == y2 and self.where == "profile"
+        self.moves += 1
         if self.lacks == "drag":
             return False
         if x1 > x2 and self.cut:
             self.cut -= 1
             return False
-        if self.drag_works and not self.sliding:
+        if self.drag_works and not self.sliding and self.moves not in self.deaf:
             self.faces_at = min(self._end(), max(0.0, self.faces_at + (x1 - x2) * self.size[0] / 1280 - 6))
         return True
 
     def scroll(self, x, y, *, dy, steps, **_):
+        self.moves += 1
         if self.lacks == "wheel":
             return False
-        if self.wheel_works:
+        if self.wheel_works and self.moves not in self.deaf:
             self.faces_at = min(self._end(), max(0.0, self.faces_at - dy / 120 * steps * 60))
         return True
 
@@ -372,7 +375,7 @@ def test_the_first_neighbor_may_be_on_the_page_all_along(report):
 def test_a_refused_click_is_aimed_from_the_new_picture(report, chosen, number, by):
     # Whoever came back to the game moved the faces ``by`` some of them.
     game = Stars([Person(f"友{name}") for name in NAMES], where="profile", chosen=chosen)
-    move = Interrupted(game, number, lambda: setattr(game, "faces_at", by * page.FACE_PITCH))
+    move = Interrupted(game, number, lambda: setattr(game, "faces_at", by * faces.FACE_PITCH))
     assert scan(game, ops=move) is True
     assert list(report()["results"]) == [f"n{index}" for index in range(len(NAMES))]
 
@@ -427,17 +430,18 @@ def test_gives_up_when_the_page_does_not_come_up(report):
 
 # ── the last neighbor ───────────────────────────────────────────────────
 ALL = {f"n{index}": FOUND for index in range(len(NAMES))}
+UNSURE = "没能确认友邻都看到了，可以再扫一次。"
 
 
 @pytest.mark.parametrize("chosen", [0, 5])
 def test_a_look_that_misses_a_face_is_not_the_end(report, monkeypatch, chosen):
-    game, seen, missed = Stars([Person(f"友{name}") for name in NAMES], where="profile", chosen=chosen), page.face_at, set()
+    game, seen, missed = Stars([Person(f"友{name}") for name in NAMES], where="profile", chosen=chosen), faces.face_at, set()
 
     def face_at(picture, x):
         place = game.chosen, round(x)
         return seen(picture, x) if place in missed else missed.add(place)
 
-    monkeypatch.setattr(page, "face_at", face_at)
+    monkeypatch.setattr(faces, "face_at", face_at)
     assert scan(game) is True and report()["results"] == ALL
     assert report()["lines"][-1] == "友邻喜好扫描完成，读了 10 位友邻。"
 
@@ -448,7 +452,7 @@ def test_a_face_that_never_shows_is_passed_over_and_named(report, chosen):
     game.faint = {4}
     assert scan(game) is True
     assert report()["results"] == {name: found for name, found in ALL.items() if name != "n4"}
-    assert report()["lines"][-1] == "友邻喜好扫描完成，读了 9 位友邻。没看到：友戊。"
+    assert report()["lines"][-1] == f"友邻喜好扫描完成，读了 9 位友邻。没看到：友戊。{UNSURE}" and "没看清" in game.logs[-1]
 
 
 @pytest.mark.parametrize("chosen", [0, 1])
@@ -457,7 +461,7 @@ def test_what_only_looks_like_a_face_does_not_spoil_the_scan(report, monkeypatch
     # Few faces may stand in the middle, with room on both sides.
     game = Stars([Person("友甲"), Person("友乙")], where="profile", chosen=chosen)
     game.specks = {place}
-    monkeypatch.setattr(game, "_first_face", lambda: game.size[0] / 2 + page.FIRST_FACE + 3 * page.FACE_PITCH)
+    monkeypatch.setattr(game, "_first_face", lambda: game.size[0] / 2 + faces.FIRST_FACE + 3 * faces.FACE_PITCH)
     assert scan(game, known="甲乙") is True
     assert report()["lines"][-1] == "友邻喜好扫描完成，读了 2 位友邻。"
 
@@ -473,8 +477,8 @@ REFUSALS = {"not sent": NOT_SENT, "uncertain": Command(Sent.UNCERTAIN), "focus l
 
 @pytest.mark.parametrize("answer, tried", [
     ("not sent", ["drag", "wheel"]),            # nothing reached the game: the other way can be tried at once
-    ("uncertain", ["drag", "drag", "drag"]),    # it may have: look, and as nothing moved, the same again
-    ("focus lost", ["drag", "drag", "drag"]),
+    ("uncertain", ["drag", "wheel", "drag"]),   # it may have: look, and as nothing moved, go another way about it
+    ("focus lost", ["drag", "wheel", "drag"]),
     ("stale", ["drag", "drag", "drag"]),        # aimed from an old picture: the same from a new one
 ])
 def test_every_refusal_of_a_move_has_its_answer(report, answer, tried):
@@ -484,20 +488,37 @@ def test_every_refusal_of_a_move_has_its_answer(report, answer, tried):
     assert ops.tried[:len(tried)] == tried
 
 
-@pytest.mark.parametrize("answer, reason", [
-    ("not sent", "翻动友邻头像失败"), ("uncertain", "翻动友邻头像失败"), ("focus lost", "翻动友邻头像失败"), ("stale", "画面一再过期")])
-def test_refused_moves_are_never_the_last_neighbor(report, answer, reason):
+@pytest.mark.parametrize("answer, ended, reason", [
+    ("not sent", "failed", "翻动友邻头像失败"), ("uncertain", "succeeded", UNSURE), ("focus lost", "succeeded", UNSURE), ("stale", "failed", "画面一再过期")])
+def test_refused_moves_are_never_the_last_neighbor(report, answer, ended, reason):
     game = Stars([Person(f"友{name}") for name in NAMES])
-    assert scan(game, ops=Refused(game, REFUSALS[answer], 1000)) is False
-    assert (report()["status"], len(report()["results"])) == ("failed", 6)  # those in sight before the first move
+    assert scan(game, ops=Refused(game, REFUSALS[answer], 1000)) is (ended == "succeeded")
+    assert (report()["status"], len(report()["results"])) == (ended, 6)  # those in sight before the first move
     assert reason in report()["lines"][-1]
 
 
 def test_inputs_that_may_not_have_gone_out_say_nothing_about_the_end(report):
     game = Stars([Person(f"友{name}") for name in NAMES])
     game.cut, game.wheel_works = 1000, False
-    assert scan(game) is False
-    assert len(report()["results"]) == 6 and "翻动友邻头像" in report()["lines"][-1]
+    assert scan(game) is True and len(report()["results"]) == 6 and UNSURE in report()["lines"][-1]
+
+
+@pytest.mark.parametrize("unanswered", range(2, 7))
+def test_moves_that_are_not_answered_are_not_the_last_neighbor(report, unanswered):
+    """Two of them were: a drag, and the wheel."""
+    game = Stars([Person(f"友{name}") for name in NAMES])
+    game.deaf = range(3, 3 + unanswered)  # after the two that show the first neighbor
+    assert scan(game) is True
+    if UNSURE not in report()["lines"][-1]:
+        assert report()["results"] == ALL
+    else:
+        assert unanswered > 5 and len(report()["results"]) == 6 and "翻页没有反应" in game.logs[-1]
+
+
+@pytest.mark.parametrize("count, moves", [(3, 4), (6, 4), (7, 5), (10, 5), (14, 6)])
+def test_the_first_and_the_last_neighbor_take_two_moves_each(report, count, moves):
+    game = Stars([Person(f"友{number}") for number in range(count)])
+    assert scan(game) is True and len(game.clicks) == count and game.moves == moves
 
 
 @pytest.mark.parametrize("lacks", ["drag", "wheel"])

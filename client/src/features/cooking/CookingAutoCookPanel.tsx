@@ -1,36 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import clsx from 'clsx';
-import { Check, Compass, Flame, Plus, Square } from 'lucide-react';
+import { Compass, Flame, Square } from 'lucide-react';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ExploreFirstDialog } from '@/components/items/PlanButton';
 import { IngredientGroupManager } from './IngredientGroupManager';
 import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from './CookingAutoCookPlanEditor';
-import { wholeRecipeMarks } from '@/records/cooking';
 import type { Inventory } from '@/records/inventory';
 import { startAutoCook } from '@/flows/autoCook';
 import { cookingRunAvailable, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/records/cookingPlan/store';
-import { useCookingRecordStore } from '@/records/cooking/store';
 import { useIngredientGroups } from '@/records/ingredientGroups/store';
-import { getRecipeStatus, type RecipeStatusInfo } from '@/records/recipeStatus';
-import {
-  AUTO_COOK_MAX_DISHES,
-  AUTO_COOK_QUALITIES,
-  EXPLORE_CATEGORIES,
-  AUTO_COOK_STARS,
-  UNLIMITED,
-  autoCookParams,
-  explorable as canExplore,
-  isUnlearned,
-  plannable,
-  stillToExplore,
-  type AutoCookPlan,
-  type StockLimits,
-} from '@/records/cookingPlan';
-import { RECIPES, getRecipeName, type Recipe } from '@/catalog/recipes';
-
-const recipeById = new Map(RECIPES.map((recipe) => [recipe.id, recipe]));
+import { autoCookParams, stillToExplore, type AutoCookPlan, type EditEntries } from '@/records/cookingPlan';
+import { EXPLORE_CATEGORIES, explorable as canExplore } from '@/records/cookingPlan';
+import { AUTO_COOK_STARS } from '@/records/cookingPlan';
+import { AUTO_COOK_QUALITIES } from '@/records/cookingPlan';
+import type { StockLimits } from '@/records/cookingPlan';
+import type { RecipeStatusInfo } from '@/records/recipeStatus';
+import type { Recipe } from '@/catalog/recipes';
+import { recipeById } from '@/catalog/handbookCooking';
 
 type PanelMode = 'cook' | 'explore';
 
@@ -77,129 +65,6 @@ function RunButton({ plan, mode }: { plan: AutoCookPlan; mode: PanelMode }) {
 }
 
 /**
- * 料理记录说还没学会的菜要加进自动做菜时的弹窗：自动做菜会跳过它，可以只加入自动探索，
- * 或者两边都加（探索完学会了，下次自动做菜就会做）。
- */
-export function ExploreFirstDialog({
-  recipe,
-  info,
-  collected = null,
-  onClose,
-}: {
-  /** 要问的菜；null 时不显示 */
-  recipe: Recipe | null;
-  info: RecipeStatusInfo | undefined;
-  /** 图鉴收集了没有（自由烹饪专属的菜只看这个）；null 是不知道 */
-  collected?: boolean | null;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const id = recipe?.id ?? '';
-  const cookFull = useAutoCookPlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES);
-  const exploring = useExplorePlanStore((state) => state.plan.entries.some((entry) => entry.recipe === id));
-  const exploreFull = useExplorePlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES);
-  if (!recipe) return null;
-  const canAddExplore = !exploring && !exploreFull && canExplore(info, recipe, collected);
-  const explore = () => useExplorePlanStore.getState().add(recipe.id, 0, 'unlock');
-  const message = [
-    t('cookingWorkbench.exploreFirstBody'),
-    exploring ? t('cookingWorkbench.exploreFirstInList') : exploreFull ? t('cookingWorkbench.exploreFirstFull') : '',
-  ].filter(Boolean).join(' ');
-  return (
-    <ConfirmDialog
-      open
-      title={t('cookingWorkbench.exploreFirstTitle', { name: getRecipeName(recipe) })}
-      message={message}
-      cancelText={t('common.cancel')}
-      secondaryConfirmText={canAddExplore ? t('cookingWorkbench.exploreFirstExplore') : undefined}
-      onSecondaryConfirm={canAddExplore ? () => { explore(); onClose(); } : undefined}
-      confirmText={t(canAddExplore ? 'cookingWorkbench.exploreFirstBoth' : 'cookingWorkbench.exploreFirstCook')}
-      confirmDisabled={cookFull}
-      onConfirm={() => {
-        if (canAddExplore) explore();
-        useAutoCookPlanStore.getState().add(recipe.id);
-        onClose();
-      }}
-      onCancel={onClose}
-      layerClassName="z-[170]"
-    />
-  );
-}
-
-const planToggle = (added: boolean) =>
-  clsx(
-    'relative z-10 inline-flex h-[20px] shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xs px-1.5 text-caption font-medium text-accent disabled:opacity-40',
-    added ? 'bg-accent/15' : 'hover:bg-accent/10',
-  );
-
-/**
- * 菜谱卡片右下角的「+自动做菜」：已在清单里时显示「✓ 自动做菜」，再点一下移出。份数等在「自动做菜」页签里调。
- * 料理记录说还没学会的菜（自由烹饪专属的菜是图鉴里没收集）先弹窗问（见 ExploreFirstDialog）。
- * 给了 portions 时要这么多份：清单里不到的不算加好，点一下补足。
- */
-export function AutoCookToggleButton({
-  recipe,
-  info,
-  collected = null,
-  look = planToggle,
-  portions,
-}: {
-  recipe: Recipe;
-  info: RecipeStatusInfo | undefined;
-  collected?: boolean | null;
-  look?: (added: boolean) => string;
-  portions?: number;
-}) {
-  const { t } = useTranslation();
-  const listed = useAutoCookPlanStore((state) => state.plan.entries.find((entry) => entry.recipe === recipe.id)?.portions);
-  const added = listed !== undefined && (portions === undefined || listed === UNLIMITED || listed >= portions);
-  const full = useAutoCookPlanStore((state) => state.plan.entries.length >= AUTO_COOK_MAX_DISHES) && listed === undefined;
-  const [asking, setAsking] = useState(false);
-  const toggle = () => {
-    const { add, remove, setPortions } = useAutoCookPlanStore.getState();
-    if (added) remove(recipe.id);
-    else if (listed !== undefined && portions !== undefined) setPortions(recipe.id, portions);
-    else if (isUnlearned(info, recipe, collected)) setAsking(true);
-    else add(recipe.id, portions);
-  };
-  return (
-    <>
-      <button
-        type="button"
-        onClick={toggle}
-        // A dish not learned yet still opens the dialog when the list is full: it can go to Auto-Explore alone.
-        disabled={!added && full && !isUnlearned(info)}
-        aria-pressed={added}
-        data-mp-tooltip={t(added ? 'cookingWorkbench.autoCookAddedTip' : full ? 'cookingWorkbench.autoCookFull' : 'cookingWorkbench.autoCookAddTip', { count: AUTO_COOK_MAX_DISHES })}
-        className={look(added)}
-        data-autocook-toggle={recipe.id}
-      >
-        {added ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
-        {t('cookingWorkbench.tabAutoCook')}{portions !== undefined && portions > 1 && ` ×${portions}`}
-      </button>
-      <ExploreFirstDialog recipe={asking ? recipe : null} info={info} collected={collected} onClose={() => setAsking(false)} />
-    </>
-  );
-}
-
-/**
- * 料理卡片、料理详情和友邻轻量食谱卡共用的「+自动做菜」：自动做菜做得了的菜才放（自由烹饪专属的菜也算）。
- * 没给 info 时按当前料理记录算（友邻那边没有工作台的状态表），记录还没读过就先读一次。和别的按钮排在一起时用 look 换样子。
- */
-export function PlanButton({ recipe, info, look, portions }: { recipe: Recipe; info?: RecipeStatusInfo; look?: (added: boolean) => string; portions?: number }) {
-  const record = useCookingRecordStore((state) => state.record);
-  const loaded = record !== null;
-  useEffect(() => {
-    if (!info && !loaded) void useCookingRecordStore.getState().load();
-  }, [info, loaded]);
-  const marks = useMemo(() => wholeRecipeMarks(record), [record]);
-  // 自由烹饪专属菜只认图鉴收集：没同步过万象收藏时不知道（null）
-  const collected = marks?.has(recipe.id) ?? null;
-  const status = info ?? getRecipeStatus(recipe, record, collected ?? false);
-  return plannable(recipe) ? <AutoCookToggleButton recipe={recipe} info={status} collected={collected} look={look} portions={portions} /> : null;
-}
-
-/**
  * 工作台「自动做菜」页签：排好要做的菜、份数和食材，从这里发起时只用这里的方案。
  * ``mode="explore"`` 是「自动探索」页签：只列还没学会的菜，每道只探索，方案另存一份。
  */
@@ -210,7 +75,7 @@ export function CookingAutoCookPanel({
   mode = 'cook',
   collected,
 }: {
-  statusById: Map<string, RecipeStatusInfo>;
+  statusById: ReadonlyMap<string, RecipeStatusInfo>;
   inventory: Inventory | null;
   /** 还没有库存记录（`useNoStock`）；`inventory` 是 null 也可能是读不出来 */
   noStock: boolean;
@@ -225,12 +90,12 @@ export function CookingAutoCookPanel({
   const explore = mode === 'explore';
   const store = explore ? useExplorePlanStore : useAutoCookPlanStore;
   // 自动做菜里没学会的菜：清单那一行直接转去自动探索；搜索加菜时先弹窗问
-  const toExplore = explore ? undefined : (recipeId: string) => useExplorePlanStore.getState().add(recipeId, 0, 'unlock');
+  const toExplore = explore ? undefined : (recipe: string) => useExplorePlanStore.getState().atLeast([{ recipe }]);
   const [asking, setAsking] = useState<string | null>(null);
   const [clearMode, setClearMode] = useState<PanelMode | null>(null);
   const plan = store((state) => state.plan);
   const running = useCookingRun((state) => state.kind !== null);
-  const { setEntries, setReserveAll, setQuality, setStars, setStopWhenFull, clear } = store.getState();
+  const { editEntries, editReserve, change, clear } = store.getState();
   const explorable = useCallback(
     (recipe: Recipe) => canExplore(statusById.get(recipe.id), recipe, collected ? collected.has(recipe.id) : null),
     [statusById, collected],
@@ -238,9 +103,9 @@ export function CookingAutoCookPanel({
   // 探索清单里已经学会的菜自动移出（见 stillToExplore）；任务运行期间不改清单。
   useEffect(() => {
     if (!explore || running) return;
-    const kept = stillToExplore(plan.entries, statusById, collected ?? undefined);
-    if (kept.length < plan.entries.length) setEntries(kept);
-  }, [explore, running, plan.entries, statusById, collected, setEntries]);
+    const kept: EditEntries = (entries) => stillToExplore(entries, statusById, collected ?? undefined);
+    if (kept(plan.entries).length < plan.entries.length) editEntries(kept);
+  }, [explore, running, plan.entries, statusById, collected, editEntries]);
   const qualityOptions = AUTO_COOK_QUALITIES.map((quality) => ({
     value: quality,
     label: t(`cookingWorkbench.autoCookQuality_${quality}`),
@@ -250,7 +115,8 @@ export function CookingAutoCookPanel({
     label: t(`cookingWorkbench.autoCookStars_${stars}`),
   }));
   const groups = useIngredientGroups();
-  const limits: StockLimits = { maxQuality: plan.maxQuality, maxStars: plan.maxStars, reserve: plan.reserve, groups };
+  const { entries, ...settings } = plan;
+  const limits: StockLimits = { ...settings, groups };
 
   return (
     <section className="shrink-0 space-y-3" data-cooking-autocook={explore ? 'explore' : ''}>
@@ -258,7 +124,7 @@ export function CookingAutoCookPanel({
         <AutoCookAddRecipe
           entries={plan.entries}
           statusById={statusById}
-          onChange={setEntries}
+          onChange={editEntries}
           only={explore ? explorable : undefined}
           categories={explore ? EXPLORE_CATEGORIES : undefined}
           onUnlearned={explore ? undefined : setAsking}
@@ -281,7 +147,7 @@ export function CookingAutoCookPanel({
           <SelectDropdown
             value={plan.maxQuality}
             options={qualityOptions}
-            onChange={(value) => setQuality(value as typeof plan.maxQuality)}
+            onChange={(value) => change({ maxQuality: value as typeof plan.maxQuality })}
             ariaLabel={t('cookingWorkbench.autoCookQuality')}
             minMenuWidth={150}
             triggerClassName="mp-control-sm"
@@ -292,7 +158,7 @@ export function CookingAutoCookPanel({
           <SelectDropdown
             value={String(plan.maxStars)}
             options={starOptions}
-            onChange={(value) => setStars(Number(value) as typeof plan.maxStars)}
+            onChange={(value) => change({ maxStars: Number(value) as typeof plan.maxStars })}
             ariaLabel={t('cookingWorkbench.autoCookStars')}
             minMenuWidth={150}
             triggerClassName="mp-control-sm"
@@ -325,13 +191,13 @@ export function CookingAutoCookPanel({
         inventory={inventory}
         noStock={noStock}
         limits={limits}
-        onChange={setReserveAll}
+        onChange={editReserve}
         label={t('cookingWorkbench.autoCookReserve')}
       />
       {!explore && (
         <div className="text-xs text-text-secondary">
           <label className="inline-flex cursor-pointer items-center gap-1.5" data-mp-tooltip={t('cookingWorkbench.autoCookStopWhenFullHint')}>
-            <input type="checkbox" checked={plan.stopWhenFull} onChange={(event) => setStopWhenFull(event.target.checked)} />
+            <input type="checkbox" checked={plan.stopWhenFull} onChange={(event) => change({ stopWhenFull: event.target.checked })} />
             {t('cookingWorkbench.autoCookStopWhenFull')}
           </label>
         </div>
@@ -343,7 +209,7 @@ export function CookingAutoCookPanel({
         inventory={inventory}
         noStock={noStock}
         limits={limits}
-        onChange={setEntries}
+        onChange={editEntries}
         emptyText={t(explore ? 'cookingWorkbench.exploreEmpty' : 'cookingWorkbench.autoCookEmpty')}
         explore={explore}
         onExplore={toExplore}

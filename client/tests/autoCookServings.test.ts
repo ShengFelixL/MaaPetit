@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { CookingRecord, ProficiencyLevel } from '@/records/cooking/cookingRecord';
+import type { Inventory } from '@/records/inventory/inventory';
 import { inventoryOf, partlyKnown } from './stubs/inventory';
-import { autoCookServings, type AutoCookSettings } from '@/records/cookingPlan/autoCookServings';
-import { DEFAULT_AUTO_COOK_PLAN, slotCandidates } from '@/records/cookingPlan/cookingAutoCookPlan';
+import { autoCookServings, fallsShort, planServings, worthPlanning, type AutoCookSettings } from '@/records/cookingPlan/autoCookServings';
+import { DEFAULT_AUTO_COOK_PLAN, slotCandidates, UNLIMITED } from '@/records/cookingPlan/cookingAutoCookPlan';
 import { hasIngredientsFor } from '@/records/recipeStatus/recipeStatus';
 import { cookingItems, recipeByName } from '@/catalog/handbookCooking';
 
@@ -42,5 +43,32 @@ describe('whether Auto-Cook would make a dish now', () => {
     expect(autoCookServings(dish, learned(), partly, settings(purple)).servings).toBeNull();
     expect(autoCookServings(dish, learned(), null, settings(purple)).servings).toBeNull();
     expect(autoCookServings(dish, null, null, settings(purple))).toEqual({ learned: true, servings: null });
+  });
+
+  it('is worth planning unless it surely makes too few', () => {
+    const worth = (servings: number | null, learnt = true) => worthPlanning({ learned: learnt, servings }, 3);
+    expect([worth(3), worth(2), worth(null), worth(0, false)]).toEqual([true, false, true, true]); // who has not learned it is asked first
+  });
+});
+
+describe('how many servings a dish of the plan is enough for', () => {
+  const entry = (portions: number) => ({ recipe: dish.id, portions, materials: [] });
+  const of = (portions: number, inventory: Inventory | null) => {
+    const servings = planServings(dish, entry(portions), inventory, purple);
+    return [servings.known, servings.possible, fallsShort(entry(portions), servings)];
+  };
+
+  it('falls short only of what is surely not there', () => {
+    expect(of(3, three)).toEqual([3, 3, false]);
+    expect(of(4, three)).toEqual([3, 3, true]);
+    expect(of(4, null)).toEqual([null, null, false]);
+    // Until the ingredients run out: that is something to do as long as it makes one
+    expect(of(UNLIMITED, three)).toEqual([3, 3, false]);
+    expect(of(UNLIMITED, inventoryOf())).toEqual([0, 0, true]);
+  });
+
+  it('may be enough for more when something was not read', () => {
+    const [known, possible, short] = of(4, partlyKnown({ [potato]: [3], [eggplant]: [5], [pepper]: [5] }));
+    expect([known, Number(possible) > 4, short]).toEqual([3, true, false]);
   });
 });

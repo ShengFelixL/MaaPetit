@@ -26,6 +26,10 @@ vi.mock('@/utils/hostClient', async () => (await import('./stubs/accountRecord')
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { together, useRecordNotice, type AnyRecord } from '@/records/account/recordNotice';
 import { showAccount } from '@/records/account/shownAccount';
+import { autoCookServings, planServings } from '@/records/cookingPlan/autoCookServings';
+import { DEFAULT_AUTO_COOK_PLAN, slotCandidates } from '@/records/cookingPlan/cookingAutoCookPlan';
+import { useIngredientGroupStore } from '@/records/ingredientGroups/ingredientGroupStore';
+import { useIngredientGroups } from '@/records/ingredientGroups/useIngredientGroups';
 import { loadBackpack, useBackpack } from '@/records/inventory/backpackStore';
 import { heldCount } from '@/records/inventory/inventory';
 import { useMarksStore } from '@/records/marks/handbookMarksStore';
@@ -33,8 +37,11 @@ import { useMarks } from '@/records/marks/useHandbookMarks';
 import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
 import { useWishlistStore } from '@/records/wishlist/wishlistStore';
 import i18n, { setLanguage } from '@/i18n';
+import { usePurchases, usePurchasesLeft } from '@/records/purchases/purchasesStore';
+import { recipeByName } from '@/catalog/handbookCooking';
 
 const [chair, stool] = furnitureCatalog.items.map(({ id }) => String(id));
+const DAY = '2026-12-27';
 const has = (account: string, ...ids: string[]) => host.records.set(`backpack ${account}`, { inventory: afterScans({ furniture: Object.fromEntries(ids.map((id) => [id, 1])) }) });
 
 /** As he wrote it: it asks what is there, and never whether anybody knows */
@@ -58,7 +65,9 @@ beforeEach(async () => {
   forget(useBackpack);
   forget(useNeighborRecord);
   forget(useMarksStore);
+  forget(useIngredientGroupStore);
   forget(useWishlistStore);
+  usePurchases.setState(usePurchases.getInitialState(), true);
   host.records.clear();
   host.gate = null;
   const { createRoot } = await import('react-dom/client');
@@ -97,18 +106,39 @@ describe('what a page says that forgot to ask', () => {
     expect(page.now).toEqual({ worth: [], checkBag: [chair, stool] });
   });
 
-  it('does not compile where it would take what nobody knows for a list', async () => {
-    const advice = (collected: ReadonlySet<string>) => collected.size;
+  it('does not compile where it would take what nobody knows for a number, or for a list', async () => {
+    const advice = ({ left, collected }: { left: number; collected: ReadonlySet<string> }) => [left, collected.size];
     /** Never run: this is for the type check */
     const careless = () => {
+      const { left } = usePurchasesLeft(DAY);
       const collected = useMarks(furnitureCatalog);
+      // @ts-expect-error: nobody knows how many were bought for the neighbors
+      advice({ left, collected: new Set<string>() });
       // @ts-expect-error: nobody knows what is collected
-      advice(collected);
+      advice({ left: 5, collected });
     };
     expect(careless).toBeTypeOf('function');
     host.records.set(`marks ${ANNA}`, { marks: { furniture: { [chair]: '2026-12-01T00:00:00Z' } }, whole: {} });
-    const page = await open(() => useMarks(furnitureCatalog));
-    expect(page.now).toEqual(new Set([chair]));
+    const page = await open(() => [usePurchasesLeft(DAY), useMarks(furnitureCatalog)] as const);
+    expect(page.now).toEqual([{ left: null, most: 5, countedOn: '', reading: false, notice: expect.objectContaining({ tone: 'error' }) }, new Set([chair])]);
+    host.records.set(`neighbors ${ANNA}`, { found: {}, settled: {}, sent: { heyu: { day: DAY, gift: chair, bought: true } } });
+    await React.act(async () => void await useNeighborRecord.getState().load());
+    expect(page.now[0]).toMatchObject({ left: 4, notice: null });
+  });
+
+  it('is that nobody can tell what a group of ingredients is enough for before it was read', async () => {
+    const soup = recipeByName.get('时鱼汤')!;
+    const [first] = slotCandidates(soup)[0];
+    const everything = afterScans({}, Object.fromEntries(slotCandidates(soup).flat().map((id) => [id, [9]])));
+    const page = await open(useIngredientGroups);
+    const servings = () => {
+      const plan = { ...DEFAULT_AUTO_COOK_PLAN, entries: [{ recipe: soup.id, portions: 5, materials: ['group:u-mine', null] }] };
+      return [autoCookServings(soup, null, everything, { plan, groups: page.now }).servings, planServings(soup, plan.entries[0], everything, { groups: page.now }).known];
+    };
+    expect([page.now, servings()]).toEqual([null, [null, null]]);
+    host.records.set(`ingredient_groups ${ANNA}`, { groups: [{ id: 'u-mine', name: 'one fish', items: [{ id: first }] }] });
+    await React.act(async () => void await useIngredientGroupStore.getState().load());
+    expect(servings()).toEqual([9, 9]);
   });
 });
 

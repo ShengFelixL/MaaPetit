@@ -1,5 +1,5 @@
 import { SortControl } from '@/components/ui/SortControl';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
 import { AccountPicker } from '@/components/ui/AccountPicker';
@@ -55,9 +55,7 @@ import { NeighborGiftSelect } from '@/components/items/NeighborGiftSelect';
 import {
   HandbookChoice,
   HandbookFilterToggle,
-  HandbookHero,
   HandbookLayoutToggle,
-  HandbookLink,
   HandbookModal,
   HandbookProgressPill,
   HandbookSearch,
@@ -68,6 +66,7 @@ import {
   handbookSelected,
   type HandbookLayout,
 } from '@/components/ui/HandbookUI';
+import { HandbookHero, HandbookLink } from '@/components/items/HandbookItem';
 
 const PAGE_SIZE = 36;
 const MAX_COMPARE_PLANS = 3;
@@ -151,7 +150,6 @@ interface Props {
   onClose: () => void;
   navigationBack?: () => void;
   variant?: 'modal' | 'page';
-  backBanner?: ReactNode;
   initialCreatureId?: string | null;
   jumpSeq?: number;
   onJumpToStarsea?: (isletId: string, highlightCreatureId?: string) => void;
@@ -162,7 +160,6 @@ export function CreatureWorkbenchModal({
   onClose,
   navigationBack,
   variant = 'modal',
-  backBanner,
   initialCreatureId,
   jumpSeq,
   onJumpToStarsea,
@@ -584,7 +581,6 @@ export function CreatureWorkbenchModal({
       open={open}
       onClose={onClose}
       variant={variant}
-      backBanner={backBanner}
       navigationBack={navigationBack}
       onBack={!isPage && creature ? () => setId(null) : undefined}
       title={t('handbook.creatures')}

@@ -25,9 +25,10 @@ vi.stubGlobal('localStorage', {
   removeItem: (key: string) => values.delete(key),
 });
 
-const { AutoCookToggleButton, CookingAutoCookPanel, PlanButton } = await import('@/features/cooking/CookingAutoCookPanel');
+const { AutoCookToggleButton, PlanButton } = await import('@/components/items/PlanButton');
+const { CookingAutoCookPanel } = await import('@/features/cooking/CookingAutoCookPanel');
 const { useAutoCookPlanStore, useExplorePlanStore } = await import('@/records/cookingPlan/cookingAutoCookPlanStore');
-const { AUTO_COOK_MAX_DISHES } = await import('@/records/cookingPlan/cookingAutoCookPlan');
+const { AUTO_COOK_MAX_DISHES, setPlanPortions } = await import('@/records/cookingPlan/cookingAutoCookPlan');
 
 const info = (status: RecipeStatusInfo['status'], proficiency: RecipeStatusInfo['proficiency'] = null): RecipeStatusInfo =>
   ({ status, proficiency, basis: 'record', unlockLevel: null });
@@ -68,12 +69,12 @@ const exploring = () => useExplorePlanStore.getState().plan.entries.map((entry) 
 
 describe('clearing a cooking plan', () => {
   it.for(['cook', 'explore'] as const)('asks before clearing only the current %s list', async (mode, { onTestFinished }) => {
-    useAutoCookPlanStore.getState().add(soup.id);
-    useExplorePlanStore.getState().add(soup.id, 0, 'unlock');
+    useAutoCookPlanStore.getState().atLeast([{ recipe: soup.id }]);
+    useExplorePlanStore.getState().atLeast([{ recipe: soup.id }]);
     const current = mode === 'cook' ? useAutoCookPlanStore : useExplorePlanStore;
     const previous = current.getState().plan.reserve;
-    onTestFinished(() => current.getState().setReserveAll(previous));
-    current.getState().setReserve('all_fish', { keep: { 1: 10 } });
+    onTestFinished(() => current.getState().editReserve(() => previous));
+    current.getState().editReserve((now) => ({ ...now, all_fish: { keep: { 1: 10 } } }));
     const before = current.getState().plan;
     await React.act(async () => root.render(React.createElement(CookingAutoCookPanel, {
       mode, statusById: new Map([[soup.id, info('locked')]]), inventory: null, noStock: true,
@@ -115,12 +116,12 @@ describe('the + Auto-Cook button on a recipe card', () => {
     expect([portions(), pressed()]).toEqual([[2], 'true']);
     // On the list with fewer it is filled up, also when the list is full; with more, or as many as there can be, it is done.
     for (const [count, done] of [[1, 'false'], [0, 'false'], [2, 'true'], [5, 'true'], [-1, 'true']] as const) {
-      await React.act(async () => useAutoCookPlanStore.getState().setPortions(soup.id, count));
+      await React.act(async () => useAutoCookPlanStore.getState().editEntries((now) => setPlanPortions(now, soup.id, count)));
       expect([count, pressed()]).toEqual([count, done]);
     }
     await React.act(async () => {
-      useAutoCookPlanStore.getState().setPortions(soup.id, 1);
-      useAutoCookPlanStore.getState().addMany(RECIPES.filter((recipe) => recipe.category === 'simple').map(({ id }) => id));
+      useAutoCookPlanStore.getState().editEntries((now) => setPlanPortions(now, soup.id, 1));
+      useAutoCookPlanStore.getState().atLeast(RECIPES.filter((recipe) => recipe.category === 'simple').map(({ id }) => ({ recipe: id })));
     });
     expect(cooking()).toHaveLength(AUTO_COOK_MAX_DISHES);
     await click(toggle());
@@ -144,7 +145,7 @@ describe('the + Auto-Cook button on a recipe card', () => {
   });
 
   it('offers only Auto-Cook when the dish is already on the explore list, and cancel adds nothing', async () => {
-    useExplorePlanStore.getState().add(soup.id, 0, 'unlock');
+    useExplorePlanStore.getState().atLeast([{ recipe: soup.id }]);
     await render(info('unlocked', 0)); // 待掌握: the game shows its explore button
     await click(toggle());
     expect(dialog()?.textContent).toContain('cookingWorkbench.exploreFirstInList');
@@ -163,7 +164,7 @@ describe('the + Auto-Cook button on a recipe card', () => {
 describe('a full Auto-Cook list', () => {
   it('still lets a dish not learned go to Auto-Explore alone', async () => {
     const others = RECIPES.filter((recipe) => recipe.id !== soup.id && recipe.category === 'simple');
-    for (const recipe of others.slice(0, AUTO_COOK_MAX_DISHES)) useAutoCookPlanStore.getState().add(recipe.id);
+    useAutoCookPlanStore.getState().atLeast(others.slice(0, AUTO_COOK_MAX_DISHES).map(({ id }) => ({ recipe: id })));
     expect(cooking()).toHaveLength(AUTO_COOK_MAX_DISHES);
     await render(info('unlocked', 2));
     expect(toggle().getAttribute('disabled')).not.toBeNull(); // a learned dish has nowhere to go

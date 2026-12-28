@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { useAutoCookPlanStore } from './cookingAutoCookPlanStore';
 import type { AutoCookSettings } from './autoCookServings';
+import { useAutoCookPlanStore } from './cookingAutoCookPlanStore';
 import { useIngredientGroups } from '@/records/ingredientGroups/store';
 
 /** 「自动做菜」页签现在的设置，问 `autoCookServings` 时用 */

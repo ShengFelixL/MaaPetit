@@ -4,15 +4,13 @@ import { describe, expect, it } from 'vitest';
 import type { InputItem, InputOption, OptionDefinition, OptionValue, ProjectInterface, SelectedTask } from '@/types/interface';
 import {
   AUTO_COOK_MAX_PORTIONS,
-  AUTO_COOK_MAX_RESERVE,
   autoCookParams,
   planFromOption,
   planOptionValue,
-  reserveFromOption,
-  reserveOptionValue,
   sanitizePlan,
   slotCandidates,
 } from '@/records/cookingPlan/cookingAutoCookPlan';
+import { AUTO_COOK_MAX_RESERVE, reserveFromOption, reserveOptionValue } from '@/records/cookingPlan/cookingPlanReserve';
 import {
   COOKING_OPTION_MAX_COUNT,
   cookingOptionSummary,

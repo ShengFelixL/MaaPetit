@@ -8,7 +8,8 @@ import {
   type FlowerFamilyId, type FlowerColorId, type FlowerRecipe,
 } from '@/utils/flowerHybrid';
 import { getFamilyName, getFlowerDisplayName } from '@/utils/flowerLabels';
-import { HandbookHero, HandbookLink, HandbookSection, handbookControl } from '@/components/ui/HandbookUI';
+import { HandbookSection, handbookControl } from '@/components/ui/HandbookUI';
+import { HandbookHero, HandbookLink } from '@/components/items/HandbookItem';
 
 export function FlowerFormula({ recipe, onFlower }: { recipe: FlowerRecipe; onFlower: (color: FlowerColorId) => void }) {
   return (

@@ -1,4 +1,4 @@
-/** 工作台「自动做菜」和「自动探索」页签的方案：本机分开保存，只在各自的页签发起时使用 */
+/** 工作台「自动做菜」和「自动探索」页签的方案：留在这台设备上，分开保存，只在各自的页签发起时使用 */
 import { create } from 'zustand';
 import type { Recipe } from '@/catalog/recipes';
 import {
@@ -6,51 +6,46 @@ import {
   AUTO_EXPLORE_PLAN_KEY,
   DEFAULT_AUTO_COOK_PLAN,
   DEFAULT_EXPLORE_PLAN,
-  addPlanEntries,
-  addPlanEntry,
   asCookPlan,
   asExplorePlan,
+  atLeastPortions,
   dropPlanGroup,
-  explorePlannable,
-  plannable,
-  loadAutoCookPlan,
-  movePlanEntry,
+  planFormat,
   removePlanEntry,
-  saveAutoCookPlan,
   sanitizePlan,
-  setPlanMaterial,
-  setPlanPortions,
-  removeReserve,
   type AutoCookPlan,
-  type AutoCookPlanEntry,
-  type AutoCookQuality,
-  type AutoCookStars,
-  type AutoCookTarget,
-  type ReserveValue,
+  type EditEntries,
+  type WantedDish,
 } from './cookingAutoCookPlan';
+import { explorePlannable, plannable } from './autoCookDishes';
+import type { EditReserve } from './cookingPlanReserve';
+import type { PlanSettings } from './cookingPlanSettings';
+import { createDeviceRecord, createWorkingCopy } from '@/records/device';
 
+/** 每样改动都马上照着用；没存到这台设备上时玩家会看到提示，关掉以后就没有了 */
 export interface AutoCookPlanState {
   plan: AutoCookPlan;
-  /** 整份替换方案里的菜（编辑组件改完交回来的） */
-  setEntries: (entries: AutoCookPlanEntry[]) => void;
-  /** 整份替换保留数量 */
-  setReserveAll: (reserve: Record<string, ReserveValue>) => void;
-  add: (recipe: string, portions?: number, target?: AutoCookTarget) => void;
-  /** 一次加进多道菜，已在清单里的跳过 */
-  addMany: (recipes: readonly string[], target?: AutoCookTarget) => void;
+  /** 每道至少做这么多份：不到的补足，没有的加在最后，满了就加不进；够了的不动，所以再叫一次什么也不变 */
+  atLeast: (wanted: readonly WantedDish[]) => void;
   remove: (recipe: string) => void;
-  move: (recipe: string, offset: -1 | 1) => void;
-  setPortions: (recipe: string, portions: number) => void;
-  setMaterial: (recipe: string, slot: number, material: string | null) => void;
-  setQuality: (quality: AutoCookQuality) => void;
-  setStars: (stars: AutoCookStars) => void;
-  /** 设一种食材的保留数量（按星级，见 ReserveEntry）；null 表示从列表里去掉 */
-  setReserve: (material: string, value: ReserveValue | null) => void;
-  setStopWhenFull: (value: boolean) => void;
+  /** 改方案里的菜：编辑组件说怎么改，从现在存着的改起 */
+  editEntries: (edit: EditEntries) => void;
+  /** 改单独保留的数量，同上 */
+  editReserve: (edit: EditReserve) => void;
+  /** 改整份方案的设置，给哪几项改哪几项 */
+  change: (settings: Partial<Omit<PlanSettings, 'reserve'>>) => void;
   /** 食材组删掉后，从用到它的格子里去掉 */
   dropGroup: (ref: string) => void;
+  /** 去掉页面上看到的菜，设置留着 */
   clear: () => void;
 }
+
+/** 一个页签的方案存在这台设备上的那一份 */
+export const planRecord = (
+  key: string = AUTO_COOK_PLAN_KEY,
+  accept: (recipe: Recipe) => boolean = plannable,
+  defaults: AutoCookPlan = DEFAULT_AUTO_COOK_PLAN,
+) => createDeviceRecord(key, planFormat(accept, defaults));
 
 /** ``shape`` 在每次保存前整理方案（自动探索：每道菜都只探索）；``accept`` 是能放进来的菜；``defaults`` 是没保存过时的设置 */
 function createPlanStore(
@@ -60,35 +55,21 @@ function createPlanStore(
   defaults: AutoCookPlan = DEFAULT_AUTO_COOK_PLAN,
 ) {
   return create<AutoCookPlanState>()((set, get) => {
-    const update = (change: (plan: AutoCookPlan) => AutoCookPlan) => {
-      const plan = shape(sanitizePlan(change(get().plan), accept, defaults));
-      saveAutoCookPlan(plan, key);
-      set({ plan });
-    };
+    const copy = createWorkingCopy(planRecord(key, accept, defaults), (plan) => set({ plan: shape(plan) }));
+    const update = (change: (plan: AutoCookPlan) => AutoCookPlan) => copy.change((plan) => shape(sanitizePlan(change(shape(plan)), accept, defaults)));
+    const editEntries = (edit: EditEntries) => update((plan) => ({ ...plan, entries: edit(plan.entries) }));
     return {
-      plan: shape(loadAutoCookPlan(key, accept, defaults)),
-      setEntries: (entries) => update((plan) => ({ ...plan, entries })),
-      setReserveAll: (reserve) => update((plan) => ({ ...plan, reserve })),
-      add: (recipe, portions, target = 'cook') =>
-        update((plan) => ({ ...plan, entries: addPlanEntry(plan.entries, recipe, portions, target) })),
-      addMany: (recipes, target = 'cook') =>
-        update((plan) => ({ ...plan, entries: addPlanEntries(plan.entries, recipes, target) })),
-      remove: (recipe) => update((plan) => ({ ...plan, entries: removePlanEntry(plan.entries, recipe) })),
-      move: (recipe, offset) => update((plan) => ({ ...plan, entries: movePlanEntry(plan.entries, recipe, offset) })),
-      setPortions: (recipe, portions) =>
-        update((plan) => ({ ...plan, entries: setPlanPortions(plan.entries, recipe, portions) })),
-      setMaterial: (recipe, slot, material) =>
-        update((plan) => ({ ...plan, entries: setPlanMaterial(plan.entries, recipe, slot, material) })),
-      setQuality: (maxQuality) => update((plan) => ({ ...plan, maxQuality })),
-      setStars: (maxStars) => update((plan) => ({ ...plan, maxStars })),
-      setReserve: (material, value) =>
-        update((plan) => ({
-          ...plan,
-          reserve: value === null ? removeReserve(plan.reserve, material) : { ...plan.reserve, [material]: value },
-        })),
-      setStopWhenFull: (stopWhenFull) => update((plan) => ({ ...plan, stopWhenFull })),
-      dropGroup: (ref) => update((plan) => ({ ...plan, entries: dropPlanGroup(plan.entries, ref) })),
-      clear: () => update((plan) => ({ ...plan, entries: [] })),
+      plan: shape(copy.read()),
+      atLeast: (wanted) => editEntries((entries) => atLeastPortions(entries, wanted)),
+      remove: (recipe) => editEntries((entries) => removePlanEntry(entries, recipe)),
+      editEntries,
+      editReserve: (edit) => update((plan) => ({ ...plan, reserve: edit(plan.reserve) })),
+      change: (settings) => update((plan) => ({ ...plan, ...settings })),
+      dropGroup: (ref) => editEntries((entries) => dropPlanGroup(entries, ref)),
+      clear: () => {
+        const shown = new Set(get().plan.entries.map(({ recipe }) => recipe));
+        editEntries((entries) => entries.filter(({ recipe }) => !shown.has(recipe)));
+      },
     };
   });
 }

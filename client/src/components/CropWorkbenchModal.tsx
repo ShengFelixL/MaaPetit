@@ -1,5 +1,5 @@
 import { useTabEntry } from '@/components/ui/useTabEntry';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sprout, X } from 'lucide-react';
 import clsx from 'clsx';
 import { CROP_CATALOG } from '@/utils/cropPlanting';
@@ -29,7 +29,6 @@ export interface CropWorkbenchModalProps {
   onClose: () => void;
   navigationBack?: () => void;
   variant?: 'modal' | 'page';
-  backBanner?: ReactNode;
   initialTab?: CropWorkbenchTab;
   initialCropSeedId?: number | null;
   jumpSeq?: number;
@@ -43,7 +42,6 @@ export function CropWorkbenchModal({
   onClose,
   navigationBack,
   variant = 'modal',
-  backBanner,
   initialTab = 'radiant',
   initialCropSeedId,
   jumpSeq,
@@ -136,7 +134,6 @@ export function CropWorkbenchModal({
       {isPage ? (
         <PageHeader
           title={t('redesign.nav.crop')}
-          backBanner={backBanner}
           navigation={navigation}
           context={progress}
           account={account}

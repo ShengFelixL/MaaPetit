@@ -36,9 +36,7 @@ import { foundCount, foundState, giftKey, metNeighbors, NEXT_FOUND, type MetNeig
 import { useNeighborRecord } from '@/records/neighbors/store';
 import {
   HandbookChoice,
-  HandbookHero,
   HandbookLayoutToggle,
-  HandbookLink,
   HandbookModal,
   HandbookProgressPill,
   HandbookSearch,
@@ -48,6 +46,7 @@ import {
   type HandbookLayout,
   type ProgressFilter,
 } from '@/components/ui/HandbookUI';
+import { HandbookHero, HandbookLink } from '@/components/items/HandbookItem';
 import { RecordLine } from '@/components/items/RecordLine';
 
 const TABS = ['browse', 'gifts'] as const;
@@ -259,7 +258,6 @@ interface Props {
   onClose: () => void;
   navigationBack?: () => void;
   variant?: 'modal' | 'page';
-  backBanner?: ReactNode;
   initialNeighborId?: string | null;
   jumpSeq?: number;
   onJumpToRecipe?: (recipeId: string) => void;
@@ -272,7 +270,6 @@ export function NeighborWorkbenchModal({
   onClose,
   navigationBack,
   variant = 'modal',
-  backBanner,
   initialNeighborId,
   jumpSeq,
   onJumpToRecipe,
@@ -532,7 +529,6 @@ export function NeighborWorkbenchModal({
       open={open}
       onClose={onClose}
       variant={variant}
-      backBanner={backBanner}
       navigationBack={navigationBack}
       onBack={!isPage && neighbor ? () => setId(null) : undefined}
       title={isPage ? t('handbook.neighbors', '友邻手册') : t('handbook.neighborsTitle')}

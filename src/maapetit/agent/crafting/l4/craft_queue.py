@@ -10,7 +10,8 @@ is not known whether something was made, everything stops: nothing is made twice
 
 The cards of the list also show which pieces were made before and which are in the backpack. What
 came into view on the way is reported along with the queue; a piece not named there is not known.
-The report also names the account they belong to, in whose handbook they are marked.
+The report also names the account they belong to, in whose handbook they are marked. When the game
+turns out to be another's before anything was made, it names that one; once something was made, the queue ends.
 
 The result goes to ``cache/craft-queue.json`` (``task_report``).
 """
@@ -22,11 +23,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from maapetit.agent.crafting.l3.crafting import Crafted, CraftMacros
+from maapetit.agent.crafting.l3.crafting import CraftMacros, Crafted
+from maapetit.agent.layers.l3.coverage import Part
+from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
 from maapetit.agent.layers.l4.task_report import TaskReport, run_task
 from maapetit.agent.layers.task import Task
 from maapetit.agent.runtime_paths import cache_path
+from maapetit.agent.shared.current_account import RunAccount
 from maapetit.agent.shared.l4.reading import run_account
 
 LABEL = "家具制作"
@@ -115,12 +119,12 @@ class CraftReport(TaskReport):
         self.publish(f"{order.name} · {text}", required=True)
 
 
-def crafting_account(task: Task) -> str | None:
+def crafting_account(task: Task) -> RunAccount:
     """Whose pieces are made. Nobody's when that would be a guess, which is no reason not to craft."""
-    whose = run_account(task, LABEL, unread="nobody", looks=UID_LOOKS).now
-    if whose.key is not None and not whose.shown:
+    whose = run_account(task, LABEL, unread="nobody", looks=UID_LOOKS)
+    if whose.now.key is not None and not whose.now.shown:
         task.log("没有读到游戏右下角的 UID，图鉴的收集进度按客户端当前的账号标。")
-    return whose.key
+    return whose
 
 
 def enough_for_one(crafted: Crafted) -> bool:
@@ -139,7 +143,11 @@ def craft_order(macros: CraftMacros, order: CraftOrder, report: CraftReport) -> 
     order.state = "working"
     report.note(f"{order.name} · 正在找，要做 {order.count} 件")
     while order.left:
-        if not macros.find(order.name):
+        found = macros.find(order.name)
+        if isinstance(found, Part):
+            report.close(order, "failed", f"没有找到，但没能确认列表都看全了：{found.missing}。可以再试一次")
+            return
+        if not found.all:
             text = "列表里没有找到，可能还没学会，或者列表开着筛选"
             if (alike := macros.resembling(order.name)) is not None:
                 text += f"，也可能是读成了「{alike}」"
@@ -167,9 +175,15 @@ def craft_order(macros: CraftMacros, order: CraftOrder, report: CraftReport) -> 
 def craft_queue(macros: CraftMacros, plan: CraftPlan, report: CraftReport) -> str:
     """Work the queue; the last line of the report. What ends it early is passed on, with the state of the line
     it was at noted."""
-    report.account = crafting_account(macros.task)
+    whose = crafting_account(macros.task)
+    report.account = whose.now.key
     macros.start()
     for order in plan.orders:
+        if order is not plan.orders[0] and (before := whose.look_again()) is not None:
+            if before.shown and any(done.made for done in plan.orders):
+                raise MacroFailed("游戏里登录的账号变了，后面的没有做。再开始一次就按现在的账号做。")
+            report.account = whose.now.key
+            macros.task.log("读到了游戏右下角的 UID，图鉴的收集进度按这个账号标。")
         try:
             craft_order(macros, order, report)
         except Exception:

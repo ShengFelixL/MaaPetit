@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from maapetit.agent.crafting.l2 import crafting
-from maapetit.agent.crafting.l2.crafting import CraftDetail, CraftTableVision, CraftList, CraftResult
+from maapetit.agent.crafting.l2.crafting import CraftDetail, CraftList, CraftResult, CraftTableVision
 from maapetit.agent.crafting.l3.crafting import CraftMacros
 from maapetit.agent.crafting.l4 import craft_queue
 from maapetit.agent.crafting.l4.craft_queue import CraftPlan, craft_queue_task
@@ -299,6 +299,45 @@ def test_a_piece_that_is_not_in_the_list_is_skipped_after_all_of_it(report):
     assert done and states(result) == [("家具丁三", 0, "missing"), ("家具甲一", 1, "done")]
 
 
+def deaf(table: Table, first: int, drags: int) -> None:
+    """The game does not answer so many drags, from the ``first`` on."""
+    swipe = table.swipe
+
+    def answer(*args, **kwargs):
+        if first <= table.drags + 1 < first + drags:
+            table.drags += 1
+            return True
+        return swipe(*args, **kwargs)
+    table.swipe = answer
+
+
+@pytest.mark.parametrize("unanswered", [2, 4, 5])
+def test_drags_without_an_answer_do_not_make_a_piece_missing(report, unanswered):
+    """Two of them each way were taken for the foot and the top of the list."""
+    table = Table({"碎木": 50})
+    deaf(table, 2, unanswered)
+    done, result = run(table, report, ("家具辛五", 1), ("家具甲一", 1))
+    assert done and states(result) == [("家具辛五", 1, "done"), ("家具甲一", 1, "done")]
+
+
+def test_a_list_that_was_not_seen_whole_is_not_said_to_lack_a_piece(report):
+    table = Table({"碎木": 50})
+    deaf(table, 2, 12)
+    done, result = run(table, report, ("家具辛五", 1), ("家具甲一", 1), ("家具辛四", 1))
+    assert done and states(result) == [("家具辛五", 0, "failed"), ("家具甲一", 1, "done"), ("家具辛四", 1, "done")]
+    (line,) = (line for line in result["lines"] if "没有找到" in line)
+    assert "没能确认列表都看全了" in line and "还没学会" not in line
+
+
+@pytest.mark.parametrize("view", VIEWS)
+@pytest.mark.parametrize("pieces", [1, 6, 7, 12, 13, 18, 47])
+def test_a_piece_that_was_not_learned_is_missing_however_long_the_list_is(view, pieces, report):
+    """One that fits on the page cannot be moved. The room below its last row shows that it ends there."""
+    table = Table({"碎木": 50}, view=view, names=[name for name in NAMES if name != "家具辛三"][:pieces])
+    done, result = run(table, report, ("家具辛三", 1))
+    assert done and states(result) == [("家具辛三", 0, "missing")]
+
+
 def test_a_known_place_is_gone_to_directly(report):
     table = Table({"碎木": 50})
     run(table, report, ("家具辛一", 1))
@@ -347,6 +386,23 @@ def test_the_report_says_whose_pieces_they_are(uids, current, account, report, m
     assert done and result["account"] == account and states(result) == [("家具甲一", 1, "done")]
     assumed = not uids and account is not None
     assert any("没有读到游戏右下角的 UID" in text for text in table.logs) is assumed
+
+
+@pytest.mark.parametrize("uids, wood, account, states_then", [
+    ([], 50, "CN:500000001", ["done", "done"]),
+    (["", "", "", "600000002", "600000002"], 50, "CN:600000002", ["done", "done"]),  # theirs all along
+    (["500000001", "600000002", "600000002"], 50, "CN:500000001", ["done", "waiting"]),  # something was made for the first
+    (["500000001", "600000002", "600000002"], 0, "CN:600000002", ["short", "short"]),  # nothing was
+    (["500000001", "500000007", "500000007"], 50, "CN:500000001", ["done", "done"]),  # one digit reads wrong on this page
+])
+def test_a_queue_makes_pieces_for_one_account_only(uids, wood, account, states_then, report):
+    current_account_key, table = "CN:500000001", Table({"碎木": wood})
+    table.uids = list(uids)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(current_account, "certain_account_key", lambda: current_account_key)
+        done, result = run(table, report, ("家具甲一", 1), ("家具甲三", 1))
+    assert result["account"] == account and [state for _, _, state in states(result)] == states_then
+    assert done is (states_then[-1] != "waiting") and ("登录的账号变了" in result["lines"][-1]) is not done
 
 
 def test_the_pointer_is_not_left_on_the_materials(report):

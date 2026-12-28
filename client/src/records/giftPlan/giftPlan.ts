@@ -4,7 +4,7 @@
  * 先后：能发现新喜好的最多 → 有东西送的最多 → 花费最少或跑得最少（选的那个在前，另一个分平手）→ 最喜爱的优先。
  *
  * 两条规则是玩家试出来的：
- * - 同时对上喜爱和反感时算反感，会被退回。所以对得上反感的不送。
+ * - 同时对上喜爱和反感时算反感，会被退回。所以只送喜欢的，又喜欢又不喜欢的不送（`worthGiving`）。
  * - 一次只算一条，同时对得上几条时看 `countedAs`。
  *
  * 做法：友邻最多十几位，每一组友邻用二进制的一位表示一位，把所有分法都算完，得到的是确切的最优。
@@ -19,6 +19,8 @@
 import type { HeldCount } from '@/records/inventory';
 import type { GiftKey } from '@/records/neighbors';
 import type { ItemId } from '@/catalog/backpackItemIds';
+import { opinionOf, type Opinion } from '@/catalog/giftReactions';
+import type { GiftReaction } from '@/catalog/neighborGifts';
 
 export type GiftGoal = 'cost' | 'visits';
 export type GiftSource = 'bag' | 'cook' | 'craft' | 'shop';
@@ -158,13 +160,25 @@ interface Option extends GiftChoice {
   value: number;
 }
 
+/** 推荐送哪些：喜不喜欢是一回事，送不送是另一回事。又喜欢又不喜欢的会被退回，名单里没有写的不知道 */
+const worthGiving = (opinion: Opinion): boolean => opinion === 'likes';
+
+/** 一位友邻对每样写到的东西怎么看；按花色推测的花算对得上 */
+function opinionsOf({ likes, dislikes }: Receiver): Map<string, Opinion> {
+  const reactions = new Map<string, GiftReaction[]>();
+  const note = (names: Iterable<string>, reaction: GiftReaction) => {
+    for (const name of names) reactions.set(name, [...reactions.get(name) ?? [], reaction]);
+  };
+  for (const { reaction, items, inferred } of likes) note([...items, ...inferred], reaction);
+  for (const { items } of dislikes) note(items, 'dislike');
+  return new Map([...reactions].map(([name, all]) => [name, opinionOf(all)]));
+}
+
 /** 一位友邻能收的每样东西，好的在前 */
 function options(receiver: Receiver, supply: GiftSupply): Option[] {
-  const refused = new Set(receiver.dislikes.flatMap(({ items }) => [...items]));
-  const wanted = new Set(receiver.likes.flatMap(({ items, inferred }) => [...items, ...inferred]));
   const found: Option[] = [];
-  for (const name of wanted) {
-    if (refused.has(name) || receiver.skipped.has(name)) continue;
+  for (const [name, opinion] of opinionsOf(receiver)) {
+    if (!worthGiving(opinion) || receiver.skipped.has(name)) continue;
     const { match, fresh, doubtful } = countedAs(receiver.likes, name)!;
     const base = GIVEN + (fresh ? FRESH : 0) - (doubtful ? DOUBT : 0) + (match.reaction === 'love' ? LOVED : 0);
     const add = (source: GiftSource, cost: number | null, count: number, untried = false, weight = cost) => {
@@ -173,7 +187,7 @@ function options(receiver: Receiver, supply: GiftSupply): Option[] {
       found.push({ id: supply.ids.get(name) ?? null, name, source, cost, match, fresh, doubtful, untried, count, value });
     };
     const held = supply.bag.get(name);
-    if (held) add('bag', held.value, held.known - (held.keepLast ? 1 : 0), false, held.outfit && fresh ? 0 : held.value);
+    if (held) add('bag', held.value, spareCount(held).known, false, held.outfit && fresh ? 0 : held.value);
     const made = supply.made.get(name);
     if (made) add(made.source, made.value, Math.min(...[...made.materials].map(([id, count]) => Math.floor((supply.materials.get(id) ?? 0) / count)), Infinity), made.untried);
     const price = supply.shop.get(name);
@@ -183,6 +197,12 @@ function options(receiver: Receiver, supply: GiftSupply): Option[] {
 }
 
 const key = ({ name, source }: Pick<GiftChoice, 'name' | 'source'>) => `${source} ${name}`;
+
+/** 背包里能拿几件出来送：留着最后一件的，那一件不算 */
+export const spareCount = ({ known, possible, keepLast }: HeldCount & { keepLast?: boolean }): HeldCount => {
+  const kept = keepLast ? 1 : 0;
+  return { known: Math.max(0, known - kept), possible: Math.max(0, possible - kept) };
+};
 
 /** 不用出门的：每一组友邻最好能分到多少（`best`），和怎么分（`take`） */
 function atHome(menus: readonly (readonly Option[])[]) {
@@ -327,6 +347,10 @@ function used({ name, source }: Option, material: string, { bag, made }: GiftSup
   if (source === 'shop') return 0;
   return source === 'bag' ? Number(bag.get(name)!.id === material) : made.get(name)!.materials.get(material) ?? 0;
 }
+
+/** 今天的推荐里，这一样东西一共要送几件；给了 `source` 时只算这样弄来的 */
+export const giftPieces = ({ gifts }: Pick<GiftPlan, 'gifts'>, name: string, source?: GiftSource): number =>
+  [...gifts.values()].filter((gift) => gift.name === name && (source === undefined || gift.source === source)).length;
 
 /** 送出去以后背包里少了什么，物品 id → 几件。食材不算：自动做菜做完就从库存里减掉了 */
 export function takenBy({ name, source }: GiftChoice, { bag, made }: GiftSupply): ReadonlyMap<string, number> {

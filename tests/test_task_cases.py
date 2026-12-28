@@ -129,9 +129,9 @@ def refuses(action, params):
     return done is False and NO_SETTING in only_logs.said[0]
 
 
-@pytest.mark.parametrize("name", REPORTING)
+@pytest.mark.parametrize("name", CASES)
 def test_a_task_does_not_start_without_what_was_chosen(name, elsewhere):
-    """Its page can be ahead of it. 自动做菜 does not say so yet, and goes on without."""
+    """Its page can be ahead of it."""
     assert refuses(registered_tasks()[action_of(name)], CASES[name].get("params", {}))
     assert not (elsewhere / "cache").exists()
 

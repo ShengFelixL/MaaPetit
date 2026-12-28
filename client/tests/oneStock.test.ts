@@ -28,9 +28,9 @@ import { showAccount } from '@/records/account/shownAccount';
 import i18n from '@/i18n';
 import { cookingDetails, recipeByName } from '@/catalog/handbookCooking';
 import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
-import { loadBackpack, setMaterialCount, useBackpack, useIngredientStock } from '@/records/inventory/backpackStore';
-import { heldCount, type Inventory } from '@/records/inventory/inventory';
-import { hasIngredientsFor } from '@/records/recipeStatus/recipeStatus';
+import { loadBackpack, setMaterialCount, useBackpack } from '@/records/inventory/backpackStore';
+import { heldCount } from '@/records/inventory/inventory';
+import { useRecipeStatuses, type RecipeStatuses } from '@/records/recipeStatus/useRecipeStatuses';
 
 const soup = recipeByName.get('菌菇汤')!;
 const ingredients = [...new Set(cookingDetails[soup.name]!.slotItems!.map(([first]) => first))];
@@ -41,7 +41,7 @@ const stock = (count: number) => inventoryOf({ ...Object.fromEntries(others.map(
 let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;
 /** What a kitchen page has, and how many of something a page about furniture shows */
-let kitchen: Inventory | null;
+let kitchen: RecipeStatuses;
 let held: (id: string) => number;
 beforeEach(async () => {
   dom = makeWorkbenchDom();
@@ -55,7 +55,7 @@ beforeEach(async () => {
   const { createRoot } = await import('react-dom/client');
   root = createRoot(dom.document.body.appendChild(dom.document.createElement('div')) as unknown as HTMLElement);
   const Page = () => {
-    kitchen = useIngredientStock();
+    kitchen = useRecipeStatuses();
     const inventory = useBackpack((state) => state.record?.inventory ?? null);
     held = (id) => heldCount(inventory, id).known;
     return null;
@@ -67,10 +67,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 const open = () => React.act(async () => void await Promise.all([useCookingRecordStore.getState().load(), loadBackpack()]));
-const cookable = () => hasIngredientsFor(soup, kitchen);
+const cookable = () => kitchen.of(soup.id).cookable;
 
 it('is what the kitchen and the other pages show, also while a number that was typed in is being saved', async () => {
-  expect([kitchen, cookable(), held(WOOD)]).toEqual([null, null, 0]);
+  expect([kitchen.inventory, cookable(), held(WOOD)]).toEqual([null, null, 0]);
   await open();
   expect([cookable(), held(first), held(WOOD)]).toEqual([false, 0, 120]);
   let answer!: (told: object) => void;
@@ -89,15 +89,15 @@ it('goes back to what it was when a number was not saved, on all pages', async (
   await vi.waitFor(() => expect([cookable(), held(first)]).toEqual([false, 0]));
 });
 
-it('is not known before anybody looked, and the level does not depend on it', async () => {
+it('is not known before anybody looked, and the level and the dishes do not depend on it', async () => {
   // The rest of the backpack was scanned: that says nothing of the ingredients
   host.records.backpack = { inventory: partlyKnown({ [WOOD]: [120] }, { updated_at: null }) };
   await open();
-  expect([kitchen, cookable(), held(WOOD)]).toEqual([null, null, 120]);
+  expect([kitchen.inventory, cookable(), held(WOOD)]).toEqual([null, null, 120]);
   delete host.records.backpack;
   await React.act(async () => void await loadBackpack());
   expect(useBackpack.getState().error).toContain('broken');
-  expect(useCookingRecordStore.getState().record?.cooking_level).toBe(7);
+  expect([useCookingRecordStore.getState().record?.cooking_level, kitchen.statusById.size > 0]).toEqual([7, true]);
 });
 
 it.each(['page', 'modal'] as const)('is of the account that is named beside it, on each tab that has a number of it (%s)', async (variant) => {

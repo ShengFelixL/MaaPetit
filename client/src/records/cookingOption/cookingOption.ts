@@ -2,26 +2,24 @@
  * 自动流里「自动做菜」的「菜谱清单」和「单独保留」选项（input_type
  * `cooking_plan`、`cooking_reserve`）。
  *
- * 选项值是 JSON 文本，形状和工作台「自动做菜」页签交给智能体的 `plan`、`reserve` 参数相同
- * （见 cookingAutoCookPlan.ts 的 autoCookParams），智能体用同一套解析：
- * - 菜谱清单：`[{"recipe": 菜谱 id, "portions": -1～999 或 "skip", "materials": [每格的材料 id、几种食材的 id 数组或 null], "target": "unlock"}]`，
- *   portions 为 -1（旧版 0）表示做到食材用完，skip 表示跳过这道菜，target 只在「自动探索」页签发起时出现（另带 explore: true）。
- *   任务选项里旧版留下的 target 'unlock'、0 份的条目，智能体去掉不做，编辑器和摘要也不算；
- * - 保留数量：`{"材料 id": {"stars": [1], "keep": {"1": 4, "2": 0, "3": 6}}}`，按星级填：
- *   stars 是指定了这种食材的槽位只用的星级（1～3，不给时按全局的「默认可用星级」），keep 是每个星级至少留几个
- *   （0～999，-1 表示全部保留，缺的星级按 0）；没有星级的食材只用 `"0"` 这一级，不设 stars。都是 0 又没有 stars 的一项不起作用
- *   （留在列表里方便再改，智能体忽略）。旧格式 `{"材料 id": 0～999}`（所有星级合计）也能读，智能体照旧遵守。
- * 空文本按空清单处理。
+ * 选项值是 JSON 文本，形状和工作台「自动做菜」页签交给智能体的 `plan`、`reserve` 参数相同，智能体用同一套解析。
+ * 每一项的意思见 records/cookingPlan 里 cookingAutoCookPlan.ts 的 AutoCookPlanEntry 和 cookingPlanReserve.ts 的 ReserveEntry，
+ * 写在选项里的样子见协议页（docs/zh-cn/protocol/interface-schema.md「自动做菜的清单与保留数量」）。
+ * 任务选项里旧版留下的 target 'unlock'、0 份的条目，智能体去掉不做，编辑器和摘要也不算。空文本按空清单处理。
  *
  * 这里只看形状，不读菜谱和食材资料：校验和任务列表的摘要在主界面里用，菜谱资料只在
- * 编辑器（CookingPlanOptionEditor，按需加载）和工作台里用。
+ * 编辑器（CookingPlanOptionEditor，按需加载）和工作台里用。所以它自成一个模块，在做菜方案下面：
+ * 主界面问一句，不会把菜谱和它们的状态一起带进来。
  */
 import type { TFunction } from 'i18next';
 import type { InputItem, OptionDefinition, OptionValue } from '@/types/interface';
 
 export type CookingOptionKind = 'plan' | 'reserve';
 
-/** 选项里清单的一项；读的时候宽松一些：materials 可以没有，target 也可以写 'cook' */
+/**
+ * 选项里清单的一项；读的时候宽松一些：materials 可以没有，target 也可以写 'cook'。
+ * 只列这里要看的几项：其余的由 sanitizePlan 和智能体校验，菜多一个选项时这里不用改
+ */
 export interface PlanOptionItem {
   recipe: string;
   portions: number | 'skip';

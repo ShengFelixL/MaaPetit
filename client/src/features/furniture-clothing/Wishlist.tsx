@@ -10,7 +10,8 @@ import { livingItemName, livingLabel, livingMaterialName, type LivingCatalog } f
 import { ShopSearchButton } from '@/components/items/ShopSearchButton';
 import { NumberInput } from '@/components/FormControls';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
-import { HandbookLink, HandbookSection } from '@/components/ui/HandbookUI';
+import { HandbookSection } from '@/components/ui/HandbookUI';
+import { HandbookLink } from '@/components/items/HandbookItem';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { undoToast } from '@/components/ui/undoToast';
 import { CraftButton } from '@/components/items/CraftButton';

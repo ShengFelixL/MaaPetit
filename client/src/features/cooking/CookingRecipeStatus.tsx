@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { ChefHat, ChevronDown, Loader2, Lock, Square } from 'lucide-react';
 import { AccountPicker } from '@/components/ui/AccountPicker';
+import { MultiChipGroup, type ChipOption } from '@/components/ui/MultiChipGroup';
 import { SelectDropdown, type SelectDropdownOption } from '@/components/ui/SelectDropdown';
 import { HandbookFilterRow } from '@/components/ui/HandbookUI';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
@@ -12,15 +13,8 @@ import { useAccountChoice } from '@/records/account/store';
 import { useCookingRecordStore } from '@/records/cooking/store';
 import { cookingRunAvailable, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
 import { startRecipeScan } from '@/flows/cookingScan';
-import {
-  PROFICIENCY_LEVELS,
-  isCookableNow,
-  isInferred,
-  type ProficiencyFilter,
-  type RecipeStatusInfo,
-  type UncookedReason,
-  type UnlockStatus,
-} from '@/records/recipeStatus';
+import type { ProficiencyFilter } from '@/records/recipeFilters';
+import { PROFICIENCY_LEVELS, isCookableNow, isInferred, type RecipeStatusInfo, type UncookedReason, type UnlockStatus } from '@/records/recipeStatus';
 
 type StatusValue = 'auto' | 'locked' | 'unlocked' | 'p0' | 'p1' | 'p2' | 'p3' | 'p4';
 
@@ -223,59 +217,6 @@ export function CookingAccountBar() {
   );
 }
 
-export interface ChipOption<T> {
-  id: T;
-  /** 不知道时不写 */
-  count?: number;
-}
-
-/** 一组可多选的筛选芯片；什么都不选等于「全部」 */
-export function MultiChipGroup<T extends string | number>({
-  title,
-  options,
-  selected,
-  label,
-  onChange,
-}: {
-  title: string;
-  options: ChipOption<T>[];
-  selected: T[];
-  label: (id: T) => string;
-  onChange: (next: T[]) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex items-center gap-1" role="group" aria-label={title}>
-      <span className="font-semibold text-text-muted mr-1">{title}</span>
-      <button
-        type="button"
-        onClick={() => onChange([])}
-        className={clsx('mp-dex-chip sm', selected.length === 0 && 'active')}
-        aria-pressed={selected.length === 0}
-      >
-        {t('cookingWorkbench.all')}
-      </button>
-      {options.map((option) => {
-        const active = selected.includes(option.id);
-        return (
-          <button
-            key={String(option.id)}
-            type="button"
-            onClick={() =>
-              onChange(active ? selected.filter((id) => id !== option.id) : [...selected, option.id])
-            }
-            className={clsx('mp-dex-chip sm', active && 'active')}
-            aria-pressed={active}
-          >
-            <span>{label(option.id)}</span>
-            {option.count !== undefined && <span className="opacity-75 tabular-nums">{option.count}</span>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 /** 状态筛选行：解锁和熟练度两组，各自多选 */
 export function StatusFilterRow({
   unlock,
@@ -304,6 +245,7 @@ export function StatusFilterRow({
     <HandbookFilterRow className="gap-x-4 border-t border-border pt-2 text-xs">
       <MultiChipGroup
         title={t('cookingWorkbench.unlockFilter')}
+        allLabel={t('cookingWorkbench.all')}
         options={unlockOptions}
         selected={unlock}
         label={(id) => unlockLabels[id]}
@@ -311,6 +253,7 @@ export function StatusFilterRow({
       />
       <MultiChipGroup
         title={t('cookingWorkbench.proficiencyFilter')}
+        allLabel={t('cookingWorkbench.all')}
         options={proficiencyOptions}
         selected={proficiency}
         label={(id) => (id === 'none' ? t('cookingWorkbench.proficiencyNone') : tierLabel(id))}

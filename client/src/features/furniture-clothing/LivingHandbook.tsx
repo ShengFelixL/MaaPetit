@@ -70,7 +70,6 @@ export interface LivingPageProps {
   onClose: () => void;
   navigationBack?: () => void;
   variant?: 'modal' | 'page';
-  backBanner?: ReactNode;
   onSearchAggregator?: (query: string) => void;
   onJumpToNeighbor?: (id: string) => void;
 }
@@ -93,7 +92,7 @@ const WISHLIST = 'wishlist';
 
 export function LivingHandbook({
   catalog, title, browseLabel, pillLabel, extraTabs = [],
-  open, onClose, navigationBack, variant = 'modal', backBanner, onSearchAggregator, onJumpToNeighbor,
+  open, onClose, navigationBack, variant = 'modal', onSearchAggregator, onJumpToNeighbor,
 }: LivingPageProps & {
   catalog: LivingCatalog;
   /** 页面名，和侧边栏一致 */
@@ -150,7 +149,6 @@ export function LivingHandbook({
       open={open}
       onClose={onClose}
       variant={variant}
-      backBanner={backBanner}
       navigationBack={navigationBack}
       onBack={!isPage && item ? () => setItemId(null) : undefined}
       title={title}

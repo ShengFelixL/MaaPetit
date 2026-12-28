@@ -5,15 +5,13 @@ import {
   AUTO_EXPLORE_PLAN_KEY,
   asCookPlan,
   autoCookParams,
-  defaultPortions,
-  explorable,
-  isUnlearned,
   planFromOption,
-  recipeRounds,
   sanitizePlan,
+  setPlanPortions,
   stillToExplore,
-  fitsTray,
 } from '@/records/cookingPlan/cookingAutoCookPlan';
+import { explorable, isUnlearned, fitsTray } from '@/records/cookingPlan/autoCookDishes';
+import { recipeRounds } from '@/records/cookingPlan/cookingPlanStock';
 import { RECIPES } from '@/catalog/recipes';
 import type { RecipeStatusInfo } from '@/records/recipeStatus/recipeStatus';
 
@@ -44,7 +42,6 @@ describe('learned or not', () => {
     expect(isUnlearned(info('unlocked'))).toBe(false);
     expect(isUnlearned(info('unknown'))).toBe(false);
     expect(isUnlearned(undefined)).toBe(false);
-    expect([defaultPortions('unlock'), defaultPortions('cook')]).toEqual([0, 5]);
   });
 
   it('takes a four-slot dish too: the agent explores it on its own page', () => {
@@ -79,8 +76,7 @@ describe('learned or not', () => {
   it('adds dishes to the auto-cook store to cook, five portions each', async () => {
     const { useAutoCookPlanStore } = await import('@/records/cookingPlan/cookingAutoCookPlanStore');
     const store = useAutoCookPlanStore.getState();
-    store.add('时鱼汤');
-    store.add('天然沙拉', 2);
+    store.atLeast([{ recipe: '时鱼汤' }, { recipe: '天然沙拉', portions: 2 }]);
     expect(useAutoCookPlanStore.getState().plan.entries.map(({ recipe, portions, target }) => [recipe, portions, target])).toEqual([
       ['时鱼汤', 5, 'cook'],
       ['天然沙拉', 2, 'cook'],
@@ -96,10 +92,10 @@ describe('auto-explore tab', () => {
     // A fresh explore plan allows ingredients up to gold; the auto-cook plan keeps blue.
     expect([useExplorePlanStore.getState().plan.maxQuality, useAutoCookPlanStore.getState().plan.maxQuality]).toEqual(['gold', 'blue']);
     const explore = useExplorePlanStore.getState();
-    explore.add('时鱼汤');
-    explore.addMany(['天然沙拉', '时鱼汤', four.id]);
-    explore.setPortions('天然沙拉', 5);
-    explore.setStopWhenFull(true);
+    explore.atLeast([{ recipe: '时鱼汤' }]);
+    explore.atLeast(['天然沙拉', '时鱼汤', four.id].map((dish) => ({ recipe: dish })));
+    explore.editEntries((now) => setPlanPortions(now, '天然沙拉', 5));
+    explore.change({ stopWhenFull: true });
     const plan = useExplorePlanStore.getState().plan;
     expect(plan.entries.map(({ recipe, portions, target }) => [recipe, portions, target])).toEqual([
       ['时鱼汤', 0, 'unlock'],
@@ -131,7 +127,7 @@ describe('auto-explore tab', () => {
     const { useExplorePlanStore } = await import('@/records/cookingPlan/cookingAutoCookPlanStore');
     const assorted = RECIPES.find((recipe) => recipe.category === 'free')!;
     expect([explorable(info('na'), assorted), explorable(info('na'), assorted, true), explorable(info('na'), assorted, null)]).toEqual([true, false, false]);
-    useExplorePlanStore.getState().add(assorted.id);
+    useExplorePlanStore.getState().atLeast([{ recipe: assorted.id }]);
     expect(useExplorePlanStore.getState().plan.entries.map(({ recipe, target }) => [recipe, target])).toEqual([
       [assorted.id, 'unlock'],
     ]);

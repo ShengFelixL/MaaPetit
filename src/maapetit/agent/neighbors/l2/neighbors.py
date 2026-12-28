@@ -1,12 +1,13 @@
-"""L2 for the neighbors' pages (星湾): open 资料, read what one neighbor thinks of gifts, and go on to the next.
+"""L2 for the neighbors' pages (星湾): open 资料, and read what one neighbor thinks of gifts. The faces above it, which open
+the others, are in ``faces``.
 
 The page lists 喜爱, 好感 and 反感 below each other, each with one or more rows of marks: a circle for a
 thing and a wider tag for a kind of things. What the player has found out is shown by its picture or its
 name; the rest says ? and ???. Which of these a mark is shows in its width and in how its colour is off
 the background, so nothing has to be concluded from a question mark, which is easily read as a 2.
 
-The faces at the top open the other neighbors. The ring moves to a face at once, but the page goes on
-showing the neighbor before for about 0.4 s and then slides in, pale at first. ``read`` waits for that.
+The ring moves to a face at once when it is clicked, but the page goes on showing the neighbor before
+for about 0.4 s and then slides in, pale at first. ``read`` waits for that.
 
 Everything is measured on recordings, on the picture without the capture's squeeze
 (``Observation.uniform``), from the right edge or from the middle.
@@ -26,9 +27,9 @@ from maapetit.agent.layers.l1.ops import text_key
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget
 from maapetit.agent.layers.task import Task
 from maapetit.agent.neighbors.gifts import REACTIONS
+from maapetit.agent.neighbors.l2.faces import LOOK_AGAIN, FaceRow
 from maapetit.agent.shared.item_matching import REACH, likeness
 from maapetit.agent.shared.item_pictures import CELL, ICON_SIZE, icon_picture
-from maapetit.agent.task_control import TaskStopped
 
 HEADINGS = dict(zip(REACTIONS, ("喜爱", "好感", "反感")))
 BELOW = "关于"  # the heading after them, on most pages
@@ -56,23 +57,9 @@ ITEM_DISC = np.array((63, 48, 49), np.float32)  # behind the picture of a thing 
 ITEM_ICON = 34     # the side of such a picture, transparent margin included
 MIN_SCORE, MIN_LEAD = 0.85, 0.10  # recorded: 0.95 or more, and 0.15 before the next of all 39 things
 
-# The faces: their distance, and from the middle of the picture where the first one rests and the last
-# one that is not cut off can be.
-FACE_PITCH = 63.75
-FACE_Y = 40
-FIRST_FACE = -171.5
-LAST_FACE = 180
-STRIP = (-205, 215)
-RING = (54, 66)    # its size as it pulses
-DRAG_FACES = 4
-MOVED = 6.0        # difference of the strip
-
-OPEN_TRIES, TAB_TRIES, FACE_TRIES, MOVE_TRIES = 4, 4, 2, 3
+OPEN_TRIES, TAB_TRIES = 4, 4
 ENTER_LOOKS, STAY_LOOKS = 14, 5  # until 星湾 has to be there, and until a main screen that stays says the input did nothing
-NEXT_STEPS = 5  # to get to the next face: moving the faces, and aiming anew after a refused click
-READ_LOOKS, REST_LOOKS, FACE_LOOKS = 24, 8, 3
-LOOK_AGAIN = 0.15
-NOT_CHOSEN = "点了友邻的头像，但没有切换过去。"
+READ_LOOKS, REST_LOOKS = 24, 8
 
 
 @dataclass(frozen=True)
@@ -163,76 +150,18 @@ def cut_icon(picture: Frame, x: float, y: float) -> Frame:
                           flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
 
 
-# ── faces ───────────────────────────────────────────────────────────────
-def ring_place(picture: Frame) -> float | None:
-    """Where the middle of the yellow ring round the chosen face is, or None when it is out of sight."""
-    left = picture.shape[1] // 2 + STRIP[0] - 25
-    blue, green, red = cv2.split(picture[:FACE_Y + 70, left:left + STRIP[1] - STRIP[0] + 50].astype(np.int16))
-    yellow = (red > 200) & (green > 165) & (green < 235) & (blue < 140) & (red - blue > 95)
-    count, _, stats, _ = cv2.connectedComponentsWithStats(yellow.astype(np.uint8), connectivity=8)
-    for x, y, width, height, _ in stats[1:count].tolist():
-        if width >= RING[0] and height >= RING[0] and abs(y + 30 - FACE_Y) <= 8:
-            # The cursor is yellow, too, and can lie on its lower right part.
-            return float(left + x + (width / 2 if width <= RING[1] else 30))
-    return None
-
-
-def face_at(picture: Frame, x: float) -> bool:
-    """Whether there is a face around ``x``. Its disc is a little darker than the gaps, or bright."""
-    rows = np.r_[FACE_Y - 27:FACE_Y - 20, FACE_Y + 21:FACE_Y + 28]
-
-    def green(near: float, far: float) -> float:
-        left, right = round(x + near), round(x + far)
-        return float(np.median(picture[rows, left:right, 1])) if 0 <= left < right <= picture.shape[1] else 0.0
-
-    gaps = (green(-34, -29) + green(30, 35)) / 2
-    return abs(green(-8, 9) - gaps) >= 2.5
-
-
-def faces_beside(picture: Frame, step: float) -> tuple[float | None, list[float], int]:
-    """Where the ring is, and the faces in sight every ``step`` from there, the nearest first. Also how
-    many places there look empty."""
-    ring, middle = ring_place(picture), picture.shape[1] / 2
-    if ring is None:
-        return None, [], 1
-    places = [place for number in range(1, 8)
-              if FIRST_FACE - FACE_PITCH / 4 < (place := ring + number * step) - middle <= LAST_FACE]
-    seen = [place for place in places if face_at(picture, place)]
-    return ring, seen, len(places) - len(seen)
-
-
-def without_gap(ring: float, seen: list[float]) -> list[float]:
-    """Those of the faces ``seen`` beside the ring that follow it one after the other. The strip has no gaps:
-    a face beyond an empty place shows that one there does not stand out, unless it only looks like a face."""
-    return [x for number, x in enumerate(seen, 1) if abs(x - ring) < (number + 0.5) * FACE_PITCH]
-
-
-def faces(picture: Frame) -> Frame:
-    middle = picture.shape[1] // 2
-    return picture[FACE_Y - 24:FACE_Y + 24, middle + STRIP[0]:middle + STRIP[1]].astype(np.float32)
-
-
-def faces_moved(before: Frame, after: Frame) -> bool:
-    """Whether the strip shows other faces. One of them turns bright under the cursor, so a part of it
-    may differ."""
-    parts = np.abs(before - after).mean(axis=(0, 2)).reshape(-1, 30).mean(axis=1)
-    return bool(np.quantile(parts, 0.7) >= MOVED)
-
-
 class NeighborVision:
-    """L2 for the neighbors' pages. Holds an L1 ``BasicOps`` and the pictures of the things some neighbor
-    loves or dislikes, by name."""
+    """L2 for the neighbors' pages. Holds an L1 ``BasicOps``, the ``faces`` above the page, and the pictures of the things some
+    neighbor loves or dislikes, by name."""
 
     def __init__(self, ops: BasicOps, icons: Mapping[str, Frame]):
         self._ops = ops
         self.task: Task = ops
+        self.faces = FaceRow(ops)
         self._icons = {name: picture for name, icon in icons.items() if (picture := icon_picture(icon)) is not None}
-        self._wheel = False  # the wheel moved the faces when a drag did not
-        self._ways: set[bool] = set()  # to move the faces that reached the game: the wheel (True), a drag (False)
 
     def check(self) -> None:
-        if self._ops.stopped:
-            raise TaskStopped("友邻喜好扫描已停止。")
+        self.faces.check()
 
     # ── detections ──────────────────────────────────────────────────────
     def _read(self, observation: Observation, region: tuple[int, ...]) -> list[_Text]:
@@ -322,16 +251,17 @@ class NeighborVision:
         return ranked[0][1]
 
     # ── closed-loop actions ─────────────────────────────────────────────
-    def open(self) -> str:
+    def open(self) -> tuple[str, bool]:
         """Open 资料 of a neighbor from the main screen, or from any of the neighbors' pages, and wait until
-        it stands still. Returns whose it is."""
+        it stands still. Returns whose it is, and whether 星湾 had to be opened: only then does the row of faces
+        stand at its first one."""
         looks = StaleBudget(self._ops, "打开友邻的资料页")
-        observation = self._enter()
+        observation, opened = self._enter()
         tries = 0
         while True:
             self.check()
             if (seen := self.look(observation)) is not None:
-                return (self.read(looks=REST_LOOKS) or seen).name
+                return (self.read(looks=REST_LOOKS) or seen).name, opened
             if tries == TAB_TRIES * 3:
                 raise DetectionFailed("没有打开友邻的「资料」，请在游戏里打开星湾，选一位友邻的「资料」，再重试。")
             # Every third look, as the page needs a moment to slide in.
@@ -343,16 +273,16 @@ class NeighborVision:
             self._ops.wait(0.3)
             observation = self._ops.observe()
 
-    def _enter(self) -> Observation:
+    def _enter(self) -> tuple[Observation, bool]:
         """One of the neighbors' pages: the one that is open, or else opened from the main screen, by the
-        key and, when that does nothing, by the button there."""
+        key and, when that does nothing, by the button there. Also whether it had to be."""
         looks = StaleBudget(self._ops, "打开星湾")
         tries, left = 0, 1  # looks that may still show neither: a page may be fading over the other
         observation = self._ops.observe()
         while True:
             self.check()
             if self._header(observation) is not None:
-                return observation
+                return observation, tries > 0
             world = self._on_main_screen(observation)
             if world and (tries == 0 or left <= ENTER_LOOKS - STAY_LOOKS):
                 if tries == OPEN_TRIES:
@@ -381,6 +311,10 @@ class NeighborVision:
 
     def _click(self, observation: Observation, x: float, y: float, *, post_delay: float = 0.25) -> Command:
         return self._ops.click(*observation.uniform_point(x, y), post_delay=post_delay, basis=observation)
+
+    def shows(self, name: str) -> bool:
+        """Whether the page is that of ``name`` now."""
+        return same_name(self._header(self._ops.observe()) or "", name)
 
     def read(self, before: str | None = None, looks: int = READ_LOOKS) -> Profile | None:
         """The neighbor the page shows once it stands still: two looks say the same. Without marks when
@@ -416,136 +350,3 @@ class NeighborVision:
     def keep(self, reason: str) -> None:
         """Keep a picture of the page as it is now, for a later look at what was not told."""
         self._ops.diagnostic("neighbor_scan", reason, self._ops.observe(), {})
-
-    def _scroll(self, *, to_right: bool) -> bool:
-        """Move the faces by some of them. False when they are at that end: neither a drag nor the wheel
-        moved them, and both certainly went out. A way that never did is one this computer does not have."""
-        refused: set[bool] = set()
-        for wheel in (self._wheel, not self._wheel):
-            for tries in reversed(range(MOVE_TRIES)):
-                command, moved = self._shift(to_right=to_right, wheel=wheel)
-                if moved or command.sent and not command.focus_lost:
-                    self._ways.add(wheel)
-                    break
-                if command.not_sent or not tries:  # only what may have gone out is worth repeating
-                    refused.add(wheel)
-                    break
-            if moved:
-                self._wheel = wheel
-                return True
-        if refused & self._ways or not self._ways:
-            raise DetectionFailed("翻动友邻头像失败，请确认游戏窗口在前台。")
-        return False
-
-    def _shift(self, *, to_right: bool, wheel: bool) -> tuple[Command, bool]:
-        """Drag the faces once, or turn the wheel over them, and wait until they rest. Also tells whether
-        they moved. A move refused because its picture is out of date is aimed from a new one."""
-        looks = StaleBudget(self._ops, "翻动友邻头像")
-        observation = self._ops.observe()
-        while True:
-            self.check()
-            before = faces(observation.uniform())
-            command = self._move(observation, to_right=to_right, wheel=wheel)
-            if not command.stale:
-                break
-            observation = looks.look_again()
-        last = before
-        for _ in range(12):
-            self._ops.wait(LOOK_AGAIN)
-            self.check()
-            now = faces(self._ops.observe().uniform())
-            still = not faces_moved(last, now)
-            last = now
-            if still:
-                break
-        return command, faces_moved(before, last)
-
-    def _move(self, observation: Observation, *, to_right: bool, wheel: bool) -> Command:
-        (sx, sy), middle = observation.scales, observation.uniform().shape[1] / 2
-        near, far = middle - DRAG_FACES / 2 * FACE_PITCH, middle + DRAG_FACES / 2 * FACE_PITCH
-        y = round(FACE_Y * sy)
-        if wheel:
-            return self._ops.wheel(round(middle * sx), y, dy=-120 if to_right else 120, ticks=3, basis=observation)
-        start, end = (far, near) if to_right else (near, far)
-        return self._ops.drag((round(start * sx), y), (round(end * sx), y), duration_ms=450, end_hold_ms=260,
-                              post_delay=0.3, basis=observation)
-
-    def to_first(self) -> bool:
-        """Choose the first neighbor. False when nothing had to be clicked for it."""
-        looks = StaleBudget(self._ops, "切换友邻")
-        while True:
-            for _ in range(READ_LOOKS):
-                if not self._scroll(to_right=False):
-                    break
-            observation, ring, before = self._beside(-FACE_PITCH)
-            first = observation.uniform().shape[1] / 2 + FIRST_FACE
-            if ring is None:
-                x = first
-            elif before and before[-1] < first + FACE_PITCH / 4:
-                x = before[-1]
-            elif run := without_gap(ring, before):  # a few faces may stand further right
-                x = run[-1]
-            else:
-                return False
-            chosen = self._choose(observation, x)
-            if chosen:
-                return True
-            if chosen is False:
-                raise DetectionFailed(NOT_CHOSEN)
-            looks.look_again()
-
-    def to_next(self, shown: str) -> bool:
-        """Choose the neighbor after ``shown``, whose page is open. False when that is the last: no face
-        is in sight after theirs, and the faces do not go on."""
-        looks = StaleBudget(self._ops, "切换友邻")
-        for _ in range(NEXT_STEPS):
-            observation, ring, after = self._beside(FACE_PITCH)
-            if ring is None:
-                raise DetectionFailed("没有找到当前选中的友邻头像。")
-            chosen = self._choose(observation, after[0]) if after else False
-            if chosen:
-                return True
-            if chosen is None:
-                if not same_name(self._header(looks.look_again()) or "", shown):
-                    # The one after another neighbor would leave out those between.
-                    raise DetectionFailed("扫描中途切换了友邻，后面的没有读。请不要动键鼠，再扫描一次。")
-                continue
-            if without_gap(ring, after):
-                raise DetectionFailed(NOT_CHOSEN)
-            if not self._scroll(to_right=True):
-                return False
-        raise DetectionFailed("友邻头像没有翻到下一位。")
-
-    def _beside(self, step: float) -> tuple[Observation, float | None, list[float]]:
-        """A picture, where the ring is in it (None when it is out of sight), and the faces on one side of
-        it, the nearest first. A look may miss a face: while a place looks empty it takes more of them,
-        and the one that shows most counts."""
-        best: tuple[Observation, float | None, list[float]] | None = None
-        for _ in range(FACE_LOOKS):
-            self.check()
-            observation = self._ops.observe()
-            ring, seen, empty = faces_beside(observation.uniform(), step)
-            if best is None or best[1] is None or len(seen) > len(best[2]):
-                best = observation, ring, seen
-            if not empty:
-                break
-            self._ops.wait(LOOK_AGAIN)
-        assert best is not None
-        return best
-
-    def _choose(self, observation: Observation, x: float) -> bool | None:
-        """Click the face at ``x`` of this picture until the ring is round it. False when that does not
-        help. None when a click is refused because the picture is out of date: the face has to be found
-        in a new one."""
-        for _ in range(FACE_TRIES):
-            self.check()
-            if self._click(observation, x, FACE_Y).stale:
-                return None
-            for _ in range(6):
-                self.check()
-                observation = self._ops.observe()
-                ring = ring_place(observation.uniform())
-                if ring is not None and abs(ring - x) <= FACE_PITCH / 4:
-                    return True
-                self._ops.wait(LOOK_AGAIN)
-        return False

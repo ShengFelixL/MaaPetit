@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countedAs, dislikeTests, planGifts, type GiftGoal, type GiftLike, type GiftSupply, type MadeGift, type Receiver } from '@/records/giftPlan/giftPlan';
+import { countedAs, dislikeTests, giftPieces, planGifts, spareCount, type GiftGoal, type GiftLike, type GiftSupply, type MadeGift, type Receiver } from '@/records/giftPlan/giftPlan';
 
 const like = (name: string, items: string[], more: Partial<GiftLike> = {}): GiftLike =>
   ({ reaction: 'like', key: `#${name}`, name, found: false, items: new Set(items), inferred: new Set(), ...more });
@@ -169,6 +169,19 @@ describe('what to give the neighbors today', () => {
       return planGifts(people, have, 'cost').gifts.size;
     });
     expect(given).toEqual([0, 1, 2, 3]);
+  });
+
+  it('says how many of a piece it takes in all, and how many of them from where', () => {
+    const three = ['a', 'b', 'c'].map((id) => person(id, [like('木制', ['凳子'])]));
+    const made = new Map<string, MadeGift>([['凳子', { source: 'craft', materials: new Map([['30104', 1]]), value: 10 }]]);
+    const plan = planGifts(three, supply({ bag: { 凳子: [1, 1] }, made, materials: new Map([['30104', 9]]) }), 'cost');
+    expect([giftPieces(plan, '凳子'), giftPieces(plan, '凳子', 'bag'), giftPieces(plan, '凳子', 'craft'), giftPieces(plan, '桌子')]).toEqual([3, 1, 2, 0]);
+  });
+
+  it('knows how many can be given when the last one stays, and that nobody knows, when nobody does', () => {
+    expect([3, 1, 0].map((n) => spareCount({ known: n, possible: n, keepLast: true }))).toEqual([2, 0, 0].map((n) => ({ known: n, possible: n })));
+    expect(spareCount({ known: 1, possible: Infinity, keepLast: true })).toEqual({ known: 0, possible: Infinity });
+    expect(spareCount({ known: 1, possible: 1 })).toEqual({ known: 1, possible: 1 });
   });
 
   it('is as good as trying everything', () => {

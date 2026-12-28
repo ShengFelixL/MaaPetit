@@ -5,14 +5,8 @@ import type { CookingRecord } from '@/records/cooking/cookingRecord';
 import { inventoryOf, partlyKnown } from './stubs/inventory';
 import { RECIPES } from '@/catalog/recipes';
 import { cookingDetails } from '@/catalog/handbookCooking';
-import {
-  EMPTY_STATUS_FILTERS,
-  hasIngredientsFor,
-  getRecipeStatus,
-  matchesStatusFilters,
-  uncookedReason,
-  type StatusFilters,
-} from '@/records/recipeStatus/recipeStatus';
+import { EMPTY_STATUS_FILTERS, matchesStatusFilters, type StatusFilters } from '@/records/recipeFilters/recipeFilters';
+import { hasIngredientsFor, getRecipeStatus, uncookedReason } from '@/records/recipeStatus/recipeStatus';
 
 const recipe = (name: string) => RECIPES.find((entry) => entry.name === name)!;
 const record = (overrides: Partial<CookingRecord> = {}): CookingRecord => ({

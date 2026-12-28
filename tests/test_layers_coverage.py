@@ -457,6 +457,7 @@ OWN_PROOF = {
     "cooking/ingredients/l3/ingredient_list.py of Whole": "the first row whole where the list starts, every page placed by the rows it shares "
                                                          "with the one before, and the thumb at the bottom of its track or bare paper below the last row",
     "cooking/recipes/l3/recipe_list.py read_tab Whole": "the end of the list came into view, and the header has as many mastered as were read",
+    "crafting/l3/crafting.py find Whole": "the card shows, and that it is there takes no more",
 }
 
 
@@ -516,7 +517,7 @@ OWN_TURNS = {
     "cooking/ingredients/l3/ingredient_list.py": "the list that the scan of the ingredients reads",
     "cooking/recipes/l3/recipe_list.py": "the cards of the recipe list",
     "cooking/slots/l3/slots.py": "the list of a slot",
-    "crafting/l3/crafting.py": "the pieces at the table",
+    "crafting/l3/crafting.py": "only a leap through rows that the walk has seen",
 }
 
 

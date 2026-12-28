@@ -14,14 +14,14 @@
 
 | 先问 | 归谁 | 例子：哪些店在卖这件家具，去掉我有的，说做得了几件，点一下加进愿望单 |
 | --- | --- | --- |
-| 谁去取？要跑任务、上网，或者读存下的，才知道 | 跑任务的在 `flows/`，上网的在 `services/`，读存下的在那份记录自己的文件。取来的说清是谁的、什么时候的；没取到不等于没有 | 网上谁在卖：`services/aggregatorService.ts`。我有哪些：`records/marks/useHandbookMarks.ts`；有多少材料：`records/inventory/backpackStore.ts` |
+| 谁去取？要跑任务、上网，或者读存下的，才知道 | 跑任务的在 `flows/`，上网的在 `services/`，读存下的在那份记录自己的文件。取来的说清是谁的、什么时候的；没取到不等于没有 | 今天谁的店在卖：`services/shopOffersService.ts`。我有哪些：`records/marks/useHandbookMarks.ts`；有多少材料：`records/inventory/backpackStore.ts` |
 | 谁来定？东西都取来了：挑哪些，够不够，算不算 | 只看东西是什么样的在 `catalog/`，要看玩家的在 `records/` 里只算的文件；要用的都由调用的人交给它 | 用什么材料做：`catalog/furnitureCatalog.ts`。做得了几件，说不准的照说：`records/crafts/craftsFromStock.ts` |
 | 谁能改？改的是谁的哪一份，没存下怎么办 | 那份记录自己的文件；别处只说要改什么 | 加进去，移出来：`records/wishlist/wishlistStore.ts` 的 `change` |
 | 谁来显示？ | 哪一页都一样的在 `components/items/`，这一页怎么摆在 `features/`。只显示答案，不再算一遍 | 「想要」按钮：`components/items/WishButton.tsx`。列表怎么摆：`features/furniture-clothing/` |
 
 再把它们接起来。要用到两个以上模块、又会改玩家存着的东西的，在 `flows/` 里接，一件事一个文件，几个页面用都一样。什么也不改、只是得出一个答案的，由管它的模块算，哪怕只有一个页面、一个 flow 在问：它们把事实交给它，页面把答案摆出来，flow 照着去做。这样不跑那件事也能单独测。
 
-要几个模块的事实才定得了的，只在一处定，写成一个函数，在管这个问题的 `records/` 模块里，不在 flow 里。别的模块只交出事实，不替它先减掉什么。再做一次会不会多，由存的那个模块保证。例如制作队列只管「至少排这么多件」（`atLeast`），交给它的是一共要做几件，先减掉已经排的就会少做；再说一次也不会多。
+要几个模块的事实才定得了的，只在一处定，写成一个函数，在管这个问题的 `records/` 模块里，不在 flow 里。别的模块只交出事实，不替它先减掉什么。再做一次会不会多，由存的那个模块保证。例如今天的礼物还缺几件家具：一共要几件（`giftPieces`），背包里拿得出几件（`spareCount`），队列里排了几件（`queuedPieces`），在 `records/giftPlan/` 一处相减，有一样说不准，答案就是不知道。相减得出的只给玩家看：制作队列只管「至少排这么多件」（`atLeast`），交给它的是一共要做几件，先减掉已经排的就会少做；再说一次也不会多。队列是这台设备上几个账号共用的，里面的不一定都是给这个账号做的。
 
 接起来的有三种，会因为不同的事而改，所以分开放：不管哪个任务都一样的跑法，在 `runs/`；把读到的一份收进记录，在主机端的 `scan_reports.rs`；要办成的一件事，在 `flows/`，一件事一个文件。
 
@@ -40,11 +40,11 @@
 
 `records/` 里一个文件夹是一个模块，文件都放在说的是它的那个模块里，不直接放在 `records/` 下；哪个模块的事都不是，就自成一个。`flows/` 在 `records/` 和 `runs/` 前面问，因为接起来的一件事，只看其中一半都像是那一半的：扫描背包既要跑任务，又要动背包的记录。
 
-筛选和计算也照这几问放，哪怕只有一个页面在用。条件只说东西是什么样的，在 `catalog/`，例如 `catalog/recipes.ts` 的 `filterRecipes`；要看玩家学会没有、食材够不够的，在 `records/`，例如 `records/recipeStatus/recipeStatus.ts`。还要用到任务扫到的、网上查到的也一样：查在 `services/`，算在 `records/`，例如 `records/wishlist/wishShops.ts`。拿不准是 `components/items/` 还是页面自己的，先放页面，第二个页面要用时再搬下来。
+筛选和计算也照这几问放，哪怕只有一个页面在用。条件只说东西是什么样的，在 `catalog/`，例如 `catalog/recipes.ts` 的 `filterRecipes`；要看玩家学会没有、食材够不够的，在 `records/`，例如 `records/recipeFilters/recipeFilters.ts`。还要用到任务扫到的、网上查到的也一样：查在 `services/`，算在 `records/`，例如 `records/wishlist/wishShops.ts`。拿不准是 `components/items/` 还是页面自己的，先放页面，第二个页面要用时再搬下来。
 
 `records/` 的一个模块，别处只走它的两个口子：`index.ts` 是给它值、它给答案的，和类型；`store.ts` 是读和存的，引用了它，一眼看得出会动存档。`runs/` 整个是一个模块，只有 `index.ts` 一个口子。模块之间只往一个方向用，绕过第三个也不行。会写的口子自己说清三样：改成什么，再叫一次会怎样，没存下时留下什么；看名字就知道的不用写。改的都从现在存着的改起，只说怎么改，不把页面上拿着的整份存回去：别的页面刚改的，这一页可能还没看到，一存就盖掉了。
 
-方向是从算出来的往下，到只说「是什么样」的：大家都靠着的 `account`、`device`、`reading`，和每个存着一份账号记录的模块（用了 `createAccountRecordStore` 的），例如 `inventory`、`neighbors`。它们不去看别的记录里有什么，所以别的模块都能来问它们，只想知道一件事的也不会多带上别的。新加一种记录，它的模块自己就算在内，`client/tests/layers.test.ts` 认得出来，不用另外登记。要几份合起来算的，在它们上面自成一个模块：`records/cooking` 记着会做哪些菜、熟练到哪，够不够做一份还要看库存，所以是 `records/recipeStatus`；`records/neighbors` 说一位友邻的喜好解锁了哪些、今天送过没有，送什么还要看背包和会做的菜，所以是 `records/giftPlan`。
+方向是从算出来的往下，到只说「是什么样」的：大家都靠着的 `account`、`device`、`reading`，和每个存着一份账号记录的模块（用了 `createAccountRecordStore` 的），例如 `inventory`、`neighbors`。它们不去看别的记录里有什么，所以别的模块都能来问它们，只想知道一件事的也不会多带上别的。新加一种记录，它的模块自己就算在内，`client/tests/layers.test.ts` 认得出来，不用另外登记。要几份合起来算的，在它们上面自成一个模块：`records/cooking` 记着会做哪些菜、熟练到哪，够不够做一份还要看库存，所以是 `records/recipeStatus`；`records/neighbors` 说一位友邻的喜好解锁了哪些、今天送过没有，送什么还要看背包和会做的菜，所以是 `records/giftPlan`。只有页面在问的在最上面，例如菜谱列表怎么筛（`records/recipeFilters`）：加一个条件时，哪个模块都问得到，自动做菜的方案也行。
 
 只想用一样，却带上一大串，说明那个模块切大了，把要用的那一样在它下面自成一个。主界面尤其是，它一打开就要用的，每个玩家都在等：任务列表只要知道一个选项写着几道菜，问的是 `records/cookingOption`，不是 `records/cookingPlan`，后面那个会把菜谱和每道菜的状态一起带进来。
 
@@ -110,10 +110,10 @@
 - `agent/shared/` 一样东西一个模块，有哪些写在包的说明里；直接放在里面的不导入任何层和功能包，框架外的代码也能用。不止一处会出现、又要对着它动手的画面，放它里面的 `l2/`，例如背包的面板：打开背包看到的是它，格连商店收东西时也是它。两处看着一样时先问一句：游戏改了它，两边是不是要一起改？是才合成一份；只是长得像就各留各的，写明差别。两个功能都要的东西搬到这里或者 `layers/`，不从对方那里借。
 - 宏一次只做一小步并返回结果（做完、失败及原因），便于定位出错的那一步。宏把自己的前提写成数据（例如烹饪台每轮开始前的 `PREPARE_REQUIRES`：没有高品质确认框、在烹饪界面、「开始烹饪」可用、今日熟练度未满；开火前的 `START_REQUIRES` 在同一帧上核对按钮、品质、熟练度、指定槽位和受限份数，首次点击和补点共用），检查点（`l3/checkpoint.py`）按顺序取证，遇到第一个不成立的就停，用不到的证据不去取；不成立时以明确原因结束，原因对任务意味着什么由发起的流程决定。
 - 停止统一以 `TaskStopped` 传播：停止不产生结果，不当作失败或列表到底，也就不会写入读了一半的结果。L4 只在重新抛出前把已经做完的部分写进日志。`MacroFailed` 只表示业务上的失败。停止顺着父类也是 `ValueError`，所以挨着截图、点击和等待去接 `ValueError` 或者 `Exception`，会连停止一起接住：先写 `except TaskStopped: raise`，或者把只会读错一个数的那几行单独放进一个 `try`。`tests/test_layers.py` 顺着调用去找会丢掉停止的地方。
-- 已经点了开始、被打断后结果不明时不自动重做；认不出、料不对、结果对不上就停下并说明原因，不猜。限定份数或指定了食材时，只有读出份数且不超过本轮上限才开火，按读到的份数记账，读不出就停下。参数不合法，或者有智能体不认识的，在操作游戏之前就拒绝（`layers/l4/task_params.py`，自动做菜遇到不认识的还照样跑）：照样跑，做的就不是玩家选的；执行失败和结果不明都报告未完成。
+- 已经点了开始、被打断后结果不明时不自动重做；认不出、料不对、结果对不上就停下并说明原因，不猜。限定份数或指定了食材时，只有读出份数且不超过本轮上限才开火，按读到的份数记账，读不出就停下。参数不合法，或者有智能体不认识的，在操作游戏之前就拒绝（`layers/l4/task_params.py`）：照样跑，做的就不是玩家选的；执行失败和结果不明都报告未完成。
 - 列表读到底、槽位换好这类完成条件，要看到目标状态本身（例如列表底部空出一行），不只凭原来的东西消失。
 - 工作台不操作游戏，只读写数据文件和账号记录。
-- 客户端的页面、`components/items/` 和 `flows/` 不自己存东西，也不自己问主机：留在这台设备上的归 `records/`，问主机的归 `records/` 和 `services/`。还没开放的料理店是例外，它的两个文件由 `flows/dishShop.ts` 自己读。这几个文件夹里，直接碰浏览器存储的只有 `records/device/deviceRecord.ts`。`features/` 里的每个文件都要有页面用到它，只当类型引用也算；一个页面也不经过别处的文件用到另一个页面，会报出最短的那条路。由 `client/tests/layers.test.ts` 检查。
+- 客户端的页面、`components/items/` 和 `flows/` 不自己存东西，也不自己问主机：留在这台设备上的归 `records/`，问主机的归 `records/` 和 `services/`。还没开放的料理店是例外，它的两个文件由 `flows/dishShop.ts` 自己读。这几个文件夹里，直接碰浏览器存储的只有 `records/device/deviceRecord.ts`。`features/` 里的每个文件都要有页面用到它，只当类型引用也算；一个页面也不经过别处的文件用到另一个页面，会报出最短的那条路。由 `client/tests/layers.test.ts` 检查。页面不写在侧栏哪一组，通不过类型检查。
 - 输入经 `Runtime` 发送，支持 16:9 和 16:10；等待都可被暂停和停止信号打断。
 
 ## 要改这件事，去哪里
@@ -147,20 +147,21 @@
 
 | 事 | 位置 | 谁看着 |
 | --- | --- | --- |
-| 做菜方案能设什么，怎么交给智能体 | 客户端 `records/cookingPlan/cookingAutoCookPlan.ts`，智能体 `cooking/plans/l4/auto_cook.py` 的 `parse_plan`、`parse_reserve` | 用例 `tests/fixtures/tasks/auto_cook.json`：页面传的变了会报。智能体读没读，评审人看 |
+| 做菜方案能设什么，怎么交给智能体 | 客户端 `records/cookingPlan/cookingPlanSettings.ts`、`records/cookingPlan/cookingAutoCookPlan.ts`，智能体 `cooking/plans/l4/auto_cook.py` 的 `settings_from`、`parse_reserve`、`parse_plan`，两边读同一份 `tests/fixtures/plan_cases.json` | 用例：有一项没写进去，或者有一边不认识，都会报 |
 | 料理工作台的扫描、自动做菜和料理店同时只跑一个，每一页都说得出在跑的是哪个，点哪里的停止都停它 | 客户端 `flows/cookingRun.ts`，几个任务各一个文件，都从它开始。两种扫描只有这一点特别（`scanHere`），别的和所有扫描一样走 `runs/scanRun.ts` | 客户端 `cookingRun.test.ts` |
 | 一道菜在这个账号下怎样：解锁没有、熟练到哪、是记下的还是推出来的、算不算「未烹饪」 | 客户端 `records/recipeStatus/recipeStatus.ts` 的 `getRecipeStatus`、`uncookedReason`，记了什么归 `records/cooking`；智能体 `cooking/plans/l4/auto_cook.py` 里 `Account` 的 `learned`、`proficiency` | 客户端 `layers.test.ts` 的 `OWNERS`。用例 `tests/fixtures/records/cooking.json`：只改一边会报 |
 | 自动流里「自动做菜」的菜谱清单和单独保留两个选项：写得对不对，在任务列表里怎么说 | 客户端 `records/cookingOption/cookingOption.ts`，只看形状，不认识菜谱。里面每一项是什么意思，归 `records/cookingPlan` | 客户端 `cookingPlanOption.test.ts`。主界面一打开就去问带着一串别的模块的，`layers.test.ts` 会提醒 |
-| 自动做菜按现在的设置会不会做一道菜，做得了几份 | 客户端 `records/cookingPlan/autoCookServings.ts`，怎么算在旁边的 `cookingAutoCookPlan.ts` | 客户端 `layers.test.ts` 的 `OWNERS` |
-| 往制作队列里加东西 | 客户端 `records/craftQueue/craftQueueStore.ts` 的 `atLeast`。只说至少要多少，不到才补，够了不动 | 客户端 `craftQueue.test.ts`。先看了有几件再自己加，评审人才看得出 |
-| 这种食材能不能用、能用几个 | 智能体 `cooking/stock/__init__.py` 的 `Reserve`、`read_stock`，客户端 `records/cookingPlan/cookingAutoCookPlan.ts` 的 `pickLevels` | 评审人：两边要一样 |
+| 自动做菜和自动探索的清单收哪些菜，一道菜算不算还没学会 | 客户端 `records/cookingPlan/autoCookDishes.ts` | 评审人 |
+| 自动做菜按现在的设置会不会做一道菜，做得了几份 | 客户端 `records/cookingPlan/autoCookServings.ts` | 客户端 `layers.test.ts` 的 `OWNERS` |
+| 往制作队列、自动做菜的清单里加东西 | 客户端两个 store 的 `atLeast`：`records/craftQueue/craftQueueStore.ts`、`records/cookingPlan/cookingAutoCookPlanStore.ts`。只说至少要多少，不到才补，够了不动 | 客户端 `craftQueue.test.ts`、`cookingAutoCookPlan.test.ts`。先看了有几件再自己加，评审人才看得出 |
+| 这种食材能不能用、能用几个 | 智能体 `cooking/stock/__init__.py` 的 `Reserve`、`read_stock`，客户端 `records/cookingPlan/cookingPlanStock.ts` 的 `pickLevels`，两边读同一份 `tests/fixtures/stock_cases.json`；页面问同一个文件的 `usableCount`、`sureShortages`，没看清时它们说不知道 | 用例：只改一种语言会报 |
 
 ### 有多少
 
 「有几个」是三个问题，库存只答第一个：
 
 - 真有几个，有多确定：库存。它不管谁要留多少。
-- 给了数量和限制，还剩几个能用，够做几份、几件：纯计算。做菜的在客户端 `records/cookingPlan/cookingAutoCookPlan.ts` 和智能体 `cooking/stock/__init__.py`，家具的在客户端 `records/crafts/craftsFromStock.ts`。
+- 给了数量和限制，还剩几个能用，够做几份、几件：纯计算。做菜的在客户端 `records/cookingPlan/cookingPlanStock.ts` 和智能体 `cooking/stock/__init__.py`，家具的在客户端 `records/crafts/craftsFromStock.ts`。
 - 要留几个，先给哪道菜：做菜方案，在客户端 `records/cookingPlan/`。
 
 | 事 | 位置 | 谁看着 |
@@ -173,9 +174,10 @@
 | 哪几件家具和服饰，背包的哪个页签看得全 | 客户端 `catalog/backpackTabs.ts` 的 `homeTab`，读 `scripts/sync_living_catalog.py` 从两份资料写出来的 `livingTabs.json`。发型、眼睛这些图鉴里算服饰，哪个页签都不列 | `tests/test_living_catalog.py`：资料更新了没有重写会报，多了一类没说在不在背包里也会报 |
 | 一整类食材有哪些、叫什么 | `resource/data/ingredient_kinds.json`，智能体和客户端都读它 | 两边读的是同一份，没有第二份可错。另写一份，评审人才看得出 |
 | 页面上问一样东西有几件，是确定的还是可能有，是不是肯定没有 | 客户端 `records/inventory/inventory.ts` 的 `heldCount`，只问主机端算好的，不自己判断；说得准时是几件用 `certainCount`。家具、礼物和灶台问的是同一份库存，改也只有 `setMaterialCount` 一处；灶台从 `useIngredientStock` 拿，从没记过食材时是 null。它该在的页签整页看过、没有它，才是没有；主机端说什么、客户端怎么答，两边读同一份 `tests/fixtures/cooking/inventory_answers.json` | 类型检查：页面拿到的库存里没有原始数字。用例：只改一边会报。`layers.test.ts` 的 `OWNERS` 提示：自己比了确定的和可能的 |
-| 食材够不够做一份菜，够做哪些菜 | 客户端 `records/recipeStatus/recipeStatus.ts` 的 `hasIngredientsFor` | 评审人 |
+| 食材够不够做一份菜，够做哪些菜 | 客户端 `records/recipeStatus/recipeStatus.ts` 的 `ingredientsFor`，`records/recipeStatus/dishesFromStock.ts` | 评审人 |
 | 材料够做几件家具，还差什么 | 客户端 `records/crafts/craftsFromStock.ts` 的 `checkCrafts`，制作队列、礼物推荐都问它，愿望单要写也问它。前面的说不准做得了几件时，后面的也按最少、最多说。灶台有一叠没认出来时，和做菜一样答说不准，不说不够（`heldFor`） | 客户端 `craftsFromStock.test.ts`：不管没数清的到底有几个，真做得了几件都在它说的范围里。另算一遍，`layers.test.ts` 的 `OWNERS` 会提醒 |
 | 做完家具，用掉的材料和多出来的成品怎么记进背包（还没有做） | 加的时候走这一条：智能体的报告写明每种做成几件；主机端在 `scan_reports.rs` 给 `CraftQueue` 一个收下它的函数；存在 `backpack.rs`，材料减掉和成品加上写在同一次，用报告的编号认出收过的。不能只减材料：礼物推荐里「自己做」的，现在是标「已送」时才扣材料（`records/giftPlan/giftPlan.ts` 的 `takenBy`），那样会扣两遍。成品记进了背包，推荐就从背包里拿，送出去只扣成品，撤销也只还成品 | 评审人 |
+| 今天在别人的格连商店里还能买几件 | 客户端 `records/purchases/purchasesStore.ts`：愿望单里买的和买来送友邻的一起算，愿望单和礼物推荐都问它；友邻记录还没读到时不知道，是 null | 客户端 `wishShops.test.ts`、`giftPlanPanel.test.ts`。另算一遍，评审人才看得出 |
 
 ### 图鉴和收集
 
@@ -190,7 +192,7 @@
 | 同步读到的怎么存进一个账号的标记和料理记录 | 客户端 `flows/albumMarks.ts`：菜先存，几本图鉴的再一次存完。有一份没存下，重放一次只补还没存的 | 客户端 `albumProgress.test.ts` |
 | 友邻喜不喜欢一样东西：喜欢、不喜欢、两边都对得上、不知道 | 客户端 `catalog/giftReactions.ts` 的 `opinionOf`。推不推荐送是另一件事：`records/giftPlan/giftPlan.ts` | 客户端 `layers.test.ts` 的 `OWNERS`。礼物推荐（`records/giftPlan/giftSupply.ts`）自己翻名单，还没问这里：花的答案和花朵页不一样，等作者定 |
 | 哪些友邻已经结识，喜好解锁了哪些，今天还要给谁送 | 客户端 `records/neighbors/neighborProgress.ts` 的 `metNeighbors`、`foundState`、`giftDay` | 客户端 `neighborProgress.test.ts`、`neighborRecord.test.ts`。另判断一遍，评审人才看得出 |
-| 今天给谁送什么 | 客户端 `records/giftPlan/giftPlan.ts` 的 `planGifts`。手头有什么能送，在 `records/giftPlan/giftSupply.ts` 里凑齐 | 客户端 `giftPlan.test.ts`、`giftSupply.test.ts`。另判断一遍，评审人才看得出 |
+| 今天给谁送什么，每样要几件，背包里拿得出几件 | 客户端 `records/giftPlan/giftPlan.ts` 的 `planGifts`、`giftPieces`、`spareCount`。要加进制作队列时，交给 `atLeast` 的是 `giftPieces`，不减已经排的。手头有什么能送，在 `records/giftPlan/giftSupply.ts` 里凑齐 | 客户端 `giftPlan.test.ts`、`giftSupply.test.ts`。另判断一遍，评审人才看得出 |
 | 送出一件礼物要记下什么，撤销时怎么改回去 | 客户端 `flows/giftGiven.ts` 说送了什么、用掉什么。主机端 `neighbors.rs` 一次记下它、从背包减掉、把发现的喜好记成已解锁，撤销时也一起改回去 | 用例 `tests/fixtures/records/neighbors.json`：只改一边会报。客户端 `giftPlanPanel.test.ts` |
 
 ### 账号和记录
@@ -208,7 +210,7 @@
 | 事 | 位置 | 谁看着 |
 | --- | --- | --- |
 | 任务读的是谁的游戏，读不出 UID 时算哪个账号 | `agent/shared/current_account.py`。读不出时怎么办，每个任务在认账号的那一行自己选一种（`RunAccount` 的 `unread`，扫描是 `settle_account` 的）：`refuse` 说不准就不开始，背包和友邻选它；`nobody` 说不准也接着做，算谁都不是，万象收藏和自动制作选它；`opened` 算客户端料理工作台打开的那个账号，料理选它。主机端是 `maapetit-account` 的 `account_files.rs`，两边读同一份 `tests/fixtures/account_choice.json` | 类型检查：没说读不出时怎么办的不通过。用例：只改一种语言会报。智能体别的模块自己判断，`tests/test_layers.py` 的 `KEPT` 会报 |
-| 一次任务从头到尾说的是同一个账号 | `agent/shared/current_account.py` 的 `RunAccount`：开始时认一次，从这个账号的记录里知道的、要写进去的都跟着它。后来认出是别的账号：自动做菜从那以后照这个账号的记录做、写进它的记录（`cooking/plans/l4/auto_cook.py`）；扫描在存之前再看一眼，前后是两个账号就不存（`KeptReport`）；万象收藏每读完一页看一眼，两页都显示是他才算准，不然只补充、不取消（`AccountReport.look_again`） | `tests/test_run_account.py`。功能包里自己去问 `account_key()`，`tests/test_layers.py` 会报 |
+| 一次任务从头到尾说的是同一个账号 | `agent/shared/current_account.py` 的 `RunAccount`：开始时认一次，从这个账号的记录里知道的、要写进去的都跟着它。后来认出是别的账号：自动做菜从那以后照这个账号的记录做、写进它的记录（`cooking/plans/l4/auto_cook.py`）；自动制作停在下一件之前（`crafting/l4/craft_queue.py`）；扫描在存之前再看一眼，前后是两个账号就不存（`KeptReport`）；万象收藏每读完一页看一眼，两页都显示是他才算准，不然只补充、不取消（`AccountReport.look_again`） | `tests/test_run_account.py`。功能包里自己去问 `account_key()`，`tests/test_layers.py` 会报 |
 | 任务还在跑，它写的记录开着的页面什么时候看到 | 智能体 `agent/shared/account_files.py` 的 `LockedFiles`：放开锁就说一声，主机端 `maapetit-maa` 的 `consume_records_written` 转给页面。写记录的人不用管 | `tests/test_cooking_record.py`，主机端 `events.rs` 的测试 |
 | 一个账号的记录在哪个文件，没有账号时记的在哪、归谁；写它要拿哪把锁 | `agent/shared/account_files.py`，主机端 `account_files.rs`：每种记录在那里占一行，哪里和别的不一样就写在那一行里。没有锁就没法写，拿的不是这种记录的锁也写不进。钓鱼和收获的统计还用自己的 `ledger_path`，文件名是一样的 | 类型检查，和两种语言各一个测试；`tests/test_layers.py` 的 `KEPT`：这些包里别的模块自己拼 `config` 下的路径会报；`tests/test_host_modules.py`：主机端的一个模块去开另一种记录的文件会报 |
 | 这个账号是不是客户端现在的 | 客户端 `records/account/accountRecord.ts` | 客户端 `layers.test.ts` 的 `OWNERS` |
@@ -232,6 +234,13 @@
 | 一份报告是哪一次的：编号（`session`）谁给 | 页面开始的，页面给（`runs/reportRun.ts`）。加进自动流、定时跑的，由主机端在开始任务的那一处给：`maapetit-maa` 的 `session.rs`，只给节点写明了要编号的（`resource/pipeline/` 里 `"custom_action_param": { "session": "" }`）。没有编号的任务不开始 | `tests/test_task_cases.py`：节点没写会报；`tests/test_task_end_order.py` 问真的框架这样写认不认得 |
 | 同一次扫描会不会存两遍、盖掉后来手改的，存了一半怎么说 | 还是 `scan_reports.rs`：读到的和「这是哪一次」（`last_scan`）一次写进记录，所以同一次认得出来，一份记录不会只收一半；扫描开始以后手改的不盖，时间只记到秒，同一秒里改的也算（`account_files.rs` 的 `during`）；停止只算在自己那一次上；一次扫描要存几份记录时，存下一份算一份，没存下的写进回执的 `unsaved`；主机端上次没来得及存的，启动时看一次，记录在那以后改过就不存 | `scan_reports.rs` 里各写了一个故事：回执写不下、两次之间重启、停的是别的任务、换了账号、之后手改、只存下一半 |
 | 页面、主机端和智能体互相说什么：任务从哪个节点开始、带什么参数、报告里有什么、存给主机端什么 | 每个任务一份用例，在 `tests/fixtures/tasks/`；主机端存的记录每种一份，在 `tests/fixtures/records/`。三边照着同一份跑：`tests/test_task_cases.py`，客户端 `taskCases.test.ts`、`recordCases.test.ts`，主机端 `maapetit-web/src/cases.rs`。改了一边就改用例，另外两边没跟上的会报错。还没有用例的任务，写在 `taskCases.test.ts` 的 `WITHOUT_A_CASE` 里 | 用例：任务和记录没有用例会报，只改一边也会报 |
+
+### 页面
+
+| 事 | 位置 | 谁看着 |
+| --- | --- | --- |
+| 有哪些页面，叫什么，在侧栏哪一组，哪些平台能用，换页以后留不留 | 客户端 `components/shell/pages.tsx`，一页一条；侧栏、显示哪一页、网页刷新以后回到哪，都从它来 | 类型检查：缺一项通不过。客户端 `layers.test.ts`：别处又写了三页以上的名字会报 |
+| 从一页打开另一页，停在哪一样东西上，再返回来 | 客户端 `components/shell/ShellContext.tsx` 的 `openPage`；能停在哪，写在被打开的那一页的 `PageProps` 里 | 类型检查：带错了东西通不过；返回和留不留由客户端 `shellPages.test.ts` 看着 |
 
 ## 现成的
 
@@ -266,8 +275,11 @@
 | 每个账号一份的记录 | 主机端：一个模块说它有哪几部分、每部分的一条长什么样（`Form`）、怎么改（`update`），`account_files.rs` 里一行说它存在哪、归谁，`records!` 一行。客户端：一个用 `createAccountRecordStore` 的文件。用例：两边共用的一份，`stored` 写明最后存成什么，页面一个小文件说自己在里面做什么；智能体也写这份文件时，用例的 `found` 里放它写出来的样子，照 `tests/test_cooking_record.py` 写一个测试。到处都用同一个名字；命令、路由和事件不用加。它可能是一个账号最早有的记录时，在 `account_files.rs` 的那一行里写 `makes_known: true`，智能体 `current_account.py` 的 `RECORDS` 里加上它的文件夹，`account_choice.json` 加一条 | 友邻记录：`maapetit-account/src/neighbors.rs`、`records/neighbors/neighborRecordStore.ts`，用例是 `tests/fixtures/records/` 和 `client/tests/cases/records/` 里叫 `neighbors` 的两个。以前存在浏览器里的交给账号：`records/marks/oldMarksStore.ts` | 客户端 `recordCases.test.ts`，主机端 `maapetit-web/src/cases.rs`，`tests/test_account_choice.py` |
 | 留在这台设备上的一样东西 | `records/` 里一个文件，用 `createDeviceRecord` 写明键，和怎么从存下的读出来：一串东西用 `listOf`，按名字或编号记的用 `mapOf`，它们跳过读不出来的那一项，存的时候照样留着。页面用 `useDeviceRecord` 看，用它的 `change` 改：给的是怎么改，拿到的是现在存着的；没存下就是没改，玩家会看到提示，页面不用管。再在 `client/tests/savedFiles.test.ts` 里存一次，写明怎么读：发版以后，每一版都要读得出来；在 `client/tests/twoPages.test.ts` 里加一行，两个页面各改一处，两处都要在 | 礼物推荐的选项：`records/giftPlan/giftPlanOptionsStore.ts`；一串东西：`records/album/albumCorrectionsStore.ts` | 客户端 `layers.test.ts`：自己碰浏览器的存储，或者流程、页面自己定一个键，会报；`savedFiles.test.ts`、`twoPages.test.ts`：新的键没写在那里会报 |
 | 一本能标收集的图鉴 | 它的资料旁边写明有哪些东西、在记录里叫什么（`id`，发布以后不改），页面用 `useHandbookMarks`。万象收藏里也有它时，`records/album/albumSync.ts` 的页签和各组各一行；扫描背包看得到它的东西时，主机端 `marks.rs` 的 `handbook_of` 说是哪一本 | `catalog/handbookCreatures.ts` 的 `creatureHandbook` | 类型检查，客户端 `handbookMarks.test.ts` |
-| 列表的一个筛选条件，只看东西是什么样的 | 怎样算符合，写在 `catalog/` 里它的资料旁边。页面的筛选里一个控件，和六种语言的文案 | 菜谱用哪种厨具：`catalog/recipes.ts` 的 `filterRecipes`，控件在 `features/cooking/CookingWorkbenchModal.tsx` | `tests/test_i18n_integrity.py`：少了一种语言。忘了写怎样算符合，没有东西会说 |
-| 列表的一个筛选条件，要看玩家有什么、做到哪了 | 怎样算符合和不筛的时候是什么，都在 `records/` 里；要看的记录由页面读好交给它，还没读到时算不知道，不算没有。控件和文案同上 | 菜谱的「库存可做」：`records/recipeStatus/recipeStatus.ts` 的 `matchesStatusFilters` 和 `EMPTY_STATUS_FILTERS` | 同上。`catalog/` 里拿玩家的东西当参数，`layers.test.ts` 会提醒 |
+| 列表的一个筛选条件，只看东西是什么样的 | 怎样算符合，写在 `catalog/` 里它的资料旁边；不筛的时候是什么，写在 `records/` 里那份列表的文件。页面的筛选里一个控件，和六种语言的文案 | 菜谱用哪种厨具：`catalog/recipes.ts` 的 `filterRecipes`，`records/recipeFilters/recipeFilters.ts` 的 `NO_FILTERS`，控件在 `features/cooking/CookingRecipeFilters.tsx` | `tests/test_i18n_integrity.py`：少了一种语言。忘了写怎样算符合，没有东西会说 |
+| 列表的一个筛选条件，要看玩家有什么、做到哪了 | 怎样算符合和不筛的时候是什么，都在 `records/` 里那份列表的文件；要看的记录由页面读好交给它，还没读到时算不知道，不算没有。控件和文案同上 | 菜谱的「库存可做」：`records/recipeFilters/recipeFilters.ts` 的 `matchingRecipes` 和 `matchesStatusFilters` | 同上。`catalog/` 里拿玩家的东西当参数，`layers.test.ts` 会提醒 |
+| 列表怎么显示：格子还是一行，面板开着没有 | 只在它的页面里，不进 `records/` | 菜谱：`features/cooking/useRecipeFilters.ts` 的 `layout` | 评审人 |
+| 自动做菜的一项设置 | 见料理框架的[扩展方式](cooking-framework.md#扩展方式) | 同左 | `plan_cases.json` 的用例 |
+| 一个页面 | 自己的文件夹，放在 `features/` 下；名字和别的文案也在自己的文件夹里，放在 `i18n/locales/` 下，每种语言一个文件；`components/shell/pages.tsx` 里一条，说它叫什么、图标、在侧栏哪一组、哪些平台能用、显示哪个组件。页头用 `PageHeader`，「返回」自己就有。要能从别的页面打开到某一样东西上，就在自己的 `PageProps` 里写明是什么，那边用 `openPage`。东西怎么显示放 `components/items/`，关于玩家的问题在 `records/` 里回答，不从别的页面引用 | 星海：`features/starsea/StarseaPage.tsx` | 类型检查：那一条缺了哪一项，打开到的东西对不对。客户端 `layers.test.ts`：没有登记，引用了别的页面；`shellPages.test.ts`：没有名字。`tests/test_i18n_integrity.py`：少了一种语言 |
 
 下面这些测试和类型检查看不出来，写和评审的时候要问：
 
@@ -286,7 +298,7 @@
 
 ## 还没做到的，和那次搬家
 
-这些文件夹是一次搬出来的，有些地方还在互相借用，列在 `client/tests/old-crossings.txt` 和 `tests/old_crossings.txt`，一段说一样本该在别处的东西。谁把它归了位，就把用它的几处改过来，删掉那一段。两份清单只减不增，新写的不往里加。
+灶台的几个部分还有几处在互相借用，列在 `tests/old_crossings.txt`，一段说一样本该在别处的东西。谁把它归了位，就把用它的几处改过来，删掉那一段。清单只减不增，新写的不往里加。
 
 文件原来在哪、现在在哪，名字原来叫什么、现在叫什么，都在 `scripts/old_places.txt`。
 

@@ -94,6 +94,7 @@ from maapetit.agent.cooking.stove.l3.stove import QUALITY_DESC, QUALITY_STOPS, C
 from maapetit.agent.cooking.stove.l4.rotation import Rotation, listed
 from maapetit.agent.cooking.text import CookingText
 from maapetit.agent.layers.l3.failure import MacroFailed
+from maapetit.agent.layers.l4.task_params import refuse_unknown
 from maapetit.agent.layers.task import Task
 from maapetit.agent.shared.current_account import RunAccount
 from maapetit.agent.shared.inventory import MAX_STARS, Inventory
@@ -107,6 +108,10 @@ STOPPED = "任务已停止"
 DEFAULT_SCREENSHOT_DIR = Path("screenshots/cooking/miracle_feast")
 MAX_PLAN = 30
 MAX_PORTIONS = 999
+# Every name in what the task is started with, by its options and by the workbench.
+PARAMS = ("plan", "explore", "reserve", "max_quality", "max_stars", "max_portions", "max_rounds", "auto_max_batch",
+          "stop_when_daily_full", "auto_miracle_feast_screenshot", "miracle_feast_screenshot_dir",
+          "miracle_feast_screenshot_mask_uid")
 QUALITY_BLOCK_LIMIT = 3  # dishes in a row stopped by the quality cap end the plan
 # What each ending means for the task (``outcome``). Done: the run did what was asked or stopped
 # where it is meant to (out of ingredients or of those not kept, the day's proficiency, a full backpack). Skipped: the
@@ -1546,6 +1551,11 @@ def auto_cook_task(kitchen: KitchenParts, params: Mapping[str, Any],
     ingredient groups; it is only asked when the plan names one. True when the task completed:
     every run ended done or skipped by the rules (``completed``)."""
     stove = kitchen.stove
+    try:
+        refuse_unknown(params, PARAMS)
+    except ValueError as error:
+        stove.log(f"任务选项里{error}没有做菜。")
+        return False
     errors: list[str] = []  # values that are there but wrong: nothing is done with them
     settings = settings_from(params, errors)
     recipes = Recipes.load()

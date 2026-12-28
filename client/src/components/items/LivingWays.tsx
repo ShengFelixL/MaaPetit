@@ -11,7 +11,7 @@ import {
 import { limitedSizes } from '@/catalog/handbookGiftTags';
 import { neighborVersionId } from '@/catalog/neighborVersion';
 import { ShopSearchButton } from './ShopSearchButton';
-import { HandbookLink } from '@/components/ui/HandbookUI';
+import { HandbookLink } from './HandbookItem';
 import { BackpackCount, useBackpackEntry } from './BackpackControls';
 import { livingWayLabel, neighborWay } from './livingCardInfo';
 

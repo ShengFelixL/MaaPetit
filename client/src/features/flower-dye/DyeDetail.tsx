@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { HandbookLink } from '@/components/ui/HandbookUI';
+import { HandbookLink } from '@/components/items/HandbookItem';
 import { DyeSwatch } from './DyeSwatch';
 import type { DyeFlower } from '@/catalog/dyeLookup';
 

@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed
+from maapetit.agent.layers.l3.coverage import Covered, Walk
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.neighbors.gifts import Gifts, NeighborGifts
 from maapetit.agent.neighbors.l2.neighbors import Mark, NeighborVision, Profile
+
+FIRST_TRIES = 3  # to choose the first neighbor, when somebody meanwhile comes back to the game
+NEXT_STEPS = 5   # to get to the next one: moving the faces, and aiming anew after a refused click
 
 
 @dataclass(frozen=True)
@@ -45,49 +50,83 @@ def found_out(marks: Sequence[Mark], listed: Gifts) -> tuple[dict[str, bool], li
 
 
 class NeighborMacros:
-    """L3 for the neighbors' pages. Holds an L2 vision, what every neighbor thinks of gifts, and whose
-    pages came up so far."""
+    """L3 for the neighbors' pages. Holds only an L2 vision, and what every neighbor thinks of gifts."""
 
     def __init__(self, vision: NeighborVision, neighbors: Mapping[str, NeighborGifts]):
         self._vision, self.task = vision, vision.task
         self._neighbors = neighbors
-        self._read: list[str] = []
 
-    def first(self) -> NeighborReading:
-        """Open 资料 of the first neighbor and read it."""
+    def read_all(self, each: Callable[[NeighborReading], None]) -> Covered[list[NeighborReading]]:
+        """Open 资料, and read every neighbor from the first to the last. ``each`` is told of everyone at once: what was read
+        stays, whatever becomes of the rest."""
+        vision, readings, passed_over = self._vision, list[NeighborReading](), False
         try:
-            shown = self._vision.open()
-            profile = self._vision.read(shown) if self._vision.to_first() else None
-            # It may have been the first one all along, with the ring out of sight.
-            profile = profile or self._vision.read()
+            shown, opened = vision.open()
+            # Once everybody the program knows came up, nobody is missing.
+            walk = Walk(vision.faces, vision.faces.settle().latest, opened=opened, enough=lambda: not self.not_seen(readings))
+            profile = self._first(walk, shown)
+            while True:
+                readings.append(self._reading(profile))
+                each(readings[-1])
+                further = self._choose_next(walk, profile.name)
+                if not further:
+                    break
+                passed_over |= further > 1
+                profile = self._read_after(profile.name, [reading.name for reading in readings])
         except DetectionFailed as error:
             raise MacroFailed(str(error)) from error
-        if profile is None:
-            raise MacroFailed("没有读到友邻的喜好，请确认游戏使用简体中文，并保持资料页打开。")
-        self._read.clear()
-        return self._reading(profile)
+        return walk.coverage.of(readings, unread="有的头像没看清，跳过了" if passed_over else None)
 
-    def next(self) -> NeighborReading | None:
-        """Go on to the next neighbor and read them. None after the last one."""
-        try:
-            if not self._vision.to_next(self._read[-1]):
-                return None
-            profile = self._vision.read(self._read[-1])
-        except DetectionFailed as error:
-            raise MacroFailed(str(error)) from error
-        if profile is None:
-            raise MacroFailed(f"「{self._read[-1]}」之后的友邻没有读到。")
-        if profile.name in self._read:  # the faces moved another way than they should have
-            raise MacroFailed(f"又回到了「{profile.name}」，后面的友邻可能没有读到。")
-        return self._reading(profile)
-
-    def not_seen(self) -> list[str]:
+    def not_seen(self, readings: Sequence[NeighborReading]) -> list[str]:
         """The neighbors on the list whose pages did not come up: the player has not met them, or their
         faces were not found."""
-        return [name for name in self._neighbors if name not in self._read]
+        read = {reading.name for reading in readings}
+        return [name for name in self._neighbors if name not in read]
+
+    # ── steps ───────────────────────────────────────────────────────────
+    def _first(self, walk: Walk[Frame], shown: str) -> Profile:
+        """Go to the first neighbor and read their page. ``shown``: whose was open so far."""
+        for _ in range(FIRST_TRIES):
+            for _ in walk.to_end(upward=True, name="友邻的头像"):
+                pass
+            clicked = self._vision.faces.choose_first()
+            if clicked is not None:
+                break
+        else:
+            raise MacroFailed("画面一再变化，没有选中第一位友邻。请保持游戏在前台后重试。")
+        profile = self._vision.read(shown) if clicked else None
+        # It may have been the first one all along, with the ring out of sight.
+        profile = profile or self._vision.read()
+        if profile is None:
+            raise MacroFailed("没有读到友邻的喜好，请确认游戏使用简体中文，并保持资料页打开。")
+        return profile
+
+    def _choose_next(self, walk: Walk[Frame], shown: str) -> int:
+        """Choose the neighbor after ``shown``, whose page is open. Returns how many faces further that is, 0 when nobody
+        comes after them."""
+        for _ in range(NEXT_STEPS):
+            further = self._vision.faces.choose_next()
+            if further:
+                return further
+            if further is None:
+                if not self._vision.shows(shown):
+                    # The one after another neighbor would leave out those between.
+                    raise MacroFailed("扫描中途切换了友邻，后面的没有读。请不要动键鼠，再扫描一次。")
+                continue
+            walk.look_again()
+            if walk.turn(upward=False) is None:
+                return 0
+        raise MacroFailed("友邻头像没有翻到下一位。")
+
+    def _read_after(self, before: str, read: Sequence[str]) -> Profile:
+        profile = self._vision.read(before)
+        if profile is None:
+            raise MacroFailed(f"「{before}」之后的友邻没有读到。")
+        if profile.name in read:  # the faces moved another way than they should have
+            raise MacroFailed(f"又回到了「{profile.name}」，后面的友邻可能没有读到。")
+        return profile
 
     def _reading(self, profile: Profile) -> NeighborReading:
-        self._read.append(profile.name)
         neighbor = self._neighbors.get(profile.name)
         if not profile.marks:
             self._vision.keep(f"{profile.name}的资料没读清")

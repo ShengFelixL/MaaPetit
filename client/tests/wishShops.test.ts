@@ -31,7 +31,9 @@ vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => 
 
 import { WishShops } from '@/features/furniture-clothing/WishShops';
 import { aggregatorWindowKey } from '@/services/aggregatorService';
-import { findShops, markBought, purchasesLeft, setPurchasesLeft, shopDay, skipShop, useWishShops } from '@/flows/wishShops';
+import { shopDay } from '@/services/shopOffersService';
+import { findShops, markBought, skipShop, useWishShops } from '@/flows/wishShops';
+import { purchasesLeft, setPurchasesLeft, usePurchases } from '@/records/purchases/purchasesStore';
 import { useAppStore } from '@/stores/appStore';
 import { useNeighborRecord, type NeighborRecord } from '@/records/neighbors/neighborRecordStore';
 import { useWishlistStore } from '@/records/wishlist/wishlistStore';
@@ -103,7 +105,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.tauri = false;
   mocks.updateWishlist.mockImplementation(async (key: string, _changes: WishChanges) => ({ account_key: key, accounts: [], wishes: useWishlistStore.getState().record!.wishes }));
-  useWishShops.setState({ progress: null, search: null, skipped: new Set(), quota: { day: '', left: 5 } });
+  useWishShops.setState({ progress: null, search: null, skipped: new Set() });
+  usePurchases.setState({ quota: { day: '', left: 5 } });
   useAppStore.setState({ gameServer: 'cn' });
   neighbors({});
   wish({ [CHAIR.id]: { count: 1 }, [LAMP.id]: { count: 2 }, [COAT.id]: { count: 1 } });
@@ -140,28 +143,28 @@ describe('looking for the shops', () => {
   it('counts what was bought off the wishlist and off the day', () => {
     markBought([{ id: String(CHAIR.id), count: 1 }, { id: String(LAMP.id), count: 1 }]);
     expect(useWishlistStore.getState().record!.wishes).toEqual({ [LAMP.id]: { count: 1 }, [COAT.id]: { count: 1 } });
-    expect(purchasesLeft(useWishShops.getState())).toBe(3);
+    expect(purchasesLeft(shopDay())).toBe(3);
     // The next day there are five again.
-    useWishShops.setState({ quota: { day: '2020-01-01', left: 0 } });
-    expect(purchasesLeft(useWishShops.getState())).toBe(5);
-    setPurchasesLeft(9);
-    expect(purchasesLeft(useWishShops.getState())).toBe(5);
+    usePurchases.setState({ quota: { day: '2020-01-01', left: 0 } });
+    expect(purchasesLeft(shopDay())).toBe(5);
+    setPurchasesLeft(shopDay(), 9);
+    expect(purchasesLeft(shopDay())).toBe(5);
   });
 
   it('counts what was bought for a neighbor off the day as well', () => {
     const today = shopDay();
     const sent = (...gifts: object[]) => neighbors(Object.fromEntries(gifts.map((gift, n) => [`n${n}`, { day: today, gift: '1101', ...gift }])));
     sent({ bought: true }, { bought: true }, {}, { bought: true, day: '2020-01-01' });
-    expect(purchasesLeft(useWishShops.getState())).toBe(3);
+    expect(purchasesLeft(shopDay())).toBe(3);
     markBought([{ id: String(CHAIR.id), count: 1 }]);
-    expect(purchasesLeft(useWishShops.getState())).toBe(2);
+    expect(purchasesLeft(shopDay())).toBe(2);
     // A number entered by hand counts from then on.
-    setPurchasesLeft(4);
-    expect(purchasesLeft(useWishShops.getState())).toBe(4);
+    setPurchasesLeft(shopDay(), 4);
+    expect(purchasesLeft(shopDay())).toBe(4);
     sent({ bought: true }, { bought: true }, { bought: true });
-    expect(purchasesLeft(useWishShops.getState())).toBe(3);
+    expect(purchasesLeft(shopDay())).toBe(3);
     sent();
-    expect(purchasesLeft(useWishShops.getState())).toBe(5);
+    expect(purchasesLeft(shopDay())).toBe(5);
   });
 });
 
@@ -190,6 +193,28 @@ describe('the list of shops', () => {
   afterEach(async () => {
     await React.act(async () => root.unmount());
     vi.unstubAllGlobals();
+  });
+
+  it('takes no number, and names none for certain, before it knows what was bought for the neighbors', async () => {
+    const input = () => elements().find((element) => element.localName === 'input')!;
+    useNeighborRecord.setState({ record: null, error: null, load: async () => {} });
+    await React.act(async () => root.render(React.createElement(WishShops, { key: 'opened again' })));
+    expect([input().getAttribute('disabled') !== null, at('data-record-line')]).toEqual([true, undefined]);
+    await React.act(async () => useNeighborRecord.setState({ error: '坏了' }));
+    expect(at('data-record-line')!.textContent).toMatch(/^Neighbor record: cannot be read/);
+    expect(input().getAttribute('disabled')).toBeNull(); // the player knows, and can say
+    await React.act(async () => useNeighborRecord.setState({ error: null, record: readRecord({ found: {}, settled: {}, sent: {} }) }));
+    expect([input().getAttribute('disabled'), at('data-record-line')]).toEqual([null, undefined]);
+    useNeighborRecord.setState({ load: useNeighborRecord.getInitialState().load });
+  });
+
+  it('reads what was bought for the neighbors when no page has yet, and takes that off too', async () => {
+    const load = vi.fn(async () => neighbors({ heyu: { day: shopDay(), gift: '1101', bought: true } }));
+    useNeighborRecord.setState({ record: null, load });
+    await React.act(async () => root.render(React.createElement(WishShops, { key: 'opened again' })));
+    expect(load).toHaveBeenCalledOnce();
+    expect(elements().find((element) => element.localName === 'input')!.value).toBe('4');
+    useNeighborRecord.setState({ load: useNeighborRecord.getInitialState().load });
   });
 
   it('asks nobody before the click, then lists the shops with what to buy there', async () => {
@@ -231,7 +256,7 @@ describe('the list of shops', () => {
     await click('data-wish-shop-bought');
     expect(shops()).toEqual([TWO]);
     expect(useWishlistStore.getState().record!.wishes).toEqual({ [COAT.id]: { count: 1 } });
-    await React.act(async () => setPurchasesLeft(0));
+    await React.act(async () => setPurchasesLeft(shopDay(), 0));
     expect(at('data-wish-shops-summary')!.textContent).toBe('handbook.living.shops.usedUp');
   });
 
@@ -270,7 +295,7 @@ describe('the list of shops', () => {
     vi.stubGlobal('window', Object.assign(dom.document.defaultView as object, { setTimeout, clearTimeout }));
     const field = () => elements().find((element) => element.tagName.toLowerCase() === 'input') as unknown as HTMLInputElement;
     for (let day = 0; day < 2; day++) {
-      await React.act(async () => setPurchasesLeft(2));
+      await React.act(async () => setPurchasesLeft(shopDay(), 2));
       expect(field().value).toBe('2');
       await React.act(async () => vi.advanceTimersByTime(24 * 3_600_000));
       expect(field().value).toBe('5');

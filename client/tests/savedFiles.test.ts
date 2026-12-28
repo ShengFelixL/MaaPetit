@@ -46,10 +46,10 @@ async function open(kept: Kept) {
   });
   marksHost.reset();
   vi.resetModules(); // what is kept is read when the pages are loaded
-  const [marks, marking, album, corrections, albumMarks, plans, plan, queue, gifts, dishes, neighbors, starsea] = await Promise.all([
+  const [marks, marking, album, corrections, albumMarks, plans, plan, reserve, queue, gifts, dishes, neighbors, starsea] = await Promise.all([
     import('@/records/marks/handbookMarksStore'), import('@/records/marks/handbookMarks'), import('@/records/album/albumSync'),
     import('@/records/album/albumCorrectionsStore'), import('@/records/album/albumMarksStore'), import('@/records/cookingPlan/cookingAutoCookPlanStore'),
-    import('@/records/cookingPlan/cookingAutoCookPlan'), import('@/records/craftQueue/craftQueueStore'),
+    import('@/records/cookingPlan/cookingAutoCookPlan'), import('@/records/cookingPlan/cookingPlanReserve'), import('@/records/craftQueue/craftQueueStore'),
     import('@/records/giftPlan/giftPlanOptionsStore'), import('@/records/cooking/collectedRecipes'), import('@/catalog/handbookNeighbors'), import('@/catalog/handbookStarsea'),
   ]);
   await (await import('@/catalog/livingCatalogs')).loadLivingCatalogs(['furniture', 'clothing']);
@@ -58,7 +58,7 @@ async function open(kept: Kept) {
   ];
   return {
     kept: () => Object.fromEntries([...storage].map(([key, text]) => [key, JSON.parse(text) as unknown])) as Kept,
-    ...marks, ...marking, ...corrections, ...albumMarks, ...plans, ...plan, ...queue, ...gifts, ...dishes, handbooks,
+    ...marks, ...marking, ...corrections, ...albumMarks, ...plans, ...plan, ...reserve, ...queue, ...gifts, ...dishes, handbooks,
   };
 }
 type Pages = Awaited<ReturnType<typeof open>>;
@@ -119,18 +119,16 @@ describe('what the pages keep now', () => {
   it('is in saved/today. After a change there: npx vitest run tests/savedFiles.test.ts -u', async () => {
     const pages = await open({});
     const cook = pages.useAutoCookPlanStore.getState();
-    cook.setEntries([
+    cook.editEntries(() => [
       { recipe: '时鱼汤', portions: 8, materials: [['41002', '41270'], ['41002', '41270']], followPrevious: [1], target: 'cook' },
       { recipe: '天然沙拉', portions: -1, materials: [], target: 'cook' },
       { recipe: '肉饼蒸蛋', portions: 0, materials: [], target: 'cook' },
       { recipe: '炒鲜蔬', portions: 5, materials: ['group:u-soup', null], target: 'cook' },
     ]);
     const reserve = { 30161: 6, 41002: { stars: [1, 2], keep: { 1: 4 } }, all_fish: { keep: { 1: 2, 2: -1 } } } as const;
-    cook.setQuality('purple');
-    cook.setStars(2);
-    cook.setStopWhenFull(true);
-    cook.setReserveAll(structuredClone(reserve) as never);
-    pages.useExplorePlanStore.getState().add('烤米布丁', 0, 'unlock');
+    cook.change({ maxQuality: 'purple', maxStars: 2, stopWhenFull: true });
+    cook.editReserve(() => structuredClone(reserve) as never);
+    pages.useExplorePlanStore.getState().atLeast([{ recipe: '烤米布丁' }]);
     pages.rememberChoices({ fish: { count: 1, names: ['草鱼王'] } }, [{ tab: 'fish', raw: '草鱼王', index: 0, candidates: ['草鱼'] }], new Map([[0, '草鱼']]));
     // Ids that we gave ourselves may be given anew one day, so all of them. Those of the game stay.
     const ofTheGame = (id: MarkId) => /^\d+$/.test(String(id));

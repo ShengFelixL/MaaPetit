@@ -2,28 +2,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Loader2, Shuffle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 import { aggregatorWindowStartMs } from '@/services/aggregatorService';
 import { useStarVisitAvailability } from '@/hooks/useStarVisitAvailability';
 import { useStarVisitStore } from '@/services/starVisitService';
-import {
-  findShops,
-  markBought,
-  purchasesLeft,
-  setPurchasesLeft,
-  shopDay,
-  skipShop,
-  useWishShops,
-  type ShopSearch,
-} from '@/flows/wishShops';
+import { shopDay } from '@/services/shopOffersService';
+import { findShops, markBought, shopsToday, skipShop, useWishShops, type ShopSearch } from '@/flows/wishShops';
 import { useAppStore } from '@/stores/appStore';
+import { DAILY_PURCHASES } from '@/records/purchases';
+import { setPurchasesLeft, usePurchasesLeft } from '@/records/purchases/store';
 import { useWishlistStore } from '@/records/wishlist/store';
 import { marketSource } from '@/types/config';
 import { livingItemName } from '@/catalog/livingCatalog';
-import { wishSection, DAILY_PURCHASES, planShopStops, type ShopStop } from '@/records/wishlist';
+import type { ShopStop } from '@/records/wishlist';
 import { StarCode } from '@/components/aggregator/StarVisitButton';
 import { NumberInput } from '@/components/FormControls';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
+import { RecordLine } from '@/components/items/RecordLine';
+import { notifyToast } from '@/utils/notifyToast';
 import { nameList } from '@/utils/uiText';
 
 const DAY_MS = 86_400_000;
@@ -32,31 +27,22 @@ export function WishShops() {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const wishes = useWishlistStore(({ record }) => record?.wishes);
+  const day = shopDay();
+  const { left: known, most, countedOn, reading, notice } = usePurchasesLeft(day);
+  // 不知道给友邻买过几件时照没买过的排，下面写着
+  const left = known ?? most;
   const source = useAppStore((state) => marketSource(state.gameServer));
-  const { progress, search, skipped, quota } = useWishShops();
-  const left = purchasesLeft({ quota });
-  const today = search?.day === shopDay() ? search : null;
-  useNextDay(today?.day ?? (left < DAILY_PURCHASES ? quota.day : ''));
-
-  /** 查过的里面现在还想去店里买的：又能自己做的，可能已经改成自己做了 */
-  const wants = useMemo(
-    () => new Map([...today?.items ?? []].flatMap(([id, item]) => {
-      const wish = wishes?.[id];
-      return wish && wishSection(item, wish) === 'glenn' ? [[id, wish.count] as const] : [];
-    })),
-    [today, wishes],
+  const { progress, search, skipped } = useWishShops();
+  const today = search?.day === day ? search : null;
+  useNextDay(today?.day ?? (left < DAILY_PURCHASES ? countedOn : ''));
+  const { stops, unsold, failed } = useMemo(
+    () => (today ? shopsToday(today, skipped, wishes ?? {}, left) : { stops: [], unsold: [], failed: [] }),
+    [today, skipped, wishes, left],
   );
-  const stops = useMemo(() => {
-    if (!today) return [];
-    return planShopStops(wants, new Map([...today.offers].filter(([star]) => !skipped.has(star))), left);
-  }, [today, wants, skipped, left]);
   // 国际服的数据源结构不同，还没有做
   if (source !== 'cn') return null;
 
   const names = (ids: readonly string[]) => nameList(ids.map((id) => livingItemName(today!.items.get(id)!, language)));
-  const sold = new Set([...today?.offers.values() ?? []].flatMap((ids) => [...ids]));
-  const failed = (today?.failed ?? []).filter((id) => wants.has(id));
-  const unsold = [...wants.keys()].filter((id) => !sold.has(id) && !failed.includes(id));
   const pieces = stops.reduce((sum, { items }) => sum + items.reduce((count, item) => count + item.count, 0), 0);
 
   return (
@@ -68,10 +54,11 @@ export function WishShops() {
         </button>
         <label className="inline-flex items-center gap-1.5 text-caption text-text-secondary">
           {t('handbook.living.shops.left')}
-          <NumberInput value={left} min={0} max={DAILY_PURCHASES} onChange={setPurchasesLeft}
+          <NumberInput value={left} min={0} max={DAILY_PURCHASES} onChange={(count) => setPurchasesLeft(shopDay(), count)} disabled={reading}
             className="!w-12 !px-1 text-center tabular-nums" />
         </label>
       </div>
+      <RecordLine notice={notice} />
       {search && !today && !progress && (
         <p role="note" className="text-sm text-text-secondary" data-wish-shops-expired>{t('handbook.living.shops.expired')}</p>
       )}
@@ -114,8 +101,8 @@ function Stop({ stop: { star, items }, search, language }: { stop: ShopStop; sea
   const availability = useStarVisitAvailability();
   const copy = async () => {
     const { copyTextToClipboard } = await import('@/components/aggregator/aggregatorUtils');
-    if (await copyTextToClipboard(star)) toast.success(t('aggregator.copied'));
-    else toast.error(t('aggregator.copyFailed'));
+    if (await copyTextToClipboard(star)) notifyToast('success', t('aggregator.copied'));
+    else notifyToast('error', t('aggregator.copyFailed'));
   };
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2" data-wish-shop={star}>

@@ -5,6 +5,8 @@ import { Beads } from '@/components/tileArt/engine';
 import { importDesign, TextureError, exportName } from '@/components/tileArt/files';
 import { Drawing } from '@/components/tileArt/render';
 import { tiles } from '@/components/tileArt/tiles';
+import { PAGES } from '@/components/shell/pages';
+import { GAME_ICONS } from '@/assets/gameIcons';
 import { defaults, selectedLayer, toggleMaterial } from '@/components/tileArt/design';
 
 describe('native tile art workbench', () => {
@@ -157,8 +159,9 @@ describe('native tile art workbench', () => {
   });
 
   it('uses the square red brick texture for the sidebar entry between album and statistics', () => {
-    const sidebar = readFileSync(new URL('../src/components/shell/DesktopSidebar.tsx', import.meta.url), 'utf8');
-    expect(sidebar).toMatch(/page: 'album'[^]*page: 'tileArt'.*iconSrc: GAME_ICONS.tileArt[^]*page: 'statistics'/);
+    const pages = Object.keys(PAGES);
+    expect(pages.filter((page) => ['album', 'tileArt', 'statistics'].includes(page))).toEqual(['album', 'tileArt', 'statistics']);
+    expect(PAGES.tileArt.icon).toBe(GAME_ICONS.tileArt);
     const icon = readFileSync(new URL('../src/assets/icons/nav-tile-art.webp', import.meta.url));
     const texture = tiles.find(tile => tile.name === '波纹红砖路')?.tex;
     expect(texture).toBe('data:image/webp;base64,' + icon.toString('base64'));

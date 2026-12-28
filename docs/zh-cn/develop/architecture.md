@@ -50,7 +50,7 @@ MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理�
   - 花田每色试算数量或自动配比总数上限为 999 株。`flowerSolver.ts` 提供快速排阵和完整基础搜索。`flowerSearch.ts` 在 Web Worker 中共用一次请求的截止时间，复核候选后才回传阶段结果。断点同时绑定输入和已复核的布局。工作台在提交结果前再次检查任务和下限，后台不可用时仅同步快速求解。
   - 固定花田由 `flowerExact.ts` 执行可续算的分支定界。开放、无障碍且不允许受阻的窄田若配对关系为完全二部图，`flowerRowBound.ts` 可合并同侧亲本，逐行计算判定上界。只有放宽条件后仍能排除全部达标布局时才报告不可行。超时或分支过多时回到常规搜索。`flowerRepair.ts` 帮助混种寻找第一个达标阵，最终仍由 `flowerCandidates.ts` 按原约束复核。
 - **其余工作台**：生物、邻居与星海分别由 `CreatureWorkbenchModal.tsx`、`NeighborWorkbenchModal.tsx` 和 `StarseaWorkbenchModal.tsx` 实现，它们和料理、家具、服饰工作台位于 `client/src/features/`，每个页面一个文件夹。农作物和花朵工作台的组件位于 `client/src/components/`。
-- **料理和图鉴的分层**：料理、图鉴、家具服饰、友邻和星海的文件分六层，只能从上往下用，也不能经过别的模块绕到上层。由 `client/tests/layers.test.ts` 检查，还没做到的列在 `client/tests/old-crossings.txt`。一个新文件放哪一层，见[一个新文件放哪](layered-framework.md#一个新文件放哪)。
+- **料理和图鉴的分层**：料理、图鉴、家具服饰、友邻和星海的文件分六层，只能从上往下用，也不能经过别的模块绕到上层。由 `client/tests/layers.test.ts` 检查，例外都列在那里。一个新文件放哪一层，见[一个新文件放哪](layered-framework.md#一个新文件放哪)。
   - `features/`：每个页面一个文件夹，页面之间不互相引用。
   - `components/items/`：各页共用的物品展示，例如图标、收集标记、小卡和「想要」按钮。
   - `flows/`：要用到几个模块、又会改玩家记录的事，一件一个文件，例如扫描背包、扫描喜好、同步万象收藏、自动制作和料理的扫描，由它们更新 `records/`。

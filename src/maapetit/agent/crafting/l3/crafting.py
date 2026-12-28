@@ -7,20 +7,22 @@ from difflib import SequenceMatcher
 
 from maapetit.agent.crafting.l2.crafting import (
     ALL,
+    FAR,
     MAX_COUNT,
     ROW_PITCH,
     CraftDetail,
-    CraftTableVision,
     CraftList,
     CraftMaterial,
+    CraftPages,
     CraftResult,
+    CraftTableVision,
 )
 from maapetit.agent.layers.l2 import Observation
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed
+from maapetit.agent.layers.l3.coverage import SEEN, Coverage, Covered, End, Walk, Whole
 from maapetit.agent.layers.l3.failure import MacroFailed
 
 MAX_DRAGS = 220
-END_REPEATS = 2      # drags in a row that move nothing: an end of the list
 FAR_ROWS = 3         # rows known to lie ahead for a long drag
 RESEMBLES = 0.6
 RESULT_SECONDS = 30.0
@@ -41,8 +43,9 @@ class CraftMacros:
 
     def __init__(self, vision: CraftTableVision):
         self._vision, self.task = vision, vision.task
+        self._pages = CraftPages(vision)
         self._rows: dict[str, int] = {}
-        self._ends = {True: False, False: False}  # whether the top (True) and the foot were reached
+        self._ends: dict[bool, End] = {}  # what shows the top (True) and the foot, once reached
         self._unread: set[str] = set()
         self._crafted: set[str] = set()
         self._carried: set[str] = set()
@@ -86,32 +89,33 @@ class CraftMacros:
         except DetectionFailed as error:
             raise MacroFailed(str(error)) from error
 
-    def find(self, name: str) -> bool:
-        """Bring the card of ``name`` into view. False when the whole list does not have it."""
-        still = 0
+    def find(self, name: str) -> Covered[bool]:
+        """Bring the card of ``name`` into view, and say whether the list has it. That it does not takes the whole list,
+        from its top to its foot."""
+        walk = self._walk()
         for _ in range(MAX_DRAGS):
             observation, page = self._open_list()
             if page.card(name) is not None:
-                return True
+                return Whole(True)
             shown = [self._rows[card.name] for card in page.cards if card.name in self._rows]
             if not shown:
                 raise MacroFailed("列表里的名字读不出来，请确认手工图桌没有被别的窗口挡住。")
             upward = self._way(name, min(shown), max(shown))
             if upward is None:
-                return False
+                covered = Coverage(self._ends[True], self._ends[False]).of(False)
+                self._ends = {way: end for way, end in self._ends.items() if end == SEEN}  # the next piece looks again
+                return covered
             known = self._rows.get(name, min(self._rows.values()) if upward else max(self._rows.values()))
             far = (min(shown) - known if upward else known - max(shown)) > FAR_ROWS
-            if self._turn_page(observation, page, upward=upward, far=far):
-                still = 0
+            if far and self._leap(observation, page, upward=upward):
+                walk = self._walk()
+            elif self._turn(walk, upward=upward):
                 continue
-            still += 1
-            if still == END_REPEATS:
-                still = 0
-                if name in self._rows:
-                    self._forget()  # it should have been here: the list is in another order now
-                    self._see(*self._open_list())
-                else:
-                    self._ends[upward] = True
+            elif name in self._rows:
+                self._forget()  # it should have been here: the list is in another order now
+                self._see(walk.seen, walk.page)
+            else:
+                self._ends[upward] = walk.coverage.top if upward else walk.coverage.end
         raise MacroFailed(f"翻了很久还没有翻完列表，没有找到「{name}」。")
 
     def _way(self, name: str, first: int, last: int) -> bool | None:
@@ -119,9 +123,9 @@ class CraftMacros:
         row = self._rows.get(name)
         if row is not None:
             return row < (first + last) / 2
-        if not self._ends[False]:
+        if False not in self._ends:
             return False
-        return None if self._ends[True] else True
+        return None if True in self._ends else True
 
     def make(self, name: str, want: int) -> Crafted:
         """Make up to ``want`` of the piece ``find`` brought into view, at most what the game makes at
@@ -227,24 +231,32 @@ class CraftMacros:
             raise MacroFailed("手工图桌的列表没有打开。")
         return self._list
 
-    def _turn_page(self, observation: Observation, page: CraftList, *, upward: bool, far: bool) -> bool:
-        """Drag once and read the list again. Whether it moved."""
+    def _walk(self) -> Walk[CraftList]:
+        return Walk(self._pages, self._open_list()[0])
+
+    def _turn(self, walk: Walk[CraftList], *, upward: bool) -> bool:
+        """Go on to the next page. False where the list stops: ``walk`` says whether that is an end of it."""
         try:
-            self._vision.scroll(observation, page, upward=upward, far=far)
-            self._vision.settle()
-            latest, seen = self._vision.find_page(CraftList)
+            moved = walk.turn(upward=upward) is not None
         except DetectionFailed as error:
             raise MacroFailed(str(error)) from error
-        if not isinstance(seen, CraftList):
-            self._vision.keep("list_lost", latest, {})
-            raise MacroFailed("手工图桌的列表不见了，已停下。")
+        self._see(walk.seen, walk.page)
+        return moved
+
+    def _leap(self, observation: Observation, page: CraftList, *, upward: bool) -> bool:
+        """Drag further than a page turn, through rows that were seen before. Whether the list moved."""
+        try:
+            self._vision.scroll(observation, page, FAR, upward=upward)
+            latest = self._pages.settle().latest
+            seen = self._pages.page(latest)
+        except DetectionFailed as error:
+            raise MacroFailed(str(error)) from error
         self._see(latest, seen)
-        places = {card.name: card.y for card in page.cards}
-        return not any(abs(places[card.name] - card.y) < 5 for card in seen.cards if card.name in places)
+        return not any(fit.still for fit in self._pages.fits(page, seen))
 
     def _forget(self) -> None:
         self._rows.clear()
-        self._ends = {True: False, False: False}
+        self._ends.clear()
 
     def _see(self, observation: Observation, page: CraftList) -> None:
         """Take over the list as it shows now, and note which rows its names are in. Pages follow each
@@ -259,8 +271,7 @@ class CraftMacros:
         local = {card.name: round((card.y - top) / ROW_PITCH) for card in page.cards}
         shifts = {self._rows[name] - row for name, row in local.items() if name in self._rows}
         if len(shifts) != 1:
-            if self._rows:
-                self._forget()  # another order, or a jump: start over from here
+            self._forget()  # the first page, another order, or a jump: start over from here
             shifts = {0}
         shift = shifts.pop()
         self._rows.update((name, row + shift) for name, row in local.items())

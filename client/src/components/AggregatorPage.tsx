@@ -12,7 +12,7 @@ import { Segmented } from './ui/Segmented';
 import { PageFrame, PageHeader, PageHeaderTabs } from '@/components/ui/PageFrame';
 import { ActionMenu, type ActionMenuItem } from './ui/ActionMenu';
 import { Button } from './ui/Button';
-import { useOptionalShell, type ShellContextValue } from './shell/ShellContext';
+import type { PageProps } from './shell/pages';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -77,6 +77,8 @@ import {
 
 type Overlay = { type: 'removeShoppingItem'; product: Omit<ShoppingItem, 'quantity'> } | { type: 'identity' } | { type: 'my_posts' } | { type: 'publish' } | { type: 'confirm'; item: AggregatorItem; action: AggregatorMutateRequest } | { type: 'help'; item: AggregatorItem } | { type: 'offers'; item: AggregatorItem } | { type: 'matches'; items: AggregatorItem[] } | { type: 'report_risk'; item: AggregatorItem } | null;
 type AggregatorPanel = 'channel' | 'shoppingList' | 'priceSubscriptions';
+/** 从别处打开时停在哪：一张清单，或者在一个频道里搜一样东西 */
+type MarketTarget = { panel: Exclude<AggregatorPanel, 'channel'> } | { search: string; channel: AggregatorChannel };
 const activeStatus = (item: AggregatorItem) => !['closed', 'fulfilled', 'sold_out', 'sold', 'completed'].includes(String(item.status ?? 'active'));
 const EMPTY_OWNERS: Record<string, string> = {};
 
@@ -148,7 +150,7 @@ function ResetCountdown({ resetAt, hint }: { resetAt: number; hint: string }) {
   </span>;
 }
 
-export function AggregatorRoute() {
+export function AggregatorRoute({ target }: PageProps<MarketTarget>) {
   const { t } = useTranslation();
   const tRef = useRef(t);
   tRef.current = t;
@@ -160,22 +162,13 @@ export function AggregatorRoute() {
     }).finally(() => { if (active) setReady(true); });
     return () => { active = false; };
   }, []);
-  return ready ? <AggregatorPage /> : null;
-}
-
-export default function AggregatorPage() {
-  const shell = useOptionalShell();
-  return <MarketContent initialSearch={shell?.aggregatorInitialSearch ?? ''} initialChannel={shell?.aggregatorInitialChannel ?? 'shop'}
-    initialPanel={shell?.aggregatorInitialPanel} clearInitialSearch={shell?.clearAggregatorInitialSearch} />;
+  return ready ? <AggregatorPage target={target} /> : null;
 }
 
 // Keep shell-only changes (especially automatic sidebar collapse) out of the catalog.
-const MarketContent = memo(function MarketContent({ initialSearch, initialChannel, initialPanel, clearInitialSearch }: {
-  initialSearch: string;
-  initialChannel: AggregatorChannel;
-  initialPanel?: ShellContextValue['aggregatorInitialPanel'];
-  clearInitialSearch?: () => void;
-}) {
+const AggregatorPage = memo(function AggregatorPage({ target }: { target?: MarketTarget | null }) {
+  const { search: initialSearch, channel: initialChannel } = target && 'search' in target ? target : { search: '', channel: 'shop' as const };
+  const initialPanel = target && 'panel' in target ? target.panel : undefined;
   const { t, i18n } = useTranslation();
   const isMobile = useIsMobile();
   const isDesktopRuntime = isTauri();
@@ -459,9 +452,8 @@ const MarketContent = memo(function MarketContent({ initialSearch, initialChanne
     clearShopFiltersOnly();
     setShopFilterOpen(false);
     applySearchImmediate(initialQuery, initialSearch);
-    clearInitialSearch?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialSearch, clearInitialSearch]);
+  }, [target]);
   const desktopTabs = useMemo<TabRailItem<string>[]>(() => {
     return [
       {
@@ -1286,6 +1278,7 @@ const MarketContent = memo(function MarketContent({ initialSearch, initialChanne
     {overlay?.type === 'matches' && <WantedMatchesDialog items={overlay.items} onClose={() => setOverlay(null)} itemName={itemName} renderCode={codeControl} renderUid={copyUid} onOpenInChannel={openMatchInChannel} />}
   </PageFrame>;
 });
+export default AggregatorPage;
 
 export function WantedMatchesDialog({
   items,

@@ -3660,7 +3660,7 @@ export default {
     autoCookReserveHave: "Kho {{count}}",
     autoCookFollowPrevious: "Giống lựa chọn trước ({{material}})",
     autoCookReserveCountHint: "0 là dùng hết được; -1 hoặc inf là ∞, giữ lại tất cả.",
-    autoCookReserveOverlap: "Nếu một loài cá có hai mức giữ lại thì dùng mức lớn hơn.",
+    autoCookReserveOverlap: "Nếu một nguyên liệu có hai mức giữ lại thì dùng mức lớn hơn.",
     autoCookPortions: "Số phần",
     autoCookPortionsLabel: "phần",
     autoCookPortionsUnit: "({{rounds}} lượt)",

@@ -66,7 +66,42 @@ export function getRecipeStatus(
 }
 
 /**
- * 库存够不够做一份：每个槽位选一种候选材料，同一种材料被几个槽位用到时要有足够数量。
+ * 做一份用掉哪些材料：每个槽位选一种候选，`stockOf` 是每种算有几个，同一种被几个槽位用到时要够数。
+ * 候选里 `before` 排在前面的先用。凑不出一份，或这道菜没有槽位候选数据时返回 null。
+ */
+export function ingredientsFor(
+  recipe: Recipe,
+  stockOf: (id: string) => number,
+  before: (a: string, b: string) => number = () => 0,
+): Map<string, number> | null {
+  const slots = cookingDetails[recipe.name]?.slotItems ?? [];
+  const left = new Map([...new Set(slots.flat())].map((id) => [id, stockOf(id)]));
+  // 每格只留有货的候选，候选少的格子先填：有一格完全没货时直接判不够，
+  // 不用先把前面几格的组合都试一遍（四格的宴客菜缺最后一格时能省掉上万次回溯）
+  const order = slots.map((slot) => [...new Set(slot)].filter((id) => left.get(id)! > 0).sort(before)).sort((a, b) => a.length - b.length);
+  if (!order.length || !order[0].length) return null;
+  const used: string[] = [];
+  const fill = (index: number): boolean => {
+    if (index === order.length) return true;
+    for (const id of order[index]) {
+      const count = left.get(id)!;
+      if (count <= 0) continue;
+      left.set(id, count - 1);
+      used.push(id);
+      if (fill(index + 1)) return true;
+      used.pop();
+      left.set(id, count);
+    }
+    return false;
+  };
+  if (!fill(0)) return null;
+  const counts = new Map<string, number>();
+  for (const id of used) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return counts;
+}
+
+/**
+ * 库存够不够做一份，不管自动做菜的品质和星级范围（那个范围里做得了几份见 estimateServings）。
  * 这次读到的数量就够时返回 true；把没读全的格子和没覆盖到的部分都按可能有货算也不够时返回 false；
  * 介于两者之间（未知可能补上缺口）、没有库存或这道菜没有槽位候选数据时返回 null（无法判断）。
  */
@@ -74,34 +109,9 @@ export function hasIngredientsFor(
   recipe: Recipe,
   inventory: Inventory | null,
 ): boolean | null {
-  if (!inventory) return null;
-  const slots = cookingDetails[recipe.name]?.slotItems;
-  if (!slots?.length) return null;
-  const ids = [...new Set(slots.flat())];
-  const canFill = (stock: Map<string, number>): boolean => {
-    // 每格只留有货的候选，候选少的格子先填：有一格完全没货时直接判不够，
-    // 不用先把前面几格的组合都试一遍（四格的宴客菜缺最后一格时能省掉上万次回溯）
-    const order = slots
-      .map((slot) => [...new Set(slot)].filter((id) => (stock.get(id) ?? 0) > 0))
-      .sort((a, b) => a.length - b.length);
-    if (order.some((candidates) => candidates.length === 0)) return false;
-    const fill = (index: number): boolean => {
-      if (index === order.length) return true;
-      for (const id of order[index]) {
-        const left = stock.get(id) ?? 0;
-        if (left <= 0) continue;
-        stock.set(id, left - 1);
-        const done = fill(index + 1);
-        stock.set(id, left);
-        if (done) return true;
-      }
-      return false;
-    };
-    return fill(0);
-  };
-  if (canFill(new Map(ids.map((id) => [id, heldForDish(inventory, id).known])))) return true;
-  if (!canFill(new Map(ids.map((id) => [id, heldForDish(inventory, id).possible])))) return false;
-  return null;
+  if (!inventory || !cookingDetails[recipe.name]?.slotItems.length) return null;
+  if (ingredientsFor(recipe, (id) => heldForDish(inventory, id).known)) return true;
+  return ingredientsFor(recipe, (id) => heldForDish(inventory, id).possible) ? null : false;
 }
 
 /**
@@ -129,73 +139,7 @@ export function uncookedReason(
   return null;
 }
 
-/** 熟练度筛选项：四个档位，或「已解锁但没记录熟练度」 */
-export type ProficiencyFilter = ProficiencyLevel | 'none';
-
-export interface StatusFilters {
-  /** 空数组表示不限 */
-  unlock: UnlockStatus[];
-  /** 空数组表示不限；选了任一项时只看已解锁的菜 */
-  proficiency: ProficiencyFilter[];
-  /** 只看库存够做的菜（只看食材；和「未解锁」一起用可以找只差解锁的菜） */
-  cookableOnly: boolean;
-  /** 只看图鉴还没收集的菜 */
-  uncollectedOnly: boolean;
-  /** 只看未烹饪的菜（待掌握或图鉴黑白，见 uncookedReason） */
-  uncookedOnly: boolean;
-}
-
-export const EMPTY_STATUS_FILTERS: StatusFilters = {
-  unlock: [],
-  proficiency: [],
-  cookableOnly: false,
-  uncollectedOnly: false,
-  uncookedOnly: false,
-};
-
-export function hasStatusFilters(filters: StatusFilters): boolean {
-  return (
-    filters.unlock.length > 0 ||
-    filters.proficiency.length > 0 ||
-    filters.cookableOnly ||
-    filters.uncollectedOnly ||
-    filters.uncookedOnly
-  );
-}
-
 /** 库存里的食材够做一份；不管解锁状态，未解锁的菜也能看出「只差解锁」 */
 export function isCookableNow(_info: RecipeStatusInfo, cookable: boolean | null): boolean {
   return cookable === true;
-}
-
-export function proficiencyKey(info: RecipeStatusInfo): ProficiencyFilter | null {
-  if (info.status !== 'unlocked') return null;
-  return info.proficiency ?? 'none';
-}
-
-export function matchesStatusFilters(
-  filters: StatusFilters,
-  info: RecipeStatusInfo,
-  cookable: boolean | null,
-  collected: boolean,
-  /** 本机有没有图鉴数据，只影响「未烹饪」 */
-  albumKnown = false,
-): boolean {
-  if (filters.unlock.length > 0 && !filters.unlock.includes(info.status)) return false;
-  if (filters.proficiency.length > 0) {
-    const key = proficiencyKey(info);
-    if (key === null || !filters.proficiency.includes(key)) return false;
-  }
-  if (filters.cookableOnly && !isCookableNow(info, cookable)) return false;
-  if (filters.uncollectedOnly && collected) return false;
-  if (filters.uncookedOnly && uncookedReason(info, collected, albumKnown) === null) return false;
-  return true;
-}
-
-/** 解锁等级筛选项：按烹饪能力等级解锁的菜用等级数字，其余（友邻、任务、自由烹饪等）归为 other */
-export type UnlockLevelKey = number | 'other';
-
-export function unlockLevelKey(recipe: Recipe): UnlockLevelKey {
-  const detail = cookingDetails[recipe.name];
-  return detail?.unlockKind === 'level' && detail.level != null ? detail.level : 'other';
 }

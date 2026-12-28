@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { clearLastPage, isPageView, loadLastPage, saveLastPage } from '@/utils/pageMemory';
+import { clearLastPage, isPageView, loadLastPage, saveLastPage } from '@/components/shell/pageMemory';
 
 const contents = new Map<string, string>();
 const sessionStorage = {

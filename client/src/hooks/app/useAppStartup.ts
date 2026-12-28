@@ -35,7 +35,7 @@ import {
 } from '@/utils/runtimeLogPersistence';
 import { isTauri, isValidWindowSize, setWindowSize, setWindowPosition, showWindow } from '@/utils/windowUtils';
 import { resolveRestoredWindowBounds } from '@/utils/windowBounds';
-import { loadLastPage } from '@/utils/pageMemory';
+import { loadLastPage } from '@/components/shell/pageMemory';
 import {
   defaultConfig,
   defaultWindowSize,

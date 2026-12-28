@@ -1,6 +1,6 @@
 # 种植规划数据与待核实规则
 
-这份清单供开发和校验单次种植规划时使用。代码位于 `client/src/utils/`。已有图鉴和焕彩工具的使用方法见[规划工作台](../manual/features/workbenches.md)。
+这份清单供开发和校验单次种植规划时使用。代码位于 `client/src/utils/`。已有图鉴和焕彩工具的使用方法见[农作物与堆肥规划工作台](../manual/features/crops.md)。
 
 ## 社区共享数据与玩家输入
 

@@ -1,13 +1,14 @@
 """How the lists of the game are watched until they stand still, and what a scroll thumb tells of their way.
 
 A scripted L1 shows one drawn picture after the other and notes every look and pause. A list is
-drawn ``offset`` px further down than it rests.
+drawn ``offset`` px further down (or, for the faces, to the side) than it rests.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import cv2
@@ -17,6 +18,7 @@ import pytest
 from maapetit.agent.album.l2.album import ALBUM_SECTIONS, AlbumList, AlbumVision
 from maapetit.agent.backpack.l2.backpack import BackpackVision
 from maapetit.agent.crafting.l2.crafting import CraftTableVision
+from maapetit.agent.neighbors.l2.faces import FaceRow
 from maapetit.agent.layers.l1 import Command, Observation, Sent
 from maapetit.agent.layers.l2.paging import content_travel, until_still
 from maapetit.agent.task_control import TaskStopped
@@ -109,6 +111,10 @@ def scene(offset: int) -> np.ndarray:
     return NOISE[offset:offset + 720, :1280].copy()
 
 
+def faces(offset: int) -> np.ndarray:
+    return NOISE[:720, offset:offset + 1280].copy()
+
+
 @dataclass(frozen=True)
 class Watched:
     """One list: how to wait for it, its pictures, and what that is made of."""
@@ -126,6 +132,7 @@ LISTS = {
     "album": Watched(lambda ops: AlbumVision(ops).settle().latest, scene, 0.15, 18, stop="图鉴同步已停止。", late=True),
     "backpack": Watched(lambda ops: BackpackVision(ops).settle().latest, scene, 0.12, 14, stop="背包扫描已停止。", late=True),
     "crafting table": Watched(lambda ops: CraftTableVision(ops, ()).settle().latest, scene, 0.12, 16, stop="家具制作已停止。"),
+    "faces": Watched(lambda ops: FaceRow(ops).settle().latest, faces, 0.15, 12, stop="友邻喜好扫描已停止。"),
 }
 
 

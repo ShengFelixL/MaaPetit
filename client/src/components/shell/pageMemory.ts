@@ -9,15 +9,15 @@
  * 仅保存页面标识，不涉及任何配置数据。
  */
 
-import { PAGE_VIEWS, type PageView } from '@/stores/types';
+import { useEffect } from 'react';
+import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
 import { loggers } from '@/utils/logger';
+import { PAGES, worksHere, type PageView } from './pages';
 
 const log = loggers.app;
 
 const PAGE_KEY = 'mxu-last-page';
-/** 仅桌面端提供的页面：浏览器端即使读到也不恢复，避免壳层高亮/门户异常。 */
-const BROWSER_EXCLUDED_PAGES = new Set<PageView>(['assist', 'minigames', 'album']);
 
 /** 仅在浏览器环境取 sessionStorage；Tauri、Node 单测或无痕禁用时返回 null。 */
 function getStorage(): Storage | null {
@@ -32,11 +32,12 @@ function getStorage(): Storage | null {
 
 /** 判断任意值是否为当前版本声明的根页面（旧版本遗留的页面名会被丢弃）。 */
 export function isPageView(value: unknown): value is PageView {
-  return typeof value === 'string' && (PAGE_VIEWS as readonly string[]).includes(value);
+  return typeof value === 'string' && Object.keys(PAGES).includes(value);
 }
 
+/** 仅桌面端提供的页面，浏览器端即使读到也不恢复。 */
 function isRestorablePage(value: unknown): value is PageView {
-  return isPageView(value) && !BROWSER_EXCLUDED_PAGES.has(value);
+  return isPageView(value) && worksHere(value);
 }
 
 /** 读取上次停留的页面；无记录、记录已失效或当前浏览器不可达时返回 null。 */
@@ -69,6 +70,11 @@ export function saveLastPage(page: PageView): void {
   } catch {
     log.warn('页面记忆保存失败');
   }
+}
+
+/** 换到哪一页就记住哪一页；加载完成后由 useAppStartup 读回来。 */
+export function usePageMemory(): void {
+  useEffect(() => useAppStore.subscribe((state) => state.currentPage, saveLastPage), []);
 }
 
 /** 清除页面记忆（回到默认首页）。 */

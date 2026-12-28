@@ -11,7 +11,8 @@ import { useCookingRecordStore } from '@/records/cooking/store';
 import { isMarked, type Marked } from '@/records/marks';
 import { localizeFlowerText } from '@/catalog/handbookFlowers';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
-import { HandbookHero, HandbookLink, HandbookSection, handbookControl } from '@/components/ui/HandbookUI';
+import { HandbookSection, handbookControl } from '@/components/ui/HandbookUI';
+import { HandbookHero, HandbookLink } from '@/components/items/HandbookItem';
 
 interface PlantingItem {
   name: string;

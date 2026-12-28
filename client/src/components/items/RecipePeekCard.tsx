@@ -21,7 +21,7 @@ import {
   type IngredientSlot,
 } from '@/catalog/recipes';
 import { ModalPortal, useModalFocusTrap } from '@/components/ui/Modal';
-import { PlanButton } from '@/features/cooking/CookingAutoCookPanel';
+import { PlanButton } from './PlanButton';
 import { plannable } from '@/records/cookingPlan';
 import { HandbookItemIcon } from './HandbookItemIcon';
 

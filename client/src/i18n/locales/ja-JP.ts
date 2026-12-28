@@ -3616,7 +3616,7 @@ export default {
     autoCookReserveHave: "在庫 {{count}}",
     autoCookFollowPrevious: "前の選択と同じ（{{material}}）",
     autoCookReserveCountHint: "0 はすべて使用可。-1 か inf は ∞ で、すべて残します。",
-    autoCookReserveOverlap: "同じ魚に確保数が 2 つあるときは多い方を使います。",
+    autoCookReserveOverlap: "同じ食材に確保数が 2 つあるときは多い方を使います。",
     autoCookReserveLevelHint: "残す数を 0～999 で入力します。-1 か inf を入力するか、0 で下矢印を押すと ∞ になり、すべて残します。",
     autoCookReserveAllKept: "∞ は {{level}} の{{name}}をすべて残します。残す数は 0～999 で指定できます。",
     autoCookReserveByDefault: "「標準で使う星」に {{level}} が含まれないため、∞（すべて残す）と表示されます。0～999 を入力すると{{name}}の {{level}} を使えるようになり、残す数を指定できます。",

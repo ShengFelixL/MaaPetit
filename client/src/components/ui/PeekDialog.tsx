@@ -1,6 +1,4 @@
-/**
- * 小卡的外框：在友邻手册里原地弹出，不销毁下面的页面。左上是图标和名字，右上角关闭，点外面或按 Esc 也关闭。
- */
+/** 小卡的外框：原地弹出，不离开下面的页面。左上是图标和名字，右上角关闭，点外面或按 Esc 也关闭 */
 import { useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
@@ -13,8 +11,8 @@ interface Props {
   note: ReactNode;
   onClose: () => void;
   children: ReactNode;
-  'data-living-peek'?: string;
-  'data-gift-item-peek'?: string;
+  /** 写在外框上，说这是哪种小卡、说的是哪一样 */
+  [mark: `data-${string}`]: string;
 }
 
 export function PeekDialog({ name, icon, note, onClose, children, ...marks }: Props) {

@@ -8,7 +8,7 @@ import { uiLanguage } from '@/i18n';
 import { handbookName } from '@/catalog/gameNames';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { GIFT_REACTIONS, type GiftCount, type NeighborGiftFilter } from '@/catalog/neighborGifts';
-import { MultiChipGroup } from '@/features/cooking/CookingRecipeStatus';
+import { MultiChipGroup } from '@/components/ui/MultiChipGroup';
 
 export function NeighborGiftFilterRow({
   value,
@@ -57,6 +57,7 @@ export function NeighborGiftFilterRow({
       {selected && (
         <MultiChipGroup
           title={t('handbook.neighborReaction')}
+          allLabel={t('cookingWorkbench.all')}
           options={GIFT_REACTIONS.map((id) => ({ id, count: selected.byReaction[id] }))}
           selected={value.reactions}
           label={(id) => t(`handbook.${id}`)}

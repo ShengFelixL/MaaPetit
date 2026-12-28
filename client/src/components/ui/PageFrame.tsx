@@ -1,6 +1,6 @@
 import { FloatingScroll } from './FloatingScroll';
 import { TabRail, type TabRailProps } from './TabRail';
-import { useCallback, type ComponentPropsWithoutRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
@@ -31,6 +31,9 @@ export function PageFrame({ as: Root = 'div', split, scrollKey, className, onScr
   );
 }
 
+/** The way back to the page that opened this one. The shell sets it, and the header of the page shows it. */
+export const PageBack = createContext<ReactNode>(null);
+
 interface PageHeaderProps {
   title: string;
   /** Optional control placed before the title, such as a back button. */
@@ -43,7 +46,6 @@ interface PageHeaderProps {
   account?: ReactNode;
   /** Page-level commands. Keep at most one primary action. */
   actions?: ReactNode;
-  backBanner?: ReactNode;
   className?: string;
 }
 
@@ -54,16 +56,16 @@ export function PageHeader({
   context,
   account,
   actions,
-  backBanner,
   className,
 }: PageHeaderProps) {
+  const back = useContext(PageBack);
   const below = useIsMobile() && Boolean(account);
   // Tauri stops at the nearest drag attribute. A bare attribute on a layout
   // wrapper would mask "deep" for its descendants. Buttons and tabs opt out automatically.
   return (
     <>
       <header aria-label={title} data-tauri-drag-region="deep" className={clsx('mp-page-header', className)}>
-        {backBanner && <span className="hidden md:inline-flex shrink-0">{backBanner}</span>}
+        {back && <span className="hidden md:inline-flex shrink-0">{back}</span>}
         {leading}
         {navigation && <div className="mp-page-header-nav">{navigation}</div>}
         {(context || account || actions) && (
@@ -73,9 +75,9 @@ export function PageHeader({
           </div>
         )}
       </header>
-      {backBanner && (
+      {back && (
         <div className="mp-page-header-back-banner md:hidden shrink-0 h-[34px] px-3 bg-[var(--mp-accent-soft)] flex items-center">
-          {backBanner}
+          {back}
         </div>
       )}
       {below && <div data-page-account className="shrink-0 flex items-center border-b border-border bg-bg-elevated/60 px-3 py-1.5">{account}</div>}

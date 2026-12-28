@@ -16,8 +16,9 @@ materials, so one place on the bar means another number each time.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
+from statistics import median
 
 import cv2
 import numpy as np
@@ -25,7 +26,7 @@ import numpy as np
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget
-from maapetit.agent.layers.l2.paging import Settled, picture_change, until_still
+from maapetit.agent.layers.l2.paging import Fit, Move, PagedList, Settled, Sign, Way, picture_change, push, until_still
 from maapetit.agent.layers.task import Task
 from maapetit.agent.shared.cutscene import SkipBadge
 from maapetit.agent.shared.item_names import MISREAD
@@ -44,6 +45,8 @@ HEAD = 75
 LIST_TOP, LIST_FOOT = 96, 93
 CARD_ABOVE = 60  # from a name up to the middle of its card
 ROW_PITCH = 226
+CARDS_ABOVE = 150  # from a row's names up to the top of its cards
+PAPER, PAPER_DELTA = (211, 233, 235), 8  # behind the cards, whose frames are 12 or more off
 ALL_TAB = (-207, 43)  # from the middle of the page
 
 # The two marks at the left of a card, from the middle of its name: a check on a piece that was crafted
@@ -86,7 +89,8 @@ STILL_DELTA = 2.5
 
 # Dragging the list, in the gap between two columns.
 GAP_X = 787
-NEAR, FAR = 260, 420  # less than a page: with ``NEAR`` a row of names is always on both pictures
+HALF, NEAR, FAR = 130, 260, 420  # less than a page: with ``NEAR`` a row of names is always on both pictures
+DRAG_OFF = 60  # how far off they can be; the names tell the place, so this was not measured
 DRAG_FROM = 570
 
 VK_ESCAPE = 27
@@ -471,27 +475,20 @@ class CraftTableVision:
         self._ops.press(VK_ESCAPE, post_delay=0.4)
 
     # ── the list ────────────────────────────────────────────────────────
-    def scroll(self, observation: Observation, page: CraftList, *, upward: bool, far: bool = False) -> None:
-        """Drag the list once, in the gap between two columns. The caller looks where it ended."""
+    def scroll(self, observation: Observation, page: CraftList, length: int, *, upward: bool) -> Move:
+        """Drag the list once by ``length``, in the gap between two columns. The caller looks where it ended."""
         columns = sorted({round(card.x) for card in page.cards})
         gaps = [(a + b) / 2 for a, b in zip(columns, columns[1:]) if 150 < b - a < 220]
         x = min(gaps, key=lambda gap: abs(gap - GAP_X), default=GAP_X)
-        length = FAR if far else NEAR
         ys = (DRAG_FROM - length, DRAG_FROM) if upward else (DRAG_FROM, DRAG_FROM - length)
-        looks = StaleBudget(self._ops, "拖动列表")
-        for _ in range(2):
-            while True:
-                self.check()
-                command = self._ops.drag(observation.uniform_point(x, ys[0]), observation.uniform_point(x, ys[1]),
-                                         duration_ms=380, end_hold_ms=160, post_delay=0.1, basis=observation)
-                if not command.stale:
-                    break
-                observation = looks.look_again()
-            if not command.not_sent:
-                return
-            self._ops.wait(0.25)
-            observation = self._ops.observe()
-        raise DetectionFailed("拖动失败，请确认游戏窗口在前台。")
+
+        def drag(seen: Observation) -> Command:
+            self.check()
+            return self._ops.drag(seen.uniform_point(x, ys[0]), seen.uniform_point(x, ys[1]),
+                                  duration_ms=380, end_hold_ms=160, post_delay=0.1, basis=seen)
+
+        way = Way(drag, Move.about(-length if upward else length, DRAG_OFF))
+        return push(self._ops, observation, (way, way), action="拖动列表")
 
     def settle(self) -> Settled:
         """Wait until the list stands still."""
@@ -501,3 +498,46 @@ class CraftTableVision:
     def _next_look(self) -> Observation:
         self._ops.wait(0.12)
         return self.observe()
+
+    def room_below(self, observation: Observation, page: CraftList) -> bool:
+        """Whether nothing but paper shows where the first card of one more row would begin: all of the list fits on
+        the page. At the end of a longer one its last row stands too low for that."""
+        picture, first = observation.uniform(), round(min(card.x for card in page.cards))
+        top = round(max(card.y for card in page.cards) + ROW_PITCH - CARDS_ABOVE)
+        below = picture[top:picture.shape[0] - LIST_FOOT, first - 60:first + 60].astype(np.int16)
+        return below.shape[0] >= 20 and float(np.mean(np.abs(below - PAPER).max(axis=2) <= PAPER_DELTA)) > 0.97
+
+
+class CraftPages(PagedList[CraftList]):
+    """The list of the table, a page at a time. Every piece is in it once, so its name tells its place."""
+
+    def __init__(self, table: CraftTableVision):
+        self._table = table
+
+    def scroll(self, seen: Observation, *, upward: bool, other_way: bool, half: bool) -> Move:
+        return self._table.scroll(seen, self.page(seen), HALF if half else NEAR, upward=upward)
+
+    def settle(self) -> Settled:
+        settled = self._table.settle()
+        seen, page = self._table.find_page(CraftList)
+        if page is None:
+            self._table.keep("list_lost", seen, {})
+            raise DetectionFailed("手工图桌的列表不见了，已停下。")
+        return replace(settled, latest=seen)
+
+    def page(self, seen: Observation) -> CraftList:
+        page = self._table.page(seen)
+        if not isinstance(page, CraftList):
+            raise DetectionFailed("手工图桌的列表没有打开。")
+        return page
+
+    def fits(self, before: CraftList, after: CraftList) -> tuple[Fit, ...]:
+        was = {card.name: card.y for card in before.cards}
+        moved = [was[card.name] - card.y for card in after.cards if card.name in was]
+        if not moved:
+            return ()
+        went = median(moved)
+        return (Fit(round(went / ROW_PITCH), went, still=abs(went) < 5),)
+
+    def sign(self, seen: Observation, page: CraftList, *, top: bool) -> Sign:
+        return Sign.PROOF if page.cards and self._table.room_below(seen, page) else Sign.NONE

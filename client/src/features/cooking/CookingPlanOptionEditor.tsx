@@ -12,17 +12,10 @@ import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from './Cook
 import { useCookingRecordStore } from '@/records/cooking/store';
 import { loadBackpack, useBackpack, useIngredientStock, useNoStock } from '@/records/inventory/store';
 import { useIngredientGroups } from '@/records/ingredientGroups/store';
-import {
-  AUTO_COOK_QUALITIES,
-  AUTO_COOK_STARS,
-  planFromOption,
-  planOptionValue,
-  reserveFromOption,
-  reserveOptionValue,
-  type AutoCookQuality,
-  type AutoCookStars,
-  type StockLimits,
-} from '@/records/cookingPlan';
+import { planFromOption, planOptionValue, type EditEntries } from '@/records/cookingPlan';
+import { reserveFromOption, reserveOptionValue } from '@/records/cookingPlan';
+import { planSettingsOf } from '@/records/cookingPlan';
+import type { StockLimits } from '@/records/cookingPlan';
 import type { CookingOptionKind } from '@/records/cookingOption';
 import { RECIPES } from '@/catalog/recipes';
 import { getRecipeStatus } from '@/records/recipeStatus';
@@ -36,7 +29,7 @@ interface Props {
   error: string;
   disabled: boolean;
   onChange: (value: string) => void;
-  /** 同一任务交给智能体的参数（nodeParams）：从里面取清单、品质和星级范围、保留数量 */
+  /** 同一任务交给智能体的参数：从里面取清单、品质和星级范围、保留数量 */
   params: Record<string, unknown>;
 }
 
@@ -83,11 +76,8 @@ export function CookingPlanOptionEditor({ kind, label, value, error, disabled, o
     [record, collected],
   );
   const groups = useIngredientGroups();
-  // The task's own ranges, as the agent will get them: the reserve's "usable" and the estimates go by them.
-  const ranges: StockLimits = {
-    maxQuality: AUTO_COOK_QUALITIES.find((quality) => quality === params.max_quality) as AutoCookQuality | undefined,
-    maxStars: AUTO_COOK_STARS.find((stars) => stars === Number(params.max_stars)) as AutoCookStars | undefined,
-  };
+  // The task's own settings, as the agent will get them: the reserve's "usable" and the estimates go by them.
+  const settings = planSettingsOf(params);
 
   if (kind === 'reserve') {
     const reserve = reserveFromOption(value);
@@ -100,8 +90,8 @@ export function CookingPlanOptionEditor({ kind, label, value, error, disabled, o
           reserve={reserve}
           inventory={inventory}
           noStock={noStock}
-          limits={ranges}
-          onChange={(next) => onChange(reserveOptionValue(next))}
+          limits={settings}
+          onChange={(edit) => onChange(reserveOptionValue(edit(reserve)))}
           emptyText={t('cookingPlanOption.reserveEmpty')}
           disabled={disabled}
         />
@@ -111,8 +101,8 @@ export function CookingPlanOptionEditor({ kind, label, value, error, disabled, o
 
   const entries = planFromOption(value);
   if (!entries) return <Invalid label={label} error={error} disabled={disabled} onClear={() => onChange('[]')} />;
-  const limits: StockLimits = { ...ranges, reserve: reserveFromOption(text(params.reserve)) ?? {}, groups };
-  const commit = (next: Parameters<typeof planOptionValue>[0]) => onChange(planOptionValue(next));
+  const limits: StockLimits = { ...settings, groups };
+  const commit = (edit: EditEntries) => onChange(planOptionValue(edit(entries)));
   return (
     <div className="min-w-0 space-y-2" data-cooking-option="plan">
       <div className="flex min-w-0 items-center justify-between gap-2">

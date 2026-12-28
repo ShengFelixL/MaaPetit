@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from maapetit.agent.layers.l3.coverage import Part
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
 from maapetit.agent.layers.l4.task_report import run_task
@@ -72,17 +73,17 @@ def scan_neighbors(macros: NeighborMacros, report: NeighborReport) -> str:
     reported."""
     report.settle_account(macros.task, unread="refuse")
     report.note("正在打开星湾")
-    readings: list[NeighborReading] = []
-    reading: NeighborReading | None = macros.first()
-    while reading is not None:
-        report.read(reading)
-        readings.append(reading)
-        reading = macros.next()
+    covered = macros.read_all(report.read)
+    readings = covered.seen if isinstance(covered, Part) else covered.all
     unclear = [reading.name for reading in readings if not reading.clear]
     if len(unclear) == len(readings):
         raise MacroFailed("友邻的资料都没读清，请确认游戏使用简体中文，并保持资料页打开。")
-    return f"读了 {len(readings) - len(unclear)} 位友邻。" + "".join(
-        f"{what}：{'、'.join(names)}。" for what, names in (("没读清", unclear), ("没看到", macros.not_seen())) if names)
+    said = f"读了 {len(readings) - len(unclear)} 位友邻。" + "".join(
+        f"{what}：{'、'.join(names)}。" for what, names in (("没读清", unclear), ("没看到", macros.not_seen(readings))) if names)
+    if isinstance(covered, Part):
+        said += "没能确认友邻都看到了，可以再扫一次。"
+        macros.task.log(f"没能确认友邻都看到了：{covered.missing}")
+    return said
 
 
 def neighbor_scan_task(macros: NeighborMacros, params: Mapping[str, Any]) -> bool:

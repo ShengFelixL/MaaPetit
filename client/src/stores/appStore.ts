@@ -22,7 +22,6 @@ export type {
   Language,
   LogEntry,
   LogType,
-  PageView,
   ScheduleExecutionInfo,
   TaskRunStatus,
   Theme,

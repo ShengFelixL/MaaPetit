@@ -33,8 +33,7 @@ import { report } from './report';
  * has to see.
  *
  * What is wrong inside the layers is refused: which way files use each other, what is saved or sent past its owner, what nobody can
- * open. What went that way before there were places is on the list `old-crossings.txt`, with the thing that belongs elsewhere. Lines only
- * leave it. A name, or a word that looks like a second answer, may mean something else, so it is only reported (`advise`). So is all
+ * open. A name, or a word that looks like a second answer, may mean something else, so it is only reported (`advise`). So is all
  * that is found in a file outside the layers: there somebody may know nothing of them, or this test may be wrong about his file.
  * To refuse that as well is for the maintainers to decide, once nothing of these pages stands in those folders any more: then
  * `refuse` and `misplaced` expect nothing at all.
@@ -106,7 +105,7 @@ const OWNERS: {
   { decides: 'whether a dish is collected, and whether anybody knows', word: /\bcollected_recipes\b/,
     files: ['records/cooking/collectedRecipes.ts', 'records/cooking/cookingRecord.ts', 'records/cooking/cookingRecordStore.ts', 'records/cooking/dishMarksStore.ts'] },
   // Whoever goes by what the plan allows, and by how much there is
-  { decides: 'how many servings 自动做菜 makes', files: ['records/cookingPlan/cookingAutoCookPlan.ts'],
+  { decides: 'how many servings 自动做菜 makes', files: ['records/cookingPlan/cookingPlanStock.ts'],
     word: /^(?=[\s\S]*\bmax(?:Quality|Stars)\b)(?=[\s\S]*\b(?:heldCount|heldForDish|countedLevels|knownCounts|shownItem)\b)/ },
   { decides: 'how many pieces of furniture the materials give', files: ['records/crafts/craftsFromStock.ts'],
     word: /^(?=[\s\S]*\.craft\b)(?=[\s\S]*\b(?:heldCount|heldForDish|countedLevels|knownCounts|shownItem)\b)/ },
@@ -122,12 +121,10 @@ const OWNERS: {
 ];
 /** Who asks the host for what these pages need. Each command and each path in one file: a second one would have an order of its own */
 const ASKS = /^(?:records|runs)\//;
+/** Where the pages are listed, with their names */
+const PAGES = 'components/shell/pages.tsx';
 /** Who shows whichever page is open, and so loads all of them */
-const OPEN_PAGES = ['components/shell/DesktopAppShell.tsx', 'App.tsx'];
-
-/** Two files, or a file and what it must not touch: the first uses the second */
-const OLD_CROSSINGS = new Set(readFileSync('tests/old-crossings.txt', 'utf8').split(/\r?\n/).filter((line) => line.includes(' -> ')).map((line) => line.trim()));
-
+const OPEN_PAGES = [PAGES, 'App.tsx'];
 /** What a flow, what shows a thing and a page leave to `records` and `services`: to keep something on this device, be it by a record of their own, and to ask the host */
 const KEEPS_OR_ASKS = /\b(?:localStorage|sessionStorage|indexedDB|createDeviceRecord|createWorkingCopy|saved?Text)\b|\b(?:fetch|invoke|api(?:Get|Put|Post|Delete))[<(]|\/hostClient'/;
 
@@ -254,25 +251,29 @@ const questionsOf = once((source) => [
 /** Which of `OWNERS` it answers itself */
 const answersOf = once((source) => new Set(OWNERS.filter(({ word, asks }) => word.test(source) && !asks?.test(source))));
 
+/** The keys of texts that it names */
+const keysIn = once((source) => new Set([...source.matchAll(/'(?=([\w.]+)')/g)].map(([, key]) => key)));
+
 /** Who decides something that is decided elsewhere already: for certain, or by the look of it */
 function secondAnswers(sources: Sources): { certain: string[]; likely: string[] } {
   const all = [...sources].map(([file, source]) => [file, withoutComments(source)]);
   const ours = all.filter(([file]) => inLayers(file));
-  const isOld = (file: string, word: RegExp) => word.test('localStorage') && OLD_CROSSINGS.has(`${file} -> localStorage`);
   const again = (surely: boolean) => OWNERS.filter(({ certain = false }) => certain === surely).flatMap((owner) => ours
-    .filter(([file, source]) => answersOf(source).has(owner) && !owner.files.includes(file) && (owner.within?.test(file) ?? true) && !isOld(file, owner.word))
+    .filter(([file, source]) => answersOf(source).has(owner) && !owner.files.includes(file) && (owner.within?.test(file) ?? true))
     .map(([file]) => `${file}: ${owner.decides} is decided in ${owner.files[0]}`));
   const themselves = ours.filter(([file, source]) => /^(?:flows|components\/items|features)\//.test(file) && KEEPS_OR_ASKS.test(source));
   const asked = all.filter(([file]) => inLayers(file) || file.startsWith('services/')).map(([file, source]) => [file, questionsOf(source)] as const);
   const questions = new Set(asked.filter(([file]) => ASKS.test(file)).flatMap(([, theirs]) => theirs));
   const askers = [...questions].map((question) => [question, asked.filter(([, theirs]) => theirs.includes(question)).map(([file]) => file)] as const);
+  const names = [...sources.get(PAGES)!.matchAll(/\b(?:title|shortTitle): '([^']+)'/g)].map(([, name]) => name);
+  const lists = all.filter(([file, source]) => file !== PAGES && (inLayers(file) || file.startsWith('components/shell/')) && names.filter((name) => keysIn(source).has(name)).length > 2);
   return {
     certain: [
       ...themselves.map(([file]) => `${file}: what is kept on this device goes to records/, and what the host is asked for to records/ or services/`),
       ...again(true),
       ...askers.filter(([, files]) => files.length > 1).map(([question, files]) => `${files.join(' and ')}: both ask the host for ${question}. One of them does, and is asked by the others`),
     ],
-    likely: again(false),
+    likely: [...again(false), ...lists.map(([file]) => `${file}: which pages there are and what they are called is in ${PAGES}`)],
   };
 }
 
@@ -292,31 +293,17 @@ function problem(file: string, target: string): string | null {
 }
 
 /** Every file that these load, themselves included, with the shortest way there. `enter` says whose imports are followed, `read` which of them */
-function loadedBy(sources: Sources, from: readonly string[], enter: (file: string) => boolean = () => true, read = atRunTime, but = OLD_CROSSINGS): Map<string, string> {
+function loadedBy(sources: Sources, from: readonly string[], enter: (file: string) => boolean = () => true, read = atRunTime): Map<string, string> {
   const ways = new Map(from.map((file) => [file, file]));
   for (const [file, way] of ways) {
     if (!enter(file)) continue;
     for (const module of importsOf(file, read(sources.get(file)!))) {
       const next = fileOf(sources, module);
-      if (next && !ways.has(next) && !but.has(`${file} -> ${next}`)) ways.set(next, `${way} -> ${next}`);
+      if (next && !ways.has(next)) ways.set(next, `${way} -> ${next}`);
     }
   }
   return ways;
 }
-
-/** The file that an import means, by its old name or by the new one: it is the same thing */
-const nowAt = (sources: Sources, module: string) => {
-  const file = fileOf(sources, module);
-  return file ? movedTo(sources.get(file)!) ?? file : module;
-};
-
-/** `a -> b` for each file that uses something it must not, and why */
-const crossings = (sources: Sources) => new Map([...sources].filter(([file]) => layerOf(file) >= 0 || isControl(file)).flatMap(([file, source]) =>
-  importsOf(file, source).flatMap((module) => {
-    const target = nowAt(sources, module);
-    const why = problem(file, target);
-    return why ? [[`${file} -> ${target}`, why] as const] : [];
-  })));
 
 /** The ways from a layer to a higher one, and from a record to the network. The log and the store load services of the program: those a record only may not name itself */
 function detours(sources: Sources): string[] {
@@ -326,8 +313,8 @@ function detours(sources: Sources): string[] {
 }
 
 /**
- * The ways from a page to another one that go through a file outside the pages. What opens the pages (`OPEN_PAGES`)
- * knows all of them: nobody goes on from there
+ * The ways from a page to another one that go through a file outside the pages. The entries of the pages are in `PAGES`, and what
+ * opens them there knows all of them: nobody goes on from there
  */
 function betweenPages(sources: Sources): string[] {
   const pages = [...new Set([...sources.keys()].filter((file) => file.startsWith('features/')).map(pageOf))];
@@ -342,20 +329,20 @@ function betweenPages(sources: Sources): string[] {
 function unopened(sources: Sources): string[] {
   const used = loadedBy(sources, ['main.tsx'], undefined, (source) => source);
   return [...sources.keys()].filter((file) => file.startsWith('features/') && !used.has(file) && !(file in HELD_BACK))
-    .map((file) => `${file}: no page of the program uses it. A new page is opened by components/shell/DesktopAppShell.tsx`);
+    .map((file) => `${file}: no page of the program uses it. A new page has an entry in components/shell/pages.tsx`);
 }
 
 /** What a file loads that answers from its arguments alone, and that has, or could have, state: a way there for each */
-function stateBehind(sources: Sources, answers: (file: string) => boolean, but = OLD_CROSSINGS): string[] {
+function stateBehind(sources: Sources, answers: (file: string) => boolean): string[] {
   const allowed = (file: string) => answers(file) || PLAIN.some((place) => file.startsWith(place));
-  const ways = loadedBy(sources, [...sources.keys()].filter(answers), (file) => allowed(file) && file !== UI_LANGUAGE, atRunTime, but);
+  const ways = loadedBy(sources, [...sources.keys()].filter(answers), (file) => allowed(file) && file !== UI_LANGUAGE);
   return [...ways].flatMap(([file, way]) => {
     if (!allowed(file)) return [way];
     if (file === UI_LANGUAGE) return [];
     const source = atRunTime(sources.get(file)!);
     const packages = importNames(source).filter((name) => !/^(?:\.|@\/|@resource-data\/)/.test(name) && !PLAIN_PACKAGES.includes(name));
     const browser = withoutComments(source).match(BROWSER) ?? [];
-    return [...new Set([...packages, ...browser])].filter((name) => !but.has(`${file} -> ${name}`)).map((name) => `${way} uses ${name}`);
+    return [...new Set([...packages, ...browser])].map((name) => `${way} uses ${name}`);
   });
 }
 
@@ -430,11 +417,11 @@ function modules(sources: Sources): { loose: string[]; past: string[]; upward: s
 }
 
 /** What `catalog` loads that has, or could have, state */
-const stateInCatalog = (sources: Sources, but = OLD_CROSSINGS) => stateBehind(sources, (file) => file.startsWith('catalog/'), but);
+const stateInCatalog = (sources: Sources) => stateBehind(sources, (file) => file.startsWith('catalog/'));
 
 /** Whether a file of `records` reads and saves, by its name: a store, the record as it is kept, or a hook. All the others only calculate */
 const keeps = (file: string) => /^records\/(?:(?:device|account)\/|\w+\/store\.ts$|\w+\/(?:use[A-Z]\w*|\w+(?:Store|Record))\.tsx?$)/.test(file);
-const stateInCalculations = (sources: Sources, but = OLD_CROSSINGS) => stateBehind(sources, (file) => file.startsWith('records/') && !keeps(file), but)
+const stateInCalculations = (sources: Sources) => stateBehind(sources, (file) => file.startsWith('records/') && !keeps(file))
   .map((way) => `${way}. A file of records/ whose name does not end in Store or Record only calculates: hand it what was read, and put what reads or saves into one that does`);
 
 /** Who in `catalog` does not answer the same for everybody */
@@ -468,16 +455,13 @@ describe('client layers', () => {
   it('are used from the top down only', () => {
     const files = [...client.keys()].filter((file) => layerOf(file) >= 0);
     for (const layer of LAYERS) expect(files.some((file) => file.startsWith(`${layer}/`)), layer).toBe(true);
-    refuse([...crossings(client)].filter(([pair]) => !OLD_CROSSINGS.has(pair)).map(([, why]) => why));
-    expect(['services/hostClient', 'services/workbenchTask', 'services/configService', 'records/device'].map((module) => nowAt(client, module)))
+    // By its old name or by the new one, it is the same thing
+    const now = (module: string) => { const file = fileOf(client, module); return file ? movedTo(client.get(file)!) ?? file : module; };
+    const problems = [...files, ...[...client.keys()].filter(isControl)].flatMap((file) => importsOf(file, client.get(file)!)
+      .map((target) => problem(file, now(target))).filter((found) => found !== null));
+    refuse(problems);
+    expect(['services/hostClient', 'services/workbenchTask', 'services/configService', 'records/device'].map(now))
       .toEqual(['utils/hostClient', 'runs/workbenchTask', 'services/configService.ts', 'records/device/index.ts']);
-  });
-
-  it('list only crossings that are still there', () => {
-    const all = new Set<string>();
-    const steps = [...stateInCatalog(client, all), ...stateInCalculations(client, all)].map((found) => found.split('. ')[0].split(/ -> | uses /));
-    const found = new Set([...crossings(client).keys(), ...steps.flatMap((way) => way.slice(1).map((next, step) => `${way[step]} -> ${next}`))]);
-    expect([...OLD_CROSSINGS].filter((pair) => !found.has(pair)), 'not any more: take these lines out of old-crossings.txt').toEqual([]);
   });
 
   it('are refused what is wrong in them, and in another file it is only reported', () => {
@@ -500,9 +484,9 @@ describe('client layers', () => {
       [user, `${tidy.get(user) ?? ''}\nimport '@/${file.replace(/\.tsx?$/, '')}';`]]));
     expect(adding('components/CookingTimer.tsx', "import { cuisineById } from '@/catalog/handbookCooking';")).toHaveLength(1);
     expect(adding('components/living/Shelf.tsx')).toHaveLength(1);
-    expect(adding('hooks/useRecipeNotes.ts', '', 'features/cooking/CookingWorkbenchModal.tsx')).toHaveLength(1);
+    expect(adding('hooks/useRecipeNotes.ts', '', 'features/cooking/CookingHandbook.tsx')).toHaveLength(1);
     expect(adding('services/wishNotes.ts', "import { x } from '@/records/wishlist/wishlist';")).toHaveLength(1);
-    expect(adding('utils/whatIsMissing.ts', "import { heldCount } from '@/records/inventory/inventory';", 'features/cooking/RecipeCards.tsx')).toHaveLength(1);
+    expect(adding('utils/whatIsMissing.ts', "import { heldCount } from '@/records/inventory/inventory';", 'features/cooking/useRecipeFilters.ts')).toHaveLength(1);
     // What asks the network is a service. A task is none: with the record that it fills it is a thing done with both, however few use it
     expect(adding('services/wishOffers.ts', "import { aggregatorFetch } from './aggregatorService';", 'flows/wishShops.ts')).toEqual([]);
     expect(adding('services/recipeWatchService.ts', "import { createScanRun } from '@/runs';")).toHaveLength(1);
@@ -517,8 +501,8 @@ describe('client layers', () => {
     expect(adding('utils/albumExport.ts', '', 'services/photoAlbumService.ts')).toEqual([]);
     expect(adding('hooks/useGiftCodes.ts', "import { useEffect } from 'react';")).toEqual([]);
     // General helpers, also those that so far only one of these pages uses
-    expect(adding('utils/percent.ts', '', 'features/cooking/RecipeCards.tsx')).toEqual([]);
-    expect(adding('hooks/useDebounced.ts', "import { useEffect } from 'react';", 'features/cooking/CookingWorkbenchModal.tsx')).toEqual([]);
+    expect(adding('utils/percent.ts', '', 'features/cooking/useRecipeFilters.ts')).toEqual([]);
+    expect(adding('hooks/useDebounced.ts', "import { useEffect } from 'react';", 'features/cooking/CookingHandbook.tsx')).toEqual([]);
   });
 
   it('name their files with the words of the glossary', () => {
@@ -561,6 +545,8 @@ describe('client layers', () => {
     expect(adding('records/umbrellas/umbrellas.ts', "export const load = () => query('get_umbrellas', '/umbrellas');")).toEqual([]);
     expect(adding('records/umbrellas/umbrellas.ts', "export const buy = (id) => command<View>('update_umbrellas', '/umbrellas', { id });")[0]).toContain('createAccountRecordStore');
     expect(adding('records/dishHints/dishHints.ts', 'export const portions = (id, plan) => (plan.maxQuality ? heldForDish(inventory, id).known : 0);')).toHaveLength(1);
+    expect(adding('components/shell/QuickPages.tsx', "const QUICK = [{ title: 'quickAssist.cropTileTitle' }, { title: 'handbook.creatures' }, { title: 'redesign.nav.assistShort' }];")[0])
+      .toContain('is in components/shell/pages.tsx');
     expect(adding('records/mine/mine.ts', 'export const mine = ({ accounts, accountKey }) => accounts.find((account) => account.is_active)?.key === accountKey;')).toHaveLength(1);
     expect(adding('records/dishFans/dishFans.ts', 'export const fans = (dish) => neighbors.filter(({ gifts }) => Object.values(gifts).flat().some(({ name }) => name === dish));')).toHaveLength(1);
     // Refused: whoever adds up the numbers himself takes what nobody saw for none, and whoever hears of a change himself shows an older answer over a newer one
@@ -609,7 +595,7 @@ describe('client layers', () => {
     // A page that nobody can open is work that no player ever sees
     expect(adding({ 'features/photos/PhotosPage.tsx': '' })).toHaveLength(1);
     // What two files of a page share may be a type alone
-    const page = 'features/creatures/CreatureWorkbenchModal.tsx';
+    const page = 'features/creatures/CreaturePage.tsx';
     expect(adding({ 'features/creatures/types.ts': 'export interface Marks { id: string }', [page]: `import type { Marks } from './types';\n${client.get(page)}` })).toEqual([]);
     // Whoever opens one to players does right, and need not know of our list
     const loaded = loadedBy(client, ['main.tsx']);
@@ -836,7 +822,7 @@ describe('client layers', () => {
   it('notices a page that gets to another one through a file outside, and says the shortest way', () => {
     const through = (files: Record<string, string>) => betweenPages(new Map(Object.entries({
       'features/cooking/Stove.tsx': "import { b } from '@/utils/b';", 'utils/b.ts': '', 'utils/c.ts': '',
-      'features/neighbors/Gifts.tsx': '', 'features/neighbors/NeighborPage.tsx': '', 'components/shell/DesktopAppShell.tsx': "import '@/features/neighbors/NeighborPage';", ...files,
+      'features/neighbors/Gifts.tsx': '', 'features/neighbors/NeighborPage.tsx': '', 'components/shell/pages.tsx': "import '@/features/neighbors/NeighborPage';", ...files,
     })));
     // Whoever changes or takes out the neighbors' page breaks the stove's, and nothing in either folder says so
     expect(through({ 'utils/b.ts': "export { gifts } from '@/features/neighbors/Gifts';" })).toEqual(['features/cooking/Stove.tsx -> utils/b.ts -> features/neighbors/Gifts.tsx']);
@@ -844,7 +830,7 @@ describe('client layers', () => {
       .toEqual(['features/cooking/Stove.tsx -> utils/b.ts -> utils/c.ts -> features/neighbors/Gifts.tsx']);
     // Two pages may use the same file, name each other's types there, and have the shell open the other one
     expect(through({ 'utils/b.ts': "import type { Props } from '@/features/neighbors/Gifts';", 'features/neighbors/Gifts.tsx': "import { b } from '@/utils/b';" })).toEqual([]);
-    expect(through({ 'utils/b.ts': "import { openPage } from '@/components/shell/DesktopAppShell';" })).toEqual([]);
+    expect(through({ 'utils/b.ts': "import { openPage } from '@/components/shell/pages';" })).toEqual([]);
   });
 
   it('notices state in item data, also in what it loads', () => {

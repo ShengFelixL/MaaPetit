@@ -5,11 +5,12 @@
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { Check } from 'lucide-react';
-import { type FoundGifts, foundState, type FoundState } from '@/records/neighbors';
+import type { FoundGifts } from '@/records/neighbors';
 import { giftTagCount, giftTagItems, giftTagSamples } from '@/catalog/handbookGiftTags';
 import type { Gift, neighbors } from '@/catalog/handbookNeighbors';
 import type { LivingEntries } from '@/catalog/livingLookup';
 import { GIFT_REACTIONS, type GiftReaction } from '@/catalog/neighborGifts';
+import { foundState, type FoundState } from '@/records/neighbors';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 
 type Neighbor = (typeof neighbors)[number];

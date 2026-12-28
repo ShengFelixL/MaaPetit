@@ -7,7 +7,7 @@ import clsx from 'clsx';
 import { Check, RefreshCw } from 'lucide-react';
 import { useHandbookMarks, useMarks } from '@/records/marks/store';
 import { markGiven, undoGiven } from '@/flows/giftGiven';
-import { purchasesLeft, useWishShops } from '@/flows/wishShops';
+import { usePurchasesLeft } from '@/records/purchases/store';
 import { petitServerDayKey } from '@/stores/accountStateStore';
 import { useAppStore } from '@/stores/appStore';
 import { useCookingRecordStore } from '@/records/cooking/store';
@@ -19,17 +19,18 @@ import { foundCount, giftDay, type NeighborRecord } from '@/records/neighbors';
 import { useNeighborRecord } from '@/records/neighbors/store';
 import { useBackpackItemIds } from './useBackpackItemIds';
 import {
-  dislikeTests, giftReceiver, giftSupply, givenName, outfitsToPrepare, planGifts, takenBy, type GiftChoice, type GiftGoal, type GiftSupply, type Receiver,
+  dislikeTests, giftPieces, giftReceiver, giftSupply, givenName, outfitsToPrepare, planGifts, takenBy, type GiftChoice, type GiftGoal, type GiftSupply, type Receiver,
 } from '@/records/giftPlan';
-import { autoCookServings, plannable, type AutoCookServings } from '@/records/cookingPlan';
+import { autoCookServings, worthPlanning, type AutoCookServings } from '@/records/cookingPlan';
 import { useAutoCookSettings } from '@/records/cookingPlan/store';
+import { plannable } from '@/records/cookingPlan';
 import { certainCount, everScanned } from '@/records/inventory';
 import type { Recipe } from '@/catalog/recipes';
 import { recipeByName } from '@/catalog/handbookCooking';
 import type { neighbors } from '@/catalog/handbookNeighbors';
 import type { LivingCatalog, LivingItem } from '@/catalog/livingCatalog';
 import type { LivingEntries } from '@/catalog/livingLookup';
-import { PlanButton } from '@/features/cooking/CookingAutoCookPanel';
+import { PlanButton } from '@/components/items/PlanButton';
 import { ShopSearchButton, type SearchMarket } from '@/components/items/ShopSearchButton';
 import { CraftButton } from '@/components/items/CraftButton';
 import { livingButton } from '@/components/items/livingCardInfo';
@@ -98,7 +99,8 @@ function GiftPlan({ met, whole, living, record: neighborRecord, ...labels }: Pro
   const skipped = useGiftPlanStore((state) => state.skipped);
   const inventory = useBackpack((state) => state.record?.inventory ?? null);
   const record = useCookingRecordStore((state) => state.record);
-  const purchases = purchasesLeft(useWishShops());
+  const { left } = usePurchasesLeft(day);
+  const purchases = left ?? 0;
   const cookSettings = useAutoCookSettings();
   const ids = useBackpackItemIds(true);
 
@@ -166,7 +168,7 @@ function GiftPlan({ met, whole, living, record: neighborRecord, ...labels }: Pro
                 key={neighbor.id}
                 neighbor={neighbor}
                 gift={gift}
-                pieces={gifts.filter(({ name, source }) => name === gift?.name && source === gift.source).length}
+                pieces={gift ? giftPieces(plan, gift.name, gift.source) : 0}
                 supply={supply}
                 autoCook={(recipe) => autoCookServings(recipe, record, inventory, cookSettings)}
                 unsettled={settled[neighbor.id] === undefined || movedIn.includes(neighbor.id)}
@@ -389,9 +391,8 @@ function Source({ gift: { name, source }, pieces, autoCook, living, label, onSea
   const { t } = useTranslation();
   const recipe = recipeByName.get(name);
   if (source === 'cook' && recipe && plannable(recipe)) {
-    const { learned, servings } = autoCook(recipe);
-    // 食材够，按设置却做不出这么多份的，加了也没用。没学会的，按钮会先问要不要去探索；说不准的不拦着
-    if (!learned || servings === null || servings >= pieces) return <PlanButton recipe={recipe} look={livingButton} portions={pieces} />;
+    // 食材够，按设置却做不出这么多份的，加了也没用
+    if (worthPlanning(autoCook(recipe), pieces)) return <PlanButton recipe={recipe} look={livingButton} portions={pieces} />;
   }
   const entry = living.get(name);
   if (source === 'craft' && entry?.item.craft) return <CraftButton item={entry.item} name={label} count={pieces} />;

@@ -51,9 +51,8 @@ import { IngredientGroupManager } from '@/features/cooking/IngredientGroupManage
 import { deleteIngredientGroup } from '@/flows/ingredientGroups';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/records/cookingPlan/cookingAutoCookPlanStore';
 import { useIngredientGroupStore } from '@/records/ingredientGroups/ingredientGroupStore';
-import {
-  dishesUsingGroup, dropPlanGroup, estimateServings, materialShortages, pickLevels, pickStock, resolveSlot, sanitizePlan, slotCandidates,
-} from '@/records/cookingPlan/cookingAutoCookPlan';
+import { dishesUsingGroup, dropPlanGroup, sanitizePlan, slotCandidates } from '@/records/cookingPlan/cookingAutoCookPlan';
+import { estimateServings, materialShortages, pickLevels, pickStock, resolveSlot } from '@/records/cookingPlan/cookingPlanStock';
 import { RECIPES } from '@/catalog/recipes';
 import { groupMembers, listGroups, newGroupId, presetMembers } from '@/records/ingredientGroups/ingredientGroups';
 
@@ -231,7 +230,7 @@ describe('the ingredient group manager', () => {
 
   it('says which dishes use a group before deleting it, and takes it out of their slots', async () => {
     backend.groups = structuredClone(custom);
-    useAutoCookPlanStore.getState().setEntries([
+    useAutoCookPlanStore.getState().editEntries(() => [
       { recipe: '时鱼汤', portions: 5, materials: [['group:u-a', second], 'group:u-a'], target: 'cook' },
     ]);
     await open();
@@ -245,7 +244,7 @@ describe('the ingredient group manager', () => {
   it('stays in the slots of both plans when it could not be deleted, and leaves both when it was', async () => {
     backend.groups = structuredClone(custom);
     const plans = [useAutoCookPlanStore, useExplorePlanStore];
-    for (const plan of plans) plan.getState().setEntries([{ recipe: '时鱼汤', portions: 5, materials: ['group:u-a', null] }]);
+    for (const plan of plans) plan.getState().editEntries(() => [{ recipe: '时鱼汤', portions: 5, materials: ['group:u-a', null] }]);
     const slots = () => plans.map((plan) => plan.getState().plan.entries[0].materials[0]);
     backend.fail = true;
     await expect(deleteIngredientGroup('u-a')).rejects.toThrow();

@@ -3604,7 +3604,7 @@ export default {
     autoCookReserveHave: "재고 {{count}}",
     autoCookFollowPrevious: "이전 선택과 동일 ({{material}})",
     autoCookReserveCountHint: "0은 모두 사용합니다. -1 또는 inf는 ∞이며 모두 남깁니다.",
-    autoCookReserveOverlap: "같은 물고기에 보관 수량이 두 개면 큰 쪽을 따릅니다.",
+    autoCookReserveOverlap: "같은 식재료에 보관 수량이 두 개면 큰 쪽을 따릅니다.",
     autoCookReserveLevelHint: "남길 수량을 0~999로 입력하세요. -1 또는 inf를 입력하거나 0에서 아래쪽 화살표를 누르면 ∞로 표시되고 모두 남깁니다.",
     autoCookReserveAllKept: "∞는 {{level}} {{name}}을(를) 모두 남깁니다. 남길 수량을 0~999로 입력하세요.",
     autoCookReserveByDefault: "기본 사용 별에 {{level}}이(가) 포함되지 않아 ∞(모두 남김)로 표시됩니다. 0~999를 입력하면 {{level}} {{name}}을(를) 사용할 수 있고 남길 수량을 정할 수 있습니다.",

@@ -22,7 +22,6 @@ import { loggers } from '@/utils/logger';
 import { shallow } from 'zustand/shallow';
 import { getBackendAppearance, getBackendLayout } from '@/services/appearanceStorage';
 import { isTauri } from '@/utils/paths';
-import { saveLastPage } from '@/utils/pageMemory';
 import { cacheTaskEnabledForController } from '@/utils/taskControllerCache';
 import type { AppState } from '../types';
 import type { AppStore } from './storeTypes';
@@ -700,13 +699,6 @@ export function createConfigPersistence(getState: AppStore['getState']) {
           _lastPersistedConfigJson = null;
         }
       },
-    );
-
-    // 页面记忆：浏览器 Web 端把根页面记入 sessionStorage，仅同一标签页 F5 刷新后恢复；
-    // 桌面 Tauri 端与关闭重开标签页不持久化，始终回到默认主界面。
-    store.subscribe(
-      (state) => state.currentPage,
-      (page) => saveLastPage(page),
     );
 
     // 订阅需要保存的状态变化
