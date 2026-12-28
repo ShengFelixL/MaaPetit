@@ -31,12 +31,11 @@ from uuid import uuid4
 from maa.custom_action import CustomAction
 
 from maapetit.agent.client_config import parse_custom_param
+from maapetit.agent.cooking.after_start import SAFE_CONTINUE_CLICK, CookingSkipController
 from maapetit.agent.cooking.vision import (
     DEFAULT_COOK_MAX_QUALITY,
-    SAFE_CONTINUE_CLICK,
-    CookingSkipController,
-    CookingVision,
     CookStartButton,
+    CookingVision,
     HighQualityWarningHit,
     normalize_cook_max_quality,
 )

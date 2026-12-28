@@ -1,19 +1,22 @@
-"""Recipe cards of the stove's recipe list: card frames, padlocks, the scroll thumb and overlap.
+"""Recipe cards of the stove's recipe list on a picture: card frames, padlocks and the scroll thumb.
 
 This package's own copy of what it used to borrow from the stable edition (854ebd5e):
-the catalog detectors of ``action.recipe_explore`` (#401/#812/#822), and ``dish_title_roi`` of
+the detectors of ``action.recipe_explore`` (#401/#812/#822), and ``dish_title_roi`` of
 ``action.recipe_hint``, so those modules can be deleted without touching this package.
 They work on the 1280x720 capture with its residual squeeze (``scales``); nothing sends an input.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+
 import cv2
 import numpy as np
 
+from maapetit.agent.cooking.vision.ingredients import color_mask
 from maapetit.agent.game_view import hud_x, panel_x
-
-from .ingredients import color_mask
+from maapetit.agent.img_types import Frame
 
 CATALOG_COLUMNS = (97, 229, 360)
 BRIGHT_CARD_BOUNDS = ((201, 232, 233), (245, 255, 255))
@@ -113,11 +116,6 @@ def card_image(frame, x, y):
     return frame[y-27:y+27, x-27:x+27].copy()
 
 
-def same_card(first, second):
-    score = cv2.matchTemplate(first, second[5:-5, 5:-5], cv2.TM_SQDIFF)
-    return float(score.min()) < 44 * 44 * 3 * 5**2
-
-
 def recipe_thumb(frame, scales=(1., 1.)):
     """Find the translucent scroll thumb by contrast against both sides of its track."""
     sx, sy = scales
@@ -143,98 +141,71 @@ def recipe_thumb(frame, scales=(1., 1.)):
     return int(longest[0]) + 86, int(longest[-1]) + 86
 
 
-def locked_rows(frame, scales=(1., 1.)):
-    """Find padlocks centred on the three columns of level-gated cards."""
-    return sorted(py for _, py in _locked_padlocks(frame, scales))
+# ── the rows of the list ────────────────────────────────────────────────
+# In px of the picture without its squeeze, measured on a recording (2026-12-18).
+CARD_ROW_PITCH = 153.6  # from one row of cards to the next
+ROW_REACH = 40  # so far apart are cards of one row at most: they come up one after the other when a tab opens
+CARD_ABOVE_CENTER = 64  # a card reaches this far above its centre
+FIRST_ROW_Y = 156  # the centre of the first row with the list at its top
+LIST_TOP, LIST_FOOT = 86, 62  # the list shows from here, down to so far above the bottom edge
+LAST_ROW_FOOT = 153  # the last row comes to rest so far above the bottom edge, 91 px above the end of what shows
+PADLOCK_BELOW_CENTER = 56
+SAME_CARD = 14  # pictures of one card are up to 15 apart, of two cards at least 14 and 68 on average
+RIM_CONTRAST = 30  # a card's rim is at least 54 off the gap above it, the scene at most 12 off itself
 
 
-def same_top_recipes(before, after, scales=(1., 1.), *, stretched=False) -> bool:
-    """Compare the first row by its icons, allowing for a pull against the upper end stop."""
+@dataclass(frozen=True)
+class CardRow:
+    """A row of recipe cards that shows whole: how high their centres stand, a picture of each card by its column, and the
+    scroll thumb. A card that the cooking level locks has no picture, they all look alike."""
+
+    y: float
+    cards: Mapping[int, Frame | None]
+    thumb: tuple[int, int] | None = None
+
+
+def card_column(x: float) -> int:
+    """The column (0 to 2) of a card, by its centre."""
+    return min(range(len(CATALOG_COLUMNS)), key=lambda column: abs(CATALOG_COLUMNS[column] - x))
+
+
+def card_rows(frame: Frame, scales: tuple[float, float], cards: Iterable[tuple[int, int]],
+              thumb: tuple[int, int] | None) -> list[CardRow]:
+    """The rows on a picture, from the top. ``cards``: the centres of those that are not locked. One that begins where the list
+    does may have lost some pixels there, and then its centre is not where it seems."""
     sx, sy = scales
-    expected = round(156 * sy)  # card top at 92, centre 64 below it
-
-    def first_row(frame, extra=0):
-        return [(x, y) for x, y, _ in find_cards(frame, scales) if -4 <= y - expected <= 4 + extra]
-
-    first = first_row(before)
-    last = first_row(after, round(32 * sy) if stretched else 0)
-    if not first or not last:
-        return False
-
-    # The row moves as a unit. A border can be obscured, so sample the same columns
-    # at each row's own height. Smooth subpixel shifts introduced by the animation.
-    def icon(frame, x, y):
-        crop = frame[y - 44:y + 44, x - 44:x + 44]
-        small = cv2.resize(crop, (54, 54), interpolation=cv2.INTER_AREA)
-        return cv2.GaussianBlur(small, (0, 0), 3)
-
-    y, v = first[0][1], last[0][1]
-    centres = (round(col * sx) for col in CATALOG_COLUMNS)
-    columns = [x for x in centres if any(abs(cx - x) <= 6 for cx, _ in first + last)]
-    return bool(columns) and all(same_card(icon(before, x, y), icon(after, x, v)) for x in columns)
+    found: list[tuple[float, int, Frame | None]] = [
+        (y / sy, card_column(x / sx), card_image(frame, x, y)) for x, y in cards]
+    found += [(y / sy - PADLOCK_BELOW_CENTER, card_column(x / sx), None) for x, y in _locked_padlocks(frame, scales)]
+    rows: list[list[tuple[float, int, Frame | None]]] = []
+    for card in sorted(found, key=lambda card: card[0]):
+        if rows and card[0] - rows[-1][0][0] < ROW_REACH:
+            rows[-1].append(card)
+        else:
+            rows.append([card])
+    whole = ((float(np.median([y for y, _, _ in row])), row) for row in rows)
+    return [CardRow(y, {column: picture for _, column, picture in row}, thumb) for y, row in whole if y > LIST_TOP + CARD_ABOVE_CENTER]
 
 
-def catalog_moved(before, after, down, scales=(1., 1.)):
-    first, last = recipe_thumb(before, scales), recipe_thumb(after, scales)
-    if first and last and abs((first[1] - first[0]) - (last[1] - last[0])) <= 12:
-        return (last[0] - first[0]) * (1 if down else -1) > 3
-    # Ignore animated backgrounds, selection borders and incidental OCR changes.
-    cards = find_cards(before, scales)
-    if not cards:
-        locks = locked_rows(before, scales)
-        other = locked_rows(after, scales)
-        return bool(locks) and (len(locks) != len(other) or any(
-            abs(a - b) > 4 for a, b in zip(locks, other)))
-    same = sum(same_card(card_image(before, x, y), card_image(after, x, y))
-               for x, y, _ in cards)
-    return same * 2 < len(cards)
+def begins_a_card(frame: Frame, scales: tuple[float, float], y: float) -> bool:
+    """Whether the first card of a row begins where one whose centre is at ``y`` would: its rim stands out from the gap above
+    it, whichever kind of card it is."""
+    sx, sy = scales
+    left, right = round((CATALOG_COLUMNS[0] - 45) * sx), round((CATALOG_COLUMNS[0] + 30) * sx)
+
+    def colour(upper: float, lower: float) -> Frame:
+        band = frame[round((y - CARD_ABOVE_CENTER + upper) * sy):round((y - CARD_ABOVE_CENTER + lower) * sy), left:right, :3]
+        return np.median(band.reshape(-1, 3), axis=0)
+
+    return float(np.max(np.abs(colour(2, 6) - colour(-7, -2)))) >= RIM_CONTRAST
 
 
-def catalog_overlap(frame, cards, previous, anchor, selected, scales, prior_thumb=None):
-    """Track verified cells using selection or measured scrolling, never icon similarity."""
-    if not previous or anchor is None:
-        return {}, "首屏或无连续记录"
-    ax, ay, name = anchor
-    marked = [(x, y) for x, y, _ in cards if card_selected(frame, x, y, scales)]
-    offset = None
-    if len(marked) == 1:
-        x, y = marked[0]
-        if abs(x-ax) <= 5 and y < ay:
-            current = selected(frame)
-            if current and current != name:
-                return {}, "选中菜名已变化"
-            if current == name:
-                offset = ay-y
-    method = "选中卡片"
-    if offset is None:
-        thumb = recipe_thumb(frame, scales)
-        if not prior_thumb or not thumb:
-            return {}, "无可靠选中卡片或滚动条"
-        height = prior_thumb[1] - prior_thumb[0] + 1
-        delta = thumb[0] - prior_thumb[0]
-        if delta < 4 or abs(thumb[1]-prior_thumb[1]-delta) > 6:
-            return {}, "滚动条长度或方向异常"
-        # The normalized track is 572 px. Convert its travel to content
-        # displacement, then snap to a unique row on the actual card grid.
-        travel = delta * (720-round(86*scales[1])-round(62*scales[1])) / height
-        offsets = [py-cy for cx, cy, _ in cards for px, py in previous
-                   if abs(cx-px) <= 5 and py > cy and abs(py-cy-travel) < 45*scales[1]]
-        if not offsets or max(offsets)-min(offsets) > 8:
-            return {}, "未定位重叠行"
-        offset = round(sum(offsets)/len(offsets))
-        method = "滚动条与行列"
-    return overlapping_cells(cards, previous, offset), f"{method}位移 {offset}"
-
-
-def overlapping_cells(cards, previous, offset):
-    known = {}
-    for cx, cy, ribbon in cards:
-        for (px, py), (dish, waiting) in previous.items():
-            if abs(cx-px) <= 5 and abs(cy+offset-py) <= 6:
-                if ribbon != waiting:
-                    return {}
-                known[cx, cy] = dish, waiting
-    return known
+def same_picture(one: Frame | None, other: Frame | None) -> bool:
+    """Whether two pictures (``CardRow.cards``) can be of one card, some pixels off."""
+    if one is None or other is None or one.shape != other.shape or min(one.shape[:2]) <= 10:
+        return one is other
+    apart = float(cv2.matchTemplate(one, other[5:-5, 5:-5], cv2.TM_SQDIFF).min())
+    return apart <= SAME_CARD ** 2 * other[5:-5, 5:-5].size
 
 
 def dish_title_roi(roi, sx, sy, *, picker=False):

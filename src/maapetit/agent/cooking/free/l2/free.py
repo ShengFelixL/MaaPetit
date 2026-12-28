@@ -1,13 +1,12 @@
-"""L2 for free cooking (自由烹饪): the tray, the appliance strip and the pages after a cook.
+"""L2 for free cooking (自由烹饪): what its screen has besides 开始烹饪 and what follows that (``StartVision``). That is the
+tray and the appliance strip.
 
 Ported from the stable edition at a58ae498, where the old 菜谱探索 runs these today:
 
 - ``recipe_explore.open_appliance`` and ``prepare_appliance``: the tool strip at the bottom,
   its yellow check badge and the closed loop that switches tools and closes the strip.
 - ``recipe_explore.remove_button`` and ``tray_remove_point``: the orange ``−`` on a tray unit.
-- ``recipe_result.result_page`` and ``rejected_ingredient``: 探索成功 with the dish title, the
-  ``第一次做出了…`` dialog, 获得物品, and the line the game shows when the appliance refuses an
-  ingredient.
+- ``recipe_result.rejected_ingredient``: the line the game shows when the appliance refuses an ingredient.
 
 A dish the game knows already shows no page naming it: 获得物品 shows its picture alone, which
 ``reward_dish`` matches against the wiki's dish pictures (``DishAtlas``), as the recipe list
@@ -26,27 +25,24 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from typing import Literal
 
 import cv2
 import numpy as np
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
-    EXPLORE_LIST,
-    FREE_LIST,
-    IngredientListVision,
-)
 from maapetit.agent.cooking.names import recipe_key
-from maapetit.agent.cooking.recipes.l2.recipe_list import DishAtlas, DishGuess
-from maapetit.agent.cooking.slots.l2.picker import IngredientPicker, ListCell, SlotIcon
-from maapetit.agent.cooking.stove.l2.stove import VK_ESCAPE, CookingStoveVision
-from maapetit.agent.cooking.vision import SAFE_CONTINUE_CLICK, CookStartButton, HighQualityWarningHit
+from maapetit.agent.cooking.vision import CookingVision
+from maapetit.agent.cooking.vision.dish_pictures import DishAtlas, DishGuess
 from maapetit.agent.cooking.vision.ingredients import minus_centers
 from maapetit.agent.game_view import panel_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation, Sent
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed, aim
 from maapetit.agent.task_control import TaskStopped
+
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision
+from maapetit.agent.cooking.ingredients.l2.stack_list import StackList
+from maapetit.agent.cooking.slots.l2.picker import IngredientPicker, ListCell, SlotIcon
+from maapetit.agent.cooking.start.l2.start import StartVision
 
 APPLIANCES = {"pot": "煮锅", "oven": "烤箱", "juicer": "榨汁机"}
 # The tool strip (panel x; y from the bottom edge): a check badge marks the selected tool.
@@ -55,22 +51,11 @@ TOOL_BADGE_DX, TOOL_BADGE_Y, TOOL_BADGE_HALF = 35, 201, 18
 TOOL_ITEM_Y = 170
 TOOL_TOGGLE = (827, 54)
 APPLIANCE_ROI = (776, 70, 100, 43)  # the selected tool's name under the strip (panel x, y from the bottom)
-SUCCESS_ROI = (28, 26, 190, 65)  # 探索成功, top left
-SUCCESS_TITLE_ROI = (129, 156, 309, 47)
-SUCCESS_CONTINUE = (970, 420)
-FIRST_COOK_ROI = (352, 539, 575, 50)  # 第一次做出了<菜>！ (the game also puts 了 after the name)
-FIRST_COOK_CONTINUE = (640, 610)
-FIRST_COOK_WORD = "第一次做出"
 REJECTION_ROI = (510, 164, 263, 35)  # <食材>无法放入<厨具>中哦
 REJECTION_WORD = "无法放入"
 RARITY_RANK = {"normal": 0, "blue": 1, "purple": 2, "gold": 3}
 TRAY_HALF = 48  # half the square around a tray unit, restored to reference size
 TAP_AWAY = (900, 650)  # an empty spot right of the list (panel px), for a page any click closes
-# 获得物品 after one cook shows one item, its picture in the middle of the window (1280x720 px,
-# from the centre): about 84 px across, within a round frame.
-REWARD_DISH_CENTER = (638, 343)
-REWARD_DISH_CROP = 64
-REWARD_DISH_SIZES = (76, 84, 92)
 
 
 @dataclass(frozen=True)
@@ -84,34 +69,6 @@ class TraySlot:
     @property
     def rank(self) -> int | None:
         return RARITY_RANK.get(self.rarity)
-
-
-@dataclass(frozen=True)
-class ResultPage:
-    """A page after 开始烹饪: what it is, where to tap to go on, and the text naming the dish."""
-
-    kind: Literal["success", "first_cook", "reward"]
-    point: tuple[int, int]
-    text: str = ""  # recipe_key of the title (success) or of the whole line (first_cook)
-
-    def names(self, dish: str) -> bool:
-        """The page says ``dish`` was made for the first time."""
-        key = recipe_key(dish)
-        if not key:
-            return False
-        if self.kind == "success":
-            return self.text == key
-        if self.kind == "first_cook":
-            return self.text in (f"{FIRST_COOK_WORD}了{key}", f"{FIRST_COOK_WORD}{key}了")
-        return False
-
-    @property
-    def dish(self) -> str:
-        """The dish the page names, as read (for the log)."""
-        if self.kind != "first_cook":
-            return self.text
-        rest = self.text[len(FIRST_COOK_WORD):]
-        return rest[1:] if rest.startswith("了") else rest[:-1] if rest.endswith("了") else rest
 
 
 def _tool_badge(hsv: Frame, sx: float, sy: float) -> bool:
@@ -172,59 +129,31 @@ def remove_point(frame: Frame, center: tuple[int, int], scales: tuple[float, flo
     return center[0] + round((px - x) * scales[0]), center[1] + round((py - y) * scales[1])
 
 
-class FreeCookingVision:
-    """L2 for the free-cooking screen. Holds only an L1 ``BasicOps`` and the L2 visions it shares
+class FreeCookingVision(StartVision):
+    """L2 for the free-cooking screen. Holds an L1 ``BasicOps``, as ``StartVision`` does, and the L2 visions it shares
     with the other cooking screens."""
 
-    def __init__(self, ops: BasicOps, inventory: IngredientListVision, stove: CookingStoveVision,
-                 picker: IngredientPicker | None, dishes: DishAtlas | None = None):
-        self._ops = ops
+    def __init__(self, ops: BasicOps, inventory: IngredientListVision, picker: IngredientPicker | None,
+                 dishes: DishAtlas | None = None, vision: CookingVision | None = None):
+        super().__init__(ops, inventory.cooking_pages, vision)
         self._inventory = inventory
-        self._stove = stove
         self._picker = picker
         self._dishes = dishes
 
-    # ── passthroughs for the layer above ────────────────────────────────
     @property
-    def stopped(self) -> bool:
-        return self._ops.stopped
+    def stack_list(self) -> StackList:
+        """The list of stacks beside the tray, for the walk through it."""
+        return self._inventory.stack_list
 
     @property
     def can_pick(self) -> bool:
         """The ingredient pictures are there, so stacks and tray units can be named."""
         return self._picker is not None
 
-    def observe(self) -> Observation:
-        return self._stove.observe()
-
-    def wait(self, seconds: float) -> None:
-        self._ops.wait(seconds)
-
-    def now(self) -> float:
-        return self._ops.now()
-
-    def log(self, text: str) -> None:
-        self._ops.log(text)
-
     def diagnostic(self, reason: str, observation: Observation, details: dict[str, object]) -> None:
         self._ops.diagnostic("cooking_free", reason, observation, dict(details))
 
     # ── detections ──────────────────────────────────────────────────────
-    def mode(self, observation: Observation) -> str | None:
-        """``"free"`` in free cooking, ``"catalog"`` on the recipe list, ``"explore"`` on a dish's
-        探索菜肴 page, else None."""
-        return self._inventory.mode(observation)
-
-    def use_page(self, page: str) -> None:
-        """Read the stack list where ``page`` draws it: ``"explore"`` on the 探索菜肴 page (the
-        list sits lower there), free cooking otherwise. The tray, the tool strip and 开始烹饪
-        are the same on both."""
-        self._inventory.layout = EXPLORE_LIST if page == "explore" else FREE_LIST
-
-    def explore_point(self, observation: Observation) -> tuple[int, int] | None:
-        """Where 探索菜肴 is on the recipe list, for the selected dish; None when not shown."""
-        return self._stove.explore_point(observation)
-
     def appliance(self, observation: Observation) -> str | None:
         """The tool named under the strip: pot, oven or juicer; None unless exactly one reads."""
         sx, sy = observation.scales
@@ -238,7 +167,7 @@ class FreeCookingVision:
         return tool_menu(observation.frame, observation.scales)
 
     def tray(self, observation: Observation) -> list[TraySlot]:
-        report = self._stove.slots(observation, "gold")
+        report = self.slots(observation, "gold")
         return [TraySlot(slot.center, slot.rarity, remove_point(observation.frame, slot.center, observation.scales))
                 for slot in sorted(report.slots, key=lambda slot: slot.center[1])]
 
@@ -261,18 +190,6 @@ class FreeCookingVision:
             return []
         return [stack for _, stack in self._picker.badges(observation)]
 
-    def button(self, observation: Observation) -> CookStartButton | None:
-        return self._stove.button(observation)
-
-    def warning(self, observation: Observation, *, structural: bool = False) -> HighQualityWarningHit | None:
-        return self._stove.warning(observation, structural=structural)
-
-    def skip_badge(self, observation: Observation) -> bool:
-        """The cutscene's skip badge, away from the cooking screen."""
-        if self._stove.button(observation) is not None:
-            return False
-        return self._stove.vision.detect_skip(observation.frame) is not None
-
     def rejection(self, observation: Observation) -> str | None:
         """The ingredient named in ``<食材>无法放入<厨具>``, or None."""
         text = recipe_key("".join(hit.text for hit in self._ops.read(observation.frame, REJECTION_ROI, anchor="auto")))
@@ -281,82 +198,30 @@ class FreeCookingVision:
             return item
         return None
 
-    def result(self, observation: Observation) -> ResultPage | None:
-        """A page shown after 开始烹饪 was clicked (``recipe_result.result_page``)."""
-        frame = observation.frame
-        button = self._stove.button(observation)  # also binds the scales for the detectors below
-        reward = self._stove.vision.detect_reward(frame)
-        if reward is not None:
-            return ResultPage("reward", reward.click_point)
-        if button is not None or self._stove.vision.detect_explore_button(frame) is not None:
-            return None
-
-        def read(roi: tuple[int, int, int, int]) -> str:
-            return "".join(recipe_key(hit.text) for hit in self._ops.read(frame, roi, anchor="auto"))
-
-        if "探索成功" in read(SUCCESS_ROI):
-            return ResultPage("success", SUCCESS_CONTINUE, read(SUCCESS_TITLE_ROI))
-        message = read(FIRST_COOK_ROI)
-        if message.startswith(FIRST_COOK_WORD):
-            return ResultPage("first_cook", FIRST_COOK_CONTINUE, message)
-        return None
-
     @property
     def knows_dishes(self) -> bool:
         """The dish pictures are there for ``reward_dish``."""
         return self._dishes is not None
 
     def reward_dish(self, observation: Observation, names: Collection[str] | None = None) -> DishGuess:
-        """The dish among ``names`` (every dish picture when None, close to a second) whose picture
-        获得物品 shows (one item); no name when the pictures are missing. The score and the margin
-        over the runner-up say whether to believe it."""
+        """The dish among ``names`` whose picture 获得物品 shows (``DishAtlas.on_reward``); no name when the
+        pictures are missing."""
         if self._dishes is None:
             return DishGuess(None, 0.0, 0.0)
-        sx, sy = observation.scales
-        x, y = REWARD_DISH_CENTER
-        center = (round(640 + (x - 640) * sx), round(360 + (y - 360) * sy))
-        return self._dishes.guess(observation.frame, center, self._dishes.names if names is None else names,
-                                  (sx, sy), sizes=REWARD_DISH_SIZES, reach=REWARD_DISH_CROP)
+        return self._dishes.on_reward(observation.frame, observation.scales, names)
 
     # ── commands and closed-loop actions ───────────────────────────────
-    def toggle_mode(self, observation: Observation) -> Command:
-        return self._inventory.toggle_mode(observation)
-
-    def leave_explore(self, observation: Observation) -> Command:
-        return self._inventory.leave_explore(observation)
-
     def tap_away(self, observation: Observation) -> Command:
         """Click an empty spot right of the list: closes a page that any click closes."""
         return self._ops.click(*observation.panel_point(*TAP_AWAY), post_delay=0.4, basis=observation)
 
-    def tap_continue(self, observation: Observation) -> Command:
-        """Tap where the stove taps through the pages after a cook (proficiency, a level up):
-        only for a page over the cooking screen, which any tap moves on."""
-        return self._ops.click_panel(*SAFE_CONTINUE_CLICK, post_delay=0.3, basis=observation)
-
     def show_tab(self, tab: int) -> bool:
         return self._picker.show_tab(tab) if self._picker is not None else False
-
-    def scroll(self, observation: Observation, *, upward: bool = False) -> Observation | None:
-        return self._inventory.scroll(observation, upward=upward)
-
-    def click(self, observation: Observation, point: tuple[int, int], *, delay: float = 0.35) -> Command:
-        """Click ``point``, decided on ``observation``. Stale: nothing was sent; look again."""
-        return self._ops.click(*point, post_delay=delay, basis=observation)
 
     def click_found(self, observation: Observation, locate: Callable[[Observation], tuple[int, int] | None], *,
                     delay: float = 0.35) -> tuple[Command, tuple[int, int] | None]:
         """Click where ``locate`` finds the target, aiming again on a new picture when stale."""
         return aim(self._ops, observation, locate, delay=delay, action="点选食材")
-
-    def escape(self) -> Command:
-        return self._ops.press(VK_ESCAPE, post_delay=0.2)
-
-    def start(self, observation: Observation, button: CookStartButton | HighQualityWarningHit) -> Command:
-        return self._stove.start(observation, button)
-
-    def dismiss_warning(self, observation: Observation, warning: HighQualityWarningHit) -> None:
-        self._stove.dismiss_warning(observation, warning)
 
     def select_appliance(self, tool: str, *, poll: float = 0.18) -> bool:
         """Switch to ``tool`` and close the strip (``prepare_appliance``). True once the strip is
@@ -414,6 +279,5 @@ class FreeCookingVision:
 
 
 __all__ = [
-    "APPLIANCES", "DetectionFailed", "FreeCookingVision", "ResultPage", "Sent", "TraySlot", "remove_point",
-    "tool_menu",
+    "APPLIANCES", "DetectionFailed", "FreeCookingVision", "Sent", "TraySlot", "remove_point", "tool_menu",
 ]

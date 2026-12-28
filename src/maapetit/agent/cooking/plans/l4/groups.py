@@ -3,8 +3,9 @@ where it could name an ingredient; it means every ingredient of the group the sl
 held to the star limit the group sets for it. The plan's parsing turns groups into ingredients
 here, so the rest of the task (the rotation, the stove, free cooking) never sees one.
 
-The built-in groups go by an ingredient's cooking tag (``PRESETS``); the user's own come from
-``cooking.groups.read_ingredient_groups``, which the wiring passes in.
+A built-in group has every ingredient with the cooking tag it is named by; which of them there are
+to choose from is up to the workbench (``PRESET_TAGS`` in ``ingredientGroups.ts``). The user's own
+come from ``cooking.groups.read_ingredient_groups``, which the wiring passes in.
 """
 
 from __future__ import annotations
@@ -17,9 +18,6 @@ from maapetit.agent.cooking.groups import IngredientGroup
 
 PREFIX = "group:"
 STORED = "u-"  # the ids of the user's own groups start with this (``ingredient_groups.rs``)
-# Built-in groups by cooking tag, as the workbench lists them (``ingredientGroups.ts``).
-PRESETS = ("any_fish", "freshwater_fish", "sea_fish", "any_seafood", "crab", "shrimp", "shellfish",
-           "any_veg", "any_fruit", "any_grain", "flower")
 
 
 def is_group(item: Any) -> bool:
@@ -53,10 +51,8 @@ class Groups:
         """The group's ingredients by name, with the most stars to use of each (None: the plan's
         own range); None when there is no such group (it was deleted)."""
         key = ref.removeprefix(PREFIX)
-        if key in PRESETS:
-            return {name: None for name, tags in self.tags.items() if key in tags}
         group = self.stored.get(key)
         if group is None:
-            return None
+            return {name: None for name, tags in self.tags.items() if key in tags} or None
         return {self.materials[material]: stars for material, stars in group.items.items()
                 if material in self.materials}

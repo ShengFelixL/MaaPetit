@@ -1,6 +1,6 @@
 """The layered package's own card, ingredient and name helpers, on drawn screens.
 
-``recipe_cards``, ``ingredients`` and ``native_input`` started as copies of the stable
+``cooking_cards``, ``cooking_ingredients`` and ``native_input`` started as copies of the stable
 recipe explorer's helpers (854ebd5e). Their tests came along from
 ``test_recipe_hint``, so that file can go with the stable explorer.
 """
@@ -16,8 +16,16 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
+from maapetit.agent.game_view import GameViewport
+from maapetit.agent.layers.l1.native_input import native_input
+from maapetit.agent.cooking.vision.recipe_cards import (
+    card_rows,
+    card_selected,
+    find_cards,
+    recipe_thumb,
+    dish_title_roi,
+)
 from maapetit.agent.cooking.catalog import INVENTORY_TABS
-from maapetit.agent.cooking.ingredient_pictures import ingredient_pictures
 from maapetit.agent.cooking.names import recipe_key
 from maapetit.agent.cooking.vision.ingredients import (
     SWATCHES,
@@ -28,17 +36,7 @@ from maapetit.agent.cooking.vision.ingredients import (
     stack_count,
     stack_stars,
 )
-from maapetit.agent.cooking.vision.recipe_cards import (
-    card_selected,
-    find_cards,
-    catalog_moved,
-    catalog_overlap,
-    recipe_thumb,
-    dish_title_roi,
-    locked_rows,
-)
-from maapetit.agent.game_view import GameViewport
-from maapetit.agent.layers.l1.native_input import native_input
+from maapetit.agent.cooking.ingredient_pictures import ingredient_pictures
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "resource" / "data"
@@ -64,7 +62,7 @@ def dimmed_card(frame, x, y, *, locked=False, icon=(120, 120, 110)) -> None:
     frame[y:y + 143, x:x + 121] = (147, 156, 159)
     frame[y + 7:y + 118, x + 7:x + 114] = icon
     if locked:
-        cx, cy = x + 62, y + 64
+        cx, cy = x + 62, y + 120
         frame[cy - 10:cy + 11, cx - 9:cx + 9] = (66, 105, 137)
 
 
@@ -90,7 +88,8 @@ class CardTest(unittest.TestCase):
         frame[360:366, 320:380] = (40, 40, 40)
         self.assertEqual(find_cards(frame, include_dimmed=False), [])
         self.assertEqual(find_cards(frame), [(97, 260, False), (360, 260, False)])
-        self.assertEqual(len(locked_rows(frame)), 1)
+        rows = card_rows(frame, (1., 1.), [(97, 260), (360, 260)], None)
+        self.assertEqual([(row.y, {column for column, card in row.cards.items() if card is None}) for row in rows], [(260, {1})])
 
         mixed = screen()
         bright_card(mixed, 37, 92)
@@ -131,7 +130,8 @@ class CardTest(unittest.TestCase):
         for x in (99, 231, 362):
             for y in (118, 271, 425, 579):
                 frame[y - 10:y + 11, x - 9:x + 9] = (66, 105, 137)
-        self.assertEqual(len(locked_rows(frame)), 12)
+        rows = card_rows(frame, (1., 1.), [], None)  # the upper edge cuts the first one
+        self.assertEqual([(row.y, row.cards) for row in rows], [(y - 56, dict.fromkeys(range(3))) for y in (271, 425, 579)])
 
     def test_the_title_roi_follows_the_panel_or_the_left_hud(self):
         roi = (450, 173, 230, 51)
@@ -149,40 +149,6 @@ class ScrollTest(unittest.TestCase):
         assert thumb is not None
         self.assertAlmostEqual(thumb[0], 161, delta=1)
         self.assertAlmostEqual(thumb[1], 299, delta=1)
-
-    def test_overlap_is_measured_with_the_scroll_thumb(self):
-        previous = {(x, 463): (str(x), False) for x in (97, 229, 360)}
-        cards = [(x, y, False) for y in (155, 309, 462) for x in (97, 229, 360)]
-        anchor = (360, 463, "360")
-        frame = with_thumb(161)
-        known, _ = catalog_overlap(frame, cards, previous, anchor, Mock(), (1., 1.), (86, 224))
-        self.assertEqual(known, {(x, 155): (str(x), False) for x in (97, 229, 360)})
-        for prior in (None, (161, 299), (86, 256), (105, 243)):
-            with self.subTest(prior=prior):
-                self.assertEqual(catalog_overlap(frame, cards, previous, anchor, Mock(), (1., 1.), prior)[0], {})
-        cards[0] = (97, 155, True)  # the ribbon no longer matches what was read there
-        self.assertEqual(catalog_overlap(frame, cards, previous, anchor, Mock(), (1., 1.), (86, 224))[0], {})
-
-    def test_movement_without_a_thumb_ignores_the_background(self):
-        frame = screen()
-        frame[92:235, 37:157] = (224, 248, 254)
-        animated = frame.copy()
-        animated[260:620, 30:410] = 110
-        self.assertFalse(catalog_moved(frame, animated, True))
-
-        first, second = screen(), screen()
-        dimmed_card(first, 37, 196, icon=(120, 110, 90))
-        dimmed_card(first, 300, 196, icon=(90, 120, 110))
-        dimmed_card(second, 37, 260, icon=(70, 95, 130))
-        dimmed_card(second, 300, 260, icon=(130, 80, 100))
-        background = first.copy()
-        background[400:600, 40:400] = 110
-        self.assertFalse(catalog_moved(first, background, True))
-        self.assertTrue(catalog_moved(first, second, True))
-
-    def test_the_thumb_gives_the_direction(self):
-        self.assertTrue(catalog_moved(with_thumb(161), with_thumb(200), True))
-        self.assertFalse(catalog_moved(with_thumb(161), with_thumb(200), False))
 
 
 class IngredientTest(unittest.TestCase):

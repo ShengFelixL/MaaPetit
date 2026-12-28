@@ -15,8 +15,8 @@ from maapetit.agent.cooking.text import CookingText
 from maapetit.agent.cooking.vision import CookingVision
 from maapetit.agent.daily.runtime import RESOURCE, Runtime
 from maapetit.agent.game_view import DisplayProfile, hud_x, panel_x, parse_game_frame
-from maapetit.agent.navigation.controller import is_win32_controller_info
 from maapetit.agent.navigation.models import NavigationError
+from maapetit.agent.navigation.controller import is_win32_controller_info
 from maapetit.agent.recipe_survey import read_exploration_picker
 from maapetit.agent.registration import agent_action
 from maapetit.agent.zh_text import normalize_zh_recipe_name

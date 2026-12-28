@@ -12,8 +12,8 @@ badge counts every slot's use of that stack), click the wanted stack, then ``+``
 batch. The same ingredient has one stack per star level and quality; the stars sit at the
 stack's upper left. The real cursor stays where it last clicked and can hide that badge.
 
-The list itself is the free-cooking list, so cells, rings and the minus badge reuse the
-inventory detectors (``ingredient_list``, ``cooking.vision.ingredients.minus_centers``).
+The list itself is the free-cooking list, a little longer: its stacks and the minus badge are found by the same
+detectors (``ingredient_grid``, ``ingredients.minus_centers``), and it is turned as ``stack_list``.
 """
 
 from __future__ import annotations
@@ -27,27 +27,27 @@ import numpy as np
 
 from maapetit.agent.cooking.catalog import INVENTORY_TABS
 from maapetit.agent.cooking.ingredient_pictures import IngredientPictures
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
+from maapetit.agent.cooking.vision.ingredient_grid import (
     DETAIL_NAME_AREA,
-    FREE_LIST,
-    MIN_THUMB_DRAG,
     RING_RADIUS,
-    TRACK_X,
-    IngredientListVision,
+    SLOT_LIST,
     ListLayout,
     badges,
     cell_centers,
     identify,
-    thumb_step,
 )
-from maapetit.agent.cooking.stove.l2.stove import VK_ESCAPE
 from maapetit.agent.cooking.vision.ingredients import SWATCHES, stack_stars
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.img_types import Frame
-from maapetit.agent.layers.l1 import NOT_SENT, REPEAT_INTERVAL, STALE, BasicOps, Command, Observation
+from maapetit.agent.layers.l1 import REPEAT_INTERVAL, STALE, BasicOps, Command, Observation
 from maapetit.agent.layers.l1.ops import text_key
-from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget, aim
+from maapetit.agent.layers.l2.closed_loop import DetectionFailed, aim
+from maapetit.agent.layers.task import Task
 from maapetit.agent.shared.item_cell import star_mask
+
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision
+from maapetit.agent.cooking.ingredients.l2.stack_list import StackList
+from maapetit.agent.cooking.screen.l2.cooking_page import VK_ESCAPE
 
 TITLE_ROI = (100, 26, 260, 40)  # 需放入<类>, top left
 # A slot that takes one ingredient opens a list titled 当前菜谱需要<名> instead (realtest 2026-12-20).
@@ -78,19 +78,6 @@ STEP_DELAY = 0.18
 # The bar's "+" is clicked in runs (``press``), this far apart: the stable edition's pace for the
 # batch "+" on the cooking screen (it has no slot list of its own).
 PLUS_INTERVAL = REPEAT_INTERVAL
-# The slot list pages the way the inventory scan does (``ingredient_list.SCROLL_METHODS``): the
-# scrollbar drag first. In the slot list the foreground wheel and the wheel did not move it at all,
-# the drag did (realtest 2026-12-19, second run); the drag that once did nothing was sent while the
-# list still slid in, which ``settled`` now waits out.
-PICKER_SCROLL_ORDER = ("拖动滑块", "前台滚轮", "滚轮", "拖动列表")
-# The list slides in when a slot is clicked and redraws after a tab change; a page turn sent before
-# it holds still is lost. Pictures this far apart are compared, at most this many more.
-SETTLE_WAIT = 0.12
-SETTLE_LOOKS = 3
-# A page seen before is found again by dragging the thumb back to where it stood (``seek``), this
-# many thumb px higher: a thumb px moves the content about 8 px, so the stack lands a little lower
-# in the view, where the walk down from there still meets it should the drag fall short.
-BACK_MARGIN = 4
 
 
 @dataclass(frozen=True)
@@ -252,17 +239,22 @@ class IngredientPicker:
 
     def __init__(self, ops: BasicOps, inventory: IngredientListVision, pictures: IngredientPictures):
         self._ops = ops
+        self.task: Task = ops
         self._inventory = inventory
         self._atlas = pictures.atlas
         self._icons = pictures.by_name
         self._scaled: dict[tuple[str, float, float], list[_Template]] = {}
-        self.pages = 0  # page turns and seeks so far, for the log
 
+    @property
+    def stack_list(self) -> StackList:
+        """The list that is open, for the walk through it."""
+        return self._inventory.stack_list
 
     @property
     def _list(self) -> ListLayout:
-        """Where the list sits now (the inventory vision's ``layout``; free cooking without one)."""
-        return self._inventory.layout if self._inventory is not None else FREE_LIST
+        """Where the list sits now (the inventory vision's ``layout``; a slot's without one)."""
+        return self._inventory.layout if self._inventory is not None else SLOT_LIST
+
     def names(self) -> tuple[str, ...]:
         """Every ingredient there is a picture of, for a slot whose candidates are not known."""
         return tuple(self._icons)
@@ -556,85 +548,6 @@ class IngredientPicker:
                 return STALE
             return self._ops.press(VK_ESCAPE, post_delay=0.25)
         return aim(self._ops, observation, arrow, delay=0.5, action="关闭食材列表")[0]
-
-    def now(self) -> float:
-        return self._ops.now()
-
-    def thumb(self, observation: Observation) -> tuple[int, int] | None:
-        """The list's scroll thumb as (top, bottom) in panel px, or None (the list fits)."""
-        return self._inventory.thumb(observation)
-
-    def at_top(self, observation: Observation) -> bool:
-        thumb = self.thumb(observation)
-        return thumb is None or thumb[0] <= self._list.track[0]
-
-    def scroll(self, observation: Observation, *, upward: bool = False) -> Observation | None:
-        """One page of the slot list (``IngredientListVision.scroll``), tried in
-        ``PICKER_SCROLL_ORDER``."""
-        following = self._inventory.scroll(observation, upward=upward, order=PICKER_SCROLL_ORDER)
-        if following is not None and following is not observation:
-            self.pages += 1
-        return following
-
-    def seek(self, observation: Observation, top: int, *, before: int = 0) -> Observation:
-        """Drag the thumb back to a page seen before, whose thumb top was ``top``: ``BACK_MARGIN``
-        higher, and ``before`` pages higher still. Returns the list once it holds still.
-
-        A thumb drag shorter than ``MIN_THUMB_DRAG`` may not register: a target that close below
-        is left as it is (a walk down meets it), one above is passed by that much. Nothing here
-        checks what the page shows: the caller looks for what it came for, and walks on or starts
-        over from the top."""
-        looks = StaleBudget(self._ops, "翻动食材列表")
-        while True:
-            thumb = self.thumb(observation)
-            if thumb is None:
-                return observation
-            lo, hi = thumb
-            track_top, track_bottom = self._list.track
-            target = top - BACK_MARGIN - before * thumb_step(hi - lo + 1, self._list)
-            target = max(track_top, min(target, track_bottom - (hi - lo)))
-            mid = (lo + hi) // 2
-            if target >= lo:
-                if target - lo < MIN_THUMB_DRAG:
-                    return observation
-                end = mid + target - lo
-            elif target <= track_top:
-                if lo <= track_top:
-                    return observation
-                end = track_top - 5  # past the top, as ``scroll`` goes up: the thumb stops there
-            else:
-                end = mid - max(lo - target, MIN_THUMB_DRAG)
-            command = self._ops.drag(observation.panel_point(TRACK_X, mid), observation.panel_point(TRACK_X, end),
-                                     duration_ms=450, basis=observation)
-            if command.stale:
-                observation = looks.look_again()
-                continue
-            if command.not_sent:
-                return observation
-            self.pages += 1
-            return self.settled(self._ops.observe())
-
-    def _layout(self, observation: Observation) -> tuple[object, ...]:
-        """Where the list stands on a picture: its scroll thumb and its rings."""
-        panel = observation.panel()
-        return self._inventory.thumb(observation), tuple(center for _, center, _ in cell_centers(panel, self._list))
-
-    def settled(self, observation: Observation) -> Observation:
-        """The list once it holds still: a picture on which the thumb and the rings stand where the
-        picture before showed them, ``SETTLE_WAIT`` apart, at most ``SETTLE_LOOKS`` more pictures.
-        Says so in the log when it had to wait (the list was still moving)."""
-        layout = self._layout(observation)
-        for look in range(SETTLE_LOOKS):
-            self._ops.wait(SETTLE_WAIT)
-            fresh = self._ops.observe()
-            now = self._layout(fresh)
-            if now == layout:
-                if look:
-                    self._ops.log(f"食材列表还在动，等了 {look} 帧，停下后再翻页。")
-                return fresh
-            observation, layout = fresh, now
-        self._ops.log(f"食材列表等了 {SETTLE_LOOKS} 帧还在动，按最后一帧继续。")
-        return observation
 
     def show_tab(self, tab: int) -> bool:
         """Switch the list to tab ``tab`` (``INVENTORY_TABS`` index, 0 is 全部). The list opens on

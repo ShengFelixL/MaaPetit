@@ -18,20 +18,21 @@ from unittest.mock import patch
 
 import numpy as np
 
-from maapetit.agent.cooking import ingredient_pictures
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision
-from maapetit.agent.cooking.recipes.l2.recipe_list import RecipeCard, RecipePage, RecipeListVision
-from maapetit.agent.cooking.stove.l3.stove import PREPARE_REQUIRES
-from maapetit.agent.cooking.wiring import (
-    inventory_scan as cooking_inventory_scan,
-    recipe_scan as cooking_recipe_scan,
-)
 from maapetit.agent.layers.l1 import Command, Observation, Sent
 from maapetit.agent.layers.l1 import runtime_adapter
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
-from maapetit.agent.layers.l2.closed_loop import DetectionFailed
-from maapetit.agent.layers.l3.checkpoint import Requirement, checkpoint
+from maapetit.agent.cooking.recipes.l2.recipe_list import RecipeCard, RecipePage, RecipeListVision
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision
+from maapetit.agent.cooking.slots.l2.picker import IngredientPicker
+from maapetit.agent.cooking import ingredient_pictures
 from maapetit.agent.shared import item_icons
+from maapetit.agent.layers.l3.checkpoint import Requirement, checkpoint
+from maapetit.agent.cooking.stove.l3.cook_policy import PREPARE_REQUIRES
+from maapetit.agent.cooking.wiring import (
+    auto_cook as cooking_auto_cook,
+    inventory_scan as cooking_inventory_scan,
+    recipe_scan as cooking_recipe_scan,
+)
 from maapetit.agent.task_control import TaskStopped
 from tests._packages import NO_SETTING, registered_tasks, start
 
@@ -104,9 +105,7 @@ class AssemblyTest(unittest.TestCase):
             with self.subTest(name), \
                     patch("maapetit.agent.shared.account_files.LockedFiles.save", side_effect=AssertionError):
                 for ops in (OnlyLogs(), OnlyLogs()):
-                    # 自动做菜 goes on without a setting that it does not know. A list that does not read ends it as early.
-                    wrong = {"plan": "["} if name == "maapetit.next.auto_cook" else {NO_SETTING: True}
-                    self.assertEqual(start(action, wrong, ops), (False, 1))
+                    self.assertEqual(start(action, {NO_SETTING: True}, ops), (False, 1))
                     self.assertEqual(len(ops.said), 1)
 
     def test_an_adapter_too_many_and_a_look_too_early_are_seen(self):
@@ -136,13 +135,13 @@ class AssemblyTest(unittest.TestCase):
 
 class KitchenOnDemandTest(unittest.TestCase):
     """Auto cook builds what it uses: the selected dish only the cooking screen; the recipe list,
-    the slot picker and free cooking when a plan first asks, once, over one stove vision."""
+    the slot picker and free cooking when a plan first asks, once, over one L1."""
 
     def test_the_selected_dish_builds_neither_the_recipe_list_nor_the_slot_picker(self):
         from contextlib import contextmanager
 
         from maapetit.agent.cooking.stove.l2.stove import CookingStoveVision
-        from maapetit.agent.cooking.stove.l3.stove import CookRun
+        from maapetit.agent.cooking.stove.l3.cook import CookRun
         from maapetit.agent.cooking.plans.l4.auto_cook import auto_cook_task
         from maapetit.agent.cooking.wiring import kitchen as cooking
 
@@ -163,9 +162,9 @@ class KitchenOnDemandTest(unittest.TestCase):
             self.assertTrue(auto_cook_task(kitchen, {}))
             self.assertEqual({name: mock.call_count + mock.load.call_count for name, mock in built.items()},
                              dict.fromkeys(heavy, 0))
-            # A plan builds them when first asked, once, and every part shares the one stove vision.
+            # A plan builds them when first asked, once, and there is one stove.
             for _ in range(2):
-                self.assertIsNotNone(kitchen.catalog)
+                self.assertIsNotNone(kitchen.recipe_list)
                 self.assertIsNotNone(kitchen.free)
                 self.assertIsNotNone(kitchen.stove.slots)
             self.assertEqual((built["DishAtlas"].load.call_count, built["IngredientListVision"].call_count,
@@ -173,7 +172,7 @@ class KitchenOnDemandTest(unittest.TestCase):
             # The ingredient pictures come from the shared loader: the inventory and the picker ask it.
             self.assertEqual(built["ingredient_pictures"].call_count, 2)
             self.assertEqual(stoves.call_count, 1)
-            self.assertIs(built["FreeCookingVision"].call_args.args[2], kitchen.stove._stove)
+            self.assertIs(built["FreeCookingVision"].call_args.args[0], ops)
 
 
 class CommandTest(unittest.TestCase):
@@ -312,7 +311,7 @@ class FallbackTest(unittest.TestCase):
         windows.start()
         self.addCleanup(windows.stop)
 
-    def test_an_uncertain_drag_of_a_short_list_falls_back_to_the_foreground_wheel(self):
+    def test_a_list_that_a_drag_does_not_move_is_turned_by_the_foreground_wheel(self):
         wheel = []
 
         def native(rt, x, y, wheel_delta=0, **kwargs):
@@ -321,23 +320,13 @@ class FallbackTest(unittest.TestCase):
 
         runtime = FakeRuntime()
         runtime.swipe = lambda *args, **kwargs: False  # refused midway: uncertain
-        catalog = RecipeListVision(RuntimeOps(runtime))
-        moves = iter([False, False, True])  # the drag: two looks; then the wheel
-        with patch("maapetit.agent.layers.l1.runtime_adapter.native_input", side_effect=native), \
-                patch("maapetit.agent.cooking.recipes.l2.recipe_list.recipe_thumb", return_value=None), \
-                patch("maapetit.agent.cooking.recipes.l2.recipe_list.catalog_moved", side_effect=lambda *a: next(moves)):
-            self.assertIsNotNone(catalog.scroll(catalog.observe()))
+        ops = RuntimeOps(runtime)
+        cards = RecipeListVision(ops).card_list
+        with patch("maapetit.agent.layers.l1.runtime_adapter.native_input", side_effect=native):
+            self.assertFalse(cards.scroll(ops.observe(), upward=False, other_way=False, half=False).sure)
+            self.assertEqual(wheel, [])  # somebody has to look first
+            self.assertTrue(cards.scroll(ops.observe(), upward=False, other_way=True, half=False).sure)
         self.assertEqual(wheel, [-480])
-
-    def test_a_list_that_neither_way_moves_is_not_the_end(self):
-        runtime = FakeRuntime()
-        runtime.swipe = lambda *args, **kwargs: False
-        catalog = RecipeListVision(RuntimeOps(runtime))
-        with patch("maapetit.agent.layers.l1.runtime_adapter.native_input", return_value=False), \
-                patch("maapetit.agent.cooking.recipes.l2.recipe_list.recipe_thumb", return_value=(300, 360)), \
-                patch("maapetit.agent.cooking.recipes.l2.recipe_list.catalog_moved", return_value=False):
-            with self.assertRaises(DetectionFailed):
-                catalog.scroll(catalog.observe())
 
     def test_an_uncertain_foreground_click_is_followed_by_a_click_only_if_nothing_changed(self):
         for header, clicks in ((["水果类"] * 4 + ["全部"], 2), (["水果类"] * 3 + ["全部"] * 2, 1)):
@@ -352,16 +341,20 @@ class FallbackTest(unittest.TestCase):
                 self.assertEqual([name for name, *_ in runtime.sent], ["click"] * clicks)
 
 
+def slot_picker(ops) -> IngredientPicker:
+    """One that clicks where it is told to."""
+    return IngredientPicker(ops, None, SimpleNamespace(atlas=None, by_name={}))  # type: ignore[arg-type]
+
+
 class ValidityTest(unittest.TestCase):
     def test_an_input_through_one_component_makes_the_others_observations_stale(self):
         ops = RuntimeOps(FakeRuntime())
-        catalog = RecipeListVision(ops)
-        inventory = IngredientListVision(ops, SimpleNamespace())  # type: ignore[arg-type]
-        seen = catalog.observe()
+        recipe_list = RecipeListVision(ops)
+        seen = recipe_list.observe()
         self.assertTrue(ops.is_current(seen))
-        self.assertTrue(inventory.toggle_mode(seen).sent)  # 自由烹饪 toggle, through the inventory's L2
+        self.assertTrue(slot_picker(ops).click(seen, (9, 9)).sent)
         self.assertFalse(ops.is_current(seen))
-        self.assertTrue(ops.is_current(catalog.observe()))
+        self.assertTrue(ops.is_current(recipe_list.observe()))
 
     def test_not_sent_leaves_observations_current(self):
         ops = RuntimeOps(SimpleNamespace(stopped=False, capture=lambda: FRAME))
@@ -394,39 +387,37 @@ class StaleBasisTest(unittest.TestCase):
     def setUp(self):
         self.runtime = FakeRuntime()
         self.ops = RuntimeOps(self.runtime)
-        self.catalog = RecipeListVision(self.ops)
-        self.inventory = IngredientListVision(self.ops, SimpleNamespace())  # type: ignore[arg-type]
+        self.recipe_list = RecipeListVision(self.ops)
+        self.picker = slot_picker(self.ops)
 
     def test_a_click_from_a_picture_another_component_sent_input_after_is_refused(self):
-        seen = self.inventory.observe()  # A looks at the cooking screen
-        with patch("maapetit.agent.cooking.recipes.l2.recipe_list.recipe_thumb", return_value=(300, 360)), \
-                patch("maapetit.agent.cooking.recipes.l2.recipe_list.catalog_moved", return_value=True):
-            self.assertIsNotNone(self.catalog.scroll(self.catalog.observe()))  # B scrolls the recipe list
+        seen = self.ops.observe()  # A looks at the cooking screen
+        self.recipe_list.card_list.scroll(self.recipe_list.observe(), upward=False, other_way=False, half=False)  # B turns the recipe list
         received = list(self.runtime.sent)
-        command = self.inventory.toggle_mode(seen)  # A clicks from its old picture
+        command = self.picker.click(seen, (9, 9))  # A clicks from its old picture
         self.assertEqual((command.state, command.stale), (Sent.NOT_SENT, True))
         self.assertEqual(self.runtime.sent, received)  # the game got nothing
-        self.assertTrue(self.inventory.toggle_mode(self.inventory.observe()).sent)  # looked again: it goes
+        self.assertTrue(self.picker.click(self.ops.observe(), (9, 9)).sent)  # looked again: it goes
         self.assertEqual(len(self.runtime.sent), len(received) + 1)
 
     def test_a_click_from_before_a_focus_loss_and_return_is_refused(self):
         session = SimpleNamespace(generation=1)
         with patch.object(runtime_adapter, "active_session", return_value=session):
-            seen = self.inventory.observe()
+            seen = self.ops.observe()
             session.generation += 1  # focus lost
             session.generation += 1  # and back
-            self.assertTrue(self.inventory.toggle_mode(seen).stale)
+            self.assertTrue(self.picker.click(seen, (9, 9)).stale)
             self.assertEqual(self.runtime.sent, [])
-            self.assertTrue(self.inventory.toggle_mode(self.inventory.observe()).sent)
+            self.assertTrue(self.picker.click(self.ops.observe(), (9, 9)).sent)
         self.assertEqual(len(self.runtime.sent), 1)
 
     def test_a_closed_loop_action_looks_again_and_aims_from_the_new_picture(self):
-        old = self.catalog.observe()
-        self.assertTrue(self.inventory.toggle_mode(self.inventory.observe()).sent)  # makes ``old`` stale
+        old = self.recipe_list.observe()
+        self.assertTrue(self.picker.click(self.ops.observe(), (9, 9)).sent)  # makes ``old`` stale
         page = RecipePage((RecipeCard((201, 300), 1, False),), 0, None)
-        with patch.object(self.catalog, "page", return_value=page), \
+        with patch.object(self.recipe_list, "page", return_value=page), \
                 patch("maapetit.agent.cooking.recipes.l2.recipe_list.card_selected", return_value=True):
-            self.assertIsNotNone(self.catalog.select(old, self.CARD))
+            self.assertIsNotNone(self.recipe_list.select(old, self.CARD))
         self.assertEqual([name for name, *_ in self.runtime.sent], ["click", "click"])
         self.assertEqual(self.runtime.sent[-1], ("click", 201, 300))  # aimed from the fresh picture
 
@@ -481,20 +472,19 @@ class SharedResourceTest(unittest.TestCase):
 
         with patch.object(runtime_adapter, "runtime_ops", side_effect=lambda context: OnlyLogs()), \
                 patch("numpy.load", side_effect=counting):
-            (inventory, catalog), first = self.build(), list(opened)
+            (inventory, recipe_list), first = self.build(), list(opened)
             (inventory2, catalog2), second = self.build(), opened[len(first):]
         # The first callback loads each atlas.
         self.assertEqual(sorted(first), ["cuisine_dish_icons.npz", "cuisine_ingredient_icons.npz"])
         self.assertEqual(second, [])
         shared = inventory._vision._pictures
         self.assertIs(inventory2._vision._pictures, shared)
-        self.assertIs(catalog._stove._pictures, shared)
-        self.assertIs(catalog2._catalog._dishes._icons, catalog._catalog._dishes._icons)
+        self.assertIs(catalog2._recipe_list._dishes._icons, recipe_list._recipe_list._dishes._icons)
         # What changes during a run is the callback's own.
         self.assertIsNot(inventory2._vision, inventory._vision)
         self.assertIsNot(inventory2._vision._digits, inventory._vision._digits)
         self.assertIsNot(inventory2._vision._matcher, inventory._vision._matcher)
-        self.assertIsNot(catalog2._catalog._dishes, catalog._catalog._dishes)
+        self.assertIsNot(catalog2._recipe_list._dishes, recipe_list._recipe_list._dishes)
 
     def test_shared_pictures_cannot_be_changed(self):
         ingredients = ingredient_pictures.ingredient_pictures()

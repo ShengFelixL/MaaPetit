@@ -1,4 +1,4 @@
-"""自动做菜 with several ingredients chosen for a slot (``SlotChoice.others``): the slot uses one of
+"""自动做菜 with several ingredients chosen for a slot (``SlotPick.names``): the slot uses one of
 them at a time and turns to the next when it runs out.
 
 The cooking screen shows one ingredient a slot, so a round never mixes them: what is left of one
@@ -26,9 +26,11 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
-from maapetit.agent.cooking.slots.l3.slots import SlotChoice
+from maapetit.agent.cooking.dish.l4.cooker import SlotPick
+from maapetit.agent.cooking.slots.l3.chosen_slot import SlotChoice
+from maapetit.agent.cooking.stock.allowance import Allowance, Allowances
 
 MAX_MISSES = 5  # ingredients in a row the list did not have, before those the record lacks are given up
 NAMED = 4  # ingredients named in a log line before 等 N 种
@@ -86,50 +88,49 @@ class Turn:
 
 
 class Rotation:
-    """The ingredient each chosen slot uses now. ``choose`` builds the choice of one ingredient for
-    a slot; ``quality`` is its quality rank; ``units`` the units the inventory record knows the slot
+    """The ingredient each chosen slot uses now, within the ``limits`` of the dish. ``choose`` builds the choice of
+    one ingredient for a slot; ``quality`` is its quality rank; ``units`` the units known to be there that the slot
     may take of it, by star level, and whether there are surely no more."""
 
-    def __init__(self, choices: Sequence[SlotChoice], *, max_rank: int, choose: Callable[[int, str], SlotChoice],
-                 quality: Callable[[str], int], units: Callable[[SlotChoice], tuple[Mapping[int, int], bool]],
-                 max_stars: int = 3, preferred: Collection[str] = ()):
+    def __init__(self, picks: Sequence[SlotPick], limits: Allowances, *, choose: Callable[[int, str, Allowance], SlotChoice],
+                 quality: Callable[[str], int], units: Callable[[str, Allowance], tuple[Mapping[int, int], bool]],
+                 preferred: Collection[str] = ()):
         self._choose = choose
+        self._limits = limits
         self._units = units
-        self._max_stars = max_stars
         self._stock: dict[Unit, int] = {}  # units known to be left
         self._sure = True  # the record knows of every unit
-        self._levels: dict[tuple[int, str], tuple[int, ...]] = {}  # the star levels a slot may use of an ingredient
+        self._may: dict[tuple[int, str], Allowance] = {}  # what a slot may use of an ingredient
         self._order: dict[int, list[Use]] = {}
         self._held: dict[int, str] = {}  # slots taken over from the game, with the one ingredient they use
         self._using: dict[int, Use] = {}
         self._misses = 0
         self.gave_up = False  # some were not tried after ``MAX_MISSES``
         self.out_of_range: list[str] = []  # chosen for a slot, but above the quality range
-        for choice in choices:
-            names = [name for name in choice.names if quality(name) <= max_rank]
-            self.out_of_range += [name for name in choice.names if name not in names and name not in self.out_of_range]
-            left = {use: self._left(use) for use in [self._add(choice.index, name) for name in names]}
-            self._order[choice.index] = sorted(left, key=lambda use: (
+        for pick in picks:
+            names = [name for name in pick.names if quality(name) <= limits.max_rank]
+            self.out_of_range += [name for name in pick.names if name not in names and name not in self.out_of_range]
+            left = {use: self._left(use) for use in [self._add(pick.index, name, limits.of(name, pick.cap(name))) for name in names]}
+            self._order[pick.index] = sorted(left, key=lambda use: (
                 not left[use], quality(use.name), use.name not in preferred, -left[use]))
         self._take_apart()
 
-    def _add(self, index: int, name: str) -> Use:
-        choice = self._choose(index, name)
-        self._levels[index, name] = levels = choice.reserve.levels(self._max_stars)
-        counts, sure = self._units(choice)
+    def _add(self, index: int, name: str, limit: Allowance) -> Use:
+        self._may[index, name] = limit
+        counts, sure = self._units(name, limit)
         for level, count in counts.items():
             self._stock.setdefault((name, level), count)
         self._sure = self._sure and sure
-        return Use(name, levels)
+        return Use(name, limit.levels())
 
     def _take_apart(self) -> None:
         """Take apart, by star level, the ingredients some slots may not use the same levels of. A
         stack whose stars do not show is left out of those."""
         users: dict[Unit, set[int]] = {}
         differ: dict[str, set[tuple[int, ...]]] = {}
-        for (index, name), levels in self._levels.items():
-            differ.setdefault(name, set()).add(levels)
-            for level in levels:
+        for (index, name), limit in self._may.items():
+            differ.setdefault(name, set()).add(limit.levels())
+            for level in limit.levels():
                 users.setdefault((name, level), set()).add(index)
         for index, uses in self._order.items():
             parts: list[Use] = []
@@ -171,14 +172,14 @@ class Rotation:
         fresh = [choice for choice in choices if choice.index not in self._order]
         for choice in fresh:
             self._held[choice.index] = choice.name
-            self._order[choice.index] = [self._add(choice.index, choice.name)]
+            self._order[choice.index] = [self._add(choice.index, choice.name, self._limits.of(choice.name))]
         if fresh:
             self._take_apart()
         return bool(fresh)
 
     def _choice(self, index: int, use: Use) -> SlotChoice:
-        choice = self._choose(index, use.name)
-        return replace(choice, reserve=replace(choice.reserve, stars=use.levels)) if use.apart else choice
+        limit = self._may[index, use.name]
+        return self._choose(index, use.name, limit.only(use.levels) if use.apart else limit)
 
     def _open(self, index: int) -> frozenset[Unit]:
         """All that slot ``index`` may still use."""

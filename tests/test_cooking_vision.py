@@ -1,4 +1,4 @@
-"""Offline unit tests for resident cooking assist vision (`agent/cooking/vision/__init__.py`)."""
+"""Offline unit tests for resident cooking assist vision (`agent/cooking/vision`)."""
 from __future__ import annotations
 
 import json
@@ -13,14 +13,13 @@ import cv2
 import numpy as np
 
 from maapetit.agent.action.cooking import _slot_block_message, run_auto_cook_loop
-from maapetit.agent.cooking.vision import (
+from maapetit.agent.cooking.after_start import CookingSkipController
+from maapetit.agent.cooking.vision import CookingVision, normalize_cook_max_quality
+from maapetit.agent.cooking.vision.slots import (
     SLOT_SWATCH_BLUE_BGR,
     SLOT_SWATCH_GOLD_BGR,
     SLOT_SWATCH_NORMAL_BGR,
     SLOT_SWATCH_PURPLE_BGR,
-    CookingSkipController,
-    CookingVision,
-    normalize_cook_max_quality,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -999,7 +998,7 @@ class TestCookingVision(unittest.TestCase):
 
         # Resident assist skip controller also disarms Stage 2 immediately when `食材不足` returns.
         ctrl = CookingSkipController(self.vision)
-        ctrl.arm_from_cook_menu(0.9)
+        ctrl.arm(0.9)
         ctrl.on_acted(ctrl.step(f_skip, 1.0), 1.05)
         d_ins = ctrl.step(f_insufficient, 1.3)
         self.assertEqual((d_ins.action, d_ins.kind), ("none", "done"))
@@ -1195,7 +1194,7 @@ class TestCookingVision(unittest.TestCase):
         #    while keeping the cooking-menu gate armed for the next dish.
         for menu_frame in (f_menu_enabled, f_menu_disabled):
             ctrl = CookingSkipController(self.vision)
-            ctrl.arm_from_cook_menu(0.9)
+            ctrl.arm(0.9)
             d = ctrl.step(f_skip, 1.0)
             ctrl.on_acted(d, 1.05)
             d_menu = ctrl.step(menu_frame, 1.3)
@@ -1205,7 +1204,7 @@ class TestCookingVision(unittest.TestCase):
 
         # 2. Returning to 3D HUD (Tab visible) disarms BOTH Stage 2 and menu gate.
         ctrl = CookingSkipController(self.vision)
-        ctrl.arm_from_cook_menu(0.9)
+        ctrl.arm(0.9)
         ctrl.on_acted(ctrl.step(f_skip, 1.0), 1.05)
         d_tab = ctrl.step(f_stage2, 1.3, tab_visible=True)
         self.assertEqual((d_tab.action, d_tab.kind), ("none", "done"))
@@ -1214,7 +1213,7 @@ class TestCookingVision(unittest.TestCase):
 
         # 3. HQ warning modal disarms Stage 2 immediately.
         ctrl = CookingSkipController(self.vision)
-        ctrl.arm_from_cook_menu(0.9)
+        ctrl.arm(0.9)
         ctrl.on_acted(ctrl.step(f_skip, 1.0), 1.05)
         d_hq = ctrl.step(f_modal, 1.3)
         self.assertEqual((d_hq.action, d_hq.kind), ("none", "done"))
@@ -1222,14 +1221,14 @@ class TestCookingVision(unittest.TestCase):
 
         # 4. Active dialogue suppresses Esc.
         ctrl = CookingSkipController(self.vision)
-        ctrl.arm_from_cook_menu(0.9)
+        ctrl.arm(0.9)
         ctrl.on_acted(ctrl.step(f_skip, 1.0), 1.05)
         d_dlg = ctrl.step(f_stage2, 1.3, dialogue_active=True)
         self.assertEqual(d_dlg.action, "none")
 
         # 5. Stage 2 blind Esc does not extend the post-skip timeout window.
         ctrl = CookingSkipController(self.vision, post_skip_window=2.0)
-        ctrl.arm_from_cook_menu(9.9)
+        ctrl.arm(9.9)
         ctrl.on_acted(ctrl.step(f_skip, 10.0), 10.0)
         d_mid = ctrl.step(f_stage2, 11.5)
         self.assertEqual((d_mid.action, d_mid.kind), ("esc", "stage2"))
@@ -1240,7 +1239,7 @@ class TestCookingVision(unittest.TestCase):
 
         # 6. Reward retry cap stops cleanly instead of looping forever.
         ctrl = CookingSkipController(self.vision, max_reward_presses=2)
-        ctrl.arm_from_cook_menu(0.9)
+        ctrl.arm(0.9)
         f_reward = self._make_reward_screen()
         ctrl.on_acted(ctrl.step(f_skip, 1.0), 1.0)
         for t in (1.5, 2.0):
@@ -1297,7 +1296,7 @@ class TestCookingVision(unittest.TestCase):
     def test_resident_click_point_restore_cursor_foreground_and_background(self) -> None:
         from types import SimpleNamespace
 
-        from maapetit.agent.cooking.vision import SAFE_CONTINUE_CLICK
+        from maapetit.agent.cooking.after_start import SAFE_CONTINUE_CLICK
         from maapetit.agent.daily.exploration import Exploration
         from maapetit.agent.game_view import REFERENCE_VIEWPORT
 
@@ -2335,7 +2334,7 @@ class TestAutoCookStallAnd16x10(unittest.TestCase):
 
         # Resident assist (`allow_standalone_reward=False`) must continue ignoring title-only reward in idle.
         resident_ctrl = CookingSkipController(self.vision_16x9, require_menu_gate=True)
-        resident_ctrl.arm_from_cook_menu(0.0)
+        resident_ctrl.arm(0.0)
         self.assertEqual(resident_ctrl.step(f_reward_title_only, 1.0).action, "none")
         self.assertEqual(resident_ctrl.step(f_reward_title_only, 2.5).action, "none")
 

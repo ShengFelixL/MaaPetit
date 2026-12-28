@@ -17,16 +17,15 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
-from maapetit.agent.cooking.stove.l3.stove import slot_block_message
-from maapetit.agent.cooking.vision import (
-    CookingSkipController,
-    SAFE_CONTINUE_CLICK,
+from maapetit.agent.cooking.after_start import SAFE_CONTINUE_CLICK, CookingSkipController
+from maapetit.agent.cooking.vision import normalize_cook_max_quality
+from maapetit.agent.cooking.vision.slots import (
     SLOT_SWATCH_BLUE_BGR,
     SLOT_SWATCH_GOLD_BGR,
     SLOT_SWATCH_NORMAL_BGR,
     SLOT_SWATCH_PURPLE_BGR,
-    normalize_cook_max_quality,
 )
+from maapetit.agent.cooking.stove.l3.cook_policy import slot_block_message
 from tests.cooking_stove_screens import (
     FakeStoveRuntime,
     StallScreens,
@@ -435,7 +434,7 @@ class StoveReplayTest(StoveScreens, unittest.TestCase):
 
         # Resident assist skip controller also disarms Stage 2 immediately when `食材不足` returns.
         ctrl = CookingSkipController(self.vision)
-        ctrl.arm_from_cook_menu(0.9)
+        ctrl.arm(0.9)
         ctrl.on_acted(ctrl.step(f_skip, 1.0), 1.05)
         d_ins = ctrl.step(f_insufficient, 1.3)
         self.assertEqual((d_ins.action, d_ins.kind), ("none", "done"))
@@ -836,7 +835,7 @@ class StallReplayTest(StallScreens, unittest.TestCase):
 
         # Resident assist (`allow_standalone_reward=False`) must continue ignoring title-only reward in idle.
         resident_ctrl = CookingSkipController(self.vision_16x9, require_menu_gate=True)
-        resident_ctrl.arm_from_cook_menu(0.0)
+        resident_ctrl.arm(0.0)
         self.assertEqual(resident_ctrl.step(f_reward_title_only, 1.0).action, "none")
         self.assertEqual(resident_ctrl.step(f_reward_title_only, 2.5).action, "none")
 

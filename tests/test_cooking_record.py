@@ -16,7 +16,7 @@ import pytest
 from maapetit.agent.cooking import record
 from maapetit.agent.cooking.catalog import load_renamed
 from maapetit.agent.cooking.collected import not_collected
-from maapetit.agent.cooking.plans.l4.auto_cook import Account
+from maapetit.agent.cooking.dish.l4.account import Account
 from maapetit.agent.shared import account_files
 
 FIXTURES = Path(__file__).parent / "fixtures"

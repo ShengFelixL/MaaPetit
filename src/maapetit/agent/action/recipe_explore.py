@@ -22,7 +22,8 @@ from maa.custom_action import CustomAction
 
 from .recipe_hint import dish_title_roi, APPLIANCES, RecipeHintAction, recipe_card, recipe_key, recipe_title_from_hits, recipe_overlay_text, recipe_overlay_japanese, exploration_teal_ratio
 from maapetit.agent.client_config import parse_custom_param
-from maapetit.agent.cooking.vision import QUANTITY_PLUS_HUD_X, CookingVision, normalize_cook_max_quality
+from maapetit.agent.cooking.vision import CookingVision, normalize_cook_max_quality
+from maapetit.agent.cooking.vision.quantity import QUANTITY_PLUS_HUD_X
 from maapetit.agent.template_detector import TemplateHit
 from maapetit.agent.daily.runtime import RESOURCE, Runtime
 from maapetit.agent.game_view import GameViewport, hud_x, ocr_roi, panel_x

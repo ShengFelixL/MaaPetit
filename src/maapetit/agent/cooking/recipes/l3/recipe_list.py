@@ -1,21 +1,21 @@
-"""L3 macros for the recipe list: reach it, open each tab, and read every unlocked card's name and proficiency."""
+"""L3 macros for the recipe list: open each tab, read every unlocked card's name and proficiency, and select a dish."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from itertools import chain
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import STALE_FAILURE
-from maapetit.agent.cooking.recipes.l2.recipe_list import LIST_TABS, PENDING, RecipeCard, RecipeListVision
+from maapetit.agent.cooking.recipes.l2.recipe_list import LIST_TABS, PENDING, RecipeCard, RecipePage, RecipeListVision
+from maapetit.agent.cooking.vision.recipe_cards import CardRow
 from maapetit.agent.layers.l2 import Observation
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed
-from maapetit.agent.layers.l3.coverage import Covered, Part, Whole
+from maapetit.agent.layers.l3.coverage import Coverage, Covered, ListReader, Walk, Whole
 from maapetit.agent.layers.l3.failure import MacroFailed
-from maapetit.agent.task_control import TaskStopped
 
-MAX_PAGES = 40
+from maapetit.agent.cooking.screen.l2.cooking_page import CookingPages, Page
+from maapetit.agent.cooking.screen.l3.cooking_page import STALE_FAILURE, NotOpened, go_to
+
 # (label, record category) of each tab, in the order the scan opens them.
 RECIPE_TABS = tuple((label, category) for label, category, _, _ in LIST_TABS)
 
@@ -31,8 +31,6 @@ class TabReading:
     proficiencies: dict[str, int | str | None] = field(default_factory=dict)  # name → proficiency (1-4, PENDING, None)
     missed: int = 0  # unlocked cards whose name could not be read
     padlocks: bool = False  # level-locked cards were seen
-    found: bool = False  # a search stopped on the card it looked for
-    ended: bool = False  # the walk reached the end of the list
 
     @property
     def mastered(self) -> int:
@@ -40,15 +38,12 @@ class TabReading:
 
     @property
     def unread(self) -> str | None:
-        """Why a card that is not level-locked may be missing here, for the player. None when none is: the walk went
-        from the top to a seen end, every name was read, and the header has as many mastered. Only then may the
-        rest of the tab be recorded as locked. The count alone is not enough: it leaves out
-        the 待掌握 cards, which a walk that stopped early may not have reached.
+        """Why a card that is not level-locked may be missing here although the list was seen from its top to its
+        end, for the player. None when none is: every name was read, and the header has as many mastered. The count
+        alone is not enough, it leaves out the 待掌握 cards.
 
         The Secret tab has no count, but it lists only the secret recipes already learned (no
-        locked cards): read to a seen end with no name missed, none is missing there either."""
-        if not self.ended:
-            return "没有翻到列表底部"
+        locked cards): with every name read, none is missing there either."""
         if self.counts is None:
             whole = self.category == "secret" and not self.padlocks and not self.missed
             return None if whole else "没有显示收集数"
@@ -57,73 +52,173 @@ class TabReading:
         return f"已掌握 {self.mastered}/{self.counts[0]}，有 {self.missed} 张没读出菜名"
 
 
-class RecipeListMacros:
-    """L3 for the recipe list. Holds only L2 visions."""
+class CardNames:
+    """Which dish each card of the recipe list is, from its picture or from the title it shows once
+    selected.
 
-    def __init__(self, catalog: RecipeListVision, stove: IngredientListVision):
-        self._catalog, self.task = catalog, catalog.task
-        self._stove = stove
-        # Card pictures name the cards without clicks. The first card named that way in a run
-        # is also clicked once; if its title disagrees, every card is clicked from then on.
+    Card pictures name the cards without clicks. The first card named that way in a run
+    is also clicked once; if its title disagrees, every card is clicked from then on."""
+
+    def __init__(self, recipe_list: RecipeListVision):
+        self._recipe_list = recipe_list
         self.trust_pictures = True
-        self._picture_checked = False
+        self._checked = False
         self._last_read: tuple[tuple[int, int], str] | None = None  # the card clicked last and its title
+        self._names: Collection[str] = ()
+        self._latest: Observation | None = None
 
-    # ── passthroughs for the layer above ────────────────────────────────
-    @property
-    def stopped(self) -> bool:
-        return self._catalog.stopped
+    def turn_to(self, observation: Observation, cards: Sequence[RecipeCard],
+                names: Collection[str]) -> dict[tuple[int, int], str]:
+        """Go on to a page: ``recipe_cards`` are the ones to be named on it, each one of ``names``. Gives
+        card centre → dish, for the cards the atlas names with confidence. A dish claimed by
+        two cards on one page names neither: both get clicked."""
+        self._names = names
+        # Card centres come from ``observation``; each click makes it stale, so every click
+        # is aimed from the latest picture, which the previous selection already took.
+        self._latest = observation
+        if not self.trust_pictures:
+            return {}
+        guesses = {card.center: self._recipe_list.identify(observation, card, names) for card in cards}
+        sure = {center: guess.name for center, guess in guesses.items() if guess.confident and guess.name is not None}
+        claimed = list(sure.values())
+        return {center: name for center, name in sure.items() if claimed.count(name) == 1}
 
-    def log(self, text: str) -> None:
-        self._catalog.log(text)
+    def name(self, card: RecipeCard, pictured: str | None) -> tuple[str | None, bool]:
+        """The dish of ``card``, which its picture says is ``pictured``, and whether the card is
+        selected now. No name when it was selected and its title did not read."""
+        if pictured is not None and self._checked:
+            return pictured, False
+        title = self.select(card)
+        if pictured is not None and title is not None:
+            self._checked = True
+            if title != pictured:
+                self._distrust_pictures(f"「{pictured}」读出来是「{title}」")
+        return title, True
 
-    # ── macros ──────────────────────────────────────────────────────────
+    def confirm(self, card: RecipeCard, name: str) -> bool:
+        """Select ``card``, named by its picture alone, and see whether its title says ``name`` too."""
+        if self.select(card) == name:
+            return True
+        self._distrust_pictures(f"选中的卡片不是「{name}」")
+        return False
+
+    def select(self, card: RecipeCard) -> str | None:
+        """Select ``card`` and read its title."""
+        assert self._latest is not None
+        name, self._latest = self.title(self._latest, card, self._names)
+        return name
+
+    def title(self, observation: Observation, card: RecipeCard,
+              names: Collection[str]) -> tuple[str | None, Observation]:
+        """Select ``card`` from the latest picture ``observation`` and read its title. Also returns
+        the latest picture after that, for the next click on the page."""
+        selected = self._recipe_list.select(observation, card)
+        if selected is None:
+            return None, observation
+        name = self._recipe_list.selected_name(selected, names)
+        last = self._last_read
+        if name is None or (last is not None and last[1] == name and last[0] != card.center):
+            # No title yet, or still the previous card's: the panel can lag the selection border.
+            self._recipe_list.task.wait(0.25)
+            selected = self._recipe_list.observe()
+            name = self._recipe_list.selected_name(selected, names)
+        if name is not None:
+            self._last_read = (card.center, name)
+        return name, selected
+
+    def _distrust_pictures(self, detail: str) -> None:
+        self.trust_pictures = False
+        self._recipe_list.task.log(f"卡片图片和菜名对不上（{detail}），这次改为逐张点选读菜名。")
+
+
+class TabWalk:
+    """The unlocked cards of one recipe tab, from the top of its list to the end, each named once.
+
+    Iterate it for (card, dish, whether the card is selected now). ``reading`` has what the walk has
+    seen so far, and ``of`` says afterwards whether that is all there is."""
+
+    def __init__(self, recipe_list: RecipeListVision, cards: CardNames, index: int, names: Collection[str]):
+        label, category, _, _ = LIST_TABS[index]
+        self.reading = TabReading(index, label, category, None)
+        self._recipe_list = recipe_list
+        self._cards = cards
+        self._names = names
+        self._reader: ListReader[CardRow] | None = None
+        self._named: dict[tuple[int, int], bool] = {}  # by row and column of the list, whether the card's name was read
+
+    def of[T](self, read: T) -> Covered[T]:
+        """What was made of the cards, as of all those of the tab that are not level-locked or as of a part of them."""
+        return Coverage().of(read) if self._reader is None else self._reader.of(read, self.reading.unread)
+
+    def __iter__(self) -> Iterator[tuple[RecipeCard, str, bool]]:
+        recipe_list, reading, card_list = self._recipe_list, self.reading, self._recipe_list.card_list
+        reading.counts = recipe_list.tab_header(recipe_list.open_tab(reading.index), reading.index)[1]
+        self._reader = reader = ListReader(card_list, card_list.settle().latest, f"「{reading.label}」")
+        for _ in reader.pages():
+            page = recipe_list.page(reader.seen)
+            reading.padlocks = reading.padlocks or page.padlocks > 0
+            yield from self._name_cards(reader, page)
+
+    def _name_cards(self, reader: ListReader[CardRow], page: RecipePage) -> Iterator[tuple[RecipeCard, str, bool]]:
+        """The cards of ``page`` whose names were not read on a page before."""
+        places = {}
+        for card in page.cards:
+            y, column = self._recipe_list.spot(reader.seen, card)
+            if (row := reader.rows.at(y)) is None:
+                self.reading.missed += 1  # it stands in no row, so nobody knows whether it was read before
+            elif not self._named.get((row, column)):
+                places[card] = row, column
+        pictured = self._cards.turn_to(reader.seen, tuple(places), self._names)
+        for card, place in places.items():
+            # Once a picture proved wrong, the rest of the page is clicked too.
+            name, selected = self._cards.name(card, pictured.get(card.center) if self._cards.trust_pictures else None)
+            missed, self._named[place] = self._named.get(place) is False, name is not None
+            self.reading.missed += (name is None) - missed
+            if name is None:
+                self._recipe_list.task.log(f"「{self.reading.label}」有一张卡片没读出菜名。")
+                continue
+            self.reading.proficiencies.setdefault(name, card.proficiency)
+            yield card, name, selected
+
+
+class RecipeListMacros:
+    """L3 for the recipe list. Holds only its L2 vision and the pages of the screen."""
+
+    def __init__(self, recipe_list: RecipeListVision, cooking_pages: CookingPages):
+        self._recipe_list, self.task = recipe_list, recipe_list.task
+        self._cooking_pages = cooking_pages
+        self.cards = CardNames(recipe_list)
+
     def enter_recipe_list(self) -> int | None:
-        """From free cooking or the recipe list, end on the recipe list. Returns the cooking level."""
-        stale = False
-        for _ in range(3):
-            observation = self._catalog.observe()
-            if self._catalog.is_catalog(observation):
-                return self._catalog.cooking_level(observation)
-            stale = False
-            mode = self._stove.mode(observation)
-            if mode == "explore":
-                # A dish's 探索菜肴 page: its back arrow leads to the recipe list.
-                if self._stove.leave_explore(observation).stale:
-                    stale = True
-                    continue
-                self._catalog.wait(1.0)
-                continue
-            if mode == "free":
-                if self._stove.toggle_mode(observation).stale:
-                    stale = True
-                    continue  # nothing was sent: the picture went out of date, so look again
-                self._catalog.wait(1.0)
-                continue
-            break
-        if stale:
-            raise MacroFailed(STALE_FAILURE)
-        raise MacroFailed("没有找到菜谱列表。请在灶台打开菜谱列表或自由烹饪后再运行。")
+        """Be on the recipe list. Returns the cooking level it shows."""
+        seen = go_to(self._cooking_pages, Page.RECIPES)
+        if isinstance(seen, NotOpened):
+            raise MacroFailed(STALE_FAILURE if seen is NotOpened.REFUSED
+                              else "没有找到菜谱列表。请在灶台打开菜谱列表或自由烹饪后再运行。")
+        return self._recipe_list.cooking_level(seen)
 
-    def read_tab(self, index: int, names: Collection[str],
-                 progress: Callable[[TabReading], None]) -> Covered[TabReading]:
-        """Open tab ``index``, go to its top and name each unlocked card once.
+    def read_tab(self, index: int, names: Collection[str], progress: Callable[[TabReading], None]) -> Covered[TabReading]:
+        """Open tab ``index``, go to its top and name each unlocked card once. Only when that is a
+        ``Whole`` may the rest of the tab be recorded as locked.
 
         A card is named from its picture when the dish atlas is sure; otherwise it is clicked
-        and named from the title. Cards clicked on the page before are recognised by the kept
-        selection or the scroll thumb's travel. Level-locked cards are not clicked.
+        and named from the title. Cards read on the page before are known by their place in the
+        list. Level-locked cards are not clicked.
         """
-        def visit(reading: TabReading, card: RecipeCard, name: str) -> bool:
-            if name not in reading.proficiencies:
-                reading.proficiencies[name] = card.tier
-                progress(reading)
-            return False
+        walk = TabWalk(self._recipe_list, self.cards, index, names)
+        reading, told = walk.reading, 0
+        try:
+            for _ in walk:
+                if len(reading.proficiencies) > told:
+                    told = len(reading.proficiencies)
+                    progress(reading)
+        except DetectionFailed as error:
+            raise MacroFailed(str(error)) from error
+        return walk.of(reading)
 
-        reading = self._walk(index, names, visit)
-        return Whole(reading) if reading.unread is None else Part(reading, reading.unread)
-
-    def select_dish(self, name: str, category: str, names: Collection[str], *, pending: bool = False) -> bool:
-        """Open the dish's tab and select cards from the top until ``name`` is the selected dish.
+    def select_dish(self, name: str, category: str, names: Collection[str], *, pending: bool = False) -> Covered[bool]:
+        """Open the dish's tab and select cards from the top until ``name`` is the selected dish. Whether the list
+        has it: that it does not, or only level-locked, takes every other card of the tab.
         The list re-sorts when a dish changes state, so every search starts from an end.
 
         With ``pending`` (a dish the game has not learned, shown 待掌握) its 待掌握 cards are
@@ -131,199 +226,48 @@ class RecipeListMacros:
         dishes short of ingredients below them. The walk from the top follows if that misses."""
         index = next((i for i, (_, tab) in enumerate(RECIPE_TABS) if tab == category), None)
         if index is None:
-            return False
-        if pending and self._from_bottom(index, name, names):
-            return True
-        found = self._walk(index, names, lambda reading, card, read: read == name, stop_early=True, select=True)
-        return found.found
+            return Whole(False)
+        walk = TabWalk(self._recipe_list, self.cards, index, names)
+        try:
+            if pending and self._select_pending(index, name, names):
+                return Whole(True)
+            for card, read, selected in walk:
+                if read == name:
+                    if selected or self.cards.confirm(card, name):
+                        return Whole(True)
+                    walk.reading.missed += 1  # taken for the dish by its picture, and not confirmed: nobody knows what it is
+        except DetectionFailed as error:
+            raise MacroFailed(str(error)) from error
+        return walk.of(False)
 
-    def _from_bottom(self, index: int, target: str, names: Collection[str]) -> bool:
+    def status(self) -> str | None:
+        """How it stands with the dish that is selected: cookable, daily_full, unlearned, no_ingredients or unknown. None when the
+        cooking screen is not up."""
+        return self._recipe_list.status(self._recipe_list.observe())
+
+    def _select_pending(self, index: int, target: str, names: Collection[str]) -> bool:
         """Select ``target`` among the 待掌握 cards of tab ``index``, from the bottom of the list
         up. Stops on a page that shows a learned dish with its ingredients (everything above it
         is learned too) or at the top; False when the target was not among them."""
-        label = LIST_TABS[index][0]
-        catalog = self._catalog
-        try:
-            observation = catalog.open_tab(index)
-            for _ in range(MAX_PAGES):
-                lower = catalog.scroll(observation)
-                if lower is None:
-                    break
-                observation = lower
-            else:
-                return False
-            read: list[str] = []
-            for _ in range(MAX_PAGES):
-                if self.stopped:
-                    raise TaskStopped("任务已停止")
-                observation = catalog.settle(observation)
-                page = catalog.page(observation)
-                waiting = sorted((card for card in page.cards if card.tier == PENDING),
-                                 key=lambda card: (-card.center[1], card.center[0]))
-                pictures = self._pictures(observation, waiting, names, {})
-                latest = observation
-                for card in waiting:
-                    name, clicked = pictures.get(card.center), False
-                    if name is not None and not self._picture_checked:
-                        (name, latest), clicked = self._check_picture(latest, card, name, names), True
-                    if name is None and not clicked:
-                        (name, latest), clicked = self._name_of(latest, card, names), True
-                    read.append(name or "？")
-                    if name != target:
-                        continue
-                    if not clicked:
-                        title, latest = self._name_of(latest, card, names)
-                        if title != target:
-                            self._distrust_pictures(f"选中的卡片不是「{target}」")
-                            continue
+        label, recipe_list, card_list = LIST_TABS[index][0], self._recipe_list, self._recipe_list.card_list
+        recipe_list.open_tab(index)
+        walk = Walk(card_list, card_list.settle().latest)
+        for _ in walk.to_end(upward=False, name=f"「{label}」"):
+            pass
+        read: list[str] = []
+        for _ in chain([None], walk.to_end(upward=True, name=f"「{label}」")):
+            page = recipe_list.page(walk.seen)
+            waiting = sorted((card for card in page.cards if card.proficiency == PENDING),
+                             key=lambda card: (-card.center[1], card.center[0]))
+            pictured = self.cards.turn_to(walk.seen, waiting, names)
+            for card in waiting:
+                name, selected = self.cards.name(card, pictured.get(card.center))
+                read.append(name or "？")
+                if name == target and (selected or self.cards.confirm(card, target)):
                     return True
-                if any(card.tier not in (PENDING, None) and not card.dimmed for card in page.cards):
-                    break
-                upper = catalog.scroll(catalog.observe(), upward=True)
-                if upper is None:
-                    break
-                observation = upper
-            else:
-                catalog.log(f"「{label}」从底部往上找待掌握的菜，翻页超过上限。")
-                return False
-            if read:
-                # Which cards were read tells a misread from a dish sorted elsewhere.
-                catalog.log(f"「{label}」底部的待掌握卡片读到：{'、'.join(read)}，没有「{target}」，改从顶部找。")
-            return False
-        except DetectionFailed as error:
-            raise MacroFailed(str(error)) from error
-
-    def _walk(self, index: int, names: Collection[str],
-              visit: Callable[[TabReading, RecipeCard, str], bool], *, stop_early: bool = False,
-              select: bool = False) -> TabReading:
-        """Name every unlocked card of tab ``index`` from the top, once each, and hand the name to
-        ``visit``; stop when ``visit`` returns True, with that card selected when ``select``."""
-        label, category, _, _ = LIST_TABS[index]
-        catalog = self._catalog
-        try:
-            observation = catalog.open_tab(index)
-            reading = TabReading(index, label, category, catalog.tab_header(observation, index)[1])
-            # To the top: scroll() returns None only there (or for a list with no thumb) and
-            # raises when the list does not move, so the walk never starts halfway down.
-            for _ in range(MAX_PAGES):
-                upper = catalog.scroll(observation, upward=True)
-                if upper is None:
-                    break
-                observation = upper
-            else:
-                raise MacroFailed(f"「{label}」没能回到列表顶部。")
-            previous: dict[tuple[int, int], tuple[str, bool]] = {}
-            anchor: tuple[int, int, str] | None = None
-            prior_thumb: tuple[int, int] | None = None
-            seen: set[str] = set()
-            stalls = 0
-            for page_index in range(MAX_PAGES):
-                if self.stopped:
-                    raise TaskStopped("任务已停止")
-                observation = catalog.settle(observation)
-                page = catalog.page(observation)
-                reading.padlocks = reading.padlocks or page.padlocks > 0
-                known, _ = catalog.overlap(observation, page, previous, anchor, prior_thumb, names)
-                thumb_still = page.thumb is None or (prior_thumb is not None and page.thumb is not None and abs(
-                    page.thumb[0] - prior_thumb[0]) <= 2 and abs(page.thumb[1] - prior_thumb[1]) <= 2)
-                prior_thumb, previous, anchor = page.thumb, known, None
-                fresh = 0
-                pictures = self._pictures(observation, page.cards, names, previous)
-                # Card centres come from ``observation``; each click makes it stale, so every click
-                # is aimed from the latest picture, which the previous selection already took.
-                latest = observation
-                for card in page.cards:
-                    if card.center in previous:
-                        continue
-                    name, clicked = pictures.get(card.center) if self.trust_pictures else None, False
-                    if name is not None and not self._picture_checked:
-                        (name, latest), clicked = self._check_picture(latest, card, name, names), True
-                    if name is None and not clicked:
-                        (name, latest), clicked = self._name_of(latest, card, names), True
-                    if name is None:
-                        reading.missed += 1
-                        catalog.log(f"「{label}」有一张卡片没读出菜名。")
-                        continue
-                    previous[card.center] = (name, card.tier == PENDING)
-                    if name not in seen:
-                        seen.add(name)
-                        fresh += 1
-                    if clicked:
-                        anchor = (card.center[0], card.center[1], name)
-                    if visit(reading, card, name):
-                        if select and not clicked:
-                            read, latest = self._name_of(latest, card, names)
-                            if read != name:
-                                self._distrust_pictures(f"选中的卡片不是「{name}」")
-                                continue
-                        reading.found = True
-                        return reading
-                # The end needs positive evidence: the thumb at the bottom, or (a short list with
-                # no thumb, the Secret tab) an empty row's room below the last cards.
-                if catalog.end_visible(page, observation.scales):
-                    reading.ended = True
-                    return reading
-                # Such a list also springs back after a drag, which reads as movement: stop after
-                # two scrolls that brought no new dish, without claiming the end was seen.
-                stalls = stalls + 1 if page_index > 0 and fresh == 0 and thumb_still else 0
-                if stalls >= 2:
-                    catalog.log(f"「{label}」翻页没有新的菜，停止翻页（没看到列表底部）。")
-                    return reading
-                current = catalog.observe()
-                following = catalog.scroll(current)
-                if following is None:
-                    # With a thumb, None means it is at the bottom. Without one, the list did not
-                    # move: nothing more shows, but its end was not seen.
-                    reading.ended = catalog.thumb(current) is not None
-                    return reading
-                observation = following
-            if stop_early:
-                return reading
-            raise MacroFailed(f"「{label}」翻页超过上限，没有读完。")
-        except DetectionFailed as error:
-            raise MacroFailed(str(error)) from error
-
-    def _pictures(self, observation, cards, names: Collection[str],
-                  previous: dict[tuple[int, int], tuple[str, bool]]) -> dict[tuple[int, int], str]:
-        """Card centre → dish, for the cards the atlas names with confidence. A dish claimed by
-        two cards on one page names neither: both get clicked."""
-        if not self.trust_pictures:
-            return {}
-        guesses = {card.center: self._catalog.identify(observation, card, names)
-                   for card in cards if card.center not in previous}
-        sure = {center: guess.name for center, guess in guesses.items() if guess.confident and guess.name}
-        claimed = [name for name in sure.values()]
-        return {center: name for center, name in sure.items() if claimed.count(name) == 1}
-
-    def _check_picture(self, observation: Observation, card: RecipeCard, guessed: str,
-                       names: Collection[str]) -> tuple[str | None, Observation]:
-        """Click the first card named by its picture and compare with its title."""
-        read, latest = self._name_of(observation, card, names)
-        if read is None:
-            return None, latest
-        self._picture_checked = True
-        if read != guessed:
-            self._distrust_pictures(f"「{guessed}」读出来是「{read}」")
-        return read, latest
-
-    def _distrust_pictures(self, detail: str) -> None:
-        self.trust_pictures = False
-        self._catalog.log(f"卡片图片和菜名对不上（{detail}），这次改为逐张点选读菜名。")
-
-    def _name_of(self, observation: Observation, card: RecipeCard,
-                 names: Collection[str]) -> tuple[str | None, Observation]:
-        """Select ``card`` from the latest picture ``observation`` and read its title. Also returns
-        the latest picture after that, for the next click on the page."""
-        selected = self._catalog.select(observation, card)
-        if selected is None:
-            return None, observation
-        name = self._catalog.selected_name(selected, names)
-        last = self._last_read
-        if name is None or (last is not None and last[1] == name and last[0] != card.center):
-            # No title yet, or still the previous card's: the panel can lag the selection border.
-            self._catalog.wait(0.25)
-            selected = self._catalog.observe()
-            name = self._catalog.selected_name(selected, names)
-        if name is not None:
-            self._last_read = (card.center, name)
-        return name, selected
+            if any(card.proficiency not in (PENDING, None) and not card.dimmed for card in page.cards):
+                break
+        if read:
+            # Which cards were read tells a misread from a dish sorted elsewhere.
+            recipe_list.task.log(f"「{label}」底部的待掌握卡片读到：{'、'.join(read)}，没有「{target}」，改从顶部找。")
+        return False

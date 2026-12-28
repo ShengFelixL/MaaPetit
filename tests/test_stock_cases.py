@@ -5,10 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from maapetit.agent.cooking.catalog import load_kinds
-from maapetit.agent.cooking.plans.l4.auto_cook import Recipes, parse_reserve
-from maapetit.agent.cooking.plans.l4.explore import QUALITY_RANK
-from maapetit.agent.cooking.stock import NO_RESERVE, read_stock
+from maapetit.agent.cooking.recipe_facts import Recipes
+from maapetit.agent.cooking.stock.units import QUALITIES
+from maapetit.agent.cooking.plans.l4.limits import Limits
+from maapetit.agent.cooking.plans.l4.reserve import parse_reserve
+from tests.cooking_stock_parts import stacks
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "stock_cases.json").read_text(encoding="utf-8"))
 
@@ -20,18 +21,16 @@ def recipes():
 
 @pytest.mark.parametrize("case", CASES, ids=[case["says"] for case in CASES])
 def test_the_agent_uses_as_much(case, recipes):
-    name, rank, have = case["material"], recipes.quality[case["material"]], case["have"]
+    name, rank = case["material"], recipes.quality[case["material"]]
     ids = {known: material for material, known in recipes.materials.items()}
     # A row for a whole kind of ingredients stands under the kind's own name.
-    asked = {ids[name]: case.get("reserve"), **{kind: case.get(kind) for kind in load_kinds()}}
+    asked = {ids[name]: case.get("reserve"), **{kind: case.get(kind) for kind in recipes.kinds}}
     keep, notes = parse_reserve({key: value for key, value in asked.items() if value is not None}, recipes)
-    stacks = [(stars, rank, count) for stars, count in enumerate(have, start=1 if name in recipes.starred else 0)]
-    stock = read_stock(stacks, max_rank=QUALITY_RANK[case["quality"]], reserve=keep.get(name, NO_RESERVE))
-    usable = {str(pool.stars or 0): pool.usable for pool in stock.pools if pool.usable}
+    stock = Limits(keep, QUALITIES.index(case["quality"])).of(name).of(
+        stacks(name, *((stars, rank, count) for stars, count in zip(recipes.levels(name), case["have"], strict=True))))
     assert notes == []
-    # As long as no level keeps any, the agent counts them together.
-    assert usable == case["usable"] or usable == {"0": sum(case["usable"].values())} and "reserve" not in case
+    assert {str(stars): count for stars, count in stock.levels().items() if count} == case["usable"]
 
 
-def test_every_kind_of_ingredients_has_a_case():
-    assert [kind for kind in load_kinds() if not any(kind in case for case in CASES)] == []
+def test_every_kind_of_ingredients_has_a_case(recipes):
+    assert [kind for kind in recipes.kinds if not any(kind in case for case in CASES)] == []

@@ -15,6 +15,10 @@ import cv2
 import numpy as np
 import pytest
 
+from maapetit.agent.cooking.recipes.l2.recipe_list import RecipeListVision
+from maapetit.agent.cooking.vision.ingredients import SWATCHES
+from maapetit.agent.cooking.ingredients.l2.stack_list import StackList
+from maapetit.agent.cooking.vision.ingredient_grid import COLUMN_X, FREE_LIST, LIST_BACKGROUND, THUMB_COLOR
 from maapetit.agent.album.l2.album import ALBUM_SECTIONS, AlbumList, AlbumVision
 from maapetit.agent.backpack.l2.backpack import BackpackVision
 from maapetit.agent.crafting.l2.crafting import CraftTableVision
@@ -107,6 +111,22 @@ def test_a_list_goes_by_what_it_shows_for_every_length_of_its_thumb():
 
 
 # ── the lists ───────────────────────────────────────────────────────────
+def recipe_cards(offset: int) -> np.ndarray:
+    frame = np.full((720, 1280, 3), 110, np.uint8)
+    for x in (97, 229, 360):
+        frame[92 + offset:235 + offset, x - 60:x + 60] = (224, 248, 254)
+    return frame
+
+
+def stacks(offset: int) -> np.ndarray:
+    frame = np.full((720, 1280, 3), LIST_BACKGROUND, np.uint8)
+    for y in (241, 310, 380):
+        for x in COLUMN_X:
+            cv2.circle(frame, (x, y + offset), 29, tuple(int(v) for v in SWATCHES[1]), -1)
+    frame[500:560, 383:388] = THUMB_COLOR
+    return frame
+
+
 def scene(offset: int) -> np.ndarray:
     return NOISE[offset:offset + 720, :1280].copy()
 
@@ -129,6 +149,9 @@ class Watched:
 
 
 LISTS = {
+    "recipes": Watched(lambda ops: RecipeListVision(ops).card_list.settle().latest, recipe_cards, 0.1, 10, stop="任务已停止", late=True),
+    "stacks": Watched(lambda ops: StackList(ops, SimpleNamespace(list_layout=FREE_LIST)).settle().latest,  # type: ignore[arg-type]
+                      stacks, 0.12, 14, stop="任务已停止", late=True),
     "album": Watched(lambda ops: AlbumVision(ops).settle().latest, scene, 0.15, 18, stop="图鉴同步已停止。", late=True),
     "backpack": Watched(lambda ops: BackpackVision(ops).settle().latest, scene, 0.12, 14, stop="背包扫描已停止。", late=True),
     "crafting table": Watched(lambda ops: CraftTableVision(ops, ()).settle().latest, scene, 0.12, 16, stop="家具制作已停止。"),

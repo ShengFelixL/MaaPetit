@@ -1,5 +1,6 @@
 """自动做菜（重构版）的「探索」: the free-cooking macro on a fake screen, the 探索 step and the plan."""
 
+import contextlib
 import json
 from dataclasses import replace
 import tempfile
@@ -12,39 +13,35 @@ import cv2
 import numpy as np
 
 from maapetit.agent.cooking.catalog import Recipe, Slot
-from maapetit.agent.cooking.free.l2.free import (
-    REWARD_DISH_CENTER,
-    TOOL_TOGGLE,
-    FreeCookingVision,
-    ResultPage,
-    TraySlot,
-    remove_point,
-    tool_menu,
-)
-from maapetit.agent.cooking.free.l3.free import (
-    FreeCookMacros,
-    FreeCookResult,
-    FreeDish,
-    FreeSlot,
-    FreeTimings,
-    Rival,
-    StackKey,
-)
-from maapetit.agent.cooking.free.l4.cooker import NO_PICTURES, NOT_EXPLORED, FreeCooker
 from maapetit.agent.cooking.names import recipe_key
-from maapetit.agent.cooking.plans.l4.auto_cook import PlanEntry, Recipes, Settings, parse_plan, run_plan
-from maapetit.agent.cooking.plans.l4.explore import NOT_EXPLORABLE, NOT_LISTED, FreeDishes, Explorer, slot_ranks
-from maapetit.agent.cooking.recipes.l2.recipe_list import DishAtlas, DishGuess
+from maapetit.agent.cooking.recipe_facts import Recipes
 from maapetit.agent.cooking.record import mark_unlocked, read_record, record_path
-from maapetit.agent.cooking.slots.l2.picker import ListCell, SlotIcon
-from maapetit.agent.cooking.slots.l3.slots import SlotChoice
-from maapetit.agent.cooking.stock import Reserve
-from maapetit.agent.cooking.stove.l3.stove import CookRun
-from maapetit.agent.game_view import panel_x
 from maapetit.agent.layers.l1 import Command, Observation, Sent, TextHit
+from maapetit.agent.game_view import panel_x
+from maapetit.agent.cooking.vision.dish_pictures import REWARD_DISH_CENTER, DishAtlas, DishGuess
+from maapetit.agent.cooking.free.l2.free import TOOL_TOGGLE, FreeCookingVision, TraySlot, remove_point, tool_menu
+from maapetit.agent.cooking.start.l2.start import ResultPage
+from maapetit.agent.cooking.slots.l2.picker import ListCell, SlotIcon
+from maapetit.agent.cooking.stock.units import StackKey
+from maapetit.agent.cooking.stove.l3.cook import CookRun
+from maapetit.agent.cooking.free.l3.free import FreeCookMacros
+from maapetit.agent.cooking.free.l3.free_cook import FreeCookResult, FreeTimings
+from maapetit.agent.cooking.free.l3.free_units import FreeDish, FreeSlot, Rival
+from maapetit.agent.layers.l3.coverage import Part, Whole
 from maapetit.agent.layers.l3.failure import MacroFailed
+from maapetit.agent.cooking.plans.l4.auto_cook import auto_cook_task
+from maapetit.agent.cooking.free.l4.cooker import NOT_EXPLORED, NO_PICTURES, FreeCooker
+from maapetit.agent.cooking.free.l4.free_dish import FreeDishes, slot_ranks
+from maapetit.agent.cooking.plans.l4.limits import Limits, Reserve
+from maapetit.agent.cooking.plans.l4.options import Settings
+from maapetit.agent.cooking.plans.l4.plan import PlanEntry, parse_plan
+from maapetit.agent.cooking.dish.l4.cooker import SlotPick
+from maapetit.agent.cooking.free.l4.explorer import NOT_EXPLORABLE, NOT_LISTED, Explorer
+from maapetit.agent.cooking.recipes.l4.listed_dishes import ListedDishes
 from maapetit.agent.task_control import TaskStopped
-from tests.backpack_file import put_stock
+from tests._stove_list import KitchenList, distinct
+from tests.cooking_stock_parts import free_dish, held_to, on_record
+from tests.cooking_task_parts import FakeAccount, logged, plan_run
 
 ROOT = Path(__file__).resolve().parents[1]
 RARITY = ("normal", "blue", "purple", "gold")
@@ -55,11 +52,17 @@ FAST = FreeTimings(settle=0.0, poll=0.1, double_check=0.0, start_wait=2.0, retry
                    result_timeout=20.0, page_gap=0.0, escape_gap=0.0, other_frames=3)
 
 
+def nobody(units):
+    """Who hears of a cook left halfway, where a test does not ask."""
+
+
 class FakeFreeKitchen:
     """Free cooking as a small state machine. A click on a stack puts one of its units into the
     tray (top to bottom), a unit's "−" takes it back out. 开始烹饪 uses the tray up and plays
     ``pages``: the cutscene wants Esc, every other page a tap on its point; then free cooking is
     back. The clock moves only when the macro waits or clicks."""
+
+    task = cooking_pages = property(lambda self: self)
 
     def __init__(self, stacks, *, pages=("cutscene", "success", "first_cook", "reward"), made="菌菇鲜鱼羹", tray=()):
         self.stacks = {center: list(info) for center, info in stacks.items()}  # name, rank, stars, count, tab
@@ -89,13 +92,13 @@ class FakeFreeKitchen:
         self.modal: str | None = None  # None, "scrim", "open" or "fading"
         self.modal_frames = 0
         self.cancels = 0
-        self.pages_used: list[str] = []  # use_page calls (where the list is read)
         self.taps_away = 0
         self.pictured: str | None = None  # the dish whose picture 获得物品 shows; None: none that reads
         self.dish_reads: list = []  # the names each read of that picture was asked for
+        self.stack_list = KitchenList(self, lambda: distinct(4), inputs=lambda: len(self.clicks))  # it fits on the page
         self.continues = 0  # taps through a page (``tap_continue``)
 
-    # passthroughs
+    # what it is asked as the task, and the look
     def observe(self):
         if self.modal in ("scrim", "fading"):
             if self.modal_frames > 0:
@@ -163,17 +166,14 @@ class FakeFreeKitchen:
 
     def warning(self, observation, *, structural=False):
         if self.modal == "open" or (self.modal == "fading" and structural):
-            return SimpleNamespace(confirm_point=(720, 470), cancel_point=(560, 470))
+            return SimpleNamespace(kind="high_quality", confirm_point=(720, 470), cancel_point=(560, 470))
         return None
 
     def skip_badge(self, observation):
         return bool(self.pages) and self.pages[0] == "cutscene"
 
-    def use_page(self, page):
-        self.pages_used.append(page)
-
-    def explore_point(self, observation):
-        return EXPLORE_BUTTON if self.screen == "catalog" and not self.pages else None
+    def is_open(self, page, observation):
+        return self.mode(observation) == page
 
     def rejection(self, observation):
         return self.refused
@@ -198,17 +198,15 @@ class FakeFreeKitchen:
         return ResultPage("reward", (640, 659))
 
     # commands
-    def toggle_mode(self, observation):
-        self.screen = "free" if self.screen == "catalog" else "catalog"
+    def step(self, goal, observation, *, delay):
+        if self.screen != "recipes" and goal != "recipes":
+            return None
+        self.screen = goal
         return SENT
 
     def show_tab(self, tab):
         self.tab = tab
         return True
-
-    def leave_explore(self, observation):
-        self.screen = "catalog"
-        return SENT
 
     def tap_continue(self, observation):
         self.continues += 1
@@ -221,9 +219,6 @@ class FakeFreeKitchen:
         if self.pages and self.pages[0] == "failed":
             self.pages.pop(0)
         return SENT
-
-    def scroll(self, observation, *, upward=False):
-        return observation if upward else None
 
     def select_appliance(self, tool):
         self.tool = tool
@@ -242,9 +237,6 @@ class FakeFreeKitchen:
         if page is not None:
             if point == page.point:
                 self.pages.pop(0)
-            return SENT
-        if point == EXPLORE_BUTTON and self.screen == "catalog":
-            self.screen = "explore"
             return SENT
         for index in range(len(self.units)):
             if point == self._minus(index):
@@ -293,8 +285,6 @@ class FakeFreeKitchen:
         return [self.stacks[center][0] for center in self.clicks if center in self.stacks]
 
 
-EXPLORE_BUTTON = (1143, 668)
-
 # Stacks of the free-cooking list: centre → (name, rank, stars, count, tab).
 SHIITAKE_BLUE, SHIITAKE_3, SHIITAKE_1, KING_OYSTER, SALMON, PERCH_GOLD = (
     (136, 200), (204, 200), (272, 200), (340, 200), (136, 290), (204, 290))
@@ -306,49 +296,43 @@ STACKS = {
     SALMON: ("鲑鱼", 0, 0, 2, 3),
     PERCH_GOLD: ("鲈鱼", 3, 0, 9, 3),
 }
-SOUP = FreeDish("菌菇鲜鱼羹", "pot",
-                (FreeSlot("蘑菇", ("香菇", "杏鲍菇"), (0, 1)), FreeSlot("鱼类", ("鲑鱼", "鲈鱼"), (0, 1))),
-                (("香菇", 6), ("杏鲍菇", 6), ("鲑鱼", 3), ("鲈鱼", 3)))
-
-
-FEAST = FreeDish("梦幻海贝海鲜烩", "oven",
-                 (FreeSlot("龙虾", ("鲈鱼",), (3,)), FreeSlot("蘑菇", ("香菇", "杏鲍菇"), (0, 1)),
-                  FreeSlot("蘑菇", ("香菇", "杏鲍菇"), (0, 1)), FreeSlot("鱼类", ("鲑鱼",), (0, 1))),
+SOUP = free_dish("菌菇鲜鱼羹", "pot",
+                 (FreeSlot("蘑菇", ("香菇", "杏鲍菇"), (0, 1)), FreeSlot("鱼类", ("鲑鱼", "鲈鱼"), (0, 1))),
                  (("香菇", 6), ("杏鲍菇", 6), ("鲑鱼", 3), ("鲈鱼", 3)))
+
+
+FEAST = free_dish("梦幻海贝海鲜烩", "oven",
+                  (FreeSlot("龙虾", ("鲈鱼",), (3,)), FreeSlot("蘑菇", ("香菇", "杏鲍菇"), (0, 1)),
+                   FreeSlot("蘑菇", ("香菇", "杏鲍菇"), (0, 1)), FreeSlot("鱼类", ("鲑鱼",), (0, 1))),
+                  (("香菇", 6), ("杏鲍菇", 6), ("鲑鱼", 3), ("鲈鱼", 3)))
 
 
 class ExplorePageTest(unittest.TestCase):
     """A dish of four slots, cooked on its 探索菜肴 page (screenshots of 2026-12-20)."""
 
-    def test_four_units_go_in_on_the_explore_page_and_the_list_is_read_lower(self):
+    def test_four_units_go_in_on_the_explore_page(self):
         kitchen = FakeFreeKitchen(STACKS, made=FEAST.name)
-        kitchen.screen = "catalog"
+        kitchen.screen = "recipes"
         macros = FreeCookMacros(kitchen, FAST)
         self.assertTrue(macros.open_explore())
         self.assertEqual(kitchen.screen, "explore")
-        result = macros.explore(FEAST, allow_hq=True)
+        result = macros.explore(FEAST, stock=on_record(), uncounted=nobody)
         self.assertEqual(result.outcome, "unlocked")
         self.assertEqual(kitchen.used(), ["鲈鱼", "香菇", "杏鲍菇", "鲑鱼"])
-        self.assertEqual(kitchen.pages_used, ["explore", "free"])
 
     def test_a_page_none_of_the_known_ones_is_closed_and_reported(self):
         kitchen = FakeFreeKitchen(STACKS, pages=("failed",))
         kitchen.screen = "explore"
-        result = FreeCookMacros(kitchen, FAST).explore(FEAST, allow_hq=True)
+        result = FreeCookMacros(kitchen, FAST).explore(FEAST, stock=on_record(), uncounted=nobody)
         self.assertEqual((result.outcome, kitchen.taps_away), ("unclear", 1))
         self.assertIn("可能是探索失败", result.reason)
         self.assertIn("没认出结算页", kitchen.problem)
         self.assertEqual(kitchen.stacks[SALMON][3], 2)  # nothing spent
 
-    def test_no_explore_button_opens_nothing(self):
-        kitchen = FakeFreeKitchen(STACKS)
-        kitchen.screen = "free"
-        self.assertFalse(FreeCookMacros(kitchen, FAST).open_explore())
-
 
 class FreeCookUnlockTest(unittest.TestCase):
-    def unlock(self, kitchen, dish=SOUP, **kwargs):
-        return FreeCookMacros(kitchen, FAST).unlock(dish, **kwargs)
+    def unlock(self, kitchen, dish=SOUP, stock=on_record()):
+        return FreeCookMacros(kitchen, FAST).unlock(dish, stock=stock, uncounted=nobody)
 
     def test_cheapest_units_go_in_and_the_first_cook_page_confirms_the_unlock(self):
         kitchen = FakeFreeKitchen(STACKS, tray=[SHIITAKE_BLUE])
@@ -379,7 +363,7 @@ class FreeCookUnlockTest(unittest.TestCase):
         kitchen = FakeFreeKitchen(STACKS)
         reads = self.surveys(kitchen)
         record = {StackKey(1, 1, "香菇"): 5, StackKey(0, 1, "香菇"): 1, StackKey(0, 0, "鲑鱼"): 2}
-        result = self.unlock(kitchen, stock=record)
+        result = self.unlock(kitchen, stock=on_record(record))
         self.assertEqual(result.used, (StackKey(0, 1, "香菇"), StackKey(0, 0, "鲑鱼")))
         self.assertNotIn(True, reads)  # no survey: only the placing reads
         self.assertTrue(any("按库存记录" in text for text in kitchen.logs))
@@ -388,7 +372,7 @@ class FreeCookUnlockTest(unittest.TestCase):
         kitchen = FakeFreeKitchen(STACKS)
         reads = self.surveys(kitchen)
         record = {StackKey(0, 3, "鲈鱼"): 4, StackKey(0, 1, "香菇"): 1}  # no such 鲈鱼 in the bag any more
-        result = self.unlock(kitchen, stock=record)
+        result = self.unlock(kitchen, stock=on_record(record))
         self.assertEqual(result.outcome, "unlocked")
         self.assertEqual(result.used, (StackKey(0, 1, "香菇"), StackKey(0, 0, "鲑鱼")))
         self.assertIn(True, reads)
@@ -400,13 +384,13 @@ class FreeCookUnlockTest(unittest.TestCase):
         stacks = dict(STACKS)
         stacks[SHIITAKE_1] = ("香菇", 0, 1, 0, 6)  # used up
         kitchen = FakeFreeKitchen(stacks)
-        self.assertEqual(self.unlock(kitchen, max_stars=2).used, (StackKey(0, 2, "杏鲍菇"), StackKey(0, 0, "鲑鱼")))
+        self.assertEqual(self.unlock(kitchen, held_to(SOUP, max_stars=2)).used, (StackKey(0, 2, "杏鲍菇"), StackKey(0, 0, "鲑鱼")))
         kitchen = FakeFreeKitchen(stacks)
-        self.assertEqual(self.unlock(kitchen, max_stars=1).used[0], StackKey(1, 1, "香菇"))
+        self.assertEqual(self.unlock(kitchen, held_to(SOUP, max_stars=1)).used[0], StackKey(1, 1, "香菇"))
 
     def test_a_set_another_dish_would_claim_is_not_used(self):
         rival = Rival("香菇鱼汤", ((frozenset({"香菇"}), (0, 1, 2, 3)), (frozenset({"鲑鱼"}), (0, 1, 2, 3))))
-        dish = FreeDish(SOUP.name, SOUP.appliance, SOUP.slots, SOUP.tabs, (rival,))
+        dish = free_dish(SOUP.name, SOUP.appliance, SOUP.slots, SOUP.tabs, (rival,))
         result = self.unlock(FakeFreeKitchen(STACKS), dish)
         self.assertEqual(result.used, (StackKey(0, 2, "杏鲍菇"), StackKey(0, 0, "鲑鱼")))
         only = {center: info for center, info in STACKS.items() if info[0] != "杏鲍菇"}
@@ -417,21 +401,30 @@ class FreeCookUnlockTest(unittest.TestCase):
         self.assertEqual((kitchen.used(), kitchen.starts), ([], 0))
 
     def test_a_reserve_is_left_in_the_list(self):
-        dish = FreeDish(SOUP.name, SOUP.appliance, SOUP.slots, SOUP.tabs, reserves=(("鲑鱼", Reserve(total=2)),))
+        dish = free_dish(SOUP.name, SOUP.appliance, SOUP.slots, SOUP.tabs, reserves=(("鲑鱼", Reserve(total=2)),))
         kitchen = FakeFreeKitchen(STACKS)
         result = self.unlock(kitchen, dish)  # two salmon, keep two: nothing to spare, and the gold perch is out of range
         self.assertEqual(result.outcome, "skipped")
         self.assertIn("已扣掉保留数量", result.reason)
         self.assertEqual((kitchen.used(), kitchen.starts), ([], 0))
-        dish = FreeDish(SOUP.name, SOUP.appliance, SOUP.slots, SOUP.tabs, reserves=(("鲑鱼", Reserve(total=1)),))
+        dish = free_dish(SOUP.name, SOUP.appliance, SOUP.slots, SOUP.tabs, reserves=(("鲑鱼", Reserve(total=1)),))
         self.assertEqual(self.unlock(FakeFreeKitchen(STACKS), dish).used[1], StackKey(0, 0, "鲑鱼"))
+
+    def test_what_has_to_stay_may_be_of_a_quality_that_only_another_slot_takes(self):
+        # Five 1★ 香菇, one of them white: the slot for it takes white alone, and the fish slot blue as well.
+        stacks = {SHIITAKE_1: ("香菇", 0, 1, 1, 6), SHIITAKE_BLUE: ("香菇", 1, 1, 4, 6), SALMON: ("鲑鱼", 0, 0, 2, 3)}
+        slots = (FreeSlot("蘑菇", ("香菇",), (0,)), FreeSlot("鱼类", ("鲑鱼",), (0, 1)))
+        for kept, outcome in ((4, "unlocked"), (5, "skipped")):
+            with self.subTest(kept=kept):
+                dish = free_dish(SOUP.name, SOUP.appliance, slots, SOUP.tabs, reserves=(("香菇", Reserve((0, kept, 0, 0))),))
+                self.assertEqual(self.unlock(FakeFreeKitchen(stacks), dish).outcome, outcome)
 
     def test_a_reserve_per_star_level_and_its_own_star_range(self):
         # Only 香菇 for the first slot: 1★ holds 6 in range (1 white, 5 blue), 3★ holds 5.
         slots = (FreeSlot("蘑菇", ("香菇",), (0, 1)), SOUP.slots[1])
 
         def dish(reserve):
-            return FreeDish(SOUP.name, SOUP.appliance, slots, SOUP.tabs, reserves=(("香菇", reserve),))
+            return free_dish(SOUP.name, SOUP.appliance, slots, SOUP.tabs, reserves=(("香菇", reserve),))
 
         cases = ((Reserve((0, 5, 0, 0)), StackKey(0, 1, "香菇")),  # 1★ still has one beyond its reserve
                  (Reserve((0, 6, 0, 0)), StackKey(0, 3, "香菇")),  # 1★ is all kept: 3★, not past the line
@@ -440,9 +433,9 @@ class FreeCookUnlockTest(unittest.TestCase):
             with self.subTest(reserve=reserve):
                 self.assertEqual(self.unlock(FakeFreeKitchen(STACKS), dish(reserve)).used[0], used)
         # Its own range replaces the task's star limit; without one the task's applies.
-        self.assertEqual(self.unlock(FakeFreeKitchen(STACKS), dish(Reserve(stars=(3,))), max_stars=1).used[0],
+        self.assertEqual(self.unlock(FakeFreeKitchen(STACKS), held_to(dish(Reserve(stars=(3,))), max_stars=1)).used[0],
                          StackKey(0, 3, "香菇"))
-        self.assertEqual(self.unlock(FakeFreeKitchen(STACKS), dish(Reserve((0, 0, 0, 1))), max_stars=1).used[0],
+        self.assertEqual(self.unlock(FakeFreeKitchen(STACKS), held_to(dish(Reserve((0, 0, 0, 1))), max_stars=1)).used[0],
                          StackKey(0, 1, "香菇"))
         result = self.unlock(FakeFreeKitchen(STACKS), dish(Reserve((0, 6, 0, 5))))
         self.assertEqual(result.outcome, "skipped")
@@ -480,12 +473,12 @@ class FreeCookUnlockTest(unittest.TestCase):
 
     def test_preconditions_and_a_stop(self):
         kitchen = FakeFreeKitchen(STACKS)
-        kitchen.screen = "catalog"
+        kitchen.screen = "recipes"
         with self.assertRaises(MacroFailed):
             self.unlock(kitchen)
         FreeCookMacros(kitchen, FAST).enter()
         self.assertEqual(kitchen.screen, "free")
-        five = FreeDish("五格菜", "pot", SOUP.slots * 2 + SOUP.slots[:1])
+        five = free_dish("五格菜", "pot", SOUP.slots * 2 + SOUP.slots[:1])
         self.assertEqual(self.unlock(kitchen, five).reason, "托盘最多放 4 份食材，这道菜要 5 格")
         kitchen.stop_after_clicks = 1
         with self.assertRaises(TaskStopped):
@@ -494,7 +487,7 @@ class FreeCookUnlockTest(unittest.TestCase):
 
 
 PURPLE_SHIITAKE = (340, 290)
-PURPLE_SOUP = FreeDish("菌菇鲜鱼羹", "pot", (FreeSlot("蘑菇", ("香菇",), (2,)), FreeSlot("鱼类", ("鲑鱼",), (0,))),
+PURPLE_SOUP = free_dish("菌菇鲜鱼羹", "pot", (FreeSlot("蘑菇", ("香菇",), (2,)), FreeSlot("鱼类", ("鲑鱼",), (0,))),
                        (("香菇", 6), ("鲑鱼", 3)))
 
 
@@ -508,8 +501,8 @@ class HighQualityModalTest(unittest.TestCase):
         kitchen.hq = (scrim, fade)
         return kitchen
 
-    def unlock(self, kitchen, allow_hq=True):
-        return FreeCookMacros(kitchen, FAST).unlock(PURPLE_SOUP, allow_hq=allow_hq)
+    def unlock(self, kitchen, dish=PURPLE_SOUP):
+        return FreeCookMacros(kitchen, FAST).unlock(dish, stock=on_record(), uncounted=nobody)
 
     def test_the_dialog_fading_out_after_its_confirm_is_not_cancelled(self):
         kitchen = self.kitchen(fade=3)
@@ -524,9 +517,9 @@ class HighQualityModalTest(unittest.TestCase):
                 result = self.unlock(kitchen)
                 self.assertEqual((result.outcome, kitchen.cancels, kitchen.starts), ("unlocked", 0, 2))
 
-    def test_out_of_range_the_dialog_is_cancelled_and_nothing_is_cooked(self):
+    def test_with_nothing_purple_in_the_tray_the_dialog_is_cancelled_and_nothing_is_cooked(self):
         kitchen = self.kitchen(scrim=1)
-        result = self.unlock(kitchen, allow_hq=False)
+        result = self.unlock(kitchen, SOUP)
         self.assertEqual((result.outcome, kitchen.cancels, kitchen.starts), ("skipped", 1, 1))
         self.assertEqual((kitchen.stacks[PURPLE_SHIITAKE][3], kitchen.units), (3, []))
 
@@ -593,9 +586,8 @@ class CommandStateTest(unittest.TestCase):
         ops = Mock()
         ops.stopped = False
         ops.click.side_effect = click
-        stove = Mock()
-        stove.observe.return_value = Observation(np.zeros((720, 1280, 3), np.uint8))
-        vision = FreeCookingVision(ops, Mock(), stove, None)
+        ops.observe.return_value = Observation(np.zeros((720, 1280, 3), np.uint8))
+        vision = FreeCookingVision(ops, Mock(), None)
         vision.tool_menu = lambda observation: screen["selected"] if screen["open"] else None  # type: ignore[method-assign]
         vision.appliance = lambda observation: None if screen["open"] else screen["selected"]  # type: ignore[method-assign]
         return vision, clicks
@@ -630,11 +622,11 @@ class FreeVisionTest(unittest.TestCase):
         texts: dict[tuple[int, int], list[str]] = {}
         ops = Mock()
         ops.read.side_effect = lambda frame, roi, **kwargs: [TextHit(t, 0.99) for t in texts.get(roi[:2], [])]
-        stove = Mock()
-        stove.button.return_value = None
-        stove.vision.detect_reward.return_value = None
-        stove.vision.detect_explore_button.return_value = None
-        vision = FreeCookingVision(ops, Mock(), stove, None)
+        detectors = Mock()
+        detectors.detect_cook_button.return_value = None
+        detectors.detect_reward.return_value = None
+        detectors.detect_explore_button.return_value = None
+        vision = FreeCookingVision(ops, Mock(), None, vision=detectors)
         observation = Observation(np.zeros((720, 1280, 3), np.uint8))
         self.assertIsNone(vision.result(observation))
         texts.update({(28, 26): ["探索成功"], (129, 156): ["菌菇鲜鱼羹"]})
@@ -648,9 +640,9 @@ class FreeVisionTest(unittest.TestCase):
         texts[(352, 539)] = ["第一次做出炒鲜蔬了"]
         page = vision.result(observation)
         self.assertEqual((page.names("菌菇鲜鱼羹"), page.dish), (False, "炒鲜蔬"))
-        stove.button.return_value = SimpleNamespace(enabled=True)
+        detectors.detect_cook_button.return_value = SimpleNamespace(enabled=True)
         self.assertIsNone(vision.result(observation))  # the cooking screen is back
-        stove.vision.detect_reward.return_value = SimpleNamespace(click_point=(640, 659))
+        detectors.detect_reward.return_value = SimpleNamespace(click_point=(640, 659))
         self.assertEqual(vision.result(observation).kind, "reward")  # 获得物品 can sit over it
         texts[(510, 164)] = ["鲑鱼无法放入榨汁机中哦"]
         self.assertEqual(vision.rejection(observation), "鲑鱼")
@@ -665,7 +657,7 @@ class FreeDishesTest(unittest.TestCase):
         self.assertEqual(slot_ranks("purple", 1), ())
         data = FreeDishes.load()
         recipes = Recipes.load()
-        dish, why = data.dish("菌菇汤", recipes.tab, 1)
+        dish, why = data.dish("菌菇汤", recipes.tab, Limits(max_rank=1))
         self.assertEqual((why, dish.appliance, len(dish.slots)), ("", "pot", 2))
         self.assertIn("炒鲜蔬", {rival.name for rival in dish.rivals})  # the general vegetable dish
         # Mushrooms sit under 蔬菜类; 杏鲍菇 is not in the material table yet, so only 全部 has it.
@@ -673,16 +665,16 @@ class FreeDishesTest(unittest.TestCase):
         purple = next(name for name, recipe in data.recipes.items()
                       if name in recipes.slots and len(recipe.slots) <= 3
                       and any(slot.quality == "purple" for slot in recipe.slots))
-        dish, why = data.dish(purple, recipes.tab, 1)
+        dish, why = data.dish(purple, recipes.tab, Limits(max_rank=1))
         self.assertIsNone(dish)
         self.assertIn("紫色", why)
         four = next(name for name, groups in recipes.slots.items() if len(groups) == 4 and name in data.recipes)
-        dish, why = data.dish(four, recipes.tab, 3)  # four units fit the tray
+        dish, why = data.dish(four, recipes.tab, Limits(max_rank=3))  # four units fit the tray
         self.assertEqual((why, len(dish.slots)), ("", 4))
-        self.assertIn("最多放 3 份", data.dish(four, recipes.tab, 3, slot_limit=3)[1])
+        self.assertIn("最多放 3 份", data.dish(four, recipes.tab, Limits(max_rank=3), slot_limit=3)[1])
         # Juicer mixed drinks never offer fish candidates or tab 3 (水生生物)
         for drink_name in ("家常什锦饮", "珍稀什锦饮", "梦幻什锦饮"):
-            drink, err = data.dish(drink_name, recipes.tab, 3)
+            drink, err = data.dish(drink_name, recipes.tab, Limits(max_rank=3))
             self.assertEqual(err, "")
             assert drink is not None
             self.assertNotIn("红鲑", {c for slot in drink.slots for c in slot.candidates})
@@ -704,24 +696,24 @@ class FreeDishesTest(unittest.TestCase):
                                 [recipe("鱼汤", "pot"), recipe("烤鱼", "oven"), recipe("鱼粥", "pot", "purple")],
                                 {name: [["鲑鱼"], ["香菇"]] for name in ("鱼汤", "烤鱼", "鱼粥")}, {})
         data = FreeDishes.load(catalog)
-        dish, why = data.dish("鱼汤", lambda name: 0, 1)
+        dish, why = data.dish("鱼汤", lambda name: 0, Limits(max_rank=1))
         assert dish is not None
         self.assertEqual((why, dish.appliance, [(slot.label, slot.candidates) for slot in dish.slots]),
                          ("", "pot", [("鱼", ("鲑鱼",)), ("菇", ("香菇",))]))
-        self.assertEqual([rival.name for rival in dish.rivals], ["鱼粥"])  # same tool, a higher tier
-        self.assertIn("紫色", data.dish("鱼粥", lambda name: 0, 1)[1])
-        source = (ROOT / "src/maapetit/agent/cooking/plans/l4/explore.py").read_text(encoding="utf-8")
+        self.assertEqual([rival.name for rival in dish.rivals], ["鱼粥"])  # same tool, a higher quality
+        self.assertIn("紫色", data.dish("鱼粥", lambda name: 0, Limits(max_rank=1))[1])
+        source = (ROOT / "src/maapetit/agent/cooking/free/l4/free_dish.py").read_text(encoding="utf-8")
         self.assertNotIn("cuisine_recipes.json", source)
         self.assertNotIn("import json", source)
 
     def test_swapped_slot_dishes_accept_normal_melon_and_wheat_in_slot_three(self):
         """甜瓜珍色花茶与珍蔬麦饮第 2 格为紫色槽、第 3 格为普通槽，不能误要求紫色甜瓜/小麦。"""
-        from maapetit.agent.cooking.free.l3.free import StackKey, plan_units
+        from maapetit.agent.cooking.free.l3.free_units import plan_units
 
         data = FreeDishes.load()
         recipes = Recipes.load()
 
-        melon_tea, err = data.dish("甜瓜珍色花茶", recipes.tab, 2)
+        melon_tea, err = data.dish("甜瓜珍色花茶", recipes.tab, Limits(max_rank=2))
         self.assertEqual(err, "")
         assert melon_tea is not None
         self.assertEqual([(s.label, s.ranks) for s in melon_tea.slots],
@@ -730,7 +722,7 @@ class FreeDishesTest(unittest.TestCase):
         self.assertEqual(reason, "")
         self.assertEqual(units, [StackKey(1, 0, "甜瓜"), StackKey(2, 0, "黑绒百合"), StackKey(1, 0, "甜瓜")])
 
-        veggie_wheat, err = data.dish("珍蔬麦饮", recipes.tab, 2)
+        veggie_wheat, err = data.dish("珍蔬麦饮", recipes.tab, Limits(max_rank=2))
         self.assertEqual(err, "")
         assert veggie_wheat is not None
         self.assertEqual([(s.label, s.ranks) for s in veggie_wheat.slots],
@@ -742,6 +734,8 @@ class FreeDishesTest(unittest.TestCase):
 
 class FakeRecipeList:
     task = property(lambda self: self)
+
+    whole = True  # a dish that was not found is not there
 
     def __init__(self, listed):
         self.listed = set(listed)
@@ -756,27 +750,34 @@ class FakeRecipeList:
     def select_dish(self, name, category, names, pending=False):
         self.pending.append(pending)
         self.current = name if name in self.listed else ""
-        return bool(self.current)
+        return Whole(bool(self.current)) if self.whole else Part(bool(self.current), "没有翻到列表底部")
+
+    def status(self):
+        statuses = self.statuses.get(self.current, ["cookable"])
+        return statuses.pop(0) if len(statuses) > 1 else statuses[0]
+
+    def log(self, text):
+        self.logs.append(text)
 
 
 class FakeStove:
     task = property(lambda self: self)
 
-    def __init__(self, catalog, statuses):
-        self.catalog = catalog
-        self.statuses = statuses  # name → statuses, one per look (the last one stays)
+    def __init__(self, recipe_list, statuses):
+        self.recipe_list = recipe_list
+        recipe_list.statuses = statuses  # name → statuses, one per look (the last one stays)
         self.cooked: list[tuple[str, int]] = []
         self.stopped = False
         self.logs: list[str] = []
+        recipe_list.logs = self.logs  # one task
 
-    def dish_status(self):
-        statuses = self.statuses.get(self.catalog.current, ["cookable"])
-        return statuses.pop(0) if len(statuses) > 1 else statuses[0]
+    def account_key(self):
+        return self.recipe_list.account_key()
 
-    def cook(self, *, max_portions, progress, **kwargs):
-        self.cooked.append((self.catalog.current, max_portions))
-        run = CookRun(rounds=1, stop_reason="portions_reached", portions=max_portions)
-        progress(run)
+    def cook(self, order, rules, *, stock, listener):
+        self.cooked.append((self.recipe_list.current, order.max_portions))
+        run = CookRun(rounds=1, stop_reason="portions_reached", portions=order.max_portions)
+        listener.progress(run)
         return run
 
     def log(self, text):
@@ -792,8 +793,8 @@ class FakeFree:
     def enter(self):
         self.entered += 1
 
-    def unlock(self, dish, *, max_stars, allow_hq, stock=None):
-        self.stocks = [*getattr(self, "stocks", []), stock]
+    def unlock(self, dish, *, uncounted, stock):
+        self.stocks = [*getattr(self, "stocks", []), stock.for_tray(dish.allowed, dish.takes)]
         self.dishes.append(dish)
         return self.result
 
@@ -801,8 +802,8 @@ class FakeFree:
         self.opened = getattr(self, "opened", 0) + 1
         return True
 
-    def explore(self, dish, *, max_stars, allow_hq, stock=None):
-        self.stocks = [*getattr(self, "stocks", []), stock]
+    def explore(self, dish, *, uncounted, stock):
+        self.stocks = [*getattr(self, "stocks", []), stock.for_tray(dish.allowed, dish.takes)]
         self.explored = [*getattr(self, "explored", []), dish]
         self.dishes.append(dish)
         return self.result
@@ -812,25 +813,34 @@ DATA = FreeDishes({name: Recipe(name, "simple", "pot", "c", 1, (), (
     Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ()), Slot("鱼类", (), "normal", ("鲑鱼",), None, ())), None)
                    for name in "甲乙"})
 RECIPES = Recipes({"甲": "simple", "乙": "simple"}, {name: [["香菇", "杏鲍菇"], ["鲑鱼"]] for name in "甲乙"})
+SETTINGS = Settings()
 UNLOCKED = FreeCookResult("unlocked", used=(StackKey(0, 1, "香菇"), StackKey(0, 0, "鲑鱼")))
+
+
+def explorer(recipe_list, free, stove, dishes, account, recipes=RECIPES):
+    """``stove`` has the log."""
+    return Explorer(ListedDishes(recipe_list, recipes), free, dishes, recipes, account)
 
 
 class UnlockerTest(unittest.TestCase):
     def unlocker(self, listed, statuses, result=UNLOCKED):
-        catalog = FakeRecipeList(listed)
-        stove = FakeStove(catalog, statuses)
+        recipe_list = FakeRecipeList(listed)
+        stove = FakeStove(recipe_list, statuses)
         free = FakeFree(result)
         recorded: list[str] = []
-        return Explorer(catalog, free, stove, DATA, lambda name, explored: recorded.append(name)), catalog, stove, free, recorded
+        account = FakeAccount(mark=lambda name, explored: recorded.append(name))
+        return explorer(recipe_list, free, stove, DATA, account), recipe_list, stove, free, recorded
 
     def run_one(self, unlocker, name="甲", choices=()):
-        return unlocker.run(name, "simple", {"甲", "乙"}, tab=RECIPES.tab, max_quality="blue",
-                            max_stars=3, choices=choices)
+        return unlocker.run(PlanEntry(name, 0, choices), SETTINGS.limits)
 
     def test_a_dish_the_list_does_not_show_is_not_tried(self):
-        unlocker, _, _, free, recorded = self.unlocker((), {})
-        self.assertEqual(self.run_one(unlocker).text, NOT_LISTED)
-        self.assertEqual((free.entered, recorded), (0, []))
+        for whole in (True, False):
+            with self.subTest(whole=whole):
+                unlocker, recipe_list, _, free, recorded = self.unlocker((), {})
+                recipe_list.whole = whole
+                self.assertEqual(self.run_one(unlocker).text, NOT_LISTED)
+                self.assertEqual((free.entered, recorded), (0, []))
 
     def test_a_learned_dish_is_recorded_without_cooking(self):
         unlocker, _, _, free, recorded = self.unlocker({"甲"}, {"甲": ["no_ingredients"]})
@@ -848,15 +858,15 @@ class UnlockerTest(unittest.TestCase):
 
     def test_a_chosen_ingredient_is_the_only_candidate_of_its_slot(self):
         unlocker, _, _, free, _ = self.unlocker({"甲"}, {"甲": ["unlearned"]})
-        self.run_one(unlocker, choices=(SlotChoice(0, "杏鲍菇", ("香菇", "杏鲍菇")),))
+        self.run_one(unlocker, choices=(SlotPick(0, ("杏鲍菇",)),))
         self.assertEqual(free.dishes[0].slots[0].candidates, ("杏鲍菇",))
 
     def test_an_unclear_cook_is_settled_by_the_recipe_list(self):
         unclear = FreeCookResult("unclear", "回到了烹饪界面，但没有看到解锁这道菜的提示", UNLOCKED.used)
-        unlocker, catalog, _, _, recorded = self.unlocker({"甲"}, {"甲": ["unlearned", "cookable"]}, unclear)
+        unlocker, recipe_list, _, _, recorded = self.unlocker({"甲"}, {"甲": ["unlearned", "cookable"]}, unclear)
         outcome = self.run_one(unlocker)
         self.assertEqual((outcome.status, outcome.used), ("unlocked", UNLOCKED.used))
-        self.assertEqual((recorded, catalog.entered), (["甲"], 2))
+        self.assertEqual((recorded, recipe_list.entered), (["甲"], 2))
         unlocker, _, _, _, recorded = self.unlocker({"甲"}, {"甲": ["unlearned", "unlearned"]}, unclear)
         outcome = self.run_one(unlocker)
         self.assertEqual((outcome.status, outcome.used, recorded), ("skipped", (), []))  # a failure spends nothing
@@ -875,23 +885,21 @@ class UnlockerTest(unittest.TestCase):
         self.assertEqual((outcome.status, outcome.used, recorded), ("skipped", (), []))
 
     def test_the_plan_unlocks_first_and_cooks_the_portions_after(self):
-        unlocker, catalog, stove, _, recorded = self.unlocker(
+        unlocker, recipe_list, stove, _, recorded = self.unlocker(
             {"甲", "乙"}, {"甲": ["unlearned"], "乙": ["unlearned", "cookable"]})
         plan = [PlanEntry("甲", 0, unlock=True), PlanEntry("乙", 3, unlock=True)]
-        result = run_plan(catalog, stove, lambda *args: None, Settings(0, "blue", True, False, None, True), plan,
-                          RECIPES, unlocker=unlocker)
+        result = plan_run(recipe_list, stove, RECIPES, SETTINGS, unlocker=unlocker).run(plan)
         self.assertEqual((recorded, stove.cooked, result.unlocked), (["甲", "乙"], [("乙", 3)], 2))
-        self.assertTrue(any(line.startswith("甲：探索成功") for line in result.lines or []))
+        self.assertTrue(any(line.startswith("甲：探索成功") for line in logged(result)))
 
 
     def test_after_unlocking_the_next_dish_starts_from_the_recipe_list(self):
-        unlocker, catalog, stove, _, recorded = self.unlocker(
+        unlocker, recipe_list, stove, _, recorded = self.unlocker(
             {"甲", "乙"}, {"甲": ["unlearned"], "乙": ["cookable"]})
         plan = [PlanEntry("甲", 0, unlock=True), PlanEntry("乙", 2)]
-        run_plan(catalog, stove, lambda *args: None, Settings(0, "blue", True, False, None, True), plan,
-                 RECIPES, unlocker=unlocker)
+        plan_run(recipe_list, stove, RECIPES, SETTINGS, unlocker=unlocker).run(plan)
         # once before the plan, once inside the unlock step, once to leave free cooking
-        self.assertEqual((recorded, stove.cooked, catalog.entered), (["甲"], [("乙", 2)], 3))
+        self.assertEqual((recorded, stove.cooked, recipe_list.entered), (["甲"], [("乙", 2)], 3))
 
     def test_a_cook_that_went_through_comes_off_the_inventory_record(self):
         """A successful 探索 spends the ingredients and gives the dish, like any cook."""
@@ -902,9 +910,9 @@ class UnlockerTest(unittest.TestCase):
                                            (unclear, ["unlearned"], ()),  # not confirmed: a failure spends nothing
                                            (FreeCookResult("skipped", "y", UNLOCKED.used), ["unlearned"], ())):
             marks.clear()
-            catalog = FakeRecipeList({"甲"})
-            unlocker = Explorer(catalog, FakeFree(result), FakeStove(catalog, {"甲": statuses}), DATA,
-                                lambda name, explored: marks.append((name, explored)))
+            recipe_list = FakeRecipeList({"甲"})
+            unlocker = explorer(recipe_list, FakeFree(result), FakeStove(recipe_list, {"甲": statuses}), DATA,
+                                FakeAccount(mark=lambda name, explored: marks.append((name, explored))))
             self.assertEqual(self.run_one(unlocker).used, expected)
             self.assertEqual(marks, [("甲", True)] if expected else [])
 
@@ -913,116 +921,112 @@ class UnlockerTest(unittest.TestCase):
             Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ()), Slot("鱼类", (), "normal", ("鲑鱼",), None, ())), None),
             "盛宴": Recipe("盛宴", "miracle", "any", "c", 1, (), (), None)})
         marks: list[tuple[str, bool]] = []
-        catalog = FakeRecipeList(set())
+        recipe_list = FakeRecipeList(set())
         free = FakeFree(UNLOCKED)
-        unlocker = Explorer(catalog, free, FakeStove(catalog, {}), data,
-                            lambda name, explored: marks.append((name, explored)),
-                            collected=lambda name: False)
-        run = lambda name, category: unlocker.run(name, category, set(), tab=lambda n: 0, max_quality="blue", max_stars=3)
-        outcome = run("什锦", "free")
-        self.assertEqual((outcome.status, catalog.entered, catalog.pending, free.entered), ("unlocked", 0, [], 1))
+        account = FakeAccount(mark=lambda name, explored: marks.append((name, explored)), collected=lambda name: False)
+        unlocker = explorer(recipe_list, free, FakeStove(recipe_list, {}), data, account, Recipes({"什锦": "free", "盛宴": "miracle"}))
+        run = lambda name: unlocker.run(PlanEntry(name, 0), SETTINGS.limits)
+        outcome = run("什锦")
+        self.assertEqual((outcome.status, recipe_list.entered, recipe_list.pending, free.entered), ("unlocked", 0, [], 1))
         self.assertEqual((marks, outcome.used), ([("什锦", True)], UNLOCKED.used))
         # No 探索成功 page: no list to confirm it by, nothing spent or recorded.
         free.result = FreeCookResult("unclear", "回到了烹饪界面，但没有看到学会这道菜的提示", UNLOCKED.used)
         marks.clear()
-        outcome = run("什锦", "free")
+        outcome = run("什锦")
         self.assertEqual((outcome.status, outcome.used, marks), ("skipped", (), []))
         # Collected in the handbook already, or not a dish free cooking makes: not tried.
-        unlocker._collected = lambda name: True
-        self.assertEqual(run("什锦", "free").status, "already")
+        account.collected = lambda name: True
+        self.assertEqual(run("什锦").status, "already")
         # No collection in the record (万象收藏 never synced): a success could not be kept, so the
         # next run would cook it again. Not tried until the collection is known.
-        unlocker._collected = lambda name: None
+        account.collected = lambda name: None
         entered = free.entered
-        self.assertEqual(run("什锦", "free").status, "skipped")
+        self.assertEqual(run("什锦").status, "skipped")
         self.assertEqual(free.entered, entered)
-        self.assertEqual(run("盛宴", "miracle").text, NOT_EXPLORABLE)
+        self.assertEqual(run("盛宴").text, NOT_EXPLORABLE)
         self.assertEqual(free.entered, 2)
 
     def test_a_stop_while_reading_the_record_reaches_the_task(self):
-        catalog = FakeRecipeList({"甲"})
+        recipe_list = FakeRecipeList({"甲"})
 
-        def stock(dish, max_stars):
+        def stock(allowed, takes):
             raise TaskStopped("任务已停止")
 
-        unlocker = Explorer(catalog, FakeFree(UNLOCKED), FakeStove(catalog, {"甲": ["unlearned"]}), DATA,
-                            lambda name, explored: None, stock=stock)
+        unlocker = explorer(recipe_list, FakeFree(UNLOCKED), FakeStove(recipe_list, {"甲": ["unlearned"]}), DATA,
+                            FakeAccount(for_tray=stock))
         with self.assertRaises(TaskStopped):
             self.run_one(unlocker)
 
     def test_a_listed_dish_is_cooked_on_its_explore_page_without_rivals(self):
         slot = Slot("蘑菇", (), "normal", ("香菇", "杏鲍菇"), None, ())
         data = FreeDishes({"丁": Recipe("丁", "banquet", "oven", "c", 1, (), (slot,) * 4, None)})
-        catalog = FakeRecipeList({"丁"})
+        recipe_list = FakeRecipeList({"丁"})
         free = FakeFree(UNLOCKED)
         marks: list[tuple[str, bool]] = []
-        unlocker = Explorer(catalog, free, FakeStove(catalog, {"丁": ["unlearned"]}), data,
-                            lambda name, explored: marks.append((name, explored)))
-        outcome = unlocker.run("丁", "banquet", {"丁"}, tab=lambda name: 0, max_quality="blue", max_stars=3)
+        unlocker = explorer(recipe_list, free, FakeStove(recipe_list, {"丁": ["unlearned"]}), data,
+                            FakeAccount(mark=lambda name, explored: marks.append((name, explored))), Recipes({"丁": "banquet"}))
+        outcome = unlocker.run(PlanEntry("丁", 0), SETTINGS.limits)
         self.assertEqual((outcome.status, free.entered, free.opened), ("unlocked", 0, 1))
         self.assertEqual((len(free.explored[0].slots), free.explored[0].rivals), (4, ()))
         # Two slots go the same way: free cooking is only for the 什锦 dishes.
-        catalog = FakeRecipeList({"甲"})
+        recipe_list = FakeRecipeList({"甲"})
         free = FakeFree(UNLOCKED)
         record = {StackKey(0, 1, "香菇"): 3, StackKey(0, 0, "鲑鱼"): 1}
-        unlocker = Explorer(catalog, free, FakeStove(catalog, {"甲": ["unlearned"]}), DATA, lambda name, explored: None,
-                            stock=lambda dish, max_stars: record)
+        unlocker = explorer(recipe_list, free, FakeStove(recipe_list, {"甲": ["unlearned"]}), DATA,
+                            FakeAccount(for_tray=lambda allowed, takes: record))
         self.assertEqual(self.run_one(unlocker).status, "unlocked")
         self.assertEqual((free.entered, free.opened, len(free.explored[0].slots), free.explored[0].rivals), (0, 1, 2, ()))
         self.assertEqual(free.stocks, [record])  # planned from the inventory record
         self.assertEqual(marks, [("丁", True)])
 
     def test_a_learned_dish_in_the_record_is_not_looked_up(self):
-        catalog = FakeRecipeList({"甲"})
+        recipe_list = FakeRecipeList({"甲"})
         free = FakeFree(UNLOCKED)
-        unlocker = Explorer(catalog, free, FakeStove(catalog, {"甲": ["unlearned"]}), DATA, lambda name, explored: None,
-                            learned=lambda name: name == "甲")
+        unlocker = explorer(recipe_list, free, FakeStove(recipe_list, {"甲": ["unlearned"]}), DATA,
+                            FakeAccount(learned=lambda name: name == "甲"))
         outcome = self.run_one(unlocker)
-        self.assertEqual((outcome.status, catalog.entered, free.entered), ("already", 0, 0))
+        self.assertEqual((outcome.status, recipe_list.entered, free.entered), ("already", 0, 0))
 
     def test_a_dish_the_records_rule_out_is_skipped_before_the_list(self):
         """Realtest 2026-12-20 01:44: 沁凉水果面 needs a purple 小麦 the bag did not have; the list
         walk and free cooking only found that out at the end."""
-        catalog = FakeRecipeList({"甲"})
-        stove = FakeStove(catalog, {"甲": ["unlearned"]})
+        recipe_list = FakeRecipeList({"甲"})
+        stove = FakeStove(recipe_list, {"甲": ["unlearned"]})
         free = FakeFree(UNLOCKED)
-        unlocker = Explorer(catalog, free, stove, DATA, lambda name, explored: None,
-                            supply=lambda slot, keep, max_stars: slot.label != "鱼类")
+        account = FakeAccount(has_any=lambda names, ranks, allowed: "鲑鱼" not in names)
+        unlocker = explorer(recipe_list, free, stove, DATA, account)
         outcome = self.run_one(unlocker)
-        self.assertEqual((outcome.status, catalog.entered, free.entered), ("skipped", 0, 0))
+        self.assertEqual((outcome.status, recipe_list.entered, free.entered), ("skipped", 0, 0))
         self.assertIn("第 2 格（鱼类）要鲑鱼，库存记录里没有能用的", outcome.text)
         self.assertTrue(any("没有探索" in line for line in stove.logs))
         # Portions to cook after: the list still decides whether the game knows it.
-        outcome = unlocker.run("甲", "simple", {"甲", "乙"}, tab=RECIPES.tab, max_quality="blue",
-                               max_stars=3, then_cook=True)
-        self.assertEqual((outcome.status, catalog.entered, catalog.pending, free.entered),
+        outcome = unlocker.run(PlanEntry("甲", 1), SETTINGS.limits)
+        self.assertEqual((outcome.status, recipe_list.entered, recipe_list.pending, free.entered),
                          ("skipped", 1, [True], 0))
-        stove.statuses["甲"] = ["cookable"]
-        outcome = unlocker.run("甲", "simple", {"甲", "乙"}, tab=RECIPES.tab, max_quality="blue",
-                               max_stars=3, then_cook=True)
+        recipe_list.statuses["甲"] = ["cookable"]
+        outcome = unlocker.run(PlanEntry("甲", 1), SETTINGS.limits)
         self.assertEqual(outcome.status, "already")
         # A record that cannot tell leaves it to free cooking, as before.
-        stove.statuses["甲"] = ["unlearned"]
-        unlocker = Explorer(catalog, free, stove, DATA, lambda name, explored: None, supply=lambda slot, keep, max_stars: None)
+        recipe_list.statuses["甲"] = ["unlearned"]
+        account.stock.has_any = lambda names, ranks, allowed: None
         self.assertEqual(self.run_one(unlocker).status, "unlocked")
 
     def test_a_quality_beyond_the_range_is_skipped_before_the_list(self):
         data = FreeDishes({"丙": Recipe("丙", "simple", "pot", "c", 1, (), (
             Slot("水果类", (), "normal", ("苹果",), None, ()),
             Slot("小麦", (), "purple", ("奇异小麦", "丰硕小麦"), None, ())), None)})
-        catalog = FakeRecipeList({"丙"})
+        recipe_list = FakeRecipeList({"丙"})
         free = FakeFree(UNLOCKED)
-        unlocker = Explorer(catalog, free, FakeStove(catalog, {"丙": ["unlearned"]}), data, lambda name, explored: None)
-        outcome = unlocker.run("丙", "simple", {"丙"}, tab=lambda name: 0, max_quality="blue", max_stars=3)
-        self.assertEqual((outcome.status, catalog.entered, free.entered), ("skipped", 0, 0))
+        unlocker = explorer(recipe_list, free, FakeStove(recipe_list, {"丙": ["unlearned"]}), data, FakeAccount(), Recipes({"丙": "simple"}))
+        outcome = unlocker.run(PlanEntry("丙", 0), SETTINGS.limits)
+        self.assertEqual((outcome.status, recipe_list.entered, free.entered), ("skipped", 0, 0))
         self.assertIn("第 2 格要紫色食材", outcome.text)
 
-    def test_the_reserve_reaches_the_free_cooking_dish(self):
+    def test_what_may_be_used_reaches_the_free_cooking_dish(self):
         unlocker, _, _, free, _ = self.unlocker({"甲"}, {"甲": ["unlearned"]})
-        unlocker.run("甲", "simple", {"甲", "乙"}, tab=RECIPES.tab, max_quality="blue",
-                     max_stars=3, choices=(SlotChoice(1, "鲑鱼", ("鲑鱼",), reserve=Reserve(total=4)),),
-                     keep={"香菇": Reserve(total=2)})
-        self.assertEqual(dict(free.dishes[0].reserves), {"香菇": Reserve(total=2), "鲑鱼": Reserve(total=4)})
+        unlocker.run(PlanEntry("甲", 0, (SlotPick(1, ("鲑鱼",), (("鲑鱼", 1),)),)), Limits({"香菇": Reserve(total=2)}))
+        self.assertEqual({name: str(allowed) for name, allowed in free.dishes[0].allowed.items()},
+                         {"香菇": "所有星级合计留 2 个", "杏鲍菇": "", "鲑鱼": "只用 1★"})
 
 
 class UnlockInventoryTest(unittest.TestCase):
@@ -1035,6 +1039,8 @@ class UnlockInventoryTest(unittest.TestCase):
                       {"甲": [["香菇", "杏鲍菇"], ["鲑鱼"]], "乙": [["香菇", "苹果"], ["小麦"]]})
 
     def setUp(self):
+        from tests.backpack_file import put_stock
+
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
@@ -1043,27 +1049,27 @@ class UnlockInventoryTest(unittest.TestCase):
     def items(self):
         return read_record(self.KEY, self.root)["inventory"]["items"]
 
-    def make_env(self, statuses, free_result, shown=("香菇", "小麦")):
-        from maapetit.agent.cooking.slots.l3.slots import SlotShown
-        from maapetit.agent.cooking.plans.l4.auto_cook import Account
+    def make_env(self, statuses, free_result, shown=("香菇", "小麦"), account=None):
+        from maapetit.agent.cooking.slots.l3.chosen_slot import SlotShown
+        from maapetit.agent.cooking.dish.l4.account import Account
 
-        catalog = FakeRecipeList({"甲", "乙"})
-        stove = FakeStove(catalog, statuses)
+        recipe_list = FakeRecipeList({"甲", "乙"})
+        stove = FakeStove(recipe_list, statuses)
         stove.shown_slots = lambda names: [  # type: ignore[attr-defined]
             SlotShown(index, SlotIcon(name, 0.9, 0.3), 0) for index, name in enumerate(shown)]
         free = FakeFree(free_result)
         recorded: list[str] = []
-        unlocker = Explorer(catalog, free, stove, DATA, lambda name, explored: recorded.append(name))
-        account = Account(SimpleNamespace(account_key=lambda: self.KEY))  # type: ignore[arg-type]
-        return unlocker, catalog, stove, account, recorded
+        account = account or Account(SimpleNamespace(account_key=lambda: self.KEY))  # type: ignore[arg-type]
+        account.mark_learned = lambda name, *args, **kwargs: recorded.append(name)
+        return explorer(recipe_list, free, stove, DATA, account, self.RECIPES), recipe_list, stove, account, recorded
 
     def test_unlocked_cook_decrements_exact_ingredients_and_stars(self):
         used = (StackKey(0, 0, "香菇"), StackKey(0, 0, "香菇"), StackKey(0, 2, "鲑鱼"))
-        unlocker, catalog, stove, account, recorded = self.make_env(
+        unlocker, recipe_list, stove, account, recorded = self.make_env(
             {"甲": ["unlearned"]}, FreeCookResult("unlocked", used=used))
         with patch("maapetit.agent.shared.account_files._root", lambda root=None: self.root):
-            run_plan(catalog, stove, lambda *args: None, Settings(0, "blue", True, False, None, True),
-                     [PlanEntry("甲", 0, unlock=True)], self.RECIPES, unlocker=unlocker, account=account)
+            plan_run(recipe_list, stove, self.RECIPES, SETTINGS, unlocker=unlocker, account=account).run(
+                [PlanEntry("甲", 0, unlock=True)])
         self.assertEqual(recorded, ["甲"])
         self.assertEqual(self.items(), {"50130": [1], "41270": [2, 3, 1], "30161": [10], "30215": [10]})
         self.assertTrue(any("库存记录已扣掉探索用掉的：香菇 2 个、鲑鱼 1 个。" in line for line in stove.logs))
@@ -1075,12 +1081,14 @@ class UnlockInventoryTest(unittest.TestCase):
         unclear = FreeCookResult("unclear", "回到了烹饪界面，但没有看到解锁这道菜的提示", used)
         for final_status, expected_recorded, items in (("cookable", ["甲"], spent), ("unlearned", [], self.INITIAL)):
             with self.subTest(final_status=final_status):
+                from tests.backpack_file import put_stock
+
                 put_stock(self.KEY, self.INITIAL, root=self.root)
-                unlocker, catalog, stove, account, recorded = self.make_env(
+                unlocker, recipe_list, stove, account, recorded = self.make_env(
                     {"甲": ["unlearned", final_status]}, unclear)
                 with patch("maapetit.agent.shared.account_files._root", lambda root=None: self.root):
-                    run_plan(catalog, stove, lambda *args: None, Settings(0, "blue", True, False, None, True),
-                             [PlanEntry("甲", 0, unlock=True)], self.RECIPES, unlocker=unlocker, account=account)
+                    plan_run(recipe_list, stove, self.RECIPES, SETTINGS, unlocker=unlocker, account=account).run(
+                        [PlanEntry("甲", 0, unlock=True)])
                 self.assertEqual(recorded, expected_recorded)
                 self.assertEqual(self.items(), items)
 
@@ -1088,10 +1096,11 @@ class UnlockInventoryTest(unittest.TestCase):
         used = (StackKey(0, 0, "香菇"), StackKey(0, 2, "鲑鱼"))
         for taken, line in ((["鲑鱼"], ["库存记录已扣掉探索用掉的：鲑鱼 1 个。"]), ([], [])):
             with self.subTest(taken=taken):
-                account = Mock(consume=Mock(return_value=taken))
-                unlocker, catalog, stove, _, _ = self.make_env({"甲": ["unlearned"]}, FreeCookResult("unlocked", used=used))
-                run_plan(catalog, stove, lambda *args: None, Settings(0, "blue", True, False, None, True),
-                         [PlanEntry("甲", 0, unlock=True)], self.RECIPES, unlocker=unlocker, account=account)
+                account = FakeAccount(consume=Mock(return_value=taken))
+                unlocker, recipe_list, stove, _, _ = self.make_env({"甲": ["unlearned"]}, FreeCookResult("unlocked", used=used),
+                                                               account=account)
+                plan_run(recipe_list, stove, self.RECIPES, SETTINGS, unlocker=unlocker, account=account).run(
+                    [PlanEntry("甲", 0, unlock=True)])
                 self.assertEqual(account.consume.call_count, 1)
                 self.assertEqual([text for text in stove.logs if "已扣掉" in text], line)
 
@@ -1103,20 +1112,20 @@ class UnlockInventoryTest(unittest.TestCase):
         )
         for statuses, free_result in cases:
             with self.subTest(statuses=statuses, outcome=free_result.outcome):
-                unlocker, catalog, stove, account, _ = self.make_env(statuses, free_result)
+                unlocker, recipe_list, stove, account, _ = self.make_env(statuses, free_result)
                 with patch("maapetit.agent.shared.account_files._root", lambda root=None: self.root):
-                    run_plan(catalog, stove, lambda *args: None, Settings(0, "blue", True, False, None, True),
-                             [PlanEntry("甲", 0, unlock=True)], self.RECIPES, unlocker=unlocker, account=account)
+                    plan_run(recipe_list, stove, self.RECIPES, SETTINGS, unlocker=unlocker, account=account).run(
+                        [PlanEntry("甲", 0, unlock=True)])
                 self.assertEqual(self.items(), self.INITIAL)
 
     def test_subsequent_dish_sees_reduced_stock_and_respects_reserve(self):
         used = (StackKey(0, 0, "香菇"), StackKey(0, 2, "鲑鱼"))
-        unlocker, catalog, stove, account, _ = self.make_env(
+        unlocker, recipe_list, stove, account, _ = self.make_env(
             {"甲": ["unlearned"], "乙": ["cookable"]}, FreeCookResult("unlocked", used=used))
         plan = [PlanEntry("甲", 0, unlock=True), PlanEntry("乙", 5)]
         with patch("maapetit.agent.shared.account_files._root", lambda root=None: self.root):
-            run_plan(catalog, stove, lambda *args: None, Settings(0, "blue", True, False, None, True),
-                     plan, self.RECIPES, unlocker=unlocker, keep={"苹果": Reserve(total=5)}, account=account)
+            plan_run(recipe_list, stove, self.RECIPES, replace(SETTINGS, limits=Limits({"苹果": Reserve(total=5)})),
+                     unlocker=unlocker, account=account).run(plan)
         # 香菇 started at 3, unlocking 甲 spent 1, so 乙 is capped at 2 portions to keep the 苹果 reserve safe.
         self.assertEqual(stove.cooked, [("乙", 2)])
         self.assertEqual(self.items(), {"50130": [2], "41270": [2, 3, 1], "30161": [10], "30215": [10]})
@@ -1125,11 +1134,11 @@ class UnlockInventoryTest(unittest.TestCase):
 class PlanTargetTest(unittest.TestCase):
     def test_the_workbench_target_is_parsed(self):
         recipes = Recipes({"菌菇汤": "simple", "天然沙拉": "simple"})
-        entries, _ = parse_plan([{"recipe": "菌菇汤", "portions": 0, "target": "unlock"},
-                                 {"recipe": "天然沙拉", "portions": 2, "target": "cook"}], recipes, 5)
+        entries = parse_plan([{"recipe": "菌菇汤", "portions": 0, "target": "unlock"},
+                              {"recipe": "天然沙拉", "portions": 2, "target": "cook"}], recipes, 5).entries
         self.assertEqual([(entry.recipe, entry.portions, entry.unlock) for entry in entries],
                          [("菌菇汤", 0, True), ("天然沙拉", 2, False)])
-        entries, _ = parse_plan("菌菇汤*3", recipes, 5)
+        entries = parse_plan("菌菇汤*3", recipes, 5).entries
         self.assertFalse(entries[0].unlock)
 
 
@@ -1194,7 +1203,7 @@ class RewardDishTest(unittest.TestCase):
     def setUpClass(cls):
         atlas = DishAtlas.load()
         assert atlas is not None
-        cls.vision = FreeCookingVision(Mock(), Mock(), Mock(), None, atlas)
+        cls.vision = FreeCookingVision(Mock(), Mock(), None, atlas)
         # Only the item, cut from a 1920x1080 capture of 获得物品 brought to 1280x720: 家常什锦砂锅, the
         # picture BWIKI files under 珍稀什锦砂锅 (the two are swapped in aggregatorWikiIcons.json).
         cls.icon = cv2.imread(str(ROOT / "tests/fixtures/cooking/reward_home_assorted_pot.png"))
@@ -1222,7 +1231,7 @@ class RewardDishTest(unittest.TestCase):
     def test_an_empty_page_or_no_pictures_names_nothing(self):
         empty = Observation(np.full((720, 1280, 3), (40, 60, 70), np.uint8))
         self.assertLess(self.vision.reward_dish(empty).score, 0.85)
-        bare = FreeCookingVision(Mock(), Mock(), Mock(), None)
+        bare = FreeCookingVision(Mock(), Mock(), None)
         self.assertEqual((bare.knows_dishes, bare.reward_dish(self.frame()).name), (False, None))
 
 
@@ -1234,7 +1243,7 @@ class FreeCookKnownTest(unittest.TestCase):
     """``cook``: a dish the game knows, told by its picture on 获得物品."""
 
     def cook(self, kitchen, dish=SOUP, **kwargs):
-        return FreeCookMacros(kitchen, FAST).cook(dish, **kwargs)
+        return FreeCookMacros(kitchen, FAST).cook(dish, stock=on_record(), uncounted=nobody, **kwargs)
 
     def test_the_proficiency_page_is_tapped_through_and_the_picture_confirms_the_dish(self):
         kitchen = FakeFreeKitchen(STACKS, pages=("cutscene", "showcase", "reward"))
@@ -1276,11 +1285,14 @@ class FreeCookKnownTest(unittest.TestCase):
         kitchen.pictured = SOUP.name
         self.assertEqual(self.cook(kitchen).outcome, "unlocked")
 
-    def test_exploring_never_counts_the_picture_or_taps_through_pages(self):
-        kitchen = FakeFreeKitchen(STACKS, pages=("cutscene", "reward"))
-        kitchen.pictured = SOUP.name
-        result = FreeCookMacros(kitchen, FAST).unlock(SOUP)
-        self.assertEqual((result.outcome, kitchen.dish_reads, kitchen.continues), ("unclear", [], 0))
+    def test_a_dish_the_game_turns_out_to_know_is_told_by_its_picture_while_exploring_too(self):
+        for pages, outcome, reads in ((("cutscene", "reward"), "cooked", [None]), (("cutscene", "showcase", "reward"), "cooked", [None]),
+                                      (("cutscene", "success", "first", "reward"), "unlocked", [])):  # a page named it: no need to look
+            with self.subTest(pages=pages):
+                kitchen = FakeFreeKitchen(STACKS, pages=pages)
+                kitchen.pictured = SOUP.name
+                result = FreeCookMacros(kitchen, FAST).unlock(SOUP, stock=on_record(), uncounted=nobody)
+                self.assertEqual((result.outcome, result.used, kitchen.dish_reads), (outcome, (StackKey(0, 1, "香菇"), StackKey(0, 0, "鲑鱼")), reads))
 
     def test_a_short_stock_says_so(self):
         kitchen = FakeFreeKitchen({SALMON: STACKS[SALMON]})
@@ -1302,8 +1314,8 @@ class FakeFreeCook:
     def enter(self):
         self.entered += 1
 
-    def cook(self, dish, *, max_stars, allow_hq, stock=None):
-        self.stocks.append(stock)
+    def cook(self, dish, *, uncounted, stock):
+        self.stocks.append(stock.for_tray(dish.allowed, dish.takes))
         return self.results.pop(0)
 
 
@@ -1317,7 +1329,9 @@ SHORT = FreeCookResult("skipped", "第 1 格（蘑菇）在品质和星级范围
 class FreeCookerTest(unittest.TestCase):
     """自动做菜 of a 什锦 dish: one portion a cook in free cooking."""
 
-    def cooker(self, *results, collected=True, supply=None):
+    RECIPES = Recipes({"甲": "simple", "什锦": "free"}, {"甲": [["香菇"]], "什锦": [["香菇", "杏鲍菇"], ["鲑鱼"]]})
+
+    def cooker(self, *results, collected=True, has_any=None):
         free = FakeFreeCook(*results)
         self.logs: list[str] = []
         self.consumed: list[list] = []
@@ -1327,13 +1341,13 @@ class FreeCookerTest(unittest.TestCase):
             self.consumed.append([(use.name, use.units) for use in used])
             return [use.name for use in used]
 
-        cooker = FreeCooker(free, FREE_DATA, self.logs.append, collected=lambda name: collected, supply=supply,
-                            stock=lambda dish, max_stars: {StackKey(0, 1, "香菇"): 9}, consume=consume,
-                            record=lambda name, explored: self.marks.append((name, explored)))
-        return cooker, free
+        self.account = FakeAccount(collected=lambda name: collected, has_any=has_any or (lambda *args: None), consume=consume,
+                                   for_tray=lambda allowed, takes: {StackKey(0, 1, "香菇"): 9},
+                                   mark=lambda name, explored: self.marks.append((name, explored)))
+        return FreeCooker(free, FREE_DATA, self.RECIPES, self.account, self.logs.append), free
 
-    def run_one(self, cooker, portions, progress=None):
-        return cooker.run("什锦", portions, tab=lambda name: 0, max_quality="blue", max_stars=3, progress=progress)
+    def run_one(self, cooker, portions, progress=lambda done: None):
+        return cooker.cook(PlanEntry("什锦", portions), SETTINGS.limits, progress)
 
     def test_each_portion_is_a_cook_and_comes_off_the_record(self):
         cooker, free = self.cooker(COOKED, COOKED, COOKED)
@@ -1355,7 +1369,7 @@ class FreeCookerTest(unittest.TestCase):
     def test_a_dish_not_explored_or_short_in_the_record_is_not_tried(self):
         cooker, free = self.cooker(COOKED, collected=False)
         self.assertEqual((self.run_one(cooker, 2).note, free.entered), (NOT_EXPLORED, 0))
-        cooker, free = self.cooker(COOKED, supply=lambda slot, keep, max_stars: False)
+        cooker, free = self.cooker(COOKED, has_any=lambda names, ranks, allowed: False)
         run = self.run_one(cooker, 2)
         self.assertEqual((run.stop_reason, free.entered), ("", 0))
         self.assertIn("库存记录里没有能用的", run.note)
@@ -1389,49 +1403,109 @@ class FreeCookerTest(unittest.TestCase):
             raise TaskStopped("任务已停止")
 
         cooker, _ = self.cooker(COOKED)
-        cooker._stock = stopped
+        self.account.stock.for_tray = stopped
         with self.assertRaises(TaskStopped):
             self.run_one(cooker, 1)
         cooker, _ = self.cooker(FreeCookResult("unlocked", used=COOKED.used))
-        cooker._record = stopped
+        self.account.mark = stopped
         with self.assertRaises(TaskStopped):
             self.run_one(cooker, 1)
 
     def test_the_plan_cooks_it_in_free_cooking_between_listed_dishes(self):
-        catalog = FakeRecipeList({"甲"})
-        stove = FakeStove(catalog, {})
-        recipes = Recipes({"甲": "simple", "什锦": "free"}, {"甲": [["香菇"]], "什锦": [["香菇", "杏鲍菇"], ["鲑鱼"]]})
-        settings = Settings(0, "blue", True, False, None, True)
+        recipe_list = FakeRecipeList({"甲"})
+        stove = FakeStove(recipe_list, {})
         cooker, free = self.cooker(COOKED, COOKED)
         shown: list[str] = []
-        result = run_plan(catalog, stove, lambda text, *args: shown.append(text), settings,
-                          [PlanEntry("什锦", 2), PlanEntry("甲", 1)], recipes, free_cooker=cooker)
+        result = plan_run(recipe_list, stove, self.RECIPES, SETTINGS, shown.append, free=cooker).run(
+            [PlanEntry("什锦", 2), PlanEntry("甲", 1)])
         self.assertEqual((stove.cooked, result.rounds, result.endings), ([("甲", 1)], 3, ["portions_reached"] * 2))
-        self.assertEqual(result.lines[0], "什锦：2 份（自由烹饪），已做够份数")
-        self.assertEqual(catalog.entered, 2)  # back to the list after free cooking
+        self.assertEqual(logged(result)[0], "什锦：2 份（自由烹饪），已做够份数")
+        self.assertEqual(recipe_list.entered, 2)  # back to the list after free cooking
         self.assertIn("自动做菜 · 什锦（1/2）\n已做 2/2 份", shown)
-        self.assertFalse(any("认不出" in line for line in stove.logs))
+        self.assertFalse(any("认不出" in line for line in self.logs))
         # A chosen ingredient this build cannot name is said, as for a listed dish.
-        catalog = FakeRecipeList({"甲"})
-        stove = FakeStove(catalog, {})
+        recipe_list = FakeRecipeList({"甲"})
+        stove = FakeStove(recipe_list, {})
         cooker, _ = self.cooker(COOKED)
-        run_plan(catalog, stove, lambda *args: None, settings, [PlanEntry("什锦", 1, unknown=(0, 1))], recipes,
-                 free_cooker=cooker)
-        self.assertIn("「什锦」第 1、2 格选的食材暂时认不出，改为自动选最便宜的。", stove.logs)
+        plan_run(recipe_list, stove, self.RECIPES, SETTINGS, free=cooker).run([PlanEntry("什锦", 1, unknown=(0, 1))])
+        self.assertIn("「什锦」第 1、2 格选的食材暂时认不出，改为自动选最便宜的。", self.logs)
         # A cook whose dish was not seen ends the plan: nothing is cooked on its own after it.
-        catalog = FakeRecipeList({"甲"})
-        stove = FakeStove(catalog, {})
+        recipe_list = FakeRecipeList({"甲"})
+        stove = FakeStove(recipe_list, {})
         cooker, _ = self.cooker(FreeCookResult("unclear", "回到了烹饪界面，但没认出获得物品里是哪道菜", COOKED.used))
-        result = run_plan(catalog, stove, lambda *args: None, settings,
-                          [PlanEntry("什锦", 2), PlanEntry("甲", 1)], recipes, free_cooker=cooker)
+        result = plan_run(recipe_list, stove, self.RECIPES, SETTINGS, free=cooker).run(
+            [PlanEntry("什锦", 2), PlanEntry("甲", 1)])
         self.assertEqual((stove.cooked, result.stop_reason), ([], "cook_unverified"))
         # Not explored: said and skipped, the next dish goes on.
-        catalog = FakeRecipeList({"甲"})
-        stove = FakeStove(catalog, {})
+        recipe_list = FakeRecipeList({"甲"})
+        stove = FakeStove(recipe_list, {})
         cooker, _ = self.cooker(collected=False)
-        result = run_plan(catalog, stove, lambda *args: None, settings,
-                          [PlanEntry("什锦", 2), PlanEntry("甲", 1)], recipes, free_cooker=cooker)
-        self.assertEqual((stove.cooked, result.lines[0]), ([("甲", 1)], f"什锦：{NOT_EXPLORED}，跳过"))
+        result = plan_run(recipe_list, stove, self.RECIPES, SETTINGS, free=cooker).run(
+            [PlanEntry("什锦", 2), PlanEntry("甲", 1)])
+        self.assertEqual((stove.cooked, logged(result)[0]), ([("甲", 1)], f"什锦：{NOT_EXPLORED}，跳过"))
+
+
+class LearnedDishRecordTest(unittest.TestCase):
+    """A dish the task teaches the game goes into the account record: a listed one as learned, one made
+    only in free cooking into the handbook collection, when the record keeps one."""
+
+    KEY = "CN:123456789"
+    LISTED, FREE = "菌菇汤", "家常什锦砂锅"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.root = Path(folder.name)
+        self.addCleanup(folder.cleanup)
+        patching = patch("maapetit.agent.shared.account_files._root", lambda root=None: self.root)
+        patching.start()
+        self.addCleanup(patching.stop)
+
+    def record(self, **fields):
+        path = record_path(self.KEY, self.root)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"schema_version": 1, "cooking_level": 3, "updated_at": None, "inventory": None,
+                                    "recipes": {}, **fields}), encoding="utf-8")
+
+    def run_task(self, name, free, **params):
+        recipe_list = FakeRecipeList({self.LISTED})
+        recipe_list.account_key = lambda: self.KEY  # type: ignore[attr-defined]
+        stove = FakeStove(recipe_list, {self.LISTED: ["unlearned"]})
+        stove.ready = True  # type: ignore[attr-defined]
+        stove.overlay = lambda: contextlib.nullcontext(lambda *args: None)  # type: ignore[attr-defined]
+        kitchen = SimpleNamespace(recipe_list=recipe_list, stove=stove, free=free)
+        with patch("maapetit.agent.telemetry.record_task_metrics"):
+            done = auto_cook_task(kitchen, {"plan": [{"recipe": name, **params}], "explore": "target" in params})
+        return done, stove.logs, read_record(self.KEY, self.root)
+
+    def test_an_explored_listed_dish_is_recorded_as_learned(self):
+        self.record(collected_recipes={"items": [], "updated_at": None})
+        done, _, record = self.run_task(self.LISTED, FakeFree(UNLOCKED), portions=0, target="unlock")
+        self.assertTrue(done)
+        self.assertEqual((record["recipes"][self.LISTED]["state"], record["recipes"][self.LISTED]["proficiency"]),
+                         ("unlocked", 1))
+        self.assertEqual(record["collected_recipes"]["items"], [self.LISTED])
+
+    def test_an_explored_free_cooking_dish_goes_into_the_collection_only(self):
+        self.record(collected_recipes={"items": [], "updated_at": None})
+        done, _, record = self.run_task(self.FREE, FakeFree(UNLOCKED), portions=0, target="unlock")
+        self.assertTrue(done)
+        self.assertEqual((record["collected_recipes"]["items"], record["recipes"]), ([self.FREE], {}))
+
+    def test_a_dish_the_game_knew_goes_into_the_collection_and_is_not_cooked_for_nothing_again(self):
+        self.record(collected_recipes={"items": [], "updated_at": None})
+        free = FakeFree(FreeCookResult("cooked", used=UNLOCKED.used))
+        for _ in range(3):
+            done, _, record = self.run_task(self.FREE, free, portions=0, target="unlock")
+            self.assertTrue(done)
+            self.assertEqual(record["collected_recipes"]["items"], [self.FREE])
+        self.assertEqual(len(free.dishes), 1)
+
+    def test_a_first_free_cook_without_a_collection_is_only_said(self):
+        self.record()
+        done, logs, record = self.run_task(self.FREE, FakeFreeCook(FreeCookResult("unlocked", used=COOKED.used)), portions=1)
+        self.assertTrue(done)
+        self.assertIn(f"料理记录还没有图鉴收集（没同步过万象收藏），「{self.FREE}」没有记进去。", logs)
+        self.assertEqual((record.get("collected_recipes"), record["recipes"]), (None, {}))
 
 
 if __name__ == "__main__":

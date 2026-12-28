@@ -77,16 +77,20 @@ def test_a_full_scan_already_knows_the_other_levels_are_zero(tmp_path):
 
 
 def test_a_partial_sum_never_replaces_the_previous_level(tmp_path, monkeypatch):
-    from maapetit.agent.cooking.plans.l4.auto_cook import Account
-    from maapetit.agent.cooking.slots.l3.slots import Survey
+    from maapetit.agent.cooking.dish.l4.account import Account
+    from maapetit.agent.layers.l3.coverage import Part, Whole
+    from tests.cooking_stock_parts import survey
 
     monkeypatch.setattr(account_files, "_root", lambda root=None: tmp_path)
     account = Account(SimpleNamespace(account_key=lambda: None))  # type: ignore[arg-type]
     pending = [{"material": "41002", "rank": 0, "stars": 1, "count": None}]
     for counts in ((7, None), (None, 7)):
         put_stock("default", {"41002": [42, 0, 0]}, root=tmp_path, unresolved=pending)
-        stacks = ((1, 0, counts[0]), (1, 0, counts[1]), (2, 0, 8), (2, 0, 3))
-        account.update_stock({"草鱼": Survey(3, stacks)}, lambda _: None)
+        there = survey("草鱼", (1, 0, counts[0]), (1, 0, counts[1]), (2, 0, 8), (2, 0, 3))
+        account.update_stock({"草鱼": Whole(there)}, lambda _: None)
         inventory = record.read_record("default", root=tmp_path)["inventory"]
         assert inventory["items"] == {"41002": [42, 11, 0]}
         assert inventory["unresolved"] == pending
+    account.saw({"草鱼": Part(survey("草鱼", (2, 0, 5)), "没有确认列表的底部")}, lambda _: None)  # there may be more of them
+    assert record.read_record("default", root=tmp_path)["inventory"]["items"] == {"41002": [42, 11, 0]}
+    assert account.stock.shown("草鱼") is None

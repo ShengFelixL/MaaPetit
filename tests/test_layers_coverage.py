@@ -454,9 +454,9 @@ def test_a_part_cannot_be_read_as_if_it_were_whole():
 # about it than the walk, and needs evidence that a reviewer can check.
 OWN_PROOF = {
     "album/l4/album_scan.py _scan_tab Whole": "its title said twice in a row that none of so many is collected, so there is nothing to go through",
-    "cooking/ingredients/l3/ingredient_list.py of Whole": "the first row whole where the list starts, every page placed by the rows it shares "
-                                                         "with the one before, and the thumb at the bottom of its track or bare paper below the last row",
-    "cooking/recipes/l3/recipe_list.py read_tab Whole": "the end of the list came into view, and the header has as many mastered as were read",
+    "cooking/free/l3/free_tray.py stock SEEN": "it goes through several lists, and fails when the walk did not see one of them whole",
+    "cooking/recipes/l3/recipe_list.py select_dish Whole": "the dish is selected, and that it is there takes no more; or no tab has its kind",
+    "cooking/slots/l3/picker_list.py find Whole": "it is on the page in view, and that it is there takes no more",
     "crafting/l3/crafting.py find Whole": "the card shows, and that it is there takes no more",
 }
 
@@ -513,10 +513,6 @@ def test_a_scan_says_whether_it_saw_the_whole_list(capfd):
 # when its list goes through ``Walk``, and a new list has none. A list with a scroll bar beside it costs no more that way: it ends
 # without an input where the rows and the bar both say so (``RowList.part_shown``).
 OWN_TURNS = {
-    "cooking/free/l3/free.py": "the stacks for the tray",
-    "cooking/ingredients/l3/ingredient_list.py": "the list that the scan of the ingredients reads",
-    "cooking/recipes/l3/recipe_list.py": "the cards of the recipe list",
-    "cooking/slots/l3/slots.py": "the list of a slot",
     "crafting/l3/crafting.py": "only a leap through rows that the walk has seen",
 }
 

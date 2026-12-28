@@ -6,8 +6,6 @@ and held to the same rules (``test_a_new_feature_is_let_in_and_held_to_the_same_
 - A rule that stops somebody (``STOPS``) has in ``PAIRS`` a mistake that does harm, which it refuses, and another honest way to
   write the same, which it lets pass. One that cannot tell the two apart only advises (``ADVISES``): what goes by the name of a
   file, or by a word that may be there for another reason. Its line is reported (``_report.py``), and nothing fails.
-- What one module took from another before there were places is on the list ``old_crossings.txt``, with the thing that belongs elsewhere. Lines
-  only leave it (``test_the_list_of_old_crossings_has_only_what_is_still_used``).
 - What is found in a module outside the packages is only reported as well: there somebody may know nothing of them. To refuse that is
   for the maintainers to decide, once nothing of the packages stands outside any more: then ``test_the_program_keeps_the_rule``
   refuses all that ``STOPS`` finds.
@@ -21,15 +19,18 @@ What they hold:
 - A feature is about one place and a package of its own, with its layers (``l2``, ``l3``, ``l4``, ``wiring``) beside its data,
   records and recognition. Its layers are its own. Names use the words of the glossary.
 - A place where much is done is cut into parts, a folder for each thing (``cooking/slots``), with layers of their own. The parts
-  lean one way: what puts several of them together belongs to the one that starts it.
+  lean one way: what puts several of them together belongs to the one that starts it. Two that do the same thing, each in its
+  own way, do not lean on each other at all, nor does a third one (``SIDE_BY_SIDE``).
+- A click that uses something up goes out in one place alone, which knows what may be gone when the task ends there (``SPENDS``).
 - There is one direction: a feature uses ``shared``, and ``shared`` uses ``layers``. Neither uses what is above it, and features
   do not use each other: what two places need goes below them. A module outside the packages is no way around it: what it loads
   counts as used by whoever imports it (``Tree.reaches``).
 - In a package a layer uses only itself and the one directly below, and none uses ``wiring``. What stands beside the layers
   uses none: a picture, or a record, is enough to ask it. ``main`` imports the wiring entries.
 - ``l2`` looks at the game, through L1. What only says what a picture shows stands beside the layers.
-- In a package the L1 adapter is constructed by ``wiring`` alone. It is not re-exported from the L1 package. Nothing above L1 imports
-  ``Runtime``, and importing L2 and L3 does not load it through another module either.
+- In a package the L1 adapter is constructed by ``wiring`` alone, and so is what else a task has one of (``ONE_OF``). It is not
+  re-exported from the L1 package. Nothing above L1 imports ``Runtime``, and importing L2 and L3 does not load it through another
+  module either.
 - The packages and their tests never reach the old cooking modules, not even through a shared module, and those take nothing
   new from the layers: so they can be deleted as they are.
 - No layer opens a picture file: that is done beside the layers, once per process.
@@ -84,7 +85,7 @@ EVERYBODY = {"registration.py", "daily/runtime.py"}
 BEYOND_L1 = (f"{A}navigation.", f"{A}stamina"), {"hold_key", "pressed_keys", "allow_background"}
 
 # The stable edition's cooking modules, which the refactored tasks replace (``recipe_hint`` and
-# ``recipe_survey`` stay for the hint overlay until that is retired). ``cooking.vision``
+# ``recipe_survey`` stay for the hint overlay until that is retired). ``cooking.vision``, ``cooking.after_start``
 # and ``recipe_hint_window`` are not among them: the layers and the resident assist use them too.
 OLD_COOKING = {A + name for name in ("action.cooking", "action.recipe_explore", "action.recipe_hint", "recipe_history",
                                      "recipe_inventory", "recipe_result", "recipe_survey", "recipe_vision")}
@@ -338,6 +339,16 @@ def only_wiring_constructs_the_l1_adapter(tree: Tree) -> list[str]:
             "object takes BasicOps as an argument." for file in tree.sources if tree.own(file)[0] and file not in may and ADAPTER in tree.imports(file)]
 
 
+# What a task has one of besides the adapter, so that every part of it knows what another one saw: the class, and who may make one by himself.
+ONE_OF = {"CookingPages": frozenset({"cooking/ingredients/l2/ingredient_list.py"})}  # its own when it is alone
+
+
+def what_a_task_has_one_of_is_made_by_the_wiring(tree: Tree) -> list[str]:
+    return [f"{file} makes a {name} of its own: what it sees is not known to the other parts of the task, nor to it what they see. There is one, "
+            "which wiring/ makes and hands to all of them: take it as an argument." for name, may in ONE_OF.items()
+            for file in tree.files(*LAYERS) if file not in may and calls(name)(tree, file)]
+
+
 def nothing_above_l1_asks_the_runtime(tree: Tree) -> list[str]:
     # What a wiring module does while it assembles a task is checked by ``test_layers_wiring``.
     return [f"{file} imports {tree.show(name)}: above L1 a task looks and clicks through BasicOps (layers/l1/ops.py), which knows whether a picture still "
@@ -491,16 +502,20 @@ KEPT = (
           "What a task read goes into its report (KeptReport in shared/l4/reading.py), and the host puts it into the record when the task has ended, "
           "for the next one of the queue as well."),
     Owner("what cooking changes in the record as it goes", calls("mark_unlocked", "mark_collected", "consume_inventory", "merge_inventory_levels"),
-          "cooking/plans/l4/auto_cook.py", "A scan of the kitchen reports what it read like any other (KeptReport in shared/l4/reading.py): the host "
+          "cooking/dish/l4/account.py", "A scan of the kitchen reports what it read like any other (KeptReport in shared/l4/reading.py): the host "
           "knows whose it is, whether it was taken in before, and what the player has changed since."),
 )
 # What looks like somebody else's answer by a word, or by the name of a picture. It can stand there for another reason.
 OWNERS = (
     Owner("how much there is of an ingredient, and how sure that is", reads("inventory", *RECORDS), "cooking/record.py", "Ask read_inventory(key)."),
-    *(Owner("which page of the cooking screen is open", looks_for(words), "cooking/ingredients/l2/ingredient_list.py", "Ask IngredientListVision.mode.")
-      for words in ("自由烹饪", "退出自由烹饪")),
+    *(Owner("which page of the cooking screen is open", looks_for(words), "cooking/screen/l2/cooking_page.py", "Ask CookingPages, or go_to the page.")
+      for words in ("自由烹饪", "退出自由烹饪", "烹饪能力")),
     Owner("the look of the skip badge", names("cooking/cook_skip_esc"), "shared/cutscene.py", "Use SkipBadge."),
     Owner("the look of the page 获得物品", names("cooking/cook_reward_title"), "shared/reward_page.py", "Use RewardPage."),
+    Owner("what the game asks before it cooks", calls("detect_high_quality_warning"), "cooking/vision/questions.py",
+          "Ask detect_question, which knows everything that it asks."),
+    Owner("whether the recipe list has a dish, and how it stands with it", calls("select_dish"), "cooking/recipes/l4/listed_dishes.py",
+          "Ask ListedDishes.look_up. Who makes dishes has the dish selected already."),
     # The same two, by the text that somebody without the pictures would look for. The album looks for whatever title covers it.
     Owner("whether a scene can be skipped", looks_for("跳过"), "shared/cutscene.py", "Use SkipBadge."),
     Owner("whether the page 获得物品 is there", looks_for("获得物品"), "shared/reward_page.py", "Use RewardPage.", frozenset({"album/l2/album.py"})),
@@ -564,8 +579,56 @@ def only_the_lock_writes_a_record(tree: Tree) -> list[str]:
             for file in tree.sources if tree.own(file)[0] and file != "shared/account_files.py" and past_it(file)]
 
 
-STOPS = (packages_go_one_way, the_parts_of_a_place_lean_one_way, a_layer_uses_only_the_next_one_below, what_stands_beside_the_layers_uses_none,
-         the_layers_of_a_place_are_its_own, the_old_cooking_tasks_take_nothing_new, main_imports_the_wiring_entries_only, only_wiring_constructs_the_l1_adapter,
+# Parts of a place that do the same thing, each in its own way: all that have a class with these in it, for which the part that says what
+# the thing is asks (and the type check with it). And where what is the same about it goes. So a new one is held to it as well, whatever
+# it is called and without a line here.
+SIDE_BY_SIDE = {"cooking/dish": (("make", "own_page"),  # a place where dishes are made: ``dish.l4.cooker.Cooker``
+                                 "to cooking/start/ when it is about a press of 开始烹饪, to cooking/recipes/ when it is about finding the dish, to "
+                                 "cooking/dish/ when it is about what is asked for and what became of it")}
+
+
+def _has(source: str, asked: Sequence[str]) -> bool:
+    """A class in there has all of these, as a method or a field."""
+    def has(node: ast.ClassDef) -> set[str]:
+        return {ast.unparse(target) for line in node.body for target in (line.targets if isinstance(line, ast.Assign) else [line.target] if isinstance(line, ast.AnnAssign) else ())
+                } | {line.name for line in node.body if isinstance(line, ast.FunctionDef)}
+
+    return any(has(node).issuperset(asked) for node in ast.walk(_parsed(source)) if isinstance(node, ast.ClassDef))
+
+
+def _ways(tree: Tree, thing: str) -> set[str]:
+    return {way for file in tree.sources if file.startswith(f"{thing.split('/')[0]}/") and (way := tree.thing(file)) not in (None, thing)
+            and _has(tree.sources[file], SIDE_BY_SIDE[thing][0])}
+
+
+def two_ways_to_do_a_thing_do_not_use_each_other(tree: Tree) -> list[str]:
+    """That one uses the other goes one way, too. But then the second changes with the first, and a third has to choose."""
+    found = []
+    for thing, (_, below) in SIDE_BY_SIDE.items():
+        ways = _ways(tree, thing)
+        found += [f"{file} uses {tree.show(name)}: {own} and {other} do the same thing, each in its own way, and neither is to change with the "
+                  f"other. What both need goes below them, {below}." for file in sorted(tree.sources) if (own := tree.thing(file)) in ways
+                  for name in sorted(tree.imports(file)) if (other := tree.thing(name)) in ways and other != own]
+    return found
+
+
+# The click that uses something up, as L2 has it: (the place, the method, how many arguments, and where its button and the yes to what is asked
+# are), who alone clicks there, and what to do instead.
+SPENDS = (("cooking", "start", 2, ("click_point", "confirm_point"), "cooking/start/l3/start.py",
+           "Click 开始烹饪 through Start.click. It knows whether the ingredients may be gone, whatever ends the cook, and what the game asks is answered."),)
+
+
+def what_uses_something_up_is_clicked_in_one_place(tree: Tree) -> list[str]:
+    return [f"{file}:{node.lineno} clicks it itself. {instead}" for place, method, arguments, points, owner, instead in SPENDS for file in tree.files("l3", "l4")
+            if tree.own(file)[0] == place and file != owner for node in ast.walk(_parsed(tree.sources[file]))
+            if isinstance(node, ast.Attribute) and node.attr in points
+            or isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == method and len(node.args) == arguments]
+
+
+STOPS = (packages_go_one_way, the_parts_of_a_place_lean_one_way, two_ways_to_do_a_thing_do_not_use_each_other,
+         what_uses_something_up_is_clicked_in_one_place, a_layer_uses_only_the_next_one_below, what_stands_beside_the_layers_uses_none, the_layers_of_a_place_are_its_own,
+         the_old_cooking_tasks_take_nothing_new, main_imports_the_wiring_entries_only, only_wiring_constructs_the_l1_adapter,
+         what_a_task_has_one_of_is_made_by_the_wiring,
          nothing_above_l1_asks_the_runtime, no_package_uses_the_old_tasks, no_layer_opens_a_picture_file, no_layer_loses_a_stop,
          a_run_is_about_one_account, what_is_kept_is_found_in_one_place, only_the_lock_writes_a_record)
 ADVISES = (new_modules_go_to_their_package, names_use_the_words_of_the_glossary, the_second_layer_looks_at_the_game, a_thing_is_decided_in_one_place)
@@ -573,13 +636,12 @@ RULES = (*STOPS, *ADVISES)
 
 PROGRAM = Tree({path.relative_to(ROOT / "src").as_posix().removeprefix("maapetit/agent/"): path.read_text(encoding="utf-8")
                 for path in (ROOT / "src" / "maapetit").rglob("*.py")})
-# What was used before there were places: the first uses the second.
-OLD_CROSSINGS = {f"{user} uses {used}" for user, arrow, used in (line.strip().partition(" -> ") for line in
-                 (ROOT / "tests" / "old_crossings.txt").read_text(encoding="utf-8").splitlines()) if arrow}
 # The same modules with nothing in them but what a rule asks for, and without those that lie in a wrong place, so that one more
 # is all there is to see.
 MISPLACED = {problem.split(maxsplit=1)[0].strip(":") for problem in new_modules_go_to_their_package(PROGRAM)}
-EMPTY = Tree({file: "from maapetit.agent.layers.l1 import BasicOps" if "/l2/" in file else "" for file in PROGRAM.sources if file not in MISPLACED})
+EMPTY = Tree({file: "\n".join(["from maapetit.agent.layers.l1 import BasicOps"] * ("/l2/" in file)
+                               + [f"class Way:\n    {' = '.join(asked)} = None" for asked, _ in SIDE_BY_SIDE.values() if _has(source, asked)])
+              for file, source in PROGRAM.sources.items() if file not in MISPLACED})
 
 
 @pytest.mark.parametrize("rule", RULES, ids=lambda rule: rule.__name__)
@@ -589,15 +651,10 @@ def test_the_program_keeps_the_rule(rule, capfd):
         pytest.fail("\n".join(refused), pytrace=False)
 
 
-def _crossing(problem: str) -> str:
-    """A problem as the list has it: ``a uses b``, without the way there and what to do."""
-    return re.split(r": | \(", problem)[0]
-
-
 def _held_to_the_rules(problems: list[str], capfd: pytest.CaptureFixture[str], tree: Tree = PROGRAM, *, stops: bool = True) -> list[str]:
     """The problems that are refused: those of the packages, by a rule that ``stops``. The others are reported. A problem starts
     with the file that has it."""
-    found = [(re.split("[: ]", problem)[0], problem) for problem in problems if _crossing(problem) not in OLD_CROSSINGS]
+    found = [(re.split("[: ]", problem)[0], problem) for problem in problems]
     report([(f"src/{file}" if file.startswith("maapetit/") else f"src/maapetit/agent/{file}", problem)
             for file, problem in found if not stops or not tree.own(file)[0]], capfd)
     return [problem for file, problem in found if stops and tree.own(file)[0]]
@@ -626,17 +683,16 @@ def test_what_is_found_outside_the_packages_or_goes_by_a_name_is_only_reported(m
     assert (tmp_path / "summary.md").read_text(encoding="utf-8").startswith("### Layers (advisory)\n- action/npc_chat.py uses cooking/")
 
 
-def test_the_list_of_old_crossings_has_only_what_is_still_used():
-    found = OLD_CROSSINGS - {_crossing(problem) for rule in RULES for problem in rule(PROGRAM)}
-    assert not found, "not any more: take these lines out of old_crossings.txt"
-
-
 def test_the_exceptions_are_still_there(capfd):
     assert set(STOP_ENDS_HERE) <= set(_stops_end_in(PROGRAM))
     # Whoever takes one of these away need not know of our list.
     report([("tests/test_layers.py", f"{file}.py is not there any more: its line in OUTSIDE can go") for file in OUTSIDE if f"{file}.py" not in PROGRAM.sources], capfd)
     report([("tests/test_layers.py", f"layers/ has no {name} any more: it can go from FRAMEWORK") for name in FRAMEWORK
             if not any(PROGRAM.file(f"{A}layers{layer}.{name}") for layer in ("", ".l2", ".l3", ".l4"))], capfd)
+    report([("tests/test_layers.py", f"{file} makes no {name} any more: it can go from ONE_OF") for name, may in ONE_OF.items() for file in may
+            if file not in PROGRAM.sources or not calls(name)(PROGRAM, file)], capfd)
+    for thing, (asked, _) in SIDE_BY_SIDE.items():
+        assert len(_ways(PROGRAM, thing)) > 1, f"{thing}: nothing has {' and '.join(asked)} any more. SIDE_BY_SIDE has to say what it asks for now"
     for decides, does, owner, _, may in (*KEPT, *OWNERS):
         assert owner in PROGRAM.sources and {file for file in may if not does(PROGRAM, file)} == set(), (
             f"{decides}: not decided there any more. Where it is decided now, KEPT and OWNERS in tests/test_layers.py have to say")
@@ -660,6 +716,15 @@ PAIRS = {
         {"cooking/slots/l3/heat.py": "from maapetit.agent.cooking.stove.l3.stove import StoveMacros",
          "cooking/stove/l3/heat.py": "from maapetit.agent.cooking.slots.l3.slots import SlotMacros"},
         {"cooking/plans/l4/heat.py": "from maapetit.agent.cooking.slots.l3.slots import SlotMacros\nfrom maapetit.agent.cooking.stove.l3.stove import StoveMacros"}),
+    two_ways_to_do_a_thing_do_not_use_each_other: Pair(
+        "a round at the stove is changed, and free cooking cooks differently",
+        {"cooking/free/l3/oven.py": "from maapetit.agent.cooking.stove.l3.cook_policy import STALE_RECHECKS"},
+        {"cooking/free/l3/oven.py": "from maapetit.agent.cooking.start.l3.start import CONFIRMS"}),
+    what_uses_something_up_is_clicked_in_one_place: Pair(
+        "the player stops the task, and nobody says that the ingredients may be gone",
+        {"cooking/free/l3/oven.py": "def make(vision, seen, button):\n    vision.start(seen, button)"},
+        {"cooking/free/l3/oven.py": "from maapetit.agent.cooking.start.l3.start import Start\ndef make(vision, seen, button):\n"
+                                    "    Start(vision, poll=0.1, pause=0.5).click(seen, button)"}),
     a_layer_uses_only_the_next_one_below: Pair(
         "the task aims at a picture that nobody has looked at again, and its tests need a whole game",
         {"cooking/stove/l4/menu.py": "from ..l2.stove import CookingStoveVision"},
@@ -685,6 +750,12 @@ PAIRS = {
         {"cooking/stove/l2/bars.py": f"{SEES}from maapetit.agent.layers.l1 import runtime_adapter\nclass Bars:\n    def __init__(self, context):\n"
                                "        self._ops: BasicOps = runtime_adapter.runtime_ops(context)"},
         {"cooking/stove/l2/bars.py": f"{SEES}class Bars:\n    def __init__(self, ops: BasicOps):\n        self._ops = ops"}),
+    what_a_task_has_one_of_is_made_by_the_wiring: Pair(
+        "one part of the task has seen another page open, and the list of ingredients is looked for where the last one had it",
+        {"cooking/stove/l2/bars.py": f"{SEES}from ...screen.l2.cooking_page import CookingPages\nclass Bars:\n    def __init__(self, ops: BasicOps):\n"
+                               "        self._pages = CookingPages(ops)"},
+        {"cooking/stove/l2/bars.py": f"{SEES}from ...screen.l2.cooking_page import CookingPages\nclass Bars:\n    def __init__(self, ops: BasicOps, pages: CookingPages):\n"
+                               "        self._pages = pages"}),
     nothing_above_l1_asks_the_runtime: Pair(
         "a click at a place in a picture that no longer holds",
         {"cooking/stove/l2/bars.py": f"{SEES}from maapetit.agent.daily.runtime import Runtime\ndef press(runtime: Runtime):\n    runtime.click(9, 9)"},
@@ -842,7 +913,14 @@ def test_a_layer_that_uses_one_further_down_is_found(source, found):
     ("cooking/stove/l2/bars.py", "from maapetit.agent.layers.l1 import BasicOps\nfrom maapetit.agent.daily.runtime import Runtime", "through BasicOps"),
     ("cooking/stove/l4/snack.py", "from maapetit.agent.stamina import StaminaService", "goes to action/, until L1 can"),
     ("cooking/stove/l3/bars.py", "from maapetit.agent.layers.l1.runtime_adapter import runtime_ops", "takes BasicOps as an argument"),
-    ("cooking/slots/l3/bars.py", "from maapetit.agent.cooking.plans.l4.groups import Groups", "hands down what l3 has to go by, as an argument"),
+    ("cooking/free/l3/bars.py", "from maapetit.agent.cooking.stove.l2.stove import CookingStoveVision", "What both need goes below them, to cooking/start/ when"),
+    ("cooking/campfire/l4/embers.py", "from maapetit.agent.cooking.stove.l4.stove import made_text\nclass Campfire:\n    own_page = True\n    def make(self): ...",
+     "and neither is to change with the other"),
+    ("cooking/stove/l3/bars.py", "def cook(stove, seen, button):\n    return stove.start(seen, button)", "bars.py:2 clicks it itself. Click 开始烹饪 through Start.click"),
+    ("cooking/stove/l3/bars.py", "def yes(stove, seen, asked):\n    return stove.click(seen, asked.confirm_point)", "bars.py:2 clicks it itself. Click 开始烹饪 through Start.click"),
+    ("cooking/campfire/l4/embers.py", "def there(recipe_list, name):\n    return recipe_list.select_dish(name, 'simple', {name})", "Ask ListedDishes.look_up"),
+    ("cooking/stove/l2/bars.py", "def asks(vision, frame):\n    return vision.detect_high_quality_warning(frame)", "Ask detect_question"),
+    ("cooking/slots/l3/bars.py", "from maapetit.agent.cooking.plans.l4.limits import Reserve", "hands down what l3 has to go by, as an argument"),
     ("cooking/bars.py", "from maapetit.agent.cooking.slots.l3.slots import SlotMacros", "Take what it needs as an argument"),
     ("cooking/bars.py", "from maapetit.agent.daily.runtime import Runtime", "Take what it needs as an argument"),
     ("cooking/bars.py", "from maapetit.agent.action.npc_chat import talk", "What both need goes to shared/"),
@@ -858,10 +936,20 @@ def test_a_layer_that_uses_one_further_down_is_found(source, found):
     ("crafting/l4/craft_queue.py", "path = root / 'config' / 'backpack'", "that is decided in shared/account_files.py. Ask account_file(), or config_dir()"),
     ("crafting/l4/craft_queue.py", "def run(task):\n    return task.account_key()", "make one RunAccount(task.account_key)"),
     ("cooking/forget.py", "write_json(account_file('cuisine', key), record)", "Take it with locked_files()"),
-    ("cooking/slots/l3/hints.py", "def in_free_cooking(texts):\n    return any('退出自由烹饪' in text for text in texts)", "Ask IngredientListVision.mode"),
+    ("cooking/slots/l3/hints.py", "def in_free_cooking(texts):\n    return any('退出自由烹饪' in text for text in texts)", "Ask CookingPages, or go_to the page"),
 ])
 def test_a_mistake_is_named_with_what_to_do_instead(file, source, said):
     assert any(said in problem for problem in mistakes({file: source}))
+
+
+@pytest.mark.parametrize("file, source", [
+    ("cooking/stove/l4/bars.py", "from maapetit.agent.cooking.plans.l4.options import Settings"),
+    ("cooking/free/l4/bars.py", "from maapetit.agent.cooking.plans.l4.limits import Limits"),
+    ("cooking/dish/l4/bars.py", "from maapetit.agent.cooking.stove.l3.cook import CookRun"),
+])
+def test_who_makes_a_dish_knows_nothing_of_the_run_nor_does_what_they_share(file, source):
+    said = the_parts_of_a_place_lean_one_way(PROGRAM.adding({file: source}))
+    assert any(problem.startswith(f"{file} uses ") for problem in said)
 
 
 @pytest.mark.parametrize("source", [

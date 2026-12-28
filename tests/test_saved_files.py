@@ -16,8 +16,11 @@ from maapetit.agent.cooking import record
 from maapetit.agent.cooking.catalog import load_catalog, load_renamed
 from maapetit.agent.cooking.collected import not_collected
 from maapetit.agent.cooking.groups import read_ingredient_groups
-from maapetit.agent.cooking.plans.l4.auto_cook import Account, Recipes, only_explore_when_asked, parse_plan, parse_reserve
-from maapetit.agent.cooking.plans.l4.groups import Groups
+from maapetit.agent.cooking.dish.l4.account import Account
+from maapetit.agent.cooking.plans.l4.options import Findings
+from maapetit.agent.cooking.plans.l4.plan import read_plan
+from maapetit.agent.cooking.plans.l4.reserve import read_settings
+from maapetit.agent.cooking.recipe_facts import Recipes
 import saved_files
 
 SAVED = Path(__file__).resolve().parents[1] / saved_files.SAVED
@@ -108,17 +111,17 @@ def test_the_agent_knows_the_ingredient_groups_of_a_release(release, home):
 def test_the_agent_cooks_what_a_task_was_set_to_in_a_release(options, home):
     """自动流 keeps the list and the reserve of 自动做菜 as text."""
     shutil.copytree(options.parent / "config", home / "config")
-    recipes = Recipes.load()
+    recipes, found = Recipes.load(), Findings()
     saved = json.loads(options.read_text(encoding="utf-8"))
-    keep, _ = parse_reserve(json.dumps(saved["AutoCook_Reserve"]), recipes)
-    groups = Groups(recipes.materials, recipes.tags, read_ingredient_groups())
-    entries, _ = only_explore_when_asked(parse_plan(json.dumps(saved["AutoCook_Plan"]), recipes, 0, keep=keep, groups=groups)[0], explore=False)
+    set_to = {"plan": json.dumps(saved["AutoCook_Plan"]), "reserve": json.dumps(saved["AutoCook_Reserve"])}
+    settings = read_settings(set_to, recipes, found)
+    entries, _ = read_plan(set_to, recipes, settings, read_ingredient_groups, found)
     # 0 meant until the ingredients run out. A dish that was only to be learned is a matter of the tab 自动探索 since v0.3.0-beta.4.
     plan, reserve = written(options)["AutoCook_Plan"], written(options)["AutoCook_Reserve"]
     dishes = [dish for dish in plan if dish["portions"] != "skip" and not (dish.get("target") == "unlock" and dish["portions"] == 0)]
-    assert [(entry.recipe, entry.portions, len(entry.choices), entry.unknown) for entry in entries] == [
+    assert [(entry.recipe, entry.portions, len(entry.choices), entry.unknown) for entry in entries or ()] == [
         (dish["recipe"], max(dish["portions"], 0), sum(slot is not None for slot in dish["materials"]), ()) for dish in dishes]
-    kept = {material: keep[recipes.materials[material]] for material in reserve if material != "all_fish"}
+    kept = {material: settings.limits.keep[recipes.materials[material]] for material in reserve if material not in recipes.kinds}
     assert {material: rule.total or {"stars": list(rule.stars or ()), "keep": {"1": rule.kept(1)}} for material, rule in kept.items()} == {
         material: rule for material, rule in reserve.items() if material in kept}
 

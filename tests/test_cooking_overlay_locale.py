@@ -2,11 +2,12 @@ import json
 from pathlib import Path
 
 from maapetit.agent.action.recipe_hint import recipe_card
-from maapetit.agent.cooking.ingredients.l4.inventory_scan import InventoryTally, _progress as inventory_progress
-from maapetit.agent.cooking.plans.l4.auto_cook import STOP_TEXT, _done
-from maapetit.agent.cooking.recipes.l4.recipe_scan import _progress as recipe_progress
-from maapetit.agent.cooking.stove.l3.stove import CookRun
 from maapetit.agent.cooking.text import CookingText
+from maapetit.agent.cooking.stove.l3.cook import CookRun
+from maapetit.agent.cooking.dish.l4.endings import stop_text
+from maapetit.agent.cooking.ingredients.l4.inventory_scan import InventoryTally, _progress as inventory_progress
+from maapetit.agent.cooking.recipes.l4.recipe_scan import _progress as recipe_progress
+from maapetit.agent.cooking.stove.l4.stove import made_text
 
 
 def test_vietnamese_overlay_uses_client_locale_and_keeps_ocr_names(monkeypatch):
@@ -56,11 +57,11 @@ def test_progress_counts_and_stop_reasons_follow_the_task_locale(monkeypatch):
     monkeypatch.setattr("maapetit.agent.cooking.text.locale.getlocale", lambda: ("vi_VN", "UTF-8"))
     text = CookingText.load()
     run = CookRun(rounds=2, portions=7)
-    assert _done(run, 12, t=text) == "Đã nấu 7/12 phần (2 vòng)"
-    assert _done(run, 0, 3, text) == "Đã xong 2/3 vòng"
-    assert _done(run, 0, t=text) == "Đã xong 2 vòng"
-    assert text(STOP_TEXT["ingredients_exhausted"]) == "Đã hết nguyên liệu"
-    assert text.detail(STOP_TEXT["backpack_full"]) == "Túi đã đầy"
+    assert made_text(run, 12, t=text) == "Đã nấu 7/12 phần (2 vòng)"
+    assert made_text(run, 0, 3, text) == "Đã xong 2/3 vòng"
+    assert made_text(run, 0, t=text) == "Đã xong 2 vòng"
+    assert text(stop_text("ingredients_exhausted")) == "Đã hết nguyên liệu"
+    assert text.detail(stop_text("backpack_full")) == "Túi đã đầy"
     assert "unknown diagnostic" in text.detail("unknown diagnostic")
     assert CookingText().detail("unknown diagnostic") == "unknown diagnostic"
     assert text("正在为第 {slot} 格{action}「{name}」", slot=1, action=text("选择"), name=text("鲑鱼")) == (

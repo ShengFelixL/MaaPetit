@@ -21,9 +21,26 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
-from maapetit.agent.client_config import node_action_params
 from maapetit.agent.client_events import confirmed, trace_now
+from maapetit.agent.img_types import F32Array, Frame, I16Array
+from maapetit.agent.client_config import node_action_params
 from maapetit.agent.daily.catalog import DEFAULT_DIALOGUE_CHOICE_BLACKLIST
+from maapetit.agent.daily.runtime import RESOURCE, Runtime
+from maapetit.agent.game_keys import Binding
+from maapetit.agent.game_view import (
+    DisplayProfile,
+    GameFrameSizeError,
+    panel_roi,
+    require_game_frame,
+    scale_bottom_anchored_roi,
+)
+from maapetit.agent.mouse_guard import has_unmodified_key_down, is_any_key_down
+from maapetit.agent.navigation.beacon_nav import VK_LSHIFT, sprint_button_state
+from maapetit.agent.navigation.controller import ForegroundInput, scroll_controller, swipe_controller
+from maapetit.agent.navigation.models import GameWindowClosed
+from maapetit.agent.scheduling import PeriodicSchedule
+from maapetit.agent.task_control import TaskStopped, active_session
+from maapetit.agent.vision import anisotropic_scale
 from maapetit.agent.daily.exploration_detectors import (
     BUBBLE_INTERIOR_ROI,
     QUOTE_ROI,
@@ -69,23 +86,6 @@ from maapetit.agent.daily.exploration_detectors import (
     DialogueDetector,
     _BubbleTextSig,
 )
-from maapetit.agent.daily.runtime import RESOURCE, Runtime
-from maapetit.agent.game_keys import Binding
-from maapetit.agent.game_view import (
-    DisplayProfile,
-    GameFrameSizeError,
-    panel_roi,
-    require_game_frame,
-    scale_bottom_anchored_roi,
-)
-from maapetit.agent.img_types import F32Array, Frame, I16Array
-from maapetit.agent.mouse_guard import has_unmodified_key_down, is_any_key_down
-from maapetit.agent.navigation.beacon_nav import VK_LSHIFT, sprint_button_state
-from maapetit.agent.navigation.controller import ForegroundInput, scroll_controller, swipe_controller
-from maapetit.agent.navigation.models import GameWindowClosed
-from maapetit.agent.scheduling import PeriodicSchedule
-from maapetit.agent.task_control import TaskStopped, active_session
-from maapetit.agent.vision import anisotropic_scale
 
 if TYPE_CHECKING:
     from maapetit.agent.claim_assist import CollectionAssistVision
@@ -938,7 +938,8 @@ class Exploration(Runtime):
         cook_ctrl = None
         cook_continue_pt = (590, 660)
         if cooking_on:
-            from maapetit.agent.cooking.vision import CookingSkipController, CookingVision, SAFE_CONTINUE_CLICK
+            from maapetit.agent.cooking.after_start import SAFE_CONTINUE_CLICK, CookingSkipController
+            from maapetit.agent.cooking.vision import CookingVision
             cook_continue_pt = SAFE_CONTINUE_CLICK
             self._cooking_vision = CookingVision(
                 horizontal_scale_fn=lambda: self.capture_horizontal_scale,

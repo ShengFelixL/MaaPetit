@@ -1,8 +1,8 @@
-"""自动做菜 of a dish made only in free cooking (the 什锦 dishes, category ``free``).
+"""The dishes made only in free cooking (the 什锦 ones, category ``free``).
 
 Such a dish is in no recipe list and has no batch bar: free cooking makes one portion a cook,
 from units the task puts into the tray itself (``FreeCookMacros.cook``), the cheapest in range
-as for 探索, with the plan's chosen ingredients and the reserve.
+as for 探索, of what the player chose and as far as it may be used.
 
 The account record decides whether to go. A dish the handbook collection does not have is
 skipped, as 自动做菜 skips a listed dish not learned yet (exploring it is 自动探索's job). When
@@ -21,23 +21,23 @@ nothing is cooked and the plan ends (``missing_templates``).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from maapetit.agent.cooking.free.l3.free import FreeCookMacros, FreeDish, StackKey
-from maapetit.agent.cooking.plans.l4.explore import QUALITY_RANK, Supply, FreeDishes, short_slot
-from maapetit.agent.cooking.slots.l3.slots import SlotChoice
-from maapetit.agent.cooking.stock import Reserve
-from maapetit.agent.cooking.stove.l3.stove import Used
+from maapetit.agent.cooking.dish.l4.account import RECORD_ERRORS, Account, Spending
+from maapetit.agent.cooking.dish.l4.cooker import DishOrder, Made, left_out
+from maapetit.agent.cooking.dish.l4.endings import stop_text
+from maapetit.agent.cooking.free.l3.free import FreeCookMacros
+from maapetit.agent.cooking.free.l3.free_cook import FreeCookResult
+from maapetit.agent.cooking.recipe_facts import FREE_ONLY, Recipes
+from maapetit.agent.cooking.stock.allowance import Allowances
+from maapetit.agent.cooking.text import CookingText
 from maapetit.agent.task_control import TaskStopped
+
+from maapetit.agent.cooking.free.l4.free_dish import FreeDishes
 
 NO_PICTURES = "料理图标缺失或读不出来，做完认不出是哪道菜，没有开火"
 NOT_EXPLORED = "还没探索（图鉴收集里没有），自动做菜不做；先在「自动探索」里探索"
-STOP_REASONS = {
-    "free_cook_skipped": "这次没有做",
-    "cook_other_dish": "做出了别的菜",
-    "cook_unverified": "做完没认出做出的是哪道菜，请到背包核对",
-}
 
 
 @dataclass
@@ -50,101 +50,86 @@ class FreeCookRun:
 
 
 class FreeCooker:
-    """Cooks a free-cooking dish for its portions over the free-cooking macros.
+    """The ``Cooker`` of the free-cooking dishes, over the free-cooking macros. What it uses comes off
+    ``account``'s inventory record, and a dish its first cook explored goes into the collection."""
 
-    ``collected`` says whether the record's handbook collection has a dish (None: it keeps none);
-    ``supply`` whether the inventory record has a unit for a slot; ``stock`` the record's units
-    for a dish, to plan from without reading the list first (None: read the screen); ``consume``
-    takes used units off the inventory record and returns the names taken off; ``record`` writes
-    a dish explored by its first cook into the collection."""
+    own_page = True
 
-    def __init__(self, free: FreeCookMacros, data: FreeDishes, log: Callable[[str], None], *,
-                 collected: Callable[[str], bool | None] | None = None,
-                 supply: Supply | None = None,
-                 stock: Callable[[FreeDish, int], Mapping[StackKey, int] | None] | None = None,
-                 consume: Callable[[Sequence[Used], Callable[[str], None]], list[str]] | None = None,
-                 record: Callable[[str, bool], None] | None = None):
+    def __init__(self, free: FreeCookMacros, dishes: FreeDishes, recipes: Recipes, account: Account, log: Callable[[str], None],
+                 text: CookingText = CookingText()):
         self._free = free
-        self._data = data
+        self._dishes = dishes
+        self._recipes = recipes
+        self._account = account
         self._log = log
-        self._collected = collected
-        self._supply = supply
-        self._stock = stock
-        self._consume = consume
-        self._record = record
+        self._text = text
 
-    def _record_stock(self, dish: FreeDish, max_stars: int) -> Mapping[StackKey, int] | None:
-        try:
-            return self._stock(dish, max_stars) if self._stock is not None else None
-        except TaskStopped:
-            raise
-        except (OSError, RuntimeError, ValueError):  # the screen can still be read
-            return None
+    def make(self, order: DishOrder, limits: Allowances, say: Callable[[str], None]) -> Made:
+        """Cook the dish for its portions."""
+        t = self._text
+        say(t("在自由烹饪里做"))
+        if order.unknown:
+            self._log(f"「{order.recipe}」第 {'、'.join(str(i + 1) for i in order.unknown)} 格选的食材暂时认不出，"
+                      "改为自动选最便宜的。")
+        run = self.cook(order, limits, progress=lambda done: say(
+            t("已做 {n}/{target} 份" if order.portions else "已做 {n} 份", n=done, target=order.portions)))
+        if run.portions:
+            self._account.stock.look_again()  # though what it used is off what the lists showed already
+        if not run.stop_reason:
+            return left_out(run.note, t)
+        why = stop_text(run.stop_reason)
+        line, display = f"{run.portions} 份（自由烹饪），{why}", t("{n} 份（自由烹饪）", n=run.portions) + " · " + t(why)
+        if run.note:
+            line, display = f"{line}：{run.note}", display + " · " + t(run.note)
+        return Made(line, display, run.portions, run.portions, run.stop_reason)
 
-    def _spend(self, used: Sequence[StackKey], total: dict[str, int]) -> None:
-        if not used or self._consume is None:
-            return
-        taken = set(self._consume([Used(stack.name, stack.rank, stack.stars, 1) for stack in used], self._log))
-        for stack in used:
-            if stack.name in taken:
-                total[stack.name] = total.get(stack.name, 0) + 1
-
-    def _explored(self, name: str) -> None:
-        if self._record is None:
-            return
-        try:
-            self._record(name, True)
-        except TaskStopped:
-            raise
-        except (OSError, RuntimeError, ValueError) as error:  # a lost record must not end the plan
-            self._log(f"「{name}」第一次做出来了，但写入料理记录失败（{type(error).__name__}）。")
-
-    def run(self, name: str, portions: int, *, tab: Callable[[str], int], max_quality: str, max_stars: int,
-            choices: Sequence[SlotChoice] = (), keep: Mapping[str, Reserve] | None = None,
-            progress: Callable[[int], None] | None = None) -> FreeCookRun:
-        """Cook ``name`` ``portions`` times in free cooking (0: until the stock in range is short)."""
-        known = self._collected(name) if self._collected is not None else None
+    def cook(self, order: DishOrder, limits: Allowances, progress: Callable[[int], None]) -> FreeCookRun:
+        """``make`` without the words: one portion a cook (0: until the stock in range is short)."""
+        name = order.recipe
+        known = self._account.collected(name)
         if known is False:
             return FreeCookRun(note=NOT_EXPLORED)
-        max_rank = QUALITY_RANK.get(max_quality, 1)
-        dish, why = self._data.dish(name, tab, max_rank, choices, keep)
-        if dish is not None:
-            why = short_slot(dish, self._supply, max_stars)
+        dish, why = self._dishes.dish_for(order, self._recipes, limits, self._account.stock)
         if dish is None or why:
             return FreeCookRun(note=why)
         if not self._free.knows_dishes:  # the cook could not be checked: do not spend the ingredients
             return FreeCookRun(stop_reason="missing_templates", note=NO_PICTURES)
-        target = f"做 {portions} 份" if portions else "做到食材用完"
+        target = f"做 {order.portions} 份" if order.portions else "做到食材用完"
         self._log(f"「{name}」只能在自由烹饪里做，每次做一份，{target}。"
                   + ("料理记录没有图鉴收集，不知道探索过没有，以结算画面为准。" if known is None else ""))
         self._free.enter()
-        run = FreeCookRun()
-        total: dict[str, int] = {}
-        try:
-            while not portions or run.portions < portions:
-                result = self._free.cook(dish, max_stars=max_stars, allow_hq=max_rank >= 2,
-                                         stock=self._record_stock(dish, max_stars))
-                if result.outcome in ("cooked", "unlocked"):
-                    run.portions += 1
-                    self._spend(result.used, total)
-                    if result.outcome == "unlocked":
-                        self._log(f"「{name}」是第一次做出来，记为已探索。")
-                        self._explored(name)
-                    if progress is not None:
-                        progress(run.portions)
-                    continue
-                if result.outcome == "skipped":
-                    if result.short and not run.portions:
-                        return FreeCookRun(note=f"食材不足：{result.reason}")
-                    run.stop_reason = "ingredients_exhausted" if result.short else "free_cook_skipped"
-                    run.note = result.reason
-                else:
-                    run.stop_reason = "cook_other_dish" if result.made else "cook_unverified"
-                    run.note = result.reason + "（这一份没有从库存记录里扣）"
-                self._log(f"「{name}」停在第 {run.portions + 1} 份：{run.note}")
-                return run
-            run.stop_reason = "portions_reached"
+        with Spending(self._account, self._log, "这道菜") as spending:
+            run = FreeCookRun(stop_reason="portions_reached")
+            while not order.portions or run.portions < order.portions:
+                result = self._free.cook(dish, stock=self._account.stock, uncounted=spending.may_have_used_units)
+                if result.outcome not in ("cooked", "unlocked"):
+                    if result.outcome == "unclear":
+                        spending.may_have_used_units(result.used)
+                    return self._ended(name, run.portions, result)
+                run.portions += 1
+                spending.take_units(result.used)
+                if result.outcome == "unlocked":
+                    self._explored(name)
+                progress(run.portions)
             return run
-        finally:
-            if total:
-                self._log("库存记录已扣掉这道菜用掉的：" + "、".join(f"{n} {units} 个" for n, units in total.items()) + "。")
+
+    def _ended(self, name: str, portions: int, result: FreeCookResult) -> FreeCookRun:
+        """How the dish ends after ``portions`` with a cook that did not make it."""
+        if result.outcome == "skipped":
+            if result.short and not portions:
+                return FreeCookRun(note=f"食材不足：{result.reason}")
+            run = FreeCookRun(portions, "ingredients_exhausted" if result.short else "free_cook_skipped", result.reason)
+        else:
+            run = FreeCookRun(portions, "cook_other_dish" if result.made else "cook_unverified",
+                              result.reason + "（这一份用掉的在库存记录里先算拿不准）")
+        self._log(f"「{name}」停在第 {portions + 1} 份：{run.note}")
+        return run
+
+    def _explored(self, name: str) -> None:
+        self._log(f"「{name}」是第一次做出来，记为已探索。")
+        try:
+            self._account.mark_learned(name, FREE_ONLY, self._log, explored=True)
+        except TaskStopped:
+            raise
+        except RECORD_ERRORS as error:  # a lost record must not end the plan
+            self._log(f"「{name}」第一次做出来了，但写入料理记录失败（{type(error).__name__}）。")
