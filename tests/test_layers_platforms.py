@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import CookingInventoryVision, DetectionFailed
-from maapetit.agent.cooking.recipes.l2.recipe_list import CookingCatalogVision
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision, DetectionFailed
+from maapetit.agent.cooking.recipes.l2.recipe_list import RecipeListVision
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.game_keys import GameKeys
 from maapetit.agent.layers.l1 import runtime_adapter
@@ -119,8 +119,8 @@ class PlatformCases:
             self.ops.native_wheel(1, 2, delta=-480)
 
     def test_the_recipe_list_turns_a_page_by_dragging(self):
-        catalog = CookingCatalogVision(self.ops)
-        with patch(f"{CATALOG}.catalog_thumb", return_value=(300, 360)), \
+        catalog = RecipeListVision(self.ops)
+        with patch(f"{CATALOG}.recipe_thumb", return_value=(300, 360)), \
                 patch(f"{CATALOG}.catalog_moved", return_value=True):
             self.assertIsNotNone(catalog.scroll(catalog.observe()))
         names = self.names()
@@ -129,12 +129,12 @@ class PlatformCases:
 
     def scroll_by_wheel(self, travel):
         """The drag does not move the list, the wheel moves its thumb by ``travel``."""
-        catalog = CookingCatalogVision(self.ops)
+        catalog = RecipeListVision(self.ops)
 
         def thumb(*_):
             return (300 + travel, 400 + travel) if "wheel" in self.names() else (300, 400)
 
-        with patch(f"{CATALOG}.catalog_thumb", side_effect=thumb), \
+        with patch(f"{CATALOG}.recipe_thumb", side_effect=thumb), \
                 patch(f"{CATALOG}.catalog_moved", side_effect=lambda *_: "wheel" in self.names()):
             return catalog.scroll(catalog.observe())
 
@@ -147,20 +147,20 @@ class PlatformCases:
             self.scroll_by_wheel(95)
 
     def test_a_missed_category_click_is_repeated(self):
-        inventory = CookingInventoryVision(self.ops, SimpleNamespace())  # type: ignore[arg-type]
+        inventory = IngredientListVision(self.ops, SimpleNamespace())  # type: ignore[arg-type]
         labels = iter(["水果类"] * 3 + ["全部"])
-        with patch.object(CookingInventoryVision, "category", side_effect=lambda *_: next(labels)), \
+        with patch.object(IngredientListVision, "category", side_effect=lambda *_: next(labels)), \
                 patch(f"{INVENTORY}.strip_position", return_value=(300, False)):
             inventory.select_category(0, "全部")
         self.assertEqual(self.names().count(self.CLICK), 2)
 
     def test_the_ingredient_list_pages_by_its_thumb_and_then_by_the_wheel(self):
-        inventory = CookingInventoryVision(self.ops, SimpleNamespace())  # type: ignore[arg-type]
+        inventory = IngredientListVision(self.ops, SimpleNamespace())  # type: ignore[arg-type]
 
         def thumb(*_):
             return (330, 430) if "wheel" in self.names() else (300, 400)
 
-        with patch.object(CookingInventoryVision, "thumb", side_effect=thumb):
+        with patch.object(IngredientListVision, "thumb", side_effect=thumb):
             self.assertIsNotNone(inventory.scroll(inventory.observe()))
         self.assertIn("wheel", self.names())
         self.assertIn(self.DRAG, self.names()[:self.names().index("wheel")])  # tried first
@@ -175,8 +175,8 @@ class LinuxTest(PlatformCases, unittest.TestCase):
 
     def test_a_controller_without_a_wheel_ends_in_an_error_not_in_a_short_list(self):
         self.controller.refused = {"wheel"}
-        catalog = CookingCatalogVision(self.ops)
-        with patch(f"{CATALOG}.catalog_thumb", return_value=(300, 360)), \
+        catalog = RecipeListVision(self.ops)
+        with patch(f"{CATALOG}.recipe_thumb", return_value=(300, 360)), \
                 patch(f"{CATALOG}.catalog_moved", return_value=False):
             with self.assertRaisesRegex(DetectionFailed, "翻不动"):
                 catalog.scroll(catalog.observe())
@@ -215,8 +215,8 @@ class MacTest(PlatformCases, unittest.TestCase):
     def test_points_land_inside_the_window(self):
         self.assertTrue(self.ops.click(640, 360, basis=self.ops.observe()).sent)
         self.assertEqual(self.events[0], ("move", 420.0, 380.0))
-        catalog = CookingCatalogVision(self.ops)
-        with patch(f"{CATALOG}.catalog_thumb", return_value=(300, 360)), \
+        catalog = RecipeListVision(self.ops)
+        with patch(f"{CATALOG}.recipe_thumb", return_value=(300, 360)), \
                 patch(f"{CATALOG}.catalog_moved", return_value=True):
             catalog.scroll(catalog.observe())
         left, top, width, height = self.BOUNDS

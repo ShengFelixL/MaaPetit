@@ -1,22 +1,22 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { CuisineInventory, CuisineRecord } from '@/records/cooking/cookingRecord';
-import { loadBagItemIds, type BagItemIds } from '@/catalog/backpackItemIds';
+import type { Inventory, CookingRecord } from '@/records/cooking/cookingRecord';
+import { loadBackpackItemIds, type BackpackItemIds } from '@/catalog/backpackItemIds';
 import { bagShelves } from '@/records/inventory/backpackCounts';
 import { planGifts, type Receiver } from '@/records/giftPlan/giftPlan';
 import { giftSupply, givenName } from '@/records/giftPlan/giftSupply';
-import { cuisineByName } from '@/catalog/handbookCooking';
+import { recipeByName } from '@/catalog/handbookCooking';
 import { giftTagItems } from '@/catalog/handbookGiftTags';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { loadLivingEntries, type LivingEntries } from '@/catalog/livingLookup';
 import { giftKey } from '@/records/neighbors/neighborProgress';
 
 let living: LivingEntries;
-let ids: BagItemIds;
-beforeAll(async () => { [living, ids] = await Promise.all([loadLivingEntries(), loadBagItemIds()]); });
+let ids: BackpackItemIds;
+beforeAll(async () => { [living, ids] = await Promise.all([loadLivingEntries(), loadBackpackItemIds()]); });
 
-const NOTHING: CuisineInventory = { items: {}, source: 'scan', updated_at: null };
-function supply(inventory: CuisineInventory, dish: string, shelves = bagShelves({}, inventory)) {
-  const recipes: CuisineRecord['recipes'] = { [cuisineByName.get(dish)!.id]: { state: 'unlocked', proficiency: 1, source: 'scan', updated_at: null } };
+const NOTHING: Inventory = { items: {}, source: 'scan', updated_at: null };
+function supply(inventory: Inventory, dish: string, shelves = bagShelves({}, inventory)) {
+  const recipes: CookingRecord['recipes'] = { [recipeByName.get(dish)!.id]: { state: 'unlocked', proficiency: 1, source: 'scan', updated_at: null } };
   return giftSupply({
     living, ids, shelves, purchases: 0, giveLast: true, collected: new Set(),
     record: { schema_version: 1, cooking_level: null, recipes, inventory, updated_at: null },

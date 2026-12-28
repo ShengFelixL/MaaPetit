@@ -8,7 +8,7 @@
  * 未知既不当成 0，也不当成有货。判断够不够时同时算下界（只算这次读到的）和上界（未知按可能有货算）：
  * 下界够就是够，上界都不够才是不够，其余是不确定。
  */
-import type { CuisineInventory, EnteredCounts, UnresolvedStack } from '@/records/cooking';
+import type { Inventory, EnteredCounts, UnreadStack } from '@/records/cooking';
 import { cookingItems } from '@/catalog/handbookCooking';
 import { getMaterialById } from '@/catalog/materialPrices';
 
@@ -17,11 +17,11 @@ export function starSlots(id: string): number {
   return getMaterialById(Number(id))?.sellPrices.length === 3 ? 3 : 1;
 }
 
-export function isPartial(inventory: CuisineInventory | null): boolean {
+export function isPartial(inventory: Inventory | null): boolean {
   return inventory?.coverage === 'partial';
 }
 
-export function unresolvedStacks(inventory: CuisineInventory | null): UnresolvedStack[] {
+export function unresolvedStacks(inventory: Inventory | null): UnreadStack[] {
   return inventory?.unresolved ?? [];
 }
 
@@ -30,7 +30,7 @@ function qualityOf(id: string): number | undefined {
 }
 
 /** 一个没读全的格子可能是这种食材：认出了就看编号，没认出就看品质（漏检的位置什么都可能是） */
-export function mayBe(stack: UnresolvedStack, id: string): boolean {
+export function mayBe(stack: UnreadStack, id: string): boolean {
   if (stack.material) return stack.material === id;
   if (stack.rank === null) return true;
   const quality = qualityOf(id);
@@ -38,7 +38,7 @@ export function mayBe(stack: UnresolvedStack, id: string): boolean {
 }
 
 /** 这次读到的数量（各星级加起来），是下界 */
-export function knownTotal(inventory: CuisineInventory | null, id: string): number {
+export function knownTotal(inventory: Inventory | null, id: string): number {
   return (inventory?.items[id] ?? []).reduce((sum, count) => sum + count, 0);
 }
 
@@ -46,7 +46,7 @@ export function knownTotal(inventory: CuisineInventory | null, id: string): numb
  * 最多可能有多少：覆盖不完整时没有上限；否则加上可能是它的没读全的格子，
  * 数量没读清的格子按没有上限算。
  */
-export function possibleTotal(inventory: CuisineInventory | null, id: string): number {
+export function possibleTotal(inventory: Inventory | null, id: string): number {
   if (!inventory) return 0;
   if (isPartial(inventory)) return Infinity;
   let total = knownTotal(inventory, id);
@@ -82,7 +82,7 @@ export function knownCounts({ counts, carried, unknown, unread, unknownStars }: 
 }
 
 /** 库存页要列出的食材：这次读到的、沿用旧数量的，以及认出了但没读清数量的 */
-export function stockLevels(inventory: CuisineInventory | null): Map<string, StockLevels> {
+export function stockLevels(inventory: Inventory | null): Map<string, StockLevels> {
   const rows = new Map<string, StockLevels>();
   if (!inventory) return rows;
   const row = (id: string, size: number): StockLevels => {
@@ -120,12 +120,12 @@ export function stockLevels(inventory: CuisineInventory | null): Map<string, Sto
  * 两边用同一份 inventory_edits.json 测试）：只写改过的那几级，其余的保持原样，以前的数量、没读清的格子、
  * 没盘点过的星级都还在。还没有库存时从不完整的开始：手动填的几种说明不了别的食材有没有。
  */
-export function editInventoryItems(before: CuisineInventory | null, changes: Readonly<Record<string, EnteredCounts>>): CuisineInventory {
+export function editInventoryItems(before: Inventory | null, changes: Readonly<Record<string, EnteredCounts>>): Inventory {
   const { items: recorded, unread_levels, carried: older, carried_at, unresolved = [], ...rest } = before ?? { coverage: 'partial' as const, items: {} };
   const items = { ...recorded };
   const unread = { ...unread_levels };
   const carried = { ...older };
-  let stacks: UnresolvedStack[] = unresolved;
+  let stacks: UnreadStack[] = unresolved;
   for (const [id, entered] of Object.entries(changes)) {
     /** 没改的星级 */
     const open = (entered ?? []).flatMap((count, index) => (count === null ? [index + 1] : []));

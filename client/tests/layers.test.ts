@@ -347,7 +347,7 @@ describe('client layers', () => {
     // What asks the network is a service. A task is none: with the record that it fills it is a thing done with both, however few use it
     expect(adding('services/wishOffers.ts', "import { aggregatorFetch } from './aggregatorService';", 'flows/wishShops.ts')).toEqual([]);
     expect(adding('services/recipeWatchService.ts', "import { createScanRun } from '@/runs';")).toHaveLength(1);
-    expect(adding('flows/recipeWatch.ts', "import { createScanRun } from '@/runs';\nimport { useCuisineRecordStore } from '@/records/cooking/store';")).toEqual([]);
+    expect(adding('flows/recipeWatch.ts', "import { createScanRun } from '@/runs';\nimport { useCookingRecordStore } from '@/records/cooking/store';")).toEqual([]);
     // Neither what a scan found nor what is worked out from it asks anybody any more
     expect(adding('services/recipeWatchReport.ts', '', 'flows/cookingRun.ts')).toHaveLength(1);
     expect(adding('services/dishPrices.ts', "import type { DishStack } from '@/records/dishShop/dishShopPlan';", 'features/cooking/DishShopPanel.tsx')).toHaveLength(1);
@@ -458,7 +458,7 @@ describe('client layers', () => {
     // Handed in, however it is written: a value, a question to ask, the shape of a record
     for (const honest of [
       "import type { Wishes } from '@/records/wishlist';\nexport const wanted = (wishes: Wishes) => Object.keys(wishes).length;",
-      "import { knownTotal } from '@/records/inventory';\nimport type { CuisineInventory } from '@/records/cooking';\nexport const enough = (inventory: CuisineInventory | null, held = (id: string) => knownTotal(inventory, id)) => held('1') > 0;",
+      "import { knownTotal } from '@/records/inventory';\nimport type { Inventory } from '@/records/cooking';\nexport const enough = (inventory: Inventory | null, held = (id: string) => knownTotal(inventory, id)) => held('1') > 0;",
       "import i18n from '@/i18n';\nexport const title = (count: number) => i18n.t('common.save', { count });",
     ]) expect(adding(honest), honest).toEqual([]);
     // Whoever looks at the record of the moment gives another answer once the account changes, and nobody who asked hears of it

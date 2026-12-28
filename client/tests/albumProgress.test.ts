@@ -12,7 +12,7 @@ import {
 import { askableMarks, takeMarks } from '@/records/album/albumMarksStore';
 import { creatures } from '@/catalog/handbookCreatures';
 import { CROP_CATALOG } from '@/utils/cropPlantingData';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 import { flowerTargets } from '@/catalog/handbookFlowers';
 import { flowerKey, getAllBaseFlowerKeys, getFlowerIconName } from '@/utils/flowerHybrid';
 import {
@@ -59,7 +59,7 @@ const sampleInsect = creatures.filter((c) => c.kind === 'insect').slice(0, 2);
 const sampleShore = creatures.filter((c) => c.kind === 'shore').slice(0, 2);
 const sampleCrop = CROP_CATALOG.flatMap((c) => c.fruits).slice(0, 2);
 const sampleFlower = [...flowerTargets.values()].slice(0, 2);
-const sampleDish = CUISINE_RECIPES.slice(0, 2);
+const sampleDish = RECIPES.slice(0, 2);
 
 const ACCOUNT = 'CN:100001';
 /** A page read to its end. The total is as large as any list of the handbook. */
@@ -227,7 +227,7 @@ describe('albumProgress', () => {
   it('recovers OCR aliases, punctuation noise, and unique edit-distance-1 typos', () => {
     const bitterling = creatures.find((c) => c.names['zh-CN'] === '彩石鳑鲏');
     const rainbowMinnow = creatures.find((c) => c.names['zh-CN'] === '彩虹鱥');
-    const longDish = CUISINE_RECIPES.find((r) => r.name.length >= 4)!;
+    const longDish = RECIPES.find((r) => r.name.length >= 4)!;
     const oneCharTypo = longDish.name.slice(0, -1) + 'X';
 
     const results: AlbumResults = {
@@ -285,7 +285,7 @@ describe('albumProgress', () => {
       { ...page(first.name, first.name), count: 1 },
       page(first.name, '完全不存在的菜名XYZ'),
       page(first.name, ' '),
-      page(`${CUISINE_RECIPES.find((recipe) => recipe.name.length >= 4)!.name.slice(0, -1)}X`), // a guess
+      page(`${RECIPES.find((recipe) => recipe.name.length >= 4)!.name.slice(0, -1)}X`), // a guess
       { ...page(first.name), picked: true as const },
     ]) expect((await planNow({ dishes })).stale).toEqual([]);
 
@@ -296,7 +296,7 @@ describe('albumProgress', () => {
     expect(JSON.parse(storage.getItem(key)!)).toEqual([first.id, second.id]);
 
     // Marked by hand in the meantime: that was not asked about.
-    const third = CUISINE_RECIPES[2];
+    const third = RECIPES[2];
     storage.setItem(key, JSON.stringify([first.id, second.id, third.id]));
     await unmarkStale(plan.stale);
     expect(JSON.parse(storage.getItem(key)!)).toEqual([first.id, third.id]);
@@ -322,7 +322,7 @@ describe('albumProgress', () => {
     const pastelDaisy = [...flowerTargets.values()].find(
       (item) => item.family === 'daisy' && item.color === 'pastel_pink',
     )!;
-    const migratedDish = CUISINE_RECIPES.find((r) => r.id === '绵绵麦奶')!;
+    const migratedDish = RECIPES.find((r) => r.id === '绵绵麦奶')!;
 
     const plan = await planNow({
       flower: page(getFlowerIconName(pastelDaisy.family, pastelDaisy.color)),

@@ -16,7 +16,7 @@ import { SearchInput } from '@/components/ui/SearchInput';
 import { CookingMaterialPicker } from './CookingMaterialPicker';
 import { CookingSlotIngredients } from './CookingSlotIngredients';
 import { useProficiencyLabel } from './CookingRecipeStatus';
-import type { CuisineInventory } from '@/records/cooking';
+import type { Inventory } from '@/records/cooking';
 import {
   AUTO_COOK_CATEGORIES,
   AUTO_COOK_MAX_DISHES,
@@ -39,7 +39,7 @@ import {
   pickLevels,
   pickStock,
   movePlanEntry,
-  needsUnlock,
+  isUnlearned,
   recipeRounds,
   removePlanEntry,
   removeReserve,
@@ -66,10 +66,10 @@ import { useIngredientGroups, useIngredientGroupStore } from '@/records/ingredie
 import { cookingItems } from '@/catalog/handbookCooking';
 import { listGroups } from '@/records/ingredientGroups';
 import { cookingMaterialName } from '@/catalog/cookingMaterialName';
-import { CUISINE_RECIPES, getCategoryLabel, getRecipeName, getSlotLabel, type CuisineRecipe, type DishCategoryId } from '@/catalog/recipes';
+import { RECIPES, getCategoryLabel, getRecipeName, getSlotLabel, type Recipe, type DishCategoryId } from '@/catalog/recipes';
 import type { RecipeStatusInfo } from '@/records/recipeStatus';
 
-const recipeById = new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, recipe]));
+const recipeById = new Map(RECIPES.map((recipe) => [recipe.id, recipe]));
 
 const ROUNDS_TEXT = {
   exact: 'cookingWorkbench.autoCookPortionsUnit',
@@ -119,7 +119,7 @@ export function AutoCookAddRecipe({
   onChange: (entries: AutoCookPlanEntry[]) => void;
   disabled?: boolean;
   /** 只列这些菜（自动探索：还没学会、自由烹饪放得下的菜） */
-  only?: (recipe: CuisineRecipe) => boolean;
+  only?: (recipe: Recipe) => boolean;
   /** 下拉列表里的分类（自动探索多一个自由烹饪） */
   categories?: readonly DishCategoryId[];
   /**
@@ -137,8 +137,8 @@ export function AutoCookAddRecipe({
   const planned = useMemo(() => new Set(entries.map((entry) => entry.recipe)), [entries]);
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const rank = (recipe: CuisineRecipe) => (statusById.get(recipe.id)?.status === 'unlocked' ? 0 : 1);
-    const matches = CUISINE_RECIPES.filter(
+    const rank = (recipe: Recipe) => (statusById.get(recipe.id)?.status === 'unlocked' ? 0 : 1);
+    const matches = RECIPES.filter(
       (recipe) =>
         categories.includes(recipe.category) &&
         (!only || only(recipe)) &&
@@ -217,7 +217,7 @@ export function AutoCookAddRecipe({
               {group.recipes.map((recipe) => {
                 const info = statusById.get(recipe.id);
                 // The agent skips a dish the game has not learned: ask first where there is 自动探索.
-                const unlearned = !only && needsUnlock(info, recipe, collected ? collected.has(recipe.id) : null);
+                const unlearned = !only && isUnlearned(info, recipe, collected ? collected.has(recipe.id) : null);
                 const ask = unlearned && onUnlearned !== undefined;
                 return (
                   <button
@@ -263,9 +263,9 @@ export function AutoCookAddRecipe({
  * 也可以指定一种或几种（按可用数量从多到少排）
  */
 function SlotIngredientRow({ recipe, entry, inventory, limits, possible, onSet, disabled }: {
-  recipe: CuisineRecipe;
+  recipe: Recipe;
   entry: AutoCookPlanEntry;
-  inventory: CuisineInventory | null;
+  inventory: Inventory | null;
   limits: StockLimits;
   possible: number | null;
   onSet: (slot: number, material: SlotMaterials) => void;
@@ -357,7 +357,7 @@ export function AutoCookPlanList({
 }: {
   entries: readonly AutoCookPlanEntry[];
   statusById: Map<string, RecipeStatusInfo>;
-  inventory: CuisineInventory | null;
+  inventory: Inventory | null;
   limits: StockLimits;
   onChange: (entries: AutoCookPlanEntry[]) => void;
   emptyText: string;
@@ -408,7 +408,7 @@ export function AutoCookPlanList({
         const isCollected = collected ? collected.has(recipe.id) : null;
         const short = estimate?.possible != null && estimate.possible < (entry.portions === UNLIMITED ? 1 : entry.portions);
         // The agent skips a dish the game has not learned; exploring it is the 自动探索 tab's job.
-        const unlearned = !explore && needsUnlock(info, recipe, isCollected);
+        const unlearned = !explore && isUnlearned(info, recipe, isCollected);
         return (
           <li
             key={entry.recipe}
@@ -595,7 +595,7 @@ function ReserveRow({
 }: {
   id: string;
   value: ReserveValue;
-  inventory: CuisineInventory | null;
+  inventory: Inventory | null;
   limits: StockLimits;
   onChange: (level: ReserveLevel, count: number) => void;
   onRemove: () => void;
@@ -731,7 +731,7 @@ export function AutoCookReserveList({
 }: {
   entries: readonly AutoCookPlanEntry[];
   reserve: Readonly<Record<string, ReserveValue>>;
-  inventory: CuisineInventory | null;
+  inventory: Inventory | null;
   limits?: Pick<StockLimits, 'maxQuality' | 'maxStars'>;
   onChange: (reserve: Record<string, ReserveValue>) => void;
   /** 行首的标题；不给时不显示（任务选项里由选项名充当） */

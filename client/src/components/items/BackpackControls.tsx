@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import clsx from 'clsx';
 import { Backpack } from 'lucide-react';
-import { presetBagSection, startBagScan, stopBagScan, toggleBagSection, useBag } from '@/flows/backpackScan';
-import { BAG_SECTIONS, findInBag, type BagEntry, type BagSectionId, type BagShelf, type BagShelves } from '@/records/inventory';
+import { presetBackpackSection, startBackpackScan, stopBackpackScan, toggleBackpackSection, useBackpackScan } from '@/flows/backpackScan';
+import { BACKPACK_SECTIONS, findInBag, type Entry, type BackpackSectionId, type BagShelf, type BagShelves } from '@/records/inventory';
 import { ScanControls } from './ScanControls';
 import { LivingIconDownloads } from './LivingIconDownloads';
 
@@ -20,9 +20,9 @@ export const SECTION_LABELS: Readonly<Record<keyof BagShelves, string>> = {
 };
 
 /** 背包里有就在图鉴标为已收集的页签 */
-const COLLECTED_SECTIONS: readonly BagSectionId[] = ['creatures', 'clothing', 'furniture'];
+const COLLECTED_SECTIONS: readonly BackpackSectionId[] = ['creatures', 'clothing', 'furniture'];
 /** 有食材的页签 */
-const INGREDIENT_SECTIONS: readonly BagSectionId[] = ['planting', 'creatures'];
+const INGREDIENT_SECTIONS: readonly BackpackSectionId[] = ['planting', 'creatures'];
 
 /** 一个页签上次扫描的结果，写成一行 */
 function LastScan({ section, shelf }: { section: keyof BagShelves; shelf: BagShelf }) {
@@ -36,22 +36,22 @@ function LastScan({ section, shelf }: { section: keyof BagShelves; shelf: BagShe
       {shelf.unknown > 0 && <span className="text-warning">{t('bag.unknown', { count: shelf.unknown })}</span>}
       {unread > 0 && <span className="text-text-secondary">{t('bag.unread', { count: unread })}</span>}
       {carried > 0 && <span className="text-text-secondary" data-mp-tooltip={t('bag.carriedNote')}>{t('bag.carried', { count: carried })}</span>}
-      <span className="ml-auto tabular-nums text-text-muted">{bagTime(shelf.at, i18n.language)}</span>
+      <span className="ml-auto tabular-nums text-text-muted">{timeText(shelf.at, i18n.language)}</span>
     </div>
   );
 }
 
 /** 「扫描背包」按钮和窗口；`section` 是所在的页面要看的页签，默认只扫这些 */
-export function BagControls({ section }: { section: BagSectionId | readonly BagSectionId[] }) {
+export function BackpackControls({ section }: { section: BackpackSectionId | readonly BackpackSectionId[] }) {
   const { t } = useTranslation();
-  const progress = useBag();
+  const progress = useBackpackScan();
   const { busy, sections, shelves, loadFailed } = progress;
 
   /** 选了会读到食材的页签，食材记在料理「库存」 */
   const readsIngredients = sections.some((key) => INGREDIENT_SECTIONS.includes(key));
   const rows: (keyof BagShelves)[] = [...(readsIngredients ? ['ingredients'] as const : []), ...sections];
   // 食材也可能是扫描库存读到的；扫过背包才列在这里
-  const everScanned = BAG_SECTIONS.some((key) => shelves[key] && !shelves[key].manual);
+  const everScanned = BACKPACK_SECTIONS.some((key) => shelves[key] && !shelves[key].manual);
   const last = everScanned ? rows.flatMap((key) => {
     const shelf = shelves[key];
     return shelf && !shelf.manual ? [<LastScan key={key} section={key} shelf={shelf} />] : [];
@@ -63,14 +63,14 @@ export function BagControls({ section }: { section: BagSectionId | readonly BagS
       texts="bag"
       icon={Backpack}
       progress={progress}
-      onOpen={() => presetBagSection(section)}
-      onStart={startBagScan}
-      onStop={stopBagScan}
+      onOpen={() => presetBackpackSection(section)}
+      onStart={startBackpackScan}
+      onStop={stopBackpackScan}
     >
       <div className="space-y-1.5">
         <div className="font-medium text-text-secondary">{t('bag.scopeLabel')}</div>
         <div className="flex flex-wrap gap-2">
-          {BAG_SECTIONS.map((key) => {
+          {BACKPACK_SECTIONS.map((key) => {
             const selected = sections.includes(key);
             return (
               <button
@@ -78,7 +78,7 @@ export function BagControls({ section }: { section: BagSectionId | readonly BagS
                 type="button"
                 aria-pressed={selected}
                 disabled={busy}
-                onClick={() => toggleBagSection(key)}
+                onClick={() => toggleBackpackSection(key)}
                 className={clsx('mp-btn mp-btn-sm transition-colors', selected ? 'mp-btn-selected' : 'text-text-secondary')}
               >
                 {t(SECTION_LABELS[key])}
@@ -104,22 +104,22 @@ export function BagControls({ section }: { section: BagSectionId | readonly BagS
   );
 }
 
-export function bagTime(at: number, language: string): string {
+export function timeText(at: number, language: string): string {
   return new Date(at).toLocaleString(language, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 /** 「背包 ×2」；没看清数量时只说在背包里，沿用的旧数后面标明 */
-function bagCountText({ count, old }: BagEntry, t: TFunction): string {
+function bagCountText({ count, old }: Entry, t: TFunction): string {
   if (count === null) return t(old ? 'bag.inBagOld' : 'bag.inBag');
   return t(old ? 'bag.countOld' : 'bag.count', { count });
 }
 
-function readAt({ at, edited }: BagEntry, language: string, t: TFunction): string {
-  return t(edited ? 'bag.editedAt' : 'bag.scannedAt', { time: bagTime(at, language) });
+function readAt({ at, edited }: Entry, language: string, t: TFunction): string {
+  return t(edited ? 'bag.editedAt' : 'bag.scannedAt', { time: timeText(at, language) });
 }
 
 /** 卡片上的件数；不在背包里什么都不显示。`compact` 用在窄的清单里，只写「×2」，整句放在提示里 */
-export function BagCount({ entry, compact = false }: { entry: BagEntry | null; compact?: boolean }) {
+export function BackpackCount({ entry, compact = false }: { entry: Entry | null; compact?: boolean }) {
   const { t } = useTranslation();
   if (!entry) return null;
   const text = bagCountText(entry, t);
@@ -135,7 +135,7 @@ export function BagCount({ entry, compact = false }: { entry: BagEntry | null; c
 }
 
 /** 图标右下角标上背包里的件数；没看清数量写「×?」，沿用的旧数用虚线框。不在背包里只显示图标 */
-export function BagBadge({ entry, children }: { entry: BagEntry | null; children: ReactNode }) {
+export function BackpackBadge({ entry, children }: { entry: Entry | null; children: ReactNode }) {
   const { t, i18n } = useTranslation();
   return (
     <span className="relative inline-flex shrink-0">
@@ -154,7 +154,7 @@ export function BagBadge({ entry, children }: { entry: BagEntry | null; children
 }
 
 /** 详情里的一行：角标上的件数是什么时候读到的，沿用旧数时说明原因 */
-export function BagLine({ entry }: { entry: BagEntry | null }) {
+export function BackpackLine({ entry }: { entry: Entry | null }) {
   const { t, i18n } = useTranslation();
   if (!entry) return null;
   return (
@@ -165,8 +165,8 @@ export function BagLine({ entry }: { entry: BagEntry | null }) {
   );
 }
 
-/** 按物品 id 在整个背包里找。页面打开时要先 `loadBagShelves` */
-export function useBagEntry(id: string | null): BagEntry | null {
-  const shelves = useBag((state) => state.shelves);
+/** 按物品 id 在整个背包里找。页面打开时要先 `loadBackpack` */
+export function useBackpackEntry(id: string | null): Entry | null {
+  const shelves = useBackpackScan((state) => state.shelves);
   return id === null ? null : findInBag(shelves, id);
 }

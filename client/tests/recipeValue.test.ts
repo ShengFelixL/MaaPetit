@@ -5,11 +5,11 @@ import {
   getMaterialSellPrice,
   getSlotCandidateMaterials,
 } from '@/catalog/materialPrices';
-import { CUISINE_RECIPES, filterRecipes, type CuisineRecipe } from '@/catalog/recipes';
+import { RECIPES, filterRecipes, type Recipe } from '@/catalog/recipes';
 import { cookingProfit, recipeValue, sortRecipes, staminaPerCoin, type RecipeSortMode } from '@/catalog/recipeValue';
 
-function findRecipe(name: string): CuisineRecipe {
-  const found = CUISINE_RECIPES.find((r) => r.name === name);
+function findRecipe(name: string): Recipe {
+  const found = RECIPES.find((r) => r.name === name);
   if (!found) {
     throw new Error(`Recipe not found: ${name}`);
   }
@@ -85,9 +85,9 @@ describe('slot candidates', () => {
 
 describe('recipe sorting', () => {
   it('sorts by Strength, then by fewer ingredients, and keeps the game order otherwise', () => {
-    expect(sortRecipes(filterRecipes({}), 'default')).toEqual([...CUISINE_RECIPES]);
-    const sorted = sortRecipes(CUISINE_RECIPES, 'stamina_desc');
-    expect(sorted.length).toBe(CUISINE_RECIPES.length);
+    expect(sortRecipes(filterRecipes({}), 'default')).toEqual([...RECIPES]);
+    const sorted = sortRecipes(RECIPES, 'stamina_desc');
+    expect(sorted.length).toBe(RECIPES.length);
     for (let i = 1; i < sorted.length; i++) {
       const [a, b] = [sorted[i - 1], sorted[i]];
       const [sa, sb] = [a.stamina ?? -1, b.stamina ?? -1];
@@ -95,14 +95,14 @@ describe('recipe sorting', () => {
     }
   });
 
-  it.each<[RecipeSortMode, (recipe: CuisineRecipe) => number | null]>([
+  it.each<[RecipeSortMode, (recipe: Recipe) => number | null]>([
     ['efficiency_desc', staminaPerCoin], ['profit_desc', cookingProfit],
   ])('sorts by %s, with the dishes nobody can price last', (sortBy, valueOf) => {
-    const values = sortRecipes(CUISINE_RECIPES, sortBy).map(valueOf);
+    const values = sortRecipes(RECIPES, sortBy).map(valueOf);
     const known = values.filter((value) => value !== null);
     expect(known.length).toBeGreaterThan(140);
     expect(values.slice(0, known.length)).toEqual([...known].sort((a, b) => b - a));
-    expect(values).toHaveLength(CUISINE_RECIPES.length);
+    expect(values).toHaveLength(RECIPES.length);
   });
 });
 
@@ -121,14 +121,14 @@ describe('what a dish is worth', () => {
   });
 
   it('leaves out stunted crops, which sell for half', () => {
-    const used = CUISINE_RECIPES.flatMap((recipe) => recipeValue(recipe)?.slots ?? []).flatMap(({ materials }) => materials);
+    const used = RECIPES.flatMap((recipe) => recipeValue(recipe)?.slots ?? []).flatMap(({ materials }) => materials);
     expect(used.filter(({ category, quality }) => category === 'crop' && quality === 0)).toEqual([]);
     expect(recipeValue(findRecipe('暖暖阳汤面'))!.cost).toBe(24);
     expect(recipeValue(findRecipe('番茄烤薯饼'))!.cost).toBe(48);
   });
 
   it('counts what the shop sells at its shop price, so such a dish can lose money', () => {
-    const losing = CUISINE_RECIPES.filter((recipe) => (cookingProfit(recipe) ?? 0) < 0);
+    const losing = RECIPES.filter((recipe) => (cookingProfit(recipe) ?? 0) < 0);
     expect(losing.length).toBeGreaterThan(0);
     for (const recipe of losing) {
       expect(recipeValue(recipe)!.slots.some(({ materials }) => materials.some((material) => material.buyPrice)), recipe.name).toBe(true);
@@ -136,7 +136,7 @@ describe('what a dish is worth', () => {
   });
 
   it('is unknown for a dish without fixed ingredients', () => {
-    const loose = CUISINE_RECIPES.filter((recipe) => !recipe.ingredients.length);
+    const loose = RECIPES.filter((recipe) => !recipe.ingredients.length);
     expect(loose.length).toBeGreaterThan(0);
     expect(loose.every((recipe) => recipeValue(recipe) === null && staminaPerCoin(recipe) === null && cookingProfit(recipe) === null)).toBe(true);
   });

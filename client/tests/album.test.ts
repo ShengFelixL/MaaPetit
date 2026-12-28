@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 
 const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
@@ -158,7 +158,7 @@ class MemoryStorage implements Storage {
   setItem(key: string, value: string) { this.store.set(key, String(value)); }
 }
 
-const sampleDishes = CUISINE_RECIPES.slice(0, 2);
+const sampleDishes = RECIPES.slice(0, 2);
 const DISHES = 'maapetit-cuisine-owned-v1';
 /** The agent's word whose album it read: this account, the only one known here. */
 const MINE = { account: 'CN:100001', account_certain: true, other_accounts: false };

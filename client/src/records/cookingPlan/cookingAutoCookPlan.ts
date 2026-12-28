@@ -5,9 +5,9 @@
  * 「自动做菜」用任务自己的选项，两边互不读取。两边用同一组编辑组件和
  * 下面这些增删改函数，交给智能体的清单和保留数量形状也相同（见 records/cookingOption/cookingOption.ts）。
  */
-import type { CuisineInventory, ProficiencyLevel } from '@/records/cooking';
+import type { Inventory, ProficiencyLevel } from '@/records/cooking';
 import { cookingDetails, cookingItems } from '@/catalog/handbookCooking';
-import { CUISINE_RECIPES, type CuisineRecipe, type DishCategoryId } from '@/catalog/recipes';
+import { RECIPES, type Recipe, type DishCategoryId } from '@/catalog/recipes';
 import type { RecipeStatusInfo } from '@/records/recipeStatus';
 import { isPartial, mayBe, starSlots } from '@/records/inventory';
 import { getMaterialById } from '@/catalog/materialPrices';
@@ -123,11 +123,11 @@ export const DEFAULT_AUTO_COOK_PLAN: AutoCookPlan = {
 /** 「自动探索」页签的默认：探索每道菜只做一份，食材品质默认放宽到金色及以下 */
 export const DEFAULT_EXPLORE_PLAN: AutoCookPlan = { ...DEFAULT_AUTO_COOK_PLAN, maxQuality: 'gold' };
 
-const recipeById = new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, recipe]));
+const recipeById = new Map(RECIPES.map((recipe) => [recipe.id, recipe]));
 const QUALITY_RANK: Record<AutoCookQuality, number> = { white: 0, blue: 1, purple: 2, gold: 3 };
 
 /** 完整扫描缺项即为 0。部分盘点缺项、旧库存和未读清的格子都无法证明没有库存。 */
-function readLevel(inventory: CuisineInventory, id: string, level: ReserveLevel): boolean {
+function readLevel(inventory: Inventory, id: string, level: ReserveLevel): boolean {
   if (isPartial(inventory) && (!inventory.items[id]?.length
       || inventory.unread_levels?.[id]?.includes(level)
       || inventory.carried?.[id]?.[Math.max(0, level - 1)])) return false;
@@ -136,7 +136,7 @@ function readLevel(inventory: CuisineInventory, id: string, level: ReserveLevel)
 }
 
 /** 确认缺料或显示 0 才需要完整读数。已读到的正数可以直接显示。 */
-export function hasStockReading(inventory: CuisineInventory | null, material: string | SlotPick, limits: StockLimits = {}): boolean {
+export function hasStockReading(inventory: Inventory | null, material: string | SlotPick, limits: StockLimits = {}): boolean {
   if (!inventory) return false;
   const pick = typeof material === 'string' ? { id: material } : material;
   const value = pickReserve(pick, limits);
@@ -146,7 +146,7 @@ export function hasStockReading(inventory: CuisineInventory | null, material: st
 }
 
 /** 一种食材所有星级合计的库存 */
-export function totalStock(inventory: CuisineInventory | null, id: string): number {
+export function totalStock(inventory: Inventory | null, id: string): number {
   return (inventory?.items[id] ?? []).reduce((sum, count) => sum + count, 0);
 }
 
@@ -159,7 +159,7 @@ export function reserveLevels(id: string): ReserveLevel[] {
  * 一种食材在库存记录里的星级和每级的数量（只算扫描读到的）：记录按 1★、2★、3★ 存三个数，
  * 没有星级的食材只有一个数，算作星级 0。未读的星级不参与估算。
  */
-function levelCounts(inventory: CuisineInventory | null, id: string): [ReserveLevel, number][] {
+function levelCounts(inventory: Inventory | null, id: string): [ReserveLevel, number][] {
   const counts = inventory?.items[id] ?? [];
   if (!inventory) return [];
   if (!counts.length) return reserveLevels(id).filter((level) => readLevel(inventory, id, level))
@@ -227,7 +227,7 @@ export interface ReserveStock {
  * 只算扫描读到的数量，宁可少估；没有库存记录时返回 null，不估算。
  */
 export function reserveStock(
-  inventory: CuisineInventory | null,
+  inventory: Inventory | null,
   id: string,
   value: ReserveValue | undefined,
   limits: StockLimits = {},
@@ -253,7 +253,7 @@ export function reserveStock(
  * 只算扫描读到的数量：没读全的格子、不在这次覆盖范围内沿用的旧数量都不算，宁可少估。
  * 设了保留数量时按 reserveStock 的规则扣掉：每个星级不碰保留线（旧格式按所有星级合计）。
  */
-export function usableStock(inventory: CuisineInventory | null, id: string, limits: StockLimits = {}): number {
+export function usableStock(inventory: Inventory | null, id: string, limits: StockLimits = {}): number {
   return reserveStock(inventory, id, limits.reserve?.[id], limits)?.usable ?? 0;
 }
 
@@ -273,7 +273,7 @@ function pickReserve({ id, maxStars }: SlotPick, limits: StockLimits): ReserveVa
   return stars.length ? { stars, keep: entry.keep } : null;
 }
 
-export function pickLevels(inventory: CuisineInventory | null, pick: SlotPick, limits: StockLimits = {}): LevelStock {
+export function pickLevels(inventory: Inventory | null, pick: SlotPick, limits: StockLimits = {}): LevelStock {
   const own = pickReserve(pick, limits);
   if (own === null) return [];
   const stock = reserveStock(inventory, pick.id, own, limits);
@@ -285,7 +285,7 @@ export function pickLevels(inventory: CuisineInventory | null, pick: SlotPick, l
 const sumLevels = (stock: LevelStock): number => stock.reduce((sum, [, count]) => sum + count, 0);
 
 /** 一格里能用几个（pickLevels 各星级相加） */
-export function pickStock(inventory: CuisineInventory | null, pick: SlotPick, limits: StockLimits = {}): number {
+export function pickStock(inventory: Inventory | null, pick: SlotPick, limits: StockLimits = {}): number {
   return sumLevels(pickLevels(inventory, pick, limits));
 }
 
@@ -311,14 +311,14 @@ export function resolveSlot(
   return picks.size ? [...picks].map(([id, maxStars]) => (maxStars ? { id, maxStars } : { id })) : null;
 }
 
-export function plannable(recipe: CuisineRecipe): boolean {
+export function plannable(recipe: Recipe): boolean {
   return AUTO_COOK_CATEGORIES.includes(recipe.category);
 }
 
 /** 「自动探索」的分类和自动做菜一样：自由烹饪专属的菜不在菜谱列表里，智能体直接到自由烹饪试做 */
 export const EXPLORE_CATEGORIES: readonly DishCategoryId[] = AUTO_COOK_CATEGORIES;
 
-export function explorePlannable(recipe: CuisineRecipe): boolean {
+export function explorePlannable(recipe: Recipe): boolean {
   return EXPLORE_CATEGORIES.includes(recipe.category);
 }
 
@@ -350,7 +350,7 @@ export interface RoundCount {
  * 还不知道熟练度的菜也这样算：写成「1 轮」的话，还不能批量时就估少了。
  */
 export function recipeRounds(
-  recipe: CuisineRecipe,
+  recipe: Recipe,
   portions: number,
   proficiency: ProficiencyLevel | null = null,
 ): RoundCount | null {
@@ -376,7 +376,7 @@ export function slotMaterials(ids: readonly string[]): SlotMaterials {
 }
 
 /** 某道菜每个槽位可选的食材（材料 id），来自图鉴的槽位资料 */
-export function slotCandidates(recipe: CuisineRecipe): string[][] {
+export function slotCandidates(recipe: Recipe): string[][] {
   return (cookingDetails[recipe.name]?.slotItems ?? []).map((slot) => [...new Set(slot)]);
 }
 
@@ -499,7 +499,7 @@ export function sanitizeReserve(value: unknown): Record<string, ReserveValue> {
 }
 
 function sanitizeMaterials(
-  recipe: CuisineRecipe, value: unknown, links?: unknown,
+  recipe: Recipe, value: unknown, links?: unknown,
 ): Pick<AutoCookPlanEntry, 'materials' | 'followPrevious'> {
   const slots = slotCandidates(recipe);
   const raw = Array.isArray(value) ? value : [];
@@ -524,7 +524,7 @@ function sanitizeMaterials(
 /** 校验从本机读回或外部传入的方案：去掉不认识或找不到的菜、重复的菜和越界的轮数 */
 export function sanitizePlan(
   value: unknown,
-  accept: (recipe: CuisineRecipe) => boolean = plannable,
+  accept: (recipe: Recipe) => boolean = plannable,
   defaults: AutoCookPlan = DEFAULT_AUTO_COOK_PLAN,
   stored = false,
 ): AutoCookPlan {
@@ -560,7 +560,7 @@ export function sanitizePlan(
 
 export function loadAutoCookPlan(
   key: string = AUTO_COOK_PLAN_KEY,
-  accept: (recipe: CuisineRecipe) => boolean = plannable,
+  accept: (recipe: Recipe) => boolean = plannable,
   defaults: AutoCookPlan = DEFAULT_AUTO_COOK_PLAN,
 ): AutoCookPlan {
   try {
@@ -636,8 +636,8 @@ export function autoCookParams(plan: AutoCookPlan, explore = false): Record<stri
  * 部分盘点时只用已读数估算；若做不出一份且瓶颈可能来自未读材料，则不显示估算。
  */
 export function estimateServings(
-  recipe: CuisineRecipe,
-  inventory: CuisineInventory | null,
+  recipe: Recipe,
+  inventory: Inventory | null,
   limits: StockLimits = {},
   materials: readonly SlotMaterials[] = [],
   cap = 999,
@@ -680,7 +680,7 @@ export function estimateServings(
 export const SLOT_LIMIT = 4;
 
 /** 智能体能不能探索这道菜：菜谱列表里的菜在它的「探索菜肴」页做，自由烹饪专属的菜在自由烹饪做，都最多 4 格 */
-export function unlockable(recipe: CuisineRecipe): boolean {
+export function fitsTray(recipe: Recipe): boolean {
   return recipe.ingredients.length <= SLOT_LIMIT;
 }
 
@@ -691,8 +691,8 @@ export function unlockable(recipe: CuisineRecipe): boolean {
  * 自由烹饪专属菜没有解锁状态，只看图鉴收集（collected）：明确没收集才算没学会；没同步过万象收藏（null）时
  * 照常做，结算画面为准。
  */
-export function needsUnlock(info: RecipeStatusInfo | undefined, recipe?: CuisineRecipe, collected?: boolean | null): boolean {
-  if (recipe && !unlockable(recipe)) return false;
+export function isUnlearned(info: RecipeStatusInfo | undefined, recipe?: Recipe, collected?: boolean | null): boolean {
+  if (recipe && !fitsTray(recipe)) return false;
   if (recipe?.category === 'free') return collected === false;
   return info?.status === 'locked' || (info?.status === 'unlocked' && info.proficiency === 0);
 }
@@ -705,7 +705,7 @@ export function asExplorePlan(plan: AutoCookPlan): AutoCookPlan {
   const entries = plan.entries
     .filter((entry) => {
       const recipe = recipeById.get(entry.recipe);
-      return recipe !== undefined && unlockable(recipe);
+      return recipe !== undefined && fitsTray(recipe);
     })
     .map((entry) => ({ ...entry, portions: 0, target: 'unlock' as const }));
   return { ...plan, entries, stopWhenFull: false };
@@ -735,10 +735,10 @@ export function addPlanEntries(
  * 能加进「自动探索」的菜：在菜谱列表的分页签里、还没学会、自由烹饪放得下；
  * 或者是自由烹饪专属的菜，图鉴里还没收集（``collected``）
  */
-export function explorable(info: RecipeStatusInfo | undefined, recipe: CuisineRecipe, collected: boolean | null = false): boolean {
+export function explorable(info: RecipeStatusInfo | undefined, recipe: Recipe, collected: boolean | null = false): boolean {
   // 自由烹饪专属菜只认图鉴收集：没同步过万象收藏（null）时不知道收没收集，不探索，免得每次都重做一次
-  if (recipe.category === 'free') return unlockable(recipe) && collected === false;
-  return plannable(recipe) && needsUnlock(info, recipe);
+  if (recipe.category === 'free') return fitsTray(recipe) && collected === false;
+  return plannable(recipe) && isUnlearned(info, recipe);
 }
 
 /**
@@ -755,7 +755,7 @@ export function stillToExplore(
     if (!recipe) return false;
     if (recipe.category === 'free') return !collected.has(recipe.id);
     const info = statusById.get(recipe.id);
-    return !(info?.status === 'unlocked' && !needsUnlock(info));
+    return !(info?.status === 'unlocked' && !isUnlearned(info));
   });
 }
 

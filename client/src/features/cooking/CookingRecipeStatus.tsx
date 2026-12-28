@@ -7,8 +7,8 @@ import { SelectDropdown, type SelectDropdownOption } from '@/components/ui/Selec
 import { HandbookFilterRow } from '@/components/ui/HandbookUI';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import type { ProficiencyLevel, RecipeStateChange } from '@/records/cooking';
-import { useCuisineRecordStore } from '@/records/cooking/store';
-import { cuisineScanAvailable, startRecipeScan, stopCuisineScan, useCuisineScan } from '@/flows/cookingRun';
+import { useCookingRecordStore } from '@/records/cooking/store';
+import { cookingRunAvailable, startRecipeScan, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
 import {
   PROFICIENCY_LEVELS,
   isCookableNow,
@@ -71,8 +71,8 @@ export function RecipeStatusControl({
 }) {
   const { t } = useTranslation();
   const tierLabel = useProficiencyLabel();
-  const setRecipeState = useCuisineRecordStore((state) => state.setRecipeState);
-  const ready = useCuisineRecordStore((state) => state.view !== null);
+  const setRecipeState = useCookingRecordStore((state) => state.setRecipeState);
+  const ready = useCookingRecordStore((state) => state.view !== null);
 
   // 卡片上位置窄：有熟练度时只显示档位名（标签颜色表示已解锁），完整文字放在提示里
   const label =
@@ -176,10 +176,10 @@ export function RecipeStatusControl({
 /** 账号选择和烹饪等级 */
 export function CookingAccountBar() {
   const { t } = useTranslation();
-  const view = useCuisineRecordStore((state) => state.view);
-  const error = useCuisineRecordStore((state) => state.error);
-  const selectAccount = useCuisineRecordStore((state) => state.selectAccount);
-  const setCookingLevel = useCuisineRecordStore((state) => state.setCookingLevel);
+  const view = useCookingRecordStore((state) => state.view);
+  const error = useCookingRecordStore((state) => state.error);
+  const selectAccount = useCookingRecordStore((state) => state.selectAccount);
+  const setCookingLevel = useCookingRecordStore((state) => state.setCookingLevel);
   const level = view?.record.cooking_level ?? null;
   const [draft, setDraft] = useState(level === null ? '' : String(level));
   useEffect(() => setDraft(level === null ? '' : String(level)), [level]);
@@ -419,10 +419,10 @@ export function CookingCollectionPanel({
 /** 同步烹饪台：交给智能体读取游戏里烹饪台的菜谱列表，更新解锁状态和熟练度；同步中可以停止 */
 export function SyncCookingStationButton() {
   const { t } = useTranslation();
-  const kind = useCuisineScan((state) => state.kind);
-  const stopping = useCuisineScan((state) => state.stopping);
-  const message = useCuisineScan((state) => (state.messageKind === 'recipes' ? state.message : ''));
-  const available = cuisineScanAvailable();
+  const kind = useCookingRun((state) => state.kind);
+  const stopping = useCookingRun((state) => state.stopping);
+  const message = useCookingRun((state) => (state.messageKind === 'recipes' ? state.message : ''));
+  const available = cookingRunAvailable();
   const note = !available ? t('cookingWorkbench.syncStationDesktopOnly') : message;
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
@@ -430,7 +430,7 @@ export function SyncCookingStationButton() {
       {kind === 'recipes' ? (
         <button
           type="button"
-          onClick={stopCuisineScan}
+          onClick={stopCookingRun}
           disabled={stopping}
           className={clsx('mp-btn mp-btn-sm shrink-0', stopping ? 'mp-btn-warn' : 'mp-btn-danger')}
           data-cooking-sync-station="running"

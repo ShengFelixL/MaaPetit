@@ -8,20 +8,20 @@ import { apiGet } from '@/utils/backendApi';
 import { isTauri } from '@/utils/paths';
 import { randomUUID } from '@/utils/randomUUID';
 
-export interface ScanReport {
+export interface TaskReport {
   status?: 'running' | 'succeeded' | 'failed' | 'stopped';
   lines?: unknown;
   /** 扫描的是哪个账号，扫描开始时就定下 */
   account?: string | null;
 }
 
-export interface ScanProgress {
+export interface RunProgress {
   busy: boolean;
   stopping: boolean;
   lines: string[];
 }
 
-interface ScanTask<R extends ScanReport> {
+interface ScanTask<R extends TaskReport> {
   instanceId: string;
   taskName: string;
   /** 流水线节点 */
@@ -30,21 +30,21 @@ interface ScanTask<R extends ScanReport> {
   report: string;
   /** 界面文字所在的一段，里面有 connecting、task、stopped、failed、saved */
   texts: string;
-  state: { get: () => ScanProgress; set: (progress: Partial<ScanProgress>) => void };
+  state: { get: () => RunProgress; set: (progress: Partial<RunProgress>) => void };
   /** 报告里有没有读到东西；一样也没有时不能说成已保存 */
   hasResults: (report: R) => boolean;
   /** 存下报告里读完的部分。扫描失败时也会调用：失败前读完的照样存下 */
   keep: (report: R) => Promise<void>;
 }
 
-const linesOf = (report: ScanReport | null): string[] =>
+const linesOf = (report: TaskReport | null): string[] =>
   Array.isArray(report?.lines) ? report.lines.filter((line): line is string => typeof line === 'string') : [];
 
 function notifyToast(kind: 'success' | 'error', message: string): void {
   void import('sonner').then(({ toast }) => toast[kind](message));
 }
 
-export function createScanRun<R extends ScanReport>({ instanceId, taskName, entry, report, texts, state, hasResults, keep }: ScanTask<R>) {
+export function createScanRun<R extends TaskReport>({ instanceId, taskName, entry, report, texts, state, hasResults, keep }: ScanTask<R>) {
   let cancellation: AbortController | null = null;
   const text = (key: string) => i18n.t(`${texts}.${key}`);
 

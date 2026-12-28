@@ -8,18 +8,18 @@ name was read on their card before. All are used side by side: the game's own pi
 many items, the icon for others, such as clothing that was dyed since.
 
 Two items can look nearly the same, and then the place in the list decides: the backpack's default
-order runs through the items the way ``LivingItems`` lists them. ``ItemMatcher.look`` compares one
+order runs through the items the way ``ListedItems`` lists them. ``ItemMatcher.look`` compares one
 cell, ``ItemMatcher.name`` then names a whole list at once. When the list turns out to be in
 another order (the button at its foot changes it), every cell is judged on its own.
 
-The other goods have no such order here (``LivingItems.ordered``). Many of them differ only in a
+The other goods have no such order here (``ListedItems.ordered``). Many of them differ only in a
 small spot, such as the fruit on a bag of seeds, so a cell that looks like several is compared again
 just where their icons differ, and no spot of it may be far from the icon it is named by
 (``ItemMatcher._pick``). Some have no icon: what is left without a name is for ``seen_cells`` and the
 cards.
 
 A picture can also be missing for just the item a cell shows, and there for one that looks nearly the
-same. ``LivingItems.alike`` knows these pairs, so the cell is not taken for the other one.
+same. ``ListedItems.alike`` knows these pairs, so the cell is not taken for the other one.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame
 
-from .item_lists import LivingItems
+from .item_lists import ListedItems
 from .item_names import album_name
 from .item_pictures import CELL, COMPARED, DISC_COLOURS, SHIMMER, ItemPicture, cell_disc, icon_picture, moved, softened
 
@@ -75,7 +75,7 @@ UNMARKED = (COMPARED & (_x ** 2 + _y ** 2 < 27 ** 2) & ~((_x > 4) & (_y > 7))).a
 class Look:
     """How much one cell looks like the items it was compared with."""
 
-    scores: Mapping[int, float] = field(default_factory=dict)  # by the item's place in ``LivingItems``
+    scores: Mapping[int, float] = field(default_factory=dict)  # by the item's place in ``ListedItems``
     other: float = -1.0  # the best of the album's pictures that belong to no known item
     picked: int | None = None  # the one a cell of goods surely shows (``ItemMatcher._pick``)
 
@@ -93,7 +93,7 @@ class Match:
 @dataclass(frozen=True, eq=False)
 class _Entry:
     picture: ItemPicture
-    place: int | None  # in ``LivingItems``; None for an album name it does not have
+    place: int | None  # in ``ListedItems``; None for an album name it does not have
     quality: int       # 0 when unknown
     taken: bool        # in the game; otherwise it is the icon
 
@@ -124,7 +124,7 @@ class ItemMatcher:
     there; ``cells`` pictures of backpack cells, with the item's name (``cell_picture``). ``stacks``:
     the tab shows an item once, with a number, instead of once per piece."""
 
-    def __init__(self, items: LivingItems, album: Mapping[str, ItemPicture],
+    def __init__(self, items: ListedItems, album: Mapping[str, ItemPicture],
                  cells: Iterable[tuple[str, ItemPicture]] = (), *, stacks: bool):
         self._items = items
         self._stacks = stacks

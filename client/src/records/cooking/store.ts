@@ -1,2 +1,2 @@
 export { updateCuisineRecord } from './cookingRecord';
-export { cuisineDishProgressStorage, useCuisineRecordStore } from './cookingRecordStore';
+export { cuisineDishProgressStorage, useCookingRecordStore } from './cookingRecordStore';

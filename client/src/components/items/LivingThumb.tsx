@@ -1,11 +1,11 @@
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import type { BagEntry } from '@/records/inventory';
+import type { Entry } from '@/records/inventory';
 import { livingItemName, type LivingItem } from '@/catalog/livingCatalog';
 import { CollectIcon } from './CollectIcon';
 import { HandbookItemIcon } from './HandbookItemIcon';
 import { qualityClass } from './qualityClass';
-import { BagBadge } from './BackpackControls';
+import { BackpackBadge } from './BackpackControls';
 
 const SIZES = { 48: 'size-12', 56: 'size-14', 72: 'size-[72px]', 80: 'size-20' } as const;
 
@@ -15,13 +15,13 @@ export function LivingThumb({ item, size, checked, onToggle, bag = null }: {
   size: keyof typeof SIZES;
   checked: boolean;
   onToggle: () => void;
-  bag?: BagEntry | null;
+  bag?: Entry | null;
 }) {
   const { t, i18n } = useTranslation();
   const quality = t(`handbook.living.qualities.${item.quality}`);
   const mark = t('handbook.markOwned');
   return (
-    <BagBadge entry={bag}>
+    <BackpackBadge entry={bag}>
       <CollectIcon
         checked={checked}
         label={`${mark} · ${livingItemName(item, i18n.resolvedLanguage ?? i18n.language)} · ${quality}`}
@@ -35,6 +35,6 @@ export function LivingThumb({ item, size, checked, onToggle, bag = null }: {
       >
         <HandbookItemIcon name={item.name} size={size - 8} className="!bg-transparent" />
       </CollectIcon>
-    </BagBadge>
+    </BackpackBadge>
   );
 }

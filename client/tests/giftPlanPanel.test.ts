@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { setLanguage } from '@/i18n';
 import type { FoundGifts, GivenGift, NeighborChanges, SentGift } from '@/records/neighbors/neighborRecord';
 import { DEFAULT_AUTO_COOK_PLAN, slotCandidates } from '@/records/cookingPlan/cookingAutoCookPlan';
-import { cookingItems, cuisineByName } from '@/catalog/handbookCooking';
+import { cookingItems, recipeByName } from '@/catalog/handbookCooking';
 import { neighborById } from '@/catalog/handbookNeighbors';
 import { loadLivingEntries } from '@/catalog/livingLookup';
 import { giftKey } from '@/records/neighbors/neighborProgress';
@@ -97,13 +97,13 @@ vi.mock('@/records/cooking/cookingRecord', () => ({
 }));
 
 import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
-import { loadBagShelves, useBag } from '@/flows/backpackScan';
+import { loadBackpack, useBackpackScan } from '@/flows/backpackScan';
 import { purchasesLeft, setPurchasesLeft, useWishShops } from '@/flows/wishShops';
 import { petitServerDayKey } from '@/stores/accountStateStore';
 import { useAppStore } from '@/stores/appStore';
 import { useAutoCookPlanStore } from '@/records/cookingPlan/cookingAutoCookPlanStore';
 import { useCraftQueueStore } from '@/records/craftQueue/craftQueueStore';
-import { useCuisineRecordStore } from '@/records/cooking/cookingRecordStore';
+import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
 import { useGiftPlanStore } from '@/records/giftPlan/giftPlanStore';
 import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
 
@@ -121,8 +121,8 @@ beforeEach(async () => {
   Object.assign(host, { found: {}, settled: {}, sent: {}, asked: [], account: 'default', neighbors: 'default', accounts: [], choices: [], recipes: {}, broken: false, answers: Promise.resolve(), ingredients: null, bag: { planting: { 30109: 2 }, furniture: {} } });
   for (const [name, count] of [['旷野木栅栏', 3], ['安全护栏', 1]] as const) host.bag.furniture[String((await loadLivingEntries()).get(name)!.item.id)] = count;
   useNeighborRecord.setState(useNeighborRecord.getInitialState(), true);
-  useBag.setState({ account: null, shelves: {}, ingredients: null });
-  useCuisineRecordStore.setState({ view: null, loading: false, error: null });
+  useBackpackScan.setState({ account: null, shelves: {}, ingredients: null });
+  useCookingRecordStore.setState({ view: null, loading: false, error: null });
   useWishShops.setState({ quota: { day: '', left: 5 } });
   useCraftQueueStore.setState({ entries: [] });
   useAutoCookPlanStore.setState({ plan: DEFAULT_AUTO_COOK_PLAN });
@@ -217,7 +217,7 @@ describe('what to give today', () => {
     await show();
     expect(marked('data-gift-no-bag')!.textContent).toBe('背包还没扫描过，推荐可能不全。');
     host.bag = { furniture: {} };
-    await React.act(async () => { await loadBagShelves(); });
+    await React.act(async () => { await loadBackpack(); });
     expect(marked('data-gift-no-bag')).toBeUndefined();
   });
 
@@ -254,7 +254,7 @@ describe('what to give today', () => {
     await show();
     expect(gift('medowlyn')).not.toBe('眠月睡袍'); // the player's own version cannot be given
     host.bag.clothing = { [id + 1100000]: 1 };
-    await React.act(async () => { await loadBagShelves(); });
+    await React.act(async () => { await loadBackpack(); });
     expect(gift('medowlyn')).toBe('眠月睡袍');
     expect(marked('data-gift-from', undefined, card('medowlyn'))!.textContent).toBe('背包 ×1500 碎钱');
   });
@@ -336,7 +336,7 @@ describe('what to give today', () => {
     host.answers = new Promise((done) => { answer = done; });
     // The page still shows three of them at the second click.
     for (const id of two) await click(marked('data-gift-give', undefined, card(id))!);
-    expect(useBag.getState().shelves.furniture!.counts[fence]).toBe(3);
+    expect(useBackpackScan.getState().shelves.furniture!.counts[fence]).toBe(3);
     await React.act(async () => { answer(); await new Promise((done) => setTimeout(done, 0)); });
     expect(host.bag.furniture[fence]).toBe(1);
     expect(two.map((id) => marked('data-gift-given', id) !== undefined)).toEqual([true, true]);
@@ -379,7 +379,7 @@ describe('what to give today', () => {
 
   it('offers a dish that Auto-Cook would skip with its settings, and says that it would', async () => {
     // 鹤玉 loves 地三鲜, which takes a purple eggplant. The default range ends at blue.
-    const dish = cuisineByName.get('地三鲜')!;
+    const dish = recipeByName.get('地三鲜')!;
     const purple = slotCandidates(dish).map((slot) => slot.find((id) => cookingItems[id].quality === 2)!);
     Object.assign(host, {
       settled: { heyu: true }, found: { heyu: allBut('heyu', ['地三鲜']) }, bag: { furniture: {} }, accounts: ['default'],
@@ -401,7 +401,7 @@ describe('what to give today', () => {
     expect([gift('heyu'), button()]).toEqual(['地三鲜', undefined]);
     // A dish never cooked is no matter of the settings: it has to be explored first, and the button asks about that.
     host.recipes = { [dish.id]: { state: 'unlocked', proficiency: 0, source: 'scan', updated_at: null } };
-    await React.act(async () => useCuisineRecordStore.getState().load());
+    await React.act(async () => useCookingRecordStore.getState().load());
     expect([gift('heyu'), button() !== undefined]).toEqual(['地三鲜', true]);
   });
 
@@ -520,7 +520,7 @@ describe('what to give today', () => {
     expect(marked('data-gift-away')!.elements('button').map((name) => name.textContent)).toEqual(['伊佐奇', '鹤玉']);
     // With one account only, whoever was marked as met since the scan is one of its own.
     host.accounts = ['CN:100000002'];
-    await React.act(async () => useCuisineRecordStore.getState().load());
+    await React.act(async () => useCookingRecordStore.getState().load());
     expect(cards()).toEqual(['tika', 'yunguo']);
   });
 
@@ -540,7 +540,7 @@ describe('what to give today', () => {
     const given = [];
     for (const count of [3, 2, 1]) {
       host.bag.furniture = { [fence]: count };
-      await React.act(async () => { await loadBagShelves(); });
+      await React.act(async () => { await loadBackpack(); });
       given.push(elements().filter((element) => element.getAttribute('data-gift-from') === 'bag').length);
     }
     expect(given).toEqual([2, 1, 0]);

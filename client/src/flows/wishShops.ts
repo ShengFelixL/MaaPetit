@@ -15,7 +15,7 @@ import { groupWishes, DAILY_PURCHASES, MAX_SHOP_WISHES } from '@/records/wishlis
 import { aggregatorFetch, aggregatorWindowKey } from '@/services/aggregatorService';
 import { normalizeVisitStarCode } from '@/services/starVisitService';
 
-const LISTINGS_PER_WISH = 50;
+const LISTINGS_PER_ITEM = 50;
 /** 连着几件都查不了，就不再往下查 */
 const MAX_FAILURES = 2;
 const GONE = ['closed', 'fulfilled', 'sold_out', 'sold', 'completed'];
@@ -90,7 +90,7 @@ const onSale = (listing: AggregatorItem) => !GONE.includes(String(listing.status
 
 /** 今天谁的店在卖这件东西 */
 async function sellersOf(name: string, day: string): Promise<string[]> {
-  const response = await aggregatorFetch<AggregatorListData>({ endpoint: 'shop_items', search: name, page: 1, limit: LISTINGS_PER_WISH });
+  const response = await aggregatorFetch<AggregatorListData>({ endpoint: 'shop_items', search: name, page: 1, limit: LISTINGS_PER_ITEM });
   if (response.stale || response.windowKey !== day) throw new Error('不是今天的数据');
   return (response.data.items ?? [])
     .filter((listing) => String(listing.item_name ?? '').trim() === name && onSale(listing))

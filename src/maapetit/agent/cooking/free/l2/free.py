@@ -34,7 +34,7 @@ import numpy as np
 from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     EXPLORE_LIST,
     FREE_LIST,
-    CookingInventoryVision,
+    IngredientListVision,
     DetectionFailed,
 )
 from maapetit.agent.cooking.recipes.l2.recipe_list import DishAtlas, DishGuess
@@ -176,7 +176,7 @@ class FreeCookingVision:
     """L2 for the free-cooking screen. Holds only an L1 ``BasicOps`` and the L2 visions it shares
     with the other cooking screens."""
 
-    def __init__(self, ops: BasicOps, inventory: CookingInventoryVision, stove: CookingStoveVision,
+    def __init__(self, ops: BasicOps, inventory: IngredientListVision, stove: CookingStoveVision,
                  picker: IngredientPicker | None, dishes: DishAtlas | None = None):
         self._ops = ops
         self._inventory = inventory

@@ -5,9 +5,9 @@ import { useNeighborRecord, fetchNeighborRecord, updateNeighborRecord } from '@/
 import { loggers } from '@/utils/logger';
 import type { GiftReaction } from '@/catalog/neighborGifts';
 import type { GiftKey, NeighborsFound } from '@/records/neighbors';
-import { createScanRun, type ScanProgress, type ScanReport } from '@/runs';
+import { createScanRun, type RunProgress, type TaskReport } from '@/runs';
 
-interface NeighborReport extends ScanReport {
+interface NeighborReport extends TaskReport {
   /** 账号是不是游戏里的 UID 说的；没读到 UID 时当作客户端当前的账号 */
   account_certain?: boolean;
   /** 读到的友邻；认不准的喜好不在里面，记录里保持原样 */
@@ -16,7 +16,7 @@ interface NeighborReport extends ScanReport {
   settled?: Readonly<Record<string, boolean>> | null;
 }
 
-export const useNeighborScan = create<ScanProgress>(() => ({ busy: false, stopping: false, lines: [] }));
+export const useNeighborScan = create<RunProgress>(() => ({ busy: false, stopping: false, lines: [] }));
 
 /** 有没有记录里已解锁、游戏里却没解锁的。解锁过的不会变回去，有就多半不是同一个账号 */
 const contradicts = (results: NeighborsFound, record: NeighborsFound): boolean =>

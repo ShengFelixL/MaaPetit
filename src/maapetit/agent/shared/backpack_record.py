@@ -34,7 +34,7 @@ def backpack_path(base: Path, key: str) -> Path:
     return backpack_dir(base) / "default.json"
 
 
-def read_backpack(base: Path, key: str) -> dict[str, Any]:
+def read_file(base: Path, key: str) -> dict[str, Any]:
     """The account's backpack. A section that is missing was never recorded."""
     path = backpack_path(base, key)
     if not path.exists():
@@ -51,7 +51,7 @@ def read_backpack(base: Path, key: str) -> dict[str, Any]:
 
 def write_section(base: Path, key: str, name: str, section: object, stamp: str) -> None:
     """Replace one section and keep the others as they are. The caller holds the store lock."""
-    backpack = read_backpack(base, key)
+    backpack = read_file(base, key)
     backpack["sections"][name] = section
     backpack["updated_at"] = stamp
     path = backpack_path(base, key)

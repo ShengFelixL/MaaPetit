@@ -7,7 +7,7 @@
  */
 import { create } from 'zustand';
 import i18n from '@/i18n';
-import { useCuisineRecordStore } from '@/records/cooking/store';
+import { useCookingRecordStore } from '@/records/cooking/store';
 import { parseDishScan, type DishScan, type Policy } from '@/records/dishShop';
 import { getConfigDir, joinPath, isTauri, isWindowsOS } from '@/utils/paths';
 
@@ -24,7 +24,7 @@ function notifyToast(kind: 'success' | 'error', message: string): void {
  * Which workbench run is going: the inventory scan (free cooking list), the recipe scan
  * (烹饪台菜谱) or auto-cooking a workbench plan. Only one runs at a time.
  */
-export type CuisineScanKind = 'inventory' | 'recipes' | 'autoCook' | 'foodScan' | 'foodSelect';
+export type CookingRunKind = 'inventory' | 'recipes' | 'autoCook' | 'foodScan' | 'foodSelect';
 
 interface DishDraft {
   mode: Policy['mode'];
@@ -34,20 +34,20 @@ interface DishDraft {
   edits: ReadonlyMap<string, number>;
 }
 
-interface CuisineScanState {
+interface CookingRun {
   draft: DishDraft;
   editPlan: (patch: Partial<DishDraft>) => void;
   food: DishScan | null;
   active: AbortController | null;
-  kind: CuisineScanKind | null;
+  kind: CookingRunKind | null;
   /** Stop was asked for and the agent is winding down: the stop button takes no more clicks. */
   stopping: boolean;
   message: string;
   /** The scan the message belongs to, so each button shows only its own result. */
-  messageKind: CuisineScanKind | 'explore' | null;
+  messageKind: CookingRunKind | 'explore' | null;
 }
 
-export const useCuisineScan = create<CuisineScanState>((set) => ({
+export const useCookingRun = create<CookingRun>((set) => ({
   draft: { mode: 'ratio', values: { ratio: '2', reserve: '5000' }, buff: false, perfect: false, edits: new Map() },
   editPlan: patch => set(state => {
     if (state.active) return state;
@@ -66,29 +66,29 @@ export const useCuisineScan = create<CuisineScanState>((set) => ({
 }));
 
 /** The scan drives the game window on this computer, so only the desktop client can start it. */
-export function cuisineScanAvailable(): boolean {
+export function cookingRunAvailable(): boolean {
   return isTauri();
 }
 
 // The serving picker uses the Win32 foreground wheel under the pointer.
 export function dishScanAvailable(): boolean {
-  return cuisineScanAvailable() && isWindowsOS();
+  return cookingRunAvailable() && isWindowsOS();
 }
 
-export function stopCuisineScan(): void {
-  const { active, stopping } = useCuisineScan.getState();
+export function stopCookingRun(): void {
+  const { active, stopping } = useCookingRun.getState();
   if (!active || stopping) return;
-  useCuisineScan.setState({ stopping: true });
+  useCookingRun.setState({ stopping: true });
   active.abort();
 }
 
 /** The scan wrote the game's current account: follow it again, then reload. */
 async function showCurrentAccount(): Promise<void> {
-  if (useCuisineRecordStore.getState().chosenKey !== null) useCuisineRecordStore.setState({ chosenKey: null });
-  await useCuisineRecordStore.getState().load();
+  if (useCookingRecordStore.getState().chosenKey !== null) useCookingRecordStore.setState({ chosenKey: null });
+  await useCookingRecordStore.getState().load();
 }
 
-const SCANS: Record<CuisineScanKind, { taskName: string; entry: string; label: string; running: string; done: string }> = {
+const SCANS: Record<CookingRunKind, { taskName: string; entry: string; label: string; running: string; done: string }> = {
   foodScan: {
     taskName: 'glenn_food',
     entry: 'MaaPetit_GlennFood',
@@ -126,9 +126,9 @@ const SCANS: Record<CuisineScanKind, { taskName: string; entry: string; label: s
   },
 };
 
-async function startScan(kind: CuisineScanKind, params: Record<string, unknown> = {}): Promise<void> {
+async function startScan(kind: CookingRunKind, params: Record<string, unknown> = {}): Promise<void> {
   const shop = kind === 'foodScan' || kind === 'foodSelect';
-  if (useCuisineScan.getState().active || !(shop ? dishScanAvailable() : cuisineScanAvailable())) return;
+  if (useCookingRun.getState().active || !(shop ? dishScanAvailable() : cookingRunAvailable())) return;
   const exploring = kind === 'autoCook' && params.explore === true;
   const scan = exploring ? {
     ...SCANS.autoCook,
@@ -139,15 +139,15 @@ async function startScan(kind: CuisineScanKind, params: Record<string, unknown> 
   const active = new AbortController();
   let startedRecordTask = false;
   let reloaded = false;
-  useCuisineScan.setState({ active, kind, stopping: false, message: i18n.t(scan.running), messageKind: exploring ? 'explore' : kind });
-  document.addEventListener('mxu-stop-tasks', stopCuisineScan);
+  useCookingRun.setState({ active, kind, stopping: false, message: i18n.t(scan.running), messageKind: exploring ? 'explore' : kind });
+  document.addEventListener('mxu-stop-tasks', stopCookingRun);
   try {
     if (shop) {
-      const { CUISINE_RECIPES, getRecipeName } = await import('@/catalog/recipes');
+      const { RECIPES, getRecipeName } = await import('@/catalog/recipes');
       const { EN_RECIPE_NAMES } = await import('@/catalog/recipesEn');
       const { localizedPackName } = await import('@/catalog/gameNames');
       params.request = crypto.randomUUID();
-      params.names = Object.fromEntries(CUISINE_RECIPES.map(recipe => [
+      params.names = Object.fromEntries(RECIPES.map(recipe => [
         recipe.id, [EN_RECIPE_NAMES[recipe.name], localizedPackName(recipe.name, 'zh-TW'), getRecipeName(recipe)],
       ]));
     }
@@ -157,7 +157,7 @@ async function startScan(kind: CuisineScanKind, params: Record<string, unknown> 
       await syncCollectedIngredients();
       if (active.signal.aborted) {
         // 同步收藏期间点了停止：不再启动扫描
-        useCuisineScan.setState({ message: '' });
+        useCookingRun.setState({ message: '' });
         return;
       }
     }
@@ -185,9 +185,9 @@ async function startScan(kind: CuisineScanKind, params: Record<string, unknown> 
       poll: shop ? async () => {
         if (completed) return;
         const state = await progress();
-        if (state?.slot && !completed && useCuisineScan.getState().active === active) {
+        if (state?.slot && !completed && useCookingRun.getState().active === active) {
           const counts = i18n.t('dishShop.progress', { slot: state.slot, checked: state.checked });
-          useCuisineScan.setState({ message: i18n.t(scan.running) + ' ' + counts });
+          useCookingRun.setState({ message: i18n.t(scan.running) + ' ' + counts });
         }
       } : undefined,
       failureDetail: shop ? async () => (await progress())?.error ?? '' : undefined,
@@ -197,29 +197,29 @@ async function startScan(kind: CuisineScanKind, params: Record<string, unknown> 
           const { readTextFile } = await import('@tauri-apps/plugin-fs');
           const raw = await readTextFile(joinPath(await getConfigDir(), 'glenn-food.json'));
           const food = parseDishScan(raw, String(params.scan));
-          useCuisineScan.setState(state => ({ food, draft: { ...state.draft, edits: new Map() } }));
+          useCookingRun.setState(state => ({ food, draft: { ...state.draft, edits: new Map() } }));
         } else if (kind !== 'foodSelect') {
           reloaded = true;
           await showCurrentAccount();
         }
         const message = i18n.t(scan.done);
-        useCuisineScan.setState({ message });
+        useCookingRun.setState({ message });
         notifyToast('success', message);
       },
       onError: (message, aborted) => {
         completed = true;
-        useCuisineScan.setState({ message: aborted ? (shop ? i18n.t('dishShop.stopped') : '') : message });
+        useCookingRun.setState({ message: aborted ? (shop ? i18n.t('dishShop.stopped') : '') : message });
       },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    useCuisineScan.setState({ message });
+    useCookingRun.setState({ message });
     notifyToast('error', message);
   } finally {
-    document.removeEventListener('mxu-stop-tasks', stopCuisineScan);
-    useCuisineScan.setState({ active: null, kind: null, stopping: false });
+    document.removeEventListener('mxu-stop-tasks', stopCookingRun);
+    useCookingRun.setState({ active: null, kind: null, stopping: false });
     // 停止或出错时，智能体已经写进记录的（比如探索成功的菜）也要显示出来；看的账号不变
-    if (startedRecordTask && !reloaded) await useCuisineRecordStore.getState().load().catch(() => undefined);
+    if (startedRecordTask && !reloaded) await useCookingRecordStore.getState().load().catch(() => undefined);
   }
 }
 

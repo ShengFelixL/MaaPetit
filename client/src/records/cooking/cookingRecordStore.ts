@@ -3,7 +3,7 @@ import i18n from '@/i18n';
 import {
   fetchCuisineRecord,
   updateCuisineRecord,
-  type CuisineRecordPatch,
+  type CookingChanges,
   type CuisineRecordView,
   type EnteredCounts,
   type RecipeStateChange,
@@ -53,12 +53,12 @@ const viewSeqByKey = new Map<string, number>();
 /** 当前视图是不是在跟随游戏账号（没有手动选账号）时加载的 */
 let viewFollowsGame = false;
 /** 还没被后端确认的修改：后端返回或重新加载的视图要再套上它们，较新的乐观修改不会被旧回复撤掉 */
-const unconfirmed: { key: string; patch: CuisineRecordPatch }[] = [];
+const unconfirmed: { key: string; patch: CookingChanges }[] = [];
 /** 按账号串行排队的写盘队列：同一账号的修改依次写盘，读取也会等待该账号在途写入落盘后再读；不同账号互不阻塞 */
 const saveQueues = new Map<string, Promise<void>>();
 
 /** 把修改先套到本地视图上，界面立即响应；保存失败再按磁盘重新加载 */
-export function applyPatch(view: CuisineRecordView, patch: CuisineRecordPatch): CuisineRecordView {
+export function withChanges(view: CuisineRecordView, patch: CookingChanges): CuisineRecordView {
   const record = { ...view.record, recipes: { ...view.record.recipes } };
   if ('cooking_level' in patch) record.cooking_level = patch.cooking_level ?? null;
   for (const [id, change] of Object.entries(patch.recipes ?? {})) {
@@ -83,7 +83,7 @@ export function applyPatch(view: CuisineRecordView, patch: CuisineRecordPatch): 
 }
 
 /** 要不要迁移本机旧勾选：记录里还没有图鉴收集，且没迁移过，或上次只迁进了 default 而现在是游戏账号 */
-function shouldMigrateOwned(view: CuisineRecordView): boolean {
+function shouldMove(view: CuisineRecordView): boolean {
   if (view.record.collected_recipes != null) return false;
   let migratedTo: string | null;
   try {
@@ -94,8 +94,8 @@ function shouldMigrateOwned(view: CuisineRecordView): boolean {
   return migratedTo === null || (migratedTo === 'default' && view.selected_key !== 'default');
 }
 
-export const useCuisineRecordStore = create<CuisineRecordState>((set, get) => {
-  const removeUnconfirmed = (entry: { key: string; patch: CuisineRecordPatch }) => {
+export const useCookingRecordStore = create<CuisineRecordState>((set, get) => {
+  const removeUnconfirmed = (entry: { key: string; patch: CookingChanges }) => {
     const index = unconfirmed.indexOf(entry);
     if (index !== -1) unconfirmed.splice(index, 1);
   };
@@ -137,7 +137,7 @@ export const useCuisineRecordStore = create<CuisineRecordState>((set, get) => {
     if (request < prevSeq) return false;
     viewSeqByKey.set(next.selected_key, request);
     const view = unconfirmed.reduce(
-      (current, entry) => (entry.key === next.selected_key ? applyPatch(current, entry.patch) : current),
+      (current, entry) => (entry.key === next.selected_key ? withChanges(current, entry.patch) : current),
       next,
     );
     set({ view });
@@ -159,13 +159,13 @@ export const useCuisineRecordStore = create<CuisineRecordState>((set, get) => {
    * 保存一次修改：先改本地视图，再按账号排队写盘。写盘失败时撤掉这次修改（按磁盘重新加载，
    * 还在排队的修改保留）并把错误抛给调用方；切了账号后返回的结果不动当前视图。
    */
-  const save = async (patch: CuisineRecordPatch): Promise<void> => {
+  const save = async (patch: CookingChanges): Promise<void> => {
     const { view } = get();
     if (!view) return;
     const key = view.selected_key;
     const entry = { key, patch };
     unconfirmed.push(entry);
-    set({ view: applyPatch(view, patch), error: null });
+    set({ view: withChanges(view, patch), error: null });
     await enqueueAccountTask(key, async () => {
       const request = ++requestSeq;
       try {
@@ -185,19 +185,19 @@ export const useCuisineRecordStore = create<CuisineRecordState>((set, get) => {
     });
   };
   /** 工作台里的修改：失败已经记在 error 里并撤回，不再抛给界面 */
-  const saveQuietly = (patch: CuisineRecordPatch) => save(patch).catch(() => undefined);
+  const saveQuietly = (patch: CookingChanges) => save(patch).catch(() => undefined);
 
   /** 本机旧版本的图鉴勾选迁进当前账号的记录，只迁一次；失败时下次加载再试 */
   const migrateLegacyOwned = async (view: CuisineRecordView) => {
     const key = view.selected_key;
-    if (migrating.has(key) || !shouldMigrateOwned(view)) return;
+    if (migrating.has(key) || !shouldMove(view)) return;
     const legacy = readLegacyOwnedRecipes();
     if (!legacy.length) return;
     migrating.add(key);
     try {
       await enqueueAccountTask(key, async () => {
         const current = get().view;
-        if (current?.selected_key === key && !shouldMigrateOwned(current)) return;
+        if (current?.selected_key === key && !shouldMove(current)) return;
         const request = ++requestSeq;
         const next = await updateCuisineRecord(key, {
           collected_recipes: Object.fromEntries(legacy.map((id) => [id, true])),
@@ -276,7 +276,7 @@ export const useCuisineRecordStore = create<CuisineRecordState>((set, get) => {
 
 /** 跟随游戏账号时加载的记录所在的账号；手动选了账号或还没加载好时为 null */
 function followedAccount(): string | null {
-  const { view, chosenKey } = useCuisineRecordStore.getState();
+  const { view, chosenKey } = useCookingRecordStore.getState();
   return view && chosenKey === null && viewFollowsGame ? view.selected_key : null;
 }
 
@@ -285,7 +285,7 @@ let albumAccount: string | null = null;
 
 /** 打开着的那份记录；读不到、或工作台又切到别的账号时为 null */
 function albumView(): CuisineRecordView | null {
-  const { view } = useCuisineRecordStore.getState();
+  const { view } = useCookingRecordStore.getState();
   return view?.selected_key === albumAccount ? view : null;
 }
 
@@ -306,7 +306,7 @@ export const cuisineDishProgressStorage: DishProgressStorage = {
     return new Map([current, ...views].map((view) => [view.selected_key, dishesOf(view)]));
   },
   prepare: async (account) => {
-    const { getState, setState } = useCuisineRecordStore;
+    const { getState, setState } = useCookingRecordStore;
     // 不选账号时打开的就是它：继续跟随游戏，不算手动选的
     const followed = account && (await fetchCuisineRecord(null).catch(() => null))?.selected_key;
     setState({ chosenKey: account === followed ? null : account });
@@ -326,6 +326,6 @@ export const cuisineDishProgressStorage: DishProgressStorage = {
     if (!view) throw new Error(i18n.t('album.dishRecordUnavailable'));
     const parsed: unknown = JSON.parse(value);
     const next = Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
-    await useCuisineRecordStore.getState().saveRecipesCollected(collectedRecipeChanges(view.record.collected_recipes?.items ?? [], next));
+    await useCookingRecordStore.getState().saveRecipesCollected(collectedRecipeChanges(view.record.collected_recipes?.items ?? [], next));
   },
 };

@@ -25,7 +25,7 @@ from typing import Any
 
 from maapetit.agent.cooking.record import certain_account_key
 from maapetit.agent.crafting.l3.crafting import Crafted, CraftMacros
-from maapetit.agent.layers.l4.task_report import ScanReport, cache_path, run_scan
+from maapetit.agent.layers.l4.task_report import TaskReport, cache_path, run_task
 
 LABEL = "家具制作"
 MAX_ORDERS = 100
@@ -89,7 +89,7 @@ class CraftPlan:
         return CraftOrder(str(entry.get("id", "")), name.strip(), count)
 
 
-class CraftReport(ScanReport):
+class CraftReport(TaskReport):
     """What the queue reports: the ``account`` the pieces belong to, every line with how many were made so
     far, and what the cards showed."""
 
@@ -196,7 +196,7 @@ def craft_queue_task(macros: CraftMacros, params: Mapping[str, Any]) -> bool:
         macros.log(f"{LABEL}未开始：{error}")
         return False
     report = CraftReport(plan, macros)
-    return run_scan(macros, report, lambda: craft_queue(macros, plan, report))
+    return run_task(macros, report, lambda: craft_queue(macros, plan, report))
 
 
 __all__ = ["CraftOrder", "CraftPlan", "CraftReport", "craft_queue", "craft_queue_task", "report_path"]

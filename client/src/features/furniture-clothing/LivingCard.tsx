@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { bagEntry, type BagShelf } from '@/records/inventory';
+import { entryOf, type BagShelf } from '@/records/inventory';
 import { livingItemName, livingLabel, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
 import { neighborVersionId } from '@/catalog/neighborVersion';
 import { ShopSearchButton } from '@/components/items/ShopSearchButton';
@@ -33,7 +33,7 @@ export function LivingCard({ catalog, item, checked, bag, layout, onOpen, onTogg
   const name = livingItemName(item, language);
   const place = livingPlace(catalog, item, language);
   const icon = (size: 48 | 72) => (
-    <LivingThumb item={item} size={size} checked={checked} onToggle={() => onToggle(id)} bag={bagEntry(bag, neighborVersion ? neighborVersionId(id) : id)} />
+    <LivingThumb item={item} size={size} checked={checked} onToggle={() => onToggle(id)} bag={entryOf(bag, neighborVersion ? neighborVersionId(id) : id)} />
   );
   const title = (
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">

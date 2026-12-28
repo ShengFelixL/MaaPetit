@@ -13,7 +13,7 @@ opens a resource file of its own.
 - ``dish_icons()``: ``cuisine_dish_icons.npz`` by dish name (recipe cards, ``DishAtlas``).
 - ``living_items()``: ``living_items.json``, all furniture and clothing, with their icons from the
   optional icon pack or from what the client downloaded (backpack, ``ItemMatcher``).
-- ``bag_goods()``: ``bag_items.json``, everything else the backpack holds, tab by tab, with the
+- ``backpack_goods()``: ``bag_items.json``, everything else the backpack holds, tab by tab, with the
   pictures of the two atlases above, and the rest from the icon pack or what the client downloaded.
 - ``neighbor_gifts()``: ``neighbor_gifts.json``, what every neighbor loves, likes and dislikes, and
   ``gift_icons()``: ``neighbor_gift_icons.npz``, the things among them by name (``NeighborVision``).
@@ -43,7 +43,7 @@ LIVING_LIST = app_root() / "resource" / "data" / "living_items.json"
 BAG_LIST = app_root() / "resource" / "data" / "bag_items.json"
 GIFT_LIST = app_root() / "resource" / "data" / "neighbor_gifts.json"
 GIFT_ATLAS = app_root() / "resource" / "data" / "neighbor_gift_icons.npz"
-GIFT_KINDS = ("love", "like", "dislike")  # in the order of the game's page
+REACTIONS = ("love", "like", "dislike")  # in the order of the game's page
 LIVING_ALIKE = app_root() / "resource" / "data" / "living_alike.json"
 # The BWIKI has these icons under another name than the handbook has the item.
 ICON_NAMES = {"三角眉": "三角簇眉"}
@@ -77,7 +77,7 @@ def client_icons() -> Path:
     return _downloaded("aggregator", "icons")
 
 
-def _read_only(array: Frame) -> Frame:
+def read_only(array: Frame) -> Frame:
     array.flags.writeable = False
     return array
 
@@ -104,19 +104,19 @@ def _crop_qualities(prices: Path) -> dict[str, int]:
 def _ingredient_pictures(path: Path) -> IngredientPictures:
     with np.load(path, allow_pickle=False) as data:
         names = tuple(str(name) for name in data["names"])
-        icons = _read_only(np.asarray(data["icons"]))
+        icons = read_only(np.asarray(data["icons"]))
     atlas = IngredientAtlas(names, icons, _crop_qualities(path.with_name("material_prices.json")))
     for template in atlas.templates:
-        _read_only(template)
+        read_only(template)
     for background in atlas.backgrounds.values():
-        _read_only(background)
+        read_only(background)
     return IngredientPictures(atlas, names, icons, MappingProxyType(dict(zip(names, icons))))
 
 
 @cache
 def _dish_icons(path: Path) -> Mapping[str, Frame]:
     with np.load(path, allow_pickle=False) as data:
-        icons = _read_only(np.asarray(data["icons"]))
+        icons = read_only(np.asarray(data["icons"]))
         return MappingProxyType({str(name): icon for name, icon in zip(data["names"], icons)})
 
 
@@ -133,7 +133,7 @@ def dish_icons(path: Path = DISH_ATLAS) -> Mapping[str, Frame]:
 
 
 @dataclass(frozen=True, eq=False)
-class LivingItems:
+class ListedItems:
     """All furniture, or all clothing, of the game in the backpack's default order: best quality
     first, then by the game's id, walls and floors last. Or its other goods, in no such order
     (``ordered``). Nothing in it changes."""
@@ -181,7 +181,7 @@ def _icon(picture: Frame | bytes | Path | None) -> Frame | None:
 def _living_list(path: Path) -> Mapping[str, tuple[tuple[str, ...], Frame]]:
     listed = json.loads(path.read_bytes())
     return MappingProxyType({key: (tuple(name for name, _ in listed[key]),
-                                   _read_only(np.array([quality for _, quality in listed[key]], np.uint8)))
+                                   read_only(np.array([quality for _, quality in listed[key]], np.uint8)))
                              for key in LIVING_SECTIONS})
 
 
@@ -228,24 +228,24 @@ def _single_icons(folder: Path) -> dict[str, Path]:
 
 
 @cache
-def _bag_list(path: Path) -> tuple[tuple[int, str, int, int], ...]:
+def _listed_items(path: Path) -> tuple[tuple[int, str, int, int], ...]:
     return tuple((int(number), str(name), int(quality), int(shared))
                  for number, name, quality, shared in json.loads(path.read_bytes()))
 
 
-def bag_goods(listed: Path = BAG_LIST, icons: Path | None = None,
-              pack: Path | None = None) -> Mapping[str, LivingItems]:
+def backpack_goods(listed: Path = BAG_LIST, icons: Path | None = None,
+              pack: Path | None = None) -> Mapping[str, ListedItems]:
     """What the backpack holds besides furniture and clothing, for each of ``GOODS_TABS``. All of them
     list all goods, as a card may name any, but have pictures only of what the tab can show. The
     atlases have the ingredients and dishes; the rest is in ``pack`` (``living_pack``) when the user
     has installed it, or among what the client downloaded into ``icons`` (``client_icons``)."""
     pack, icons = pack or living_pack(), icons or client_icons()
-    rows = _bag_list(Path(listed).resolve())
+    rows = _listed_items(Path(listed).resolve())
     packed = {name: picture for (section, name), picture in _installed(pack).items() if section == "goods" and picture}
     drawn = {**_single_icons(icons), **packed, **dish_icons(), **ingredient_pictures().by_name}
     names = tuple(name for _, name, _, _ in rows)
     first = {name: number for number, name, _, _ in reversed(rows)}  # of two with one name, the picture is this one's
-    quality = _read_only(np.array([quality for _, _, quality, _ in rows], np.uint8))
+    quality = read_only(np.array([quality for _, _, quality, _ in rows], np.uint8))
     ids, shared = tuple(number for number, *_ in rows), frozenset(name for _, name, _, shared in rows if shared)
 
     def shows(tab: str, number: int) -> bool:
@@ -259,12 +259,12 @@ def bag_goods(listed: Path = BAG_LIST, icons: Path | None = None,
         missing = [name for number, name, picture in zip(ids, names, pictures)
                    if picture is None and name not in shared and shows(tab, number)]
         complete = len(missing) <= (1 - COMPLETE) * sum(shows(tab, number) for number in ids)
-        found[tab] = LivingItems(names, quality, pictures, complete=complete, ordered=False, shared=shared, ids=ids)
+        found[tab] = ListedItems(names, quality, pictures, complete=complete, ordered=False, shared=shared, ids=ids)
     return MappingProxyType(found)
 
 
 def living_items(listed: Path = LIVING_LIST, pack: Path | None = None, icons: Path | None = None,
-                 alike: Path = LIVING_ALIKE) -> Mapping[str, LivingItems]:
+                 alike: Path = LIVING_ALIKE) -> Mapping[str, ListedItems]:
     """``furniture`` and ``clothing``. The list comes with the program, the icons do not: they are in
     ``pack`` (``living_pack``) when the user has installed it (read again when the file changed), and
     what it lacks may be among the single icons the client downloaded into ``icons``
@@ -278,7 +278,7 @@ def living_items(listed: Path = LIVING_LIST, pack: Path | None = None, icons: Pa
     for key, (names, quality) in _living_list(listed).items():
         pictures = tuple(packed.get((key, name)) or single.get(ICON_NAMES.get(name, name)) for name in names)
         complete = sum(picture is not None for picture in pictures) >= COMPLETE * len(names)
-        found[key] = LivingItems(names, quality, pictures, complete, look_alikes[key])
+        found[key] = ListedItems(names, quality, pictures, complete, look_alikes[key])
     return MappingProxyType(found)
 
 
@@ -297,7 +297,7 @@ class Gifts:
 
 @dataclass(frozen=True)
 class NeighborGifts:
-    """One neighbor, and by ``GIFT_KINDS`` what they think of gifts."""
+    """One neighbor, and by ``REACTIONS`` what they think of gifts."""
 
     id: str  # as the handbook has it
     name: str
@@ -307,7 +307,7 @@ class NeighborGifts:
 @cache
 def _neighbor_gifts(path: Path) -> Mapping[str, NeighborGifts]:
     return MappingProxyType({row["name"]: NeighborGifts(row["id"], row["name"], MappingProxyType({
-        kind: Gifts({name: number for number, name in row[kind]["items"].items()}, tuple(row[kind]["tags"])) for kind in GIFT_KINDS}))
+        kind: Gifts({name: number for number, name in row[kind]["items"].items()}, tuple(row[kind]["tags"])) for kind in REACTIONS}))
         for row in json.loads(path.read_bytes())})
 
 

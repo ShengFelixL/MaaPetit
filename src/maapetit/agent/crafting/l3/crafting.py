@@ -12,7 +12,7 @@ from maapetit.agent.crafting.l2.crafting import (
     MAX_COUNT,
     ROW_PITCH,
     CraftDetail,
-    CraftingVision,
+    CraftTableVision,
     CraftList,
     CraftMaterial,
     CraftResult,
@@ -39,7 +39,7 @@ class CraftMacros:
     """L3 for the crafting table. Remembers which row of the list every name seen is in, so a second
     piece is found without going through the list again."""
 
-    def __init__(self, vision: CraftingVision):
+    def __init__(self, vision: CraftTableVision):
         self._vision = vision
         self._rows: dict[str, int] = {}
         self._ends = {True: False, False: False}  # whether the top (True) and the foot were reached
@@ -59,7 +59,7 @@ class CraftMacros:
         self._vision.log(text)
 
     def account_key(self) -> str | None:
-        """The account the game shows (``CraftingVision.account_key``)."""
+        """The account the game shows (``CraftTableVision.account_key``)."""
         return self._vision.account_key()
 
     @property

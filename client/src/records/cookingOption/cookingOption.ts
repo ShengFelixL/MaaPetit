@@ -163,7 +163,7 @@ export function nestedCookingSummaries(
  * 按任务当前的选项算出 `node` 节点会收到的 custom_action_param（和运行时交给智能体的一致），
  * 编辑器从里面取同一任务的清单、品质范围、星级范围和保留数量。算不出来时返回空对象。
  */
-export function cookingOptionParams(
+export function nodeParams(
   task: SelectedTask | undefined,
   projectInterface: ProjectInterface | null,
   node: string | undefined,

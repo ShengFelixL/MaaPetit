@@ -66,7 +66,7 @@ export type BuffFamilyId =
 
 export type BuffTier = 1 | 2 | 3;
 
-export type IngredientId =
+export type CookingTag =
   | 'any_fish'
   | 'freshwater_fish'
   | 'sea_fish'
@@ -121,7 +121,7 @@ export type PantryGroupId = 'fish' | 'seafood' | 'grain_dairy' | 'vegetable' | '
 
 export interface IngredientSlot {
   /** 该槽位接受的任意一种食材或类别 ID */
-  accepts: IngredientId[];
+  accepts: CookingTag[];
   /** 面向用户的槽位展示名 */
   label: string;
   /** 最低品质要求（普通 / 特优紫 / 顶级金） */
@@ -130,7 +130,7 @@ export interface IngredientSlot {
   isCategory: boolean;
 }
 
-export interface CuisineRecipe {
+export interface Recipe {
   id: string;
   name: string;
   category: DishCategoryId;
@@ -149,12 +149,12 @@ export interface CuisineRecipe {
 }
 
 export interface PantryOption {
-  id: IngredientId;
+  id: CookingTag;
   label: string;
   group: PantryGroupId;
   isCategory?: boolean;
   /** 拥有该食材时自动满足的父类/泛类标签 */
-  implies: IngredientId[];
+  implies: CookingTag[];
 }
 
 export interface RecipeFilterOptions {
@@ -272,7 +272,7 @@ export const PANTRY_OPTIONS: ReadonlyArray<PantryOption> = [
   { id: 'flower', label: '鲜花', group: 'fruit_flower', isCategory: true, implies: ['veg_dish'] },
 ];
 
-const PANTRY_OPTION_MAP: ReadonlyMap<IngredientId, PantryOption> = new Map(
+const PANTRY_OPTION_MAP: ReadonlyMap<CookingTag, PantryOption> = new Map(
   PANTRY_OPTIONS.map((opt) => [opt.id, opt]),
 );
 
@@ -281,7 +281,7 @@ const SEARCH_SYNONYM_MAP: Readonly<Record<string, string>> = {
   '淡水鱼': '河鱼',
 };
 
-export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = recipeData as ReadonlyArray<CuisineRecipe>;
+export const RECIPES: ReadonlyArray<Recipe> = recipeData as ReadonlyArray<Recipe>;
 
 function isZhLocale(): boolean {
   return uiLanguage().toLowerCase().startsWith('zh');
@@ -357,14 +357,14 @@ export function getPantryOptionLabel(option: PantryOption): string {
   return option.label;
 }
 
-export function getRecipeName(recipe: CuisineRecipe): string {
+export function getRecipeName(recipe: Recipe): string {
   const extra = extraCooking();
   if (extra) return localizedGameName(recipe.name) ?? EN_RECIPE_NAMES[recipe.name] ?? recipe.name;
   if (!isZhLocale()) return localizedGameName(recipe.name) ?? EN_RECIPE_NAMES[recipe.name] ?? recipe.name;
   return recipe.name;
 }
 
-export function getRecipeBuffLabel(recipe: CuisineRecipe): string {
+export function getRecipeBuffLabel(recipe: Recipe): string {
   if (!recipe.buffLabel) return '';
   const extra = extraCooking();
   if (extra) return extra.buffLabels[recipe.buffLabel] ?? recipe.buffLabel;
@@ -386,7 +386,7 @@ export function getSlotLabel(slot: IngredientSlot): string {
   return slot.label;
 }
 
-export function getRecipeNote(recipe: CuisineRecipe): string {
+export function getRecipeNote(recipe: Recipe): string {
   if (!recipe.note) return '';
   const extra = extraCooking();
   if (extra) return extra.notes[recipe.note] ?? EN_NOTES[recipe.note] ?? recipe.note;
@@ -403,14 +403,14 @@ export function getRecipeDetailNote(note: string): string {
 }
 
 /** 菜谱是否全部只需普通品质食材（不含紫/金品质材料且有固定配方） */
-export function isZeroRareRecipe(recipe: CuisineRecipe): boolean {
+export function isZeroRareRecipe(recipe: Recipe): boolean {
   if (recipe.ingredients.length === 0) return false;
   return recipe.ingredients.every((slot) => slot.quality === 'normal');
 }
 
 /** 判断某食材标签是否允许放入指定厨具（榨汁机不收鱼类、肉和贝类以外的海鲜；「任意海鲜」不保证是贝类，也不算） */
 export function isIngredientAllowedForAppliance(
-  id: IngredientId,
+  id: CookingTag,
   appliance?: CookingApplianceId,
 ): boolean {
   if (appliance === 'juicer' && JUICER_BANNED_TAGS.has(id)) {
@@ -421,10 +421,10 @@ export function isIngredientAllowedForAppliance(
 
 /** 展开用户勾选的手头食材集合，包含所有隐含父类标签（如海鱼 -> 鱼类 + 荤菜）；传入厨具时跳过不合规食材 */
 export function expandPantrySelection(
-  selected: Iterable<IngredientId>,
+  selected: Iterable<CookingTag>,
   appliance?: CookingApplianceId,
-): Set<IngredientId> {
-  const expanded = new Set<IngredientId>();
+): Set<CookingTag> {
+  const expanded = new Set<CookingTag>();
   for (const id of selected) {
     if (!isIngredientAllowedForAppliance(id, appliance)) continue;
     expanded.add(id);
@@ -441,9 +441,9 @@ export function expandPantrySelection(
 }
 
 /** 按多维条件筛选食谱 */
-export function filterRecipes(options: RecipeFilterOptions): CuisineRecipe[] {
+export function filterRecipes(options: RecipeFilterOptions): Recipe[] {
   const q = (options.query ?? '').trim().toLowerCase();
-  return CUISINE_RECIPES.filter((recipe) => {
+  return RECIPES.filter((recipe) => {
     if (options.appliance && options.appliance !== 'all' && recipe.appliance !== options.appliance) {
       return false;
     }

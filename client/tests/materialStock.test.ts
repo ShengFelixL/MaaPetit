@@ -25,9 +25,9 @@ vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => 
 
 import { MaterialStockPanel } from '@/features/furniture-clothing/MaterialStockPanel';
 import type { BackpackSection } from '@/records/inventory/backpackStore';
-import type { CuisineInventory } from '@/records/cooking/cookingRecord';
-import { loadBagShelves, setMaterialCount, useBag } from '@/flows/backpackScan';
-import { bagEntry, bagShelves, certainCount, findInBag, heldCount, type BagShelves } from '@/records/inventory/backpackCounts';
+import type { Inventory } from '@/records/cooking/cookingRecord';
+import { loadBackpack, setMaterialCount, useBackpackScan } from '@/flows/backpackScan';
+import { entryOf, bagShelves, certainCount, findInBag, heldCount, type BagShelves } from '@/records/inventory/backpackCounts';
 import { craftMaterials, craftStock } from '@/catalog/craftMaterials';
 import { knownCounts } from '@/records/inventory/inventory';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
@@ -42,15 +42,15 @@ const section = (items: Record<string, number | null>, more: Partial<BackpackSec
   ({ items, unknown: 0, source: 'scan', updated_at: AT, ...more });
 /** null when nobody can say */
 const sureCount = (shelves: BagShelves, id: string) => certainCount(heldCount(shelves, id));
-const inventory = (items: Record<string, number[]>): CuisineInventory => ({ items, source: 'scan', updated_at: AT });
-const view = (sections: Record<string, BackpackSection>, ingredients: CuisineInventory | null = null) =>
+const inventory = (items: Record<string, number[]>): Inventory => ({ items, source: 'scan', updated_at: AT });
+const view = (sections: Record<string, BackpackSection>, ingredients: Inventory | null = null) =>
   ({ selected_key: 'default', active_key: null, sections, ingredients });
-const show = (sections: Record<string, BackpackSection>, ingredients: CuisineInventory | null = null) =>
-  useBag.setState({ shelves: bagShelves(sections, ingredients), ingredients });
+const show = (sections: Record<string, BackpackSection>, ingredients: Inventory | null = null) =>
+  useBackpackScan.setState({ shelves: bagShelves(sections, ingredients), ingredients });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useBag.setState({ busy: false, account: 'default', shelves: {}, ingredients: null, loadFailed: false });
+  useBackpackScan.setState({ busy: false, account: 'default', shelves: {}, ingredients: null, loadFailed: false });
 });
 
 describe('the materials of furniture', () => {
@@ -77,7 +77,7 @@ describe('the materials of furniture', () => {
   });
 
   it('are 0 only where a scan or the player says so', () => {
-    const levels = (sections: Record<string, BackpackSection>, ingredients: CuisineInventory | null = null) => {
+    const levels = (sections: Record<string, BackpackSection>, ingredients: Inventory | null = null) => {
       const stock = craftStock(materials, bagShelves(sections, ingredients), ingredients);
       return [WOOD, FLOWER, FISH].map((id) => knownCounts(stock.get(id)!.levels));
     };
@@ -101,7 +101,7 @@ describe('the materials of furniture', () => {
   });
 
   it('are none, not unknown, when an ingredient was set to 0 by hand', () => {
-    const held = (stock: CuisineInventory, sections = {}) =>
+    const held = (stock: Inventory, sections = {}) =>
       [FLOWER, FISH, idOf('草莓')].map((id) => sureCount(bagShelves(sections, stock), id));
     const stock = inventory({ [FLOWER]: [0], [FISH]: [0, 0, 0] });
     expect(held(stock)).toEqual([0, 0, null]);
@@ -112,7 +112,7 @@ describe('the materials of furniture', () => {
     const some = { ...inventory({ [FISH]: [8, 0, 0] }), coverage: 'partial' as const, unread_levels: { [FISH]: [2, 3] } };
     expect(held(some)).toEqual([null, null, null]);
     expect(heldCount(bagShelves({}, some), FISH)).toEqual({ known: 8, possible: Infinity });
-    expect(bagEntry(bagShelves({}, some).ingredients, FISH)).toMatchObject({ count: null, old: false });
+    expect(entryOf(bagShelves({}, some).ingredients, FISH)).toMatchObject({ count: null, old: false });
     // Nor when another level has only a number from before.
     expect(held({ ...inventory({ [FISH]: [8, 0, 0] }), coverage: 'partial', carried: { [FISH]: [0, 3, 0] }, carried_at: AT })).toEqual([null, null, null]);
     // What was there before a scan that could not tell may still be there.
@@ -121,8 +121,8 @@ describe('the materials of furniture', () => {
 
   it('tell a number entered by hand from a scanned one', () => {
     const { planting } = bagShelves({ planting: section({ [WOOD]: 5, [ORE]: 3 }, { edited: { [WOOD]: LATER } }) });
-    expect(bagEntry(planting, WOOD)).toEqual({ count: 5, at: Date.parse(LATER), old: false, edited: true });
-    expect(bagEntry(planting, ORE)).toEqual({ count: 3, at: Date.parse(AT), old: false });
+    expect(entryOf(planting, WOOD)).toEqual({ count: 5, at: Date.parse(LATER), old: false, edited: true });
+    expect(entryOf(planting, ORE)).toEqual({ count: 3, at: Date.parse(AT), old: false });
   });
 });
 
@@ -130,7 +130,7 @@ describe('changing a number', () => {
   it('writes ingredients by star level and everything else to its tab', async () => {
     mocks.editBackpack.mockImplementation(async () => view({ planting: section({ [WOOD]: 8 }) }));
     expect(await setMaterialCount(WOOD, [8])).toBe(true);
-    expect(useBag.getState().shelves.planting?.counts).toEqual({ [WOOD]: 8 });
+    expect(useBackpackScan.getState().shelves.planting?.counts).toEqual({ [WOOD]: 8 });
     await setMaterialCount(WOOD, [0]);
     await setMaterialCount(BEETLE, null);
     await setMaterialCount(FISH, [1, 0, 2]);
@@ -165,20 +165,20 @@ describe('changing a number', () => {
     });
     show(stored);
     await setMaterialCount(WOOD, [3]);
-    expect(sureCount(useBag.getState().shelves, WOOD)).toBe(3);
+    expect(sureCount(useBackpackScan.getState().shelves, WOOD)).toBe(3);
     await setMaterialCount(WOOD, null);
-    expect(sureCount(useBag.getState().shelves, WOOD)).toBe(0);
-    expect(findInBag(useBag.getState().shelves, WOOD)).toBeNull();
+    expect(sureCount(useBackpackScan.getState().shelves, WOOD)).toBe(0);
+    expect(findInBag(useBackpackScan.getState().shelves, WOOD)).toBeNull();
     expect(mocks.editBackpack.mock.calls.every(([, changes]) => !('others' in changes))).toBe(true);
   });
 
   it('is saved to the account on the page, and to none before one was read', async () => {
     mocks.fetchBackpack.mockResolvedValue({ ...view({ planting: section({ [WOOD]: 3 }) }), selected_key: 'CN:500000001', active_key: 'CN:500000001' });
     mocks.editBackpack.mockImplementation(async () => view({}));
-    await loadBagShelves();
+    await loadBackpack();
     await setMaterialCount(WOOD, [8]);
     expect(mocks.editBackpack.mock.calls[0][0]).toBe('CN:500000001');
-    useBag.setState({ account: null });
+    useBackpackScan.setState({ account: null });
     expect(await setMaterialCount(WOOD, [8])).toBe(false);
     expect(mocks.editBackpack).toHaveBeenCalledTimes(1);
   });
@@ -187,7 +187,7 @@ describe('changing a number', () => {
     mocks.editBackpack.mockRejectedValue(new Error('disk'));
     show({ planting: section({ [WOOD]: 3 }) });
     expect(await setMaterialCount(WOOD, [8])).toBe(false);
-    expect(useBag.getState().shelves.planting?.counts).toEqual({ [WOOD]: 3 });
+    expect(useBackpackScan.getState().shelves.planting?.counts).toEqual({ [WOOD]: 3 });
     await vi.waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith('bag.saveFailed'));
   });
 });
@@ -223,7 +223,7 @@ describe('the materials tab', () => {
   it('says so when the numbers from before the account was known are not in this backpack', async () => {
     const text = async (more = {}) => {
       mocks.fetchBackpack.mockResolvedValue({ ...view({}), selected_key: 'CN:500000001', active_key: 'CN:500000001', ...more });
-      await React.act(async () => loadBagShelves());
+      await React.act(async () => loadBackpack());
       await render();
       return dom.document.body.textContent;
     };
@@ -240,7 +240,7 @@ describe('the materials tab', () => {
     await React.act(async () => byTestId('bag-scan-trigger')!.click());
     expect(byTestId('bag-scan-dialog')).toBeDefined();
     await React.act(async () => {
-      useBag.setState({ lines: ['扫描完成'] });
+      useBackpackScan.setState({ lines: ['扫描完成'] });
       show({ planting: section({ [WOOD]: 99 }) });
     });
     expect(cards()).toEqual([WOOD]);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pinyin } from 'pinyin-pro';
 import { CROP_CATALOG } from '@/utils/cropPlanting';
-import { CUISINE_RECIPES, filterRecipes } from '@/catalog/recipes';
+import { RECIPES, filterRecipes } from '@/catalog/recipes';
 import { FLOWER_FAMILIES, getFamilyColorTiers, getFlowerIconName } from '@/utils/flowerHybrid';
 import { matchesHandbookQuery } from '@/catalog/gameNames';
 import { creatures, filterCreatures, type CreatureFilters } from '@/catalog/handbookCreatures';
@@ -100,7 +100,7 @@ describe('pinyinSearch core matching', () => {
   it('covers 100% of CJK characters across all handbook catalogs with valid pinyin', () => {
     const texts = [
       ...creatures.flatMap((c) => [c.names['zh-CN'], c.names['zh-TW']]),
-      ...CUISINE_RECIPES.map((r) => r.name),
+      ...RECIPES.map((r) => r.name),
       ...FLOWER_FAMILIES.flatMap(({ id }) => getFamilyColorTiers(id).map(({ color }) => getFlowerIconName(id, color))),
       ...CROP_CATALOG.flatMap((c) => [c.name, ...c.fruits.map((f) => f.name)]),
       ...neighbors.flatMap((n) => [n.names['zh-CN'], n.names['zh-TW'], n.nickname, ...n.hobbies]),

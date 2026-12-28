@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import i18n from '@/i18n';
-import { CUISINE_RECIPES, getRecipeName, getRecipeNote, getSlotLabel } from '@/catalog/recipes';
+import { RECIPES, getRecipeName, getRecipeNote, getSlotLabel } from '@/catalog/recipes';
 import { cookingMaterialName } from '@/catalog/cookingMaterialName';
 import { MATERIAL_PRICES } from '@/catalog/materialPrices';
 import overlay from '../../resource/data/cooking_overlay.json';
@@ -22,7 +22,7 @@ it.for(overlay.languages)('keeps the %s native overlay in sync with the workbenc
   const { localizedPackName } = await import('@/catalog/gameNames');
   const translated = (name: string) => words[name]?.[index] ?? localizedPackName(name, lang);
   for (const name of ['和煦花果茶', '甜饼果茶']) {
-    const recipe = CUISINE_RECIPES.find(item => item.name === name)!;
+    const recipe = RECIPES.find(item => item.name === name)!;
     expect(translated(name)).toBe(getRecipeName(recipe));
     if (recipe.note) expect(translated(recipe.note)).toBe(getRecipeNote(recipe));
     const slot = recipe.ingredients[0];

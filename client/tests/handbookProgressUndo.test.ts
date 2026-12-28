@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeWorkbenchDom } from './stubs/workbenchDom';
-import { useHandbookProgress } from '../src/records/marks/useHandbookMarks';
+import { useHandbookMarks } from '../src/records/marks/useHandbookMarks';
 
 const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
@@ -26,7 +26,7 @@ vi.mock('../src/catalog/gameNames', () => ({
   readKnownProgress: () => new Set<string>(mocks.initialOwned),
 }));
 
-describe('useHandbookProgress manual toggle undo', () => {
+describe('useHandbookMarks manual toggle undo', () => {
   beforeEach(() => {
     mocks.toast.mockReset();
     mocks.dismiss.mockReset();
@@ -40,9 +40,9 @@ describe('useHandbookProgress manual toggle undo', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('document', dom.document);
     vi.stubGlobal('window', dom.document.defaultView);
-    let current: ReturnType<typeof useHandbookProgress> | undefined;
+    let current: ReturnType<typeof useHandbookMarks> | undefined;
     function Harness() {
-      current = useHandbookProgress('progress', new Set(['first', 'second']), mocks.isOpen, getLabel);
+      current = useHandbookMarks('progress', new Set(['first', 'second']), mocks.isOpen, getLabel);
       return null;
     }
     const container = document.body.appendChild(document.createElement('div'));

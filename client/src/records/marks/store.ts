@@ -1,2 +1,2 @@
-export { useHandbookProgress } from './useHandbookMarks';
+export { useHandbookMarks } from './useHandbookMarks';
 export { useHandbookRecord } from './useHandbookRecord';

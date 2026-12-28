@@ -51,8 +51,8 @@ from maapetit.agent.task_control import TaskStopped
 SLOT_LIMIT = 4  # the tray takes four units, in free cooking as on a dish's 探索菜肴 page
 NOT_IN_LIST = "食材列表里没找到"
 HQ_CONFIRM_MAX_ATTEMPTS = 2  # as at the stove (``stove``)
-REWARD_SURE = 0.85  # a dish's own picture on 获得物品 scores about 0.98, another dish's at most about 0.6
-REWARD_MARGIN = 0.13
+REWARD_MIN_SCORE = 0.85  # a dish's own picture on 获得物品 scores about 0.98, another dish's at most about 0.6
+REWARD_MIN_MARGIN = 0.13
 SHOWCASE_TAPS = 8  # taps through the pages between the cutscene and 获得物品, at most, per cook
 CLAIMED = "能凑出的食材组合也可能做成别的菜"
 MAX_PAGES = 40
@@ -61,7 +61,7 @@ QUALITY_NAMES = ("白色", "蓝色", "紫色", "金色")
 
 
 @dataclass(frozen=True, order=True)
-class Stack:
+class StackKey:
     """One ingredient at one quality (background rank) and star level; sorts cheapest first."""
 
     rank: int
@@ -89,7 +89,7 @@ class Rival:
     name: str
     slots: tuple[tuple[frozenset[str], tuple[int, ...]], ...]
 
-    def claims(self, units: Sequence[Stack]) -> bool:
+    def claims(self, units: Sequence[StackKey]) -> bool:
         return len(units) == len(self.slots) and any(
             all(unit.name in group and unit.rank in ranks for unit, (group, ranks) in zip(order, self.slots))
             for order in permutations(units))
@@ -110,7 +110,7 @@ class FreeDish:
     def reserve(self, name: str) -> Reserve:
         return next((reserve for known, reserve in self.reserves if known == name), NO_RESERVE)
 
-    def pool(self, stack: Stack) -> tuple[str, int | None]:
+    def pool(self, stack: StackKey) -> tuple[str, int | None]:
         """The units ``stack`` counts with under its ingredient's reserve: its star level, or every
         level of the ingredient together."""
         return stack.name, self.reserve(stack.name).pool(stack.stars)
@@ -131,7 +131,7 @@ class FreeCookResult:
 
     outcome: Literal["unlocked", "cooked", "skipped", "unclear"]
     reason: str = ""
-    used: tuple[Stack, ...] = ()
+    used: tuple[StackKey, ...] = ()
     made: str = ""  # the dish a result page named instead
     short: bool = False
 
@@ -156,7 +156,7 @@ class FreeTimings:
     showcase_after: float = 1.2  # away this long, past the cutscene, before tapping through a page
 
 
-def plan_units(dish: FreeDish, stock: Mapping[Stack, int]) -> tuple[list[Stack] | None, str]:
+def plan_units(dish: FreeDish, stock: Mapping[StackKey, int]) -> tuple[list[StackKey] | None, str]:
     """The cheapest unit for every slot, constrained slots first, with no rival claiming the set.
     An ingredient with a reserve gives only what the stock read holds beyond it, star level by
     star level (every level together for the old format; the stock read is within range, so
@@ -180,11 +180,11 @@ def plan_units(dish: FreeDish, stock: Mapping[Stack, int]) -> tuple[list[Stack] 
                           + ("（已扣掉保留数量）" if kept else ""))
     order = sorted(range(len(options)), key=lambda index: len(options[index]))
 
-    def search(rivals: Sequence[Rival]) -> list[Stack] | None:
+    def search(rivals: Sequence[Rival]) -> list[StackKey] | None:
         remaining = dict(stock)
         left = dict(spare)
         overall = dict(combined)
-        chosen: list[Stack | None] = [None] * len(options)
+        chosen: list[StackKey | None] = [None] * len(options)
         tries = [0]
 
         def fill(position: int) -> bool:
@@ -293,7 +293,7 @@ class FreeCookMacros:
         return False
 
     def explore(self, dish: FreeDish, *, max_stars: int = 3, allow_hq: bool = False,
-                stock: Mapping[Stack, int] | None = None) -> FreeCookResult:
+                stock: Mapping[StackKey, int] | None = None) -> FreeCookResult:
         """``unlock`` on the dish's 探索菜肴 page (``open_explore``) instead of free cooking: the
         page takes every slot, four too, and its list sits lower. Its tray, tool strip, 开始烹饪
         and result pages are free cooking's; a page none of those match is taken as a failed
@@ -352,19 +352,19 @@ class FreeCookMacros:
         return not units
 
     def cook(self, dish: FreeDish, *, max_stars: int = 3, allow_hq: bool = False,
-             stock: Mapping[Stack, int] | None = None) -> FreeCookResult:
+             stock: Mapping[StackKey, int] | None = None) -> FreeCookResult:
         """``unlock`` for a dish the game knows: the same choice of units and checks, and done when
         获得物品 shows the dish's picture (``cooked``), or a page names it (``unlocked``: the game
         did not know it after all)."""
         return self._once(dish, max_stars=max_stars, allow_hq=allow_hq, stock=stock, known=True)
 
     def unlock(self, dish: FreeDish, *, max_stars: int = 3, allow_hq: bool = False,
-               stock: Mapping[Stack, int] | None = None) -> FreeCookResult:
+               stock: Mapping[StackKey, int] | None = None) -> FreeCookResult:
         """Cook ``dish`` once to explore it: done only when a result page names it (``_once``)."""
         return self._once(dish, max_stars=max_stars, allow_hq=allow_hq, stock=stock, known=False)
 
     def _once(self, dish: FreeDish, *, max_stars: int, allow_hq: bool,
-              stock: Mapping[Stack, int] | None, known: bool) -> FreeCookResult:
+              stock: Mapping[StackKey, int] | None, known: bool) -> FreeCookResult:
         """Cook ``dish`` once in free cooking with the cheapest ingredients in range.
 
         ``stock``: the inventory record's units within range, when it is complete. The units are
@@ -420,7 +420,7 @@ class FreeCookMacros:
         return result
 
     # ── steps ───────────────────────────────────────────────────────────
-    def _plan_from_screen(self, dish: FreeDish, max_stars: int) -> tuple[list[Stack] | None, str, bool]:
+    def _plan_from_screen(self, dish: FreeDish, max_stars: int) -> tuple[list[StackKey] | None, str, bool]:
         """Read the stock off the list (``_survey``) and plan the units from it. The flag: no units
         because the stock in range is short (not a list that did not read, or a set another
         dish would claim)."""
@@ -434,7 +434,7 @@ class FreeCookMacros:
             why += f"（有 {len(unread)} 格数量没读清，没算进去：{'、'.join(dict.fromkeys(unread))}）"
         return units, why, short
 
-    def _fill(self, dish: FreeDish, units: Sequence[Stack],
+    def _fill(self, dish: FreeDish, units: Sequence[StackKey],
               allow_hq: bool) -> tuple[tuple[Observation, CookStartButton] | None, str]:
         """Put ``units`` in the tray, one per slot, and check it before 开始烹饪."""
         try:
@@ -446,7 +446,7 @@ class FreeCookMacros:
         except DetectionFailed as error:
             return None, str(error)
 
-    def _back_out(self, problem: str, units: Sequence[Stack]) -> FreeCookResult:
+    def _back_out(self, problem: str, units: Sequence[StackKey]) -> FreeCookResult:
         """Nothing was cooked: empty the tray again and report why."""
         self._vision.diagnostic(f"自由烹饪选料：{problem}", self._vision.observe(),
                                 {"units": [unit.describe() for unit in units]})
@@ -477,7 +477,7 @@ class FreeCookMacros:
             observation = following
         raise DetectionFailed("食材列表翻页超过上限，没有查完。")
 
-    def _survey(self, dish: FreeDish, max_stars: int) -> tuple[dict[Stack, int], list[str]]:
+    def _survey(self, dish: FreeDish, max_stars: int) -> tuple[dict[StackKey, int], list[str]]:
         """Units of every acceptable stack, read once with nothing in the tray: within the quality
         range and the star range (an ingredient's reserve may set its own, else ``max_stars``).
         A stack seen on two overlapping pages counts once; two stacks alike in name, quality,
@@ -490,7 +490,7 @@ class FreeCookMacros:
         tabs = sorted({dish.tab(name) for name in wanted})
         if 0 in tabs or len(tabs) > 3:
             tabs = [0]
-        seen: set[tuple[Stack, int]] = set()
+        seen: set[tuple[StackKey, int]] = set()
         unread: list[str] = []
 
         def visit(observation: Observation) -> bool:
@@ -501,17 +501,17 @@ class FreeCookMacros:
                 if cell.count is None:
                     unread.append(cell.name)
                 elif cell.count > 0:
-                    seen.add((Stack(cell.rank, cell.stars, cell.name), cell.count))
+                    seen.add((StackKey(cell.rank, cell.stars, cell.name), cell.count))
             return False
 
         for tab in tabs:
             self._walk(tab, visit)
-        stock: dict[Stack, int] = {}
+        stock: dict[StackKey, int] = {}
         for stack, count in seen:
             stock[stack] = stock.get(stack, 0) + count
         return stock, unread
 
-    def _place(self, dish: FreeDish, slot: FreeSlot, unit: Stack, before: int) -> str:
+    def _place(self, dish: FreeDish, slot: FreeSlot, unit: StackKey, before: int) -> str:
         """Click one stack of ``unit`` and see the tray grow by it. Returns a problem or ""."""
         vision, t = self._vision, self.t
         clicked: list[tuple[int, int]] = []
@@ -559,7 +559,7 @@ class FreeCookMacros:
                 return ""
         return f"点了{unit.describe()}后，没能确认托盘里多了这一份"
 
-    def _ready(self, dish: FreeDish, units: Sequence[Stack],
+    def _ready(self, dish: FreeDish, units: Sequence[StackKey],
                allow_hq: bool) -> tuple[tuple[Observation, CookStartButton] | None, str]:
         """Check everything on two frames before 开始烹饪. Returns the last frame and its button,
         to click from, or None and why."""
@@ -591,7 +591,7 @@ class FreeCookMacros:
             ready = observation, button
         return ready, ""
 
-    def _cook(self, dish: FreeDish, units: Sequence[Stack], ready: tuple[Observation, CookStartButton],
+    def _cook(self, dish: FreeDish, units: Sequence[StackKey], ready: tuple[Observation, CookStartButton],
               allow_hq: bool, known: bool = False) -> FreeCookResult:
         """Click 开始烹饪 once and follow the pages back to a cooking screen. A click refused as
         stale (the picture went out of date after the checks) sent nothing: everything is checked
@@ -659,7 +659,7 @@ class FreeCookMacros:
                     last = reward_looks >= t.reward_looks  # the likely ones did not settle it
                     # A dish with no rival has no runner-up among the likely ones: try every dish.
                     guess = vision.reward_dish(observation, None if last or len(likely) < 2 else likely)
-                    sure = guess.name is not None and guess.score >= REWARD_SURE and guess.margin >= REWARD_MARGIN
+                    sure = guess.name is not None and guess.score >= REWARD_MIN_SCORE and guess.margin >= REWARD_MIN_MARGIN
                     if sure and guess.name == dish.name:
                         pictured = True
                     elif sure:

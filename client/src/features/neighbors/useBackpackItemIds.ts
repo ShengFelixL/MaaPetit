@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { loadBagItemIds, type BagItemIds } from '@/catalog/backpackItemIds';
+import { loadBackpackItemIds, type BackpackItemIds } from '@/catalog/backpackItemIds';
 import { loggers } from '@/utils/logger';
 
 /** 物品中文名 → 背包记录里的 id。`wanted` 以后才去读，读到以前是 null */
-export function useBagItemIds(wanted: boolean): BagItemIds | null {
-  const [ids, setIds] = useState<BagItemIds | null>(null);
+export function useBackpackItemIds(wanted: boolean): BackpackItemIds | null {
+  const [ids, setIds] = useState<BackpackItemIds | null>(null);
   useEffect(() => {
     if (!wanted) return;
     let cancelled = false;
-    loadBagItemIds().then((loaded) => {
+    loadBackpackItemIds().then((loaded) => {
       if (!cancelled) setIds(loaded);
     }, (error: unknown) => loggers.app.warn('读取背包物品名单失败:', error));
     return () => { cancelled = true; };

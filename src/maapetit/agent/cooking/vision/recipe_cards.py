@@ -55,7 +55,7 @@ def _dimmed_frame_edges_ok(mask, x, y, w, h, scales=(1., 1.)):
     return all(edge.size and cv2.countNonZero(edge) / edge.size >= 0.70 for edge in edges)
 
 
-def dimmed_catalog_cards(frame, scales=(1., 1.), bright=()) -> list[tuple[int, int]]:
+def dimmed_cards(frame, scales=(1., 1.), bright=()) -> list[tuple[int, int]]:
     """Locate complete dimmed mastered cards, excluding bright cards and level-locked padlocks."""
     sx, sy = scales
     top = round(85 * sy)
@@ -86,7 +86,7 @@ def dimmed_catalog_cards(frame, scales=(1., 1.), bright=()) -> list[tuple[int, i
     return sorted(cards, key=lambda c: (c[1] // 15, c[0]))
 
 
-def catalog_cards(frame, scales=(1., 1.), *, include_dimmed=True):
+def find_cards(frame, scales=(1., 1.), *, include_dimmed=True):
     """Match full cards in normalized screen coordinates; keep click points in that space."""
     sx, sy = scales
     top = round(85 * sy)
@@ -102,7 +102,7 @@ def catalog_cards(frame, scales=(1., 1.), *, include_dimmed=True):
         pending = cv2.countNonZero(color_mask(ribbon, (125,130,45), (204,194,109))) > 750*sx*sy
         cards.append((cx, cy, pending))
     if include_dimmed:
-        cards.extend((cx, cy, False) for cx, cy in dimmed_catalog_cards(frame, scales, cards))
+        cards.extend((cx, cy, False) for cx, cy in dimmed_cards(frame, scales, cards))
     return sorted(cards, key=lambda c: (c[1] // 15, c[0]))
 
 
@@ -123,7 +123,7 @@ def same_card(first, second):
     return float(score.min()) < 44 * 44 * 3 * 5**2
 
 
-def catalog_thumb(frame, scales=(1., 1.)):
+def recipe_thumb(frame, scales=(1., 1.)):
     """Find the translucent scroll thumb by contrast against both sides of its track."""
     sx, sy = scales
     strip = frame[round(86*sy):720-round(62*sy), round(428*sx):round(444*sx), :3]
@@ -159,7 +159,7 @@ def same_top_recipes(before, after, scales=(1., 1.), *, stretched=False) -> bool
     expected = round(156 * sy)  # card top at 92, centre 64 below it
 
     def first_row(frame, extra=0):
-        return [(x, y) for x, y, _ in catalog_cards(frame, scales) if -4 <= y - expected <= 4 + extra]
+        return [(x, y) for x, y, _ in find_cards(frame, scales) if -4 <= y - expected <= 4 + extra]
 
     first = first_row(before)
     last = first_row(after, round(32 * sy) if stretched else 0)
@@ -180,11 +180,11 @@ def same_top_recipes(before, after, scales=(1., 1.), *, stretched=False) -> bool
 
 
 def catalog_moved(before, after, down, scales=(1., 1.)):
-    first, last = catalog_thumb(before, scales), catalog_thumb(after, scales)
+    first, last = recipe_thumb(before, scales), recipe_thumb(after, scales)
     if first and last and abs((first[1] - first[0]) - (last[1] - last[0])) <= 12:
         return (last[0] - first[0]) * (1 if down else -1) > 3
     # Ignore animated backgrounds, selection borders and incidental OCR changes.
-    cards = catalog_cards(before, scales)
+    cards = find_cards(before, scales)
     if not cards:
         locks = locked_rows(before, scales)
         other = locked_rows(after, scales)
@@ -212,7 +212,7 @@ def catalog_overlap(frame, cards, previous, anchor, selected, scales, prior_thum
                 offset = ay-y
     method = "选中卡片"
     if offset is None:
-        thumb = catalog_thumb(frame, scales)
+        thumb = recipe_thumb(frame, scales)
         if not prior_thumb or not thumb:
             return {}, "无可靠选中卡片或滚动条"
         height = prior_thumb[1] - prior_thumb[0] + 1

@@ -14,7 +14,7 @@ import numpy as np
 
 from maapetit.agent import file_io
 from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
-    CATALOG_ROI,
+    RECIPE_LIST_ROI,
     COLUMN_X,
     CROP,
     DETAIL_NAME_AREA,
@@ -30,18 +30,18 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     VIEW_BOTTOM,
     VIEW_TOP,
     Cell,
-    CookingInventoryVision,
+    IngredientListVision,
     DetectionFailed,
     DigitReader,
     PageCells,
     RankMatcher,
     TrayNotEmpty,
     cell_centers,
-    inventory_thumb,
+    list_thumb,
 )
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import (
     MAX_UNREAD,
-    CookingMacros,
+    IngredientListMacros,
     MacroFailed,
     PageGrid,
     PageReading,
@@ -59,7 +59,7 @@ from maapetit.agent.cooking.ingredients.l4.inventory_scan import (
 )
 from maapetit.agent.cooking.record import (
     Collected,
-    CuisineRecordError,
+    CookingRecordError,
     MaterialIndex,
     apply_recipe_scan,
     carried_counts,
@@ -75,7 +75,7 @@ from maapetit.agent.cooking.vision.ingredients import SWATCHES
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.layers.l1 import STALE, Command, Observation, Sent, TextHit
 from maapetit.agent.layers.l1.overlay import MAX_PICTURES, _thumbnails, guarded
-from maapetit.agent.shared.backpack_record import INGREDIENTS, backpack_path, read_backpack, write_section
+from maapetit.agent.shared.backpack_record import INGREDIENTS, backpack_path, read_file, write_section
 from maapetit.agent.task_control import TaskStopped
 from tests._fake_msvcrt import FakeMsvcrt
 
@@ -311,7 +311,7 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(read_record(key, self.root)["inventory"], inventory)  # read where they are
         self.assertFalse(backpack_path(self.root, key).exists())
         apply_recipe_scan(key, {"菌菇汤": 2}, [], None, root=self.root)  # a write that is not about them
-        self.assertEqual(read_backpack(self.root, key)["sections"][INGREDIENTS], inventory)
+        self.assertEqual(read_file(self.root, key)["sections"][INGREDIENTS], inventory)
         self.assertNotIn("inventory", json.loads(path.read_text(encoding="utf-8")))
         record = read_record(key, self.root)
         self.assertEqual(record["inventory"], inventory)
@@ -338,7 +338,7 @@ class RecordTest(unittest.TestCase):
         apply_recipe_scan(key, {"菌菇汤": 2}, [], None, root=self.root)
         self.assertEqual(backpack_path(self.root, key).stat().st_mtime_ns, before)
         replace_inventory(key, {"41002": [3]}, root=self.root)  # the other sections stay
-        self.assertEqual(read_backpack(self.root, key)["sections"]["furniture"], {"items": {"1": [2]}})
+        self.assertEqual(read_file(self.root, key)["sections"]["furniture"], {"items": {"1": [2]}})
 
     def test_a_backpack_in_an_unknown_format_is_refused_and_kept(self):
         key = "CN:123456789"
@@ -347,9 +347,9 @@ class RecordTest(unittest.TestCase):
         for text in ('{"schema_version": 9, "sections": {}}', '{"schema_version": 1}', "[]", "{"):
             path.write_text(text, encoding="utf-8")
             with self.subTest(text=text):
-                with self.assertRaises(CuisineRecordError):
+                with self.assertRaises(CookingRecordError):
                     read_record(key, self.root)
-                with self.assertRaises(CuisineRecordError):
+                with self.assertRaises(CookingRecordError):
                     replace_inventory(key, {"41002": [1]}, root=self.root)
                 self.assertEqual(path.read_text(encoding="utf-8"), text)
 
@@ -357,12 +357,12 @@ class RecordTest(unittest.TestCase):
         path = record_path("default", self.root)
         path.parent.mkdir(parents=True)
         path.write_text('{"schema_version": 9}', encoding="utf-8")
-        with self.assertRaises(CuisineRecordError):
+        with self.assertRaises(CookingRecordError):
             replace_inventory("default", {}, root=self.root)
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"schema_version": 9})
-        with self.assertRaises(CuisineRecordError):
+        with self.assertRaises(CookingRecordError):
             replace_inventory("CN:123456789", {"fish": [1]}, root=self.root)
-        with self.assertRaises(CuisineRecordError):
+        with self.assertRaises(CookingRecordError):
             replace_inventory("CN:123456789", {"41002": [1, 2, 3, 4]}, root=self.root)
 
     def test_a_complete_scan_records_unread_stacks_and_replaces_the_rest(self):
@@ -416,15 +416,15 @@ class RecordTest(unittest.TestCase):
         for bad in ({"rank": 4, "stars": 0, "count": None}, {"rank": 0, "stars": 4, "count": None},
                     {"rank": 0, "stars": 0, "count": -1}, {"rank": 0, "stars": 0, "count": None, "material": "fish"},
                     {"rank": 0, "stars": 0, "count": None, "name": ""}):
-            with self.assertRaises(CuisineRecordError, msg=str(bad)):
+            with self.assertRaises(CookingRecordError, msg=str(bad)):
                 replace_inventory("CN:123456789", {}, root=self.root, unresolved=[bad])
         self.assertFalse(backpack_path(self.root, "CN:123456789").exists())
 
     def test_an_unread_stack_that_is_not_an_object_is_refused(self):
         for bad in (123, "bad", None, ["rank", 0]):
-            with self.subTest(bad=bad), self.assertRaises(CuisineRecordError):
+            with self.subTest(bad=bad), self.assertRaises(CookingRecordError):
                 clean_unresolved([{"rank": 0, "stars": 0, "count": None}, bad])  # type: ignore[list-item]
-        with self.assertRaises(CuisineRecordError):
+        with self.assertRaises(CookingRecordError):
             replace_inventory("CN:123456789", {}, root=self.root, unresolved=[123])  # type: ignore[list-item]
         self.assertFalse(backpack_path(self.root, "CN:123456789").exists())
 
@@ -454,7 +454,7 @@ class StoreLockTest(unittest.TestCase):
 
     def test_a_lock_the_client_keeps_refuses_the_write(self):
         fake = FakeMsvcrt(held=True)
-        with self.assertRaises(CuisineRecordError) as raised:
+        with self.assertRaises(CookingRecordError) as raised:
             self.write(fake)
         self.assertIn("10 秒", str(raised.exception))
         self.assertIsInstance(raised.exception.__cause__, OSError)
@@ -579,7 +579,7 @@ class FakeList:
         top = 137 + round(self.offsets[observation.seq] * self.thumb_scale * self.THUMB / SCROLL_VIEW)
         return top, top + self.THUMB - 1
 
-    content_shift = staticmethod(CookingInventoryVision.content_shift)
+    content_shift = staticmethod(IngredientListVision.content_shift)
 
     def fits_one_screen(self, observation, cells):
         return self.fits
@@ -606,7 +606,7 @@ class FakeList:
         self.pages_read += 1
         if self.pages_read == self.stop_at_page:
             self.stopped = True
-            raise TaskStopped("任务已停止")  # as CookingInventoryVision.cells does mid-page
+            raise TaskStopped("任务已停止")  # as IngredientListVision.cells does mid-page
         offset = self.offsets[observation.seq]
         found = []
         for row, stacks in enumerate(self.rows):
@@ -627,7 +627,7 @@ def distinct_rows(count):
 
 
 def walk(vision, names=None):
-    pages = CookingMacros(vision).inventory_pages(names)  # type: ignore[arg-type]
+    pages = IngredientListMacros(vision).inventory_pages(names)  # type: ignore[arg-type]
     return pages, list(pages)
 
 
@@ -788,7 +788,7 @@ class MacroTest(unittest.TestCase):
 
     def test_a_stop_while_reading_gives_no_page_and_no_end(self):
         vision = FakeList(distinct_rows(20), stop_at_page=3)
-        pages = CookingMacros(vision).inventory_pages()  # type: ignore[arg-type]
+        pages = IngredientListMacros(vision).inventory_pages()  # type: ignore[arg-type]
         readings = []
         with self.assertRaises(TaskStopped):
             for reading in pages:
@@ -798,25 +798,25 @@ class MacroTest(unittest.TestCase):
 
     def test_enter_free_cooking_switches_from_the_recipe_list(self):
         vision = FakeList([], modes=["catalog"])
-        CookingMacros(vision).enter_free_cooking()  # type: ignore[arg-type]
+        IngredientListMacros(vision).enter_free_cooking()  # type: ignore[arg-type]
         self.assertEqual(vision.toggles, 1)
 
     def test_a_mode_switch_refused_as_stale_looks_again_without_waiting_for_it(self):
         vision = FakeList([], modes=["catalog"])
         vision.stale_toggles = 1
-        CookingMacros(vision).enter_free_cooking()  # type: ignore[arg-type]
+        IngredientListMacros(vision).enter_free_cooking()  # type: ignore[arg-type]
         self.assertEqual(vision.toggles, 1)
         self.assertEqual(vision.looks, 3)  # catalog, stale: look again, catalog, click, then free
         vision = FakeList([], modes=["catalog"])
         vision.stale_toggles = 3
         with self.assertRaises(MacroFailed) as failure:
-            CookingMacros(vision).enter_free_cooking()  # type: ignore[arg-type]
+            IngredientListMacros(vision).enter_free_cooking()  # type: ignore[arg-type]
         self.assertIn("过期", str(failure.exception))
         self.assertEqual(vision.toggles, 0)
 
     def test_unknown_screen_and_tray_items_stop_the_scan(self):
         with self.assertRaises(MacroFailed):
-            CookingMacros(FakeList([], modes=[None])).enter_free_cooking()  # type: ignore[arg-type]
+            IngredientListMacros(FakeList([], modes=[None])).enter_free_cooking()  # type: ignore[arg-type]
         with self.assertRaises(MacroFailed):
             walk(FakeList(distinct_rows(3), selected=1))
         with self.assertRaises(MacroFailed):
@@ -826,7 +826,7 @@ class MacroTest(unittest.TestCase):
         rows = [[(0, "草鱼", 2, 3), (1, "小麦", 0, 5), (0, "草鱼", 1, 4), (0, None, 0, 2)]]
         vision = FakeList(rows, thumbless=True)
         shown = []
-        scan = scan_inventory(CookingMacros(vision), lambda text, images=(): shown.append(text),  # type: ignore[arg-type]
+        scan = scan_inventory(IngredientListMacros(vision), lambda text, images=(): shown.append(text),  # type: ignore[arg-type]
                               MATERIALS, collected=lambda key: None)
         self.assertEqual(scan.items, {"41002": [4, 3, 0], "30001": [5]})
         self.assertEqual(scan.unresolved, [{"rank": 0, "stars": 0, "count": 2}])
@@ -840,14 +840,14 @@ class MacroTest(unittest.TestCase):
         # Not collected as far as the record knows, which only narrows what the pictures may name.
         rows = [[(0, "草鱼", 2, 3), (1, None, 0, 5), (0, None, 1, 4), (0, None, 0, 2)]]
         vision = FakeList(rows, thumbless=True, cards={(0, 1): "小麦", (0, 2): "草鱼", (0, 3): "小麦"})
-        scan = scan_inventory(CookingMacros(vision), lambda text, images=(): None,  # type: ignore[arg-type]
+        scan = scan_inventory(IngredientListMacros(vision), lambda text, images=(): None,  # type: ignore[arg-type]
                               MATERIALS, collected=lambda key: None)
         self.assertEqual(scan.items, {"41002": [4, 3, 0], "30001": [5]})
         self.assertEqual(scan.unresolved, [{"rank": 0, "stars": 0, "count": 2}])  # 小麦 is not white
 
     def test_feature_reports_a_partial_walk(self):
         vision = FakeList([[(0, "草鱼", 2, 3)]], thumbless=True, fits=False)
-        scan = scan_inventory(CookingMacros(vision), lambda text, images=(): None,  # type: ignore[arg-type]
+        scan = scan_inventory(IngredientListMacros(vision), lambda text, images=(): None,  # type: ignore[arg-type]
                               MATERIALS, collected=lambda key: None)
         self.assertFalse(scan.complete)
         self.assertEqual(scan.items, {"41002": [0, 3, 0]})
@@ -920,7 +920,7 @@ class StoveOps:
 
 class ReadCardTest(unittest.TestCase):
     def read(self, ops, names=("草鱼", "女神鸟尾蛤")):
-        vision = CookingInventoryVision(ops, SimpleNamespace())  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, SimpleNamespace())  # type: ignore[arg-type]
         name, text, seen = vision.read_card(ops.observe(), Cell(0, None, 0, 4, ops.STACK), names)
         self.assertIsNone(ops.selected, "nothing may stay in the tray")
         self.assertEqual(seen.frame.shape, (720, 1280, 3))
@@ -1005,7 +1005,7 @@ class ReadCardTest(unittest.TestCase):
         ops = StoveOps(stale=1)
         first = ops.observe()
         blank_list = Observation(np.full((720, 1280, 3), LIST_BACKGROUND, np.uint8))
-        vision = CookingInventoryVision(ops, SimpleNamespace())  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, SimpleNamespace())  # type: ignore[arg-type]
         with patch.object(ops, "observe", return_value=blank_list):
             self.assertEqual(vision.read_card(first, Cell(0, None, 0, 4, ops.STACK), ("草鱼",)), (None, "", blank_list))
         self.assertEqual(ops.clicks, [])
@@ -1019,7 +1019,7 @@ class ReadCardTest(unittest.TestCase):
 
 
 class PushDownTest(unittest.TestCase):
-    """``CookingInventoryVision.push_down`` on drawn pictures of the end of a long list."""
+    """``IngredientListVision.push_down`` on drawn pictures of the end of a long list."""
 
     def push(self, pictures, sent):
         shown = iter(pictures)
@@ -1031,7 +1031,7 @@ class PushDownTest(unittest.TestCase):
         drag = Mock(side_effect=lambda *_, **__: next(commands))
         ops = SimpleNamespace(stopped=False, observe=observe, drag=drag, wait=lambda _: None, log=lambda _: None)
         first = observe()
-        return CookingInventoryVision(ops, SimpleNamespace()).push_down(first), drag, len(looks)  # type: ignore[arg-type]
+        return IngredientListVision(ops, SimpleNamespace()).push_down(first), drag, len(looks)  # type: ignore[arg-type]
 
     def test_it_waits_until_the_list_stands_still(self):
         cut, passing, whole = (ExploreListLayoutTest.frame(rows, (586, 614)) for rows in ([520, 590], [495, 565], [500, 570]))
@@ -1073,7 +1073,7 @@ class ExploreListLayoutTest(unittest.TestCase):
             EXPLORE_LIST,
             FREE_LIST,
             cell_centers,
-            inventory_thumb,
+            list_thumb,
             thumb_step,
         )
 
@@ -1085,7 +1085,7 @@ class ExploreListLayoutTest(unittest.TestCase):
         clipped = {center[1]: edge for _, center, edge in cell_centers(cut, EXPLORE_LIST)}
         self.assertEqual((clipped.get(243), clipped.get(313)), (None, None))
         self.assertEqual(clipped.get(640), "bottom")
-        self.assertEqual(inventory_thumb(frame, EXPLORE_LIST), (209, 254))
+        self.assertEqual(list_thumb(frame, EXPLORE_LIST), (209, 254))
         self.assertEqual((EXPLORE_LIST.track, EXPLORE_LIST.view), ((210, 655), (206, 657)))
         self.assertLess(thumb_step(45, EXPLORE_LIST), thumb_step(45, FREE_LIST))  # a shorter band a page
 
@@ -1345,7 +1345,7 @@ class VisionTest(unittest.TestCase):
             cv2.circle(frame, center, RING_RADIUS, SWATCHES[0], -1)
             cv2.rectangle(frame, (center[0] + right - 6, center[1] + 11), (center[0] + right, center[1] + 22),
                           (40, 60, 80), -1)
-            vision = CookingInventoryVision(FakeOps([frame], texts), pictures=None)  # type: ignore[arg-type]
+            vision = IngredientListVision(FakeOps([frame], texts), pictures=None)  # type: ignore[arg-type]
             return vision._count(frame, center, 1.0)
         self.assertEqual(count(21, "52", "2"), (2, True, False))  # the ink ends where one digit does
         self.assertEqual(count(21, "52", "52"), (None, True, False))  # the narrow look does not settle it
@@ -1431,16 +1431,16 @@ class VisionTest(unittest.TestCase):
             show("第 1 屏")
 
     def test_thumb(self):
-        self.assertEqual(inventory_thumb(list_frame((200, 255))), (200, 255))
-        self.assertIsNone(inventory_thumb(list_frame(None)))
+        self.assertEqual(list_thumb(list_frame((200, 255))), (200, 255))
+        self.assertIsNone(list_thumb(list_frame(None)))
 
     def test_scroll_advances_only_after_the_thumb_moves(self):
         ops = FakeOps([list_frame((140, 195))])
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         with self.assertRaises(DetectionFailed):
             vision.scroll(Observation(list_frame((140, 195))))  # never moves
         ops = FakeOps([list_frame((175, 230))])
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         moved = vision.scroll(Observation(list_frame((140, 195))))
         self.assertIsNotNone(moved)
         self.assertEqual([call[0] for call in ops.sent], ["drag"])  # the scrollbar goes first
@@ -1451,7 +1451,7 @@ class VisionTest(unittest.TestCase):
 
         ops = FakeOps([list_frame((175, 230))])
         ops.stopped = True
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         with self.assertRaises(TaskStopped):
             vision.scroll(Observation(list_frame((140, 195))))
 
@@ -1459,7 +1459,7 @@ class VisionTest(unittest.TestCase):
         still = list_frame((140, 195))
         # The drag does nothing (two looks), the wheel moves the list.
         ops = FakeOps([still, still, list_frame((175, 230))])
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(Observation(still)))
         self.assertEqual([call[0] for call in ops.sent], ["drag", "wheel"])
         ops.sent.clear()
@@ -1470,21 +1470,21 @@ class VisionTest(unittest.TestCase):
     def test_an_uncertain_scroll_is_checked_before_another_method(self):
         # 004: a wheel can fail after some ticks took effect. The thumb moved: take the page.
         ops = FakeOps([list_frame((175, 230))], results={"drag": Sent.UNCERTAIN})
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(Observation(list_frame((140, 195)))))
         self.assertEqual([call[0] for call in ops.sent], ["drag"])
 
     def test_an_uncertain_scroll_that_left_the_list_still_tries_the_next_method(self):
         still = list_frame((140, 195))
         ops = FakeOps([still, still, list_frame((175, 230))], results={"drag": Sent.UNCERTAIN})
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(Observation(still)))
         self.assertEqual([call[0] for call in ops.sent], ["drag", "wheel"])
         self.assertIn("输入没有确认发出", ops.logs[0])
 
     def test_a_scroll_that_was_not_sent_goes_straight_to_the_next_method(self):
         ops = FakeOps([list_frame((175, 230))], results={"drag": Sent.NOT_SENT})
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(Observation(list_frame((140, 195)))))
         self.assertEqual([call[0] for call in ops.sent], ["drag", "wheel"])
         self.assertIn("没有发出", ops.logs[0])
@@ -1502,7 +1502,7 @@ class VisionTest(unittest.TestCase):
             with self.subTest(length=length):
                 ops = Following([list_frame(None)])
                 ops.thumb = (300, 300 + length - 1)
-                vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+                vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
                 self.assertIsNotNone(vision.scroll(Observation(list_frame(ops.thumb))))
                 (_, start, end), = ops.sent
                 self.assertLessEqual((end[1] - start[1] + 1) * SCROLL_VIEW / length, MAX_PAGE_SHIFT)
@@ -1519,13 +1519,13 @@ class VisionTest(unittest.TestCase):
         for texts, state, expected in cases:
             with self.subTest(state=state, texts=texts):
                 ops = FakeOps([frame], texts=texts, results={"native_click": state})
-                vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+                vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
                 vision.select_category(0, "全部")
                 self.assertEqual([call[0] for call in ops.sent], expected)
 
     def test_a_stop_during_a_scroll_sends_nothing_more(self):
         ops = FakeOps([list_frame((140, 195))], results={"drag": Sent.UNCERTAIN}, stop_after="drag")
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         with self.assertRaises(TaskStopped):
             vision.scroll(Observation(list_frame((140, 195))))
         self.assertEqual([call[0] for call in ops.sent], ["drag"])
@@ -1533,7 +1533,7 @@ class VisionTest(unittest.TestCase):
     def test_a_stale_category_click_looks_again_before_clicking(self):
         frame = list_frame((140, 195))
         ops = FakeOps([frame], texts=["水果类", "水果类", "全部"], results={"click": [STALE, Sent.SENT]})
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         vision.select_category(0, "全部")
         self.assertEqual(([call[0] for call in ops.sent], ops.refused), (["click"], ["click"]))
         first, second = ops.bases
@@ -1543,7 +1543,7 @@ class VisionTest(unittest.TestCase):
     def test_a_stale_scroll_aims_again_from_a_fresh_picture(self):
         start = Observation(list_frame((140, 195)))
         ops = FakeOps([list_frame((140, 195)), list_frame((175, 230))], results={"drag": [STALE, Sent.SENT]})
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(start))
         self.assertEqual(([call[0] for call in ops.sent], ops.refused), (["drag"], ["drag"]))
         self.assertIs(ops.bases[0], start)
@@ -1552,7 +1552,7 @@ class VisionTest(unittest.TestCase):
     def test_a_second_way_to_scroll_is_aimed_from_the_picture_that_showed_the_first_did_nothing(self):
         start = Observation(list_frame((140, 195)))
         ops = FakeOps([list_frame((140, 195)), list_frame((140, 195)), list_frame((175, 230))])
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         self.assertIsNotNone(vision.scroll(start))
         self.assertEqual([call[0] for call in ops.sent], ["drag", "wheel"])
         self.assertIs(ops.bases[0], start)
@@ -1560,7 +1560,7 @@ class VisionTest(unittest.TestCase):
 
     def test_pictures_that_keep_going_stale_fail_the_scroll_without_sending(self):
         ops = FakeOps([list_frame((140, 195))], results={"drag": STALE})
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         with self.assertRaises(DetectionFailed):
             vision.scroll(Observation(list_frame((140, 195))))
         self.assertEqual((ops.sent, len(ops.refused)), ([], 1 + STALE_LOOKS))
@@ -1568,7 +1568,7 @@ class VisionTest(unittest.TestCase):
     def test_a_stop_after_a_category_click_clicks_no_more(self):
         frame = list_frame((140, 195))
         ops = FakeOps([frame], texts=["水果类", "水果类"], stop_on_wait=True)
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         with self.assertRaises(TaskStopped):
             vision.select_category(0, "全部")
         self.assertEqual([call[0] for call in ops.sent], ["click"])
@@ -1577,20 +1577,20 @@ class VisionTest(unittest.TestCase):
         thumb = (140, 195)
         length = thumb[1] - thumb[0] + 1
         ops = FakeOps([list_frame((175, 230))])
-        vision = CookingInventoryVision(ops, pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, pictures=None)  # type: ignore[arg-type]
         vision.scroll(Observation(list_frame(thumb)))
         (_, start, end), = ops.sent
-        planned = CookingInventoryVision.content_shift((start[1], start[1] + length - 1), (end[1], end[1] + length - 1))
+        planned = IngredientListVision.content_shift((start[1], start[1] + length - 1), (end[1], end[1] + length - 1))
         self.assertLess(abs(planned - PAGE_SHIFT), SCROLL_VIEW / length)
         self.assertLess(PAGE_SHIFT + ROW_PITCH / 2, MAX_PAGE_SHIFT + 1)
         # A move that leaves no row whole on both pages is refused.
         too_far = round(MAX_PAGE_SHIFT * length / SCROLL_VIEW) + 3
         ops = FakeOps([list_frame((140 + too_far, 195 + too_far))])
         with self.assertRaises(DetectionFailed):
-            CookingInventoryVision(ops, pictures=None).scroll(Observation(list_frame(thumb)))  # type: ignore[arg-type]
+            IngredientListVision(ops, pictures=None).scroll(Observation(list_frame(thumb)))  # type: ignore[arg-type]
 
     def test_a_short_list_ends_only_with_blank_space_below(self):
-        vision = CookingInventoryVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), pictures=None)  # type: ignore[arg-type]
         frame, cells = short_list(2, columns=3)
         self.assertTrue(vision.fits_one_screen(Observation(frame), cells))
         self.assertTrue(vision.fits_one_screen(Observation(short_list(0)[0]), []))  # an empty list, all blank
@@ -1608,7 +1608,7 @@ class VisionTest(unittest.TestCase):
         self.assertFalse(vision.fits_one_screen(Observation(short_list(2, columns=2)[0]), clipped))
 
     def test_a_short_list_whose_last_row_is_full_fits_even_a_little_off_the_grid(self):
-        vision = CookingInventoryVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), pictures=None)  # type: ignore[arg-type]
+        vision = IngredientListVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), pictures=None)  # type: ignore[arg-type]
         for dx in (0, 2, 4):
             with self.subTest(dx=dx):
                 frame, cells = short_list(2, dx=dx)
@@ -1627,16 +1627,16 @@ class VisionTest(unittest.TestCase):
 
     def test_mode_reads_the_bottom_left_button(self):
         frame = np.zeros((720, 1280, 3), np.uint8)
-        self.assertEqual(CookingInventoryVision(FakeOps([frame], ["退出自由烹饪"]), None).mode(Observation(frame)), "free")  # type: ignore[arg-type]
-        self.assertEqual(CookingInventoryVision(FakeOps([frame], ["切换至自由烹饪"]), None).mode(Observation(frame)), "catalog")  # type: ignore[arg-type]
+        self.assertEqual(IngredientListVision(FakeOps([frame], ["退出自由烹饪"]), None).mode(Observation(frame)), "free")  # type: ignore[arg-type]
+        self.assertEqual(IngredientListVision(FakeOps([frame], ["切换至自由烹饪"]), None).mode(Observation(frame)), "catalog")  # type: ignore[arg-type]
 
     def test_mode_reads_the_top_right_label_where_an_ultrawide_screen_puts_it(self):
         frame = np.zeros((720, 1280, 3), np.uint8)
         scale = 0.762  # 21:9: the HUD keeps its distance to the right edge
         ops = FakeOps([frame], ["", "烹饪能力"])
-        vision = CookingInventoryVision(ops, None)  # type: ignore[arg-type]
+        vision = IngredientListVision(ops, None)  # type: ignore[arg-type]
         self.assertEqual(vision.mode(Observation(frame, (scale, 1.0))), "catalog")
-        x, y, w, h = CATALOG_ROI
+        x, y, w, h = RECIPE_LIST_ROI
         self.assertEqual(ops.rois[1], (hud_x(x, scale), y, round(w * scale), h))
         self.assertGreater(ops.rois[1][0] + ops.rois[1][2], 1150)
 
@@ -1648,7 +1648,7 @@ class VisionTest(unittest.TestCase):
         for read, expected in (("7", 7), ("46", 46), ("1", None), ("0", None), ("05", None), ("120", None)):
             panel[y - CROP:y + CROP, x - CROP:x + CROP] = count_crop("46" if expected == 46 else "7")
             with self.subTest(read=read):
-                vision = CookingInventoryVision(FakeOps([panel], [read] * 3), pictures=None)  # type: ignore[arg-type]
+                vision = IngredientListVision(FakeOps([panel], [read] * 3), pictures=None)  # type: ignore[arg-type]
                 self.assertEqual(vision.count_at(panel, center, 1.0), expected)
 
 
@@ -1662,7 +1662,7 @@ class ReplayTest(unittest.TestCase):
         from maapetit.agent.shared.item_lists import ingredient_pictures
 
         atlas = ingredient_pictures().atlas
-        vision = CookingInventoryVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), atlas)  # type: ignore[arg-type]
+        vision = IngredientListVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), atlas)  # type: ignore[arg-type]
         total = named = 0
         for path in sorted(Path(os.environ["MAAPETIT_TEST_FRAMES"]).glob("*.png")):
             cells = vision.cells(Observation(cv2.imread(str(path)))).cells

@@ -18,13 +18,13 @@ from maapetit.agent.cooking.ingredients.l3 import RANK_COLOURS
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import (
     LIST_COLUMNS,
     Cell,
-    CookingMacros,
+    IngredientListMacros,
     MacroFailed,
     PageReading,
 )
 from maapetit.agent.cooking.record import (
     Collected,
-    CuisineRecordError,
+    CookingRecordError,
     MaterialIndex,
     default_account_key,
     read_collected,
@@ -273,7 +273,7 @@ class InventoryScan:
     warnings: list[str]
 
 
-def scan_inventory(macros: CookingMacros, show: Callable[..., None], materials: MaterialIndex,
+def scan_inventory(macros: IngredientListMacros, show: Callable[..., None], materials: MaterialIndex,
                    collected: Callable[[str], Collected | None] = read_collected,
                    save: Callable[[int, Failure], str | None] | None = None,
                    t: CookingText = CookingText(),
@@ -341,7 +341,7 @@ def _warnings(tally: InventoryTally, unknown: Iterable[str]) -> list[str]:
     return warnings
 
 
-def inventory_scan_task(macros: CookingMacros) -> bool:
+def inventory_scan_task(macros: IngredientListMacros) -> bool:
     """The task ``maapetit.next.cooking_inventory_scan`` (registered in ``cooking.wiring``)."""
     t = CookingText.load()
     pictures = FailurePictures()
@@ -359,7 +359,7 @@ def inventory_scan_task(macros: CookingMacros) -> bool:
             return False
         try:
             replace_inventory(scan.key, scan.items, unresolved=scan.unresolved, complete=scan.complete)
-        except (CuisineRecordError, OSError) as error:
+        except (CookingRecordError, OSError) as error:
             macros.log(f"库存写入失败：{error}")
             return False
         account = "当前账号" if scan.key.startswith("CN:") else "默认记录（未识别到账号）"

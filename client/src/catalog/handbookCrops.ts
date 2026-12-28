@@ -1,5 +1,5 @@
 import data from '@/data/handbook/cropDetails.json';
-import { CUISINE_RECIPES, expandPantrySelection, type IngredientId } from './recipes';
+import { RECIPES, expandPantrySelection, type CookingTag } from './recipes';
 import { cookingDetails } from './handbookCooking';
 
 interface CropDetails {
@@ -20,10 +20,10 @@ export const dreamcrownNotes = data.dreamcrownGuideNotes;
 export function recipesForCrop(seedId: number) {
   const crop = cropDetails[seedId];
   if (!crop) return [];
-  const ingredientId = crop.ingredientId.replaceAll('-', '_') as IngredientId;
+  const ingredientId = crop.ingredientId.replaceAll('-', '_') as CookingTag;
   const pantry = expandPantrySelection([ingredientId]);
   const fruitIds = new Set(Object.values(crop.fruits).map(String));
-  return CUISINE_RECIPES.filter((recipe) => {
+  return RECIPES.filter((recipe) => {
     const detail = cookingDetails[recipe.name];
     if (detail?.slotItems.some((slot) => slot.some((id) => fruitIds.has(id)))) return true;
     return recipe.ingredients.some((slot) => slot.accepts.includes(ingredientId) ||

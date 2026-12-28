@@ -11,9 +11,9 @@ import { NeighborGiftFilterRow } from '@/components/items/NeighborGiftFilterRow'
 import { cookingGiftCounts, matchesNeighborGift } from '@/catalog/cookingNeighborGifts';
 import { EMPTY_NEIGHBOR_GIFT_FILTER, type NeighborGiftFilter } from '@/catalog/neighborGifts';
 import { HandbookBack, HandbookFilterRow, HandbookFilterToggle, HandbookTabLabel, HandbookLayoutToggle, HandbookProgressPill, WorkbenchNavigationBack, handbookSelected, type HandbookLayout } from '@/components/ui/HandbookUI';
-import { CookingCatalogGridCard, CookingCatalogList } from './RecipeCards';
+import { RecipeGridCard, RecipeList } from './RecipeCards';
 import { cookingMaterialName } from '@/catalog/cookingMaterialName';
-import { cookingItems, cuisineById, recipeUsesItem } from '@/catalog/handbookCooking';
+import { cookingItems, recipeById, recipeUsesItem } from '@/catalog/handbookCooking';
 import { useTranslation } from 'react-i18next';
 import { AlbumControls } from '@/components/items/AlbumControls';
 import clsx from 'clsx';
@@ -31,7 +31,7 @@ import {
 import {
   BUFF_FAMILIES,
   COOKING_APPLIANCES,
-  CUISINE_RECIPES,
+  RECIPES,
   DISH_CATEGORIES,
   DISH_QUALITIES,
   filterRecipes,
@@ -46,7 +46,7 @@ import {
   isZeroRareRecipe,
   type BuffFamilyId,
   type CookingApplianceId,
-  type CuisineRecipe,
+  type Recipe,
   type DishCategoryId,
   type DishQuality,
 } from '@/catalog/recipes';
@@ -63,12 +63,12 @@ import { CookingInventoryPanel } from './CookingInventoryPanel';
 import { CookingAutoCookPanel, PlanButton } from './CookingAutoCookPanel';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/records/cookingPlan/store';
 import { AUTO_COOK_MAX_DISHES, explorable } from '@/records/cookingPlan';
-import { useCuisineRecordStore } from '@/records/cooking/store';
-import { hasCuisineAlbumData, ownedRecipeIds } from '@/records/cooking';
+import { useCookingRecordStore } from '@/records/cooking/store';
+import { hasCuisineAlbumData, collectedRecipeIds } from '@/records/cooking';
 import {
   EMPTY_STATUS_FILTERS,
   PROFICIENCY_LEVELS,
-  canCookFromInventory,
+  hasIngredientsFor,
   getRecipeStatus,
   isCookableNow,
   matchesStatusFilters,
@@ -81,7 +81,7 @@ import {
   type UnlockLevelKey,
 } from '@/records/recipeStatus';
 
-function BuffBadge({ recipe }: { recipe: CuisineRecipe }) {
+function BuffBadge({ recipe }: { recipe: Recipe }) {
   const { t } = useTranslation();
   if (recipe.buffFamily === 'none') {
     return (
@@ -135,7 +135,7 @@ export function CookingWorkbenchModal({
   const [detailId, setDetailId] = useState(initialRecipeId ?? null);
   const [itemId, setItemId] = useState<string | null>(null);
   const [layout, setLayout] = useState<HandbookLayout>('grid');
-  const detailRecipe = detailId ? cuisineById.get(detailId) : undefined;
+  const detailRecipe = detailId ? recipeById.get(detailId) : undefined;
 
   // Tab 1: 食谱与 Buff 速查状态
   const [query, setQuery] = useState('');
@@ -155,29 +155,29 @@ export function CookingWorkbenchModal({
   const highlight = sortBy === 'efficiency_desc' ? 'efficiency' : sortBy === 'profit_desc' ? 'profit' : null;
 
   // 按账号的料理记录：烹饪等级、每道菜的状态、库存和图鉴收集（切换账号时跟着换）
-  const cuisineRecord = useCuisineRecordStore((state) => state.view?.record ?? null);
-  const setRecipesCollected = useCuisineRecordStore((state) => state.setRecipesCollected);
-  const owned = useMemo(() => ownedRecipeIds(cuisineRecord), [cuisineRecord]);
+  const cuisineRecord = useCookingRecordStore((state) => state.view?.record ?? null);
+  const setRecipesCollected = useCookingRecordStore((state) => state.setRecipesCollected);
+  const owned = useMemo(() => collectedRecipeIds(cuisineRecord), [cuisineRecord]);
   const autoCookPlan = useAutoCookPlanStore((state) => state.plan);
   const explorePlan = useExplorePlanStore((state) => state.plan);
   useEffect(() => {
-    if (open) void useCuisineRecordStore.getState().load();
+    if (open) void useCookingRecordStore.getState().load();
   }, [open]);
   const statusById = useMemo(
     () =>
       new Map(
-        CUISINE_RECIPES.map((recipe) => [recipe.id, getRecipeStatus(recipe, cuisineRecord, owned.has(recipe.id))]),
+        RECIPES.map((recipe) => [recipe.id, getRecipeStatus(recipe, cuisineRecord, owned.has(recipe.id))]),
       ),
     [cuisineRecord, owned],
   );
   // 卡片右下角和详情里的「+自动做菜」（自由烹饪专属菜没收集时是「+自动探索」）
   // 「待确认」的菜不算未解锁：工具还不知道，图标照常亮着
   const isLocked = (recipeId: string) => statusById.get(recipeId)?.status === 'locked';
-  const planButton = (recipe: CuisineRecipe) => <PlanButton recipe={recipe} info={statusById.get(recipe.id)} />;
+  const planButton = (recipe: Recipe) => <PlanButton recipe={recipe} info={statusById.get(recipe.id)} />;
   // 只随库存重算：改状态、勾图鉴时不用把每道菜的槽位组合再试一遍
   const inventory = cuisineRecord?.inventory ?? null;
   const cookableById = useMemo(
-    () => new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, canCookFromInventory(recipe, inventory)])),
+    () => new Map(RECIPES.map((recipe) => [recipe.id, hasIngredientsFor(recipe, inventory)])),
     [inventory],
   );
   // 切到没有库存的账号时「库存可做」按钮会隐藏，这里一并关掉这个筛选，免得列表变空又看不到是谁筛掉的
@@ -188,7 +188,7 @@ export function CookingWorkbenchModal({
   const uncookedById = useMemo(
     () =>
       new Map(
-        CUISINE_RECIPES.map((recipe) => [
+        RECIPES.map((recipe) => [
           recipe.id,
           uncookedReason(statusById.get(recipe.id)!, owned.has(recipe.id), albumKnown),
         ]),
@@ -220,7 +220,7 @@ export function CookingWorkbenchModal({
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const r of CUISINE_RECIPES) {
+    for (const r of RECIPES) {
       counts[r.category] = (counts[r.category] ?? 0) + 1;
     }
     return counts;
@@ -228,7 +228,7 @@ export function CookingWorkbenchModal({
 
   const levelChipOptions = useMemo(() => {
     const counts = new Map<UnlockLevelKey, number>();
-    for (const recipe of CUISINE_RECIPES) {
+    for (const recipe of RECIPES) {
       const key = unlockLevelKey(recipe);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
@@ -337,19 +337,19 @@ export function CookingWorkbenchModal({
   const toggleOwned = (id: string) => markOwned([id], !owned.has(id));
 
   const setCategoryOwnedAll = (catId: DishCategoryId, selectAll: boolean) => {
-    markOwned(CUISINE_RECIPES.filter((r) => r.category === catId).map((r) => r.id), selectAll);
+    markOwned(RECIPES.filter((r) => r.category === catId).map((r) => r.id), selectAll);
   };
 
   const markZeroRareOwned = () => {
-    markOwned(CUISINE_RECIPES.filter(isZeroRareRecipe).map((r) => r.id), true);
+    markOwned(RECIPES.filter(isZeroRareRecipe).map((r) => r.id), true);
   };
 
-  const totalRecipes = CUISINE_RECIPES.length;
+  const totalRecipes = RECIPES.length;
 
   const applianceStats = useMemo(
     () =>
       COOKING_APPLIANCES.map((app) => {
-        const list = CUISINE_RECIPES.filter((r) => r.appliance === app.id);
+        const list = RECIPES.filter((r) => r.appliance === app.id);
         const count = list.filter((r) => owned.has(r.id)).length;
         return {
           ...app,
@@ -364,7 +364,7 @@ export function CookingWorkbenchModal({
   const categoryStats = useMemo(
     () =>
       DISH_CATEGORIES.map((cat) => {
-        const list = CUISINE_RECIPES.filter((r) => r.category === cat.id);
+        const list = RECIPES.filter((r) => r.category === cat.id);
         return {
           id: cat.id,
           label: getCategoryLabel(cat.id),
@@ -386,12 +386,12 @@ export function CookingWorkbenchModal({
       id,
       count: infos.filter((info) => proficiencyKey(info) === id).length,
     }));
-    const cookable = CUISINE_RECIPES.filter((r) =>
+    const cookable = RECIPES.filter((r) =>
       isCookableNow(statusById.get(r.id)!, cookableById.get(r.id) ?? null),
     ).length;
-    const uncollected = CUISINE_RECIPES.length - CUISINE_RECIPES.filter((r) => owned.has(r.id)).length;
+    const uncollected = RECIPES.length - RECIPES.filter((r) => owned.has(r.id)).length;
     const uncooked = [...uncookedById.values()].filter((reason) => reason !== null).length;
-    const explore = CUISINE_RECIPES.filter((r) =>
+    const explore = RECIPES.filter((r) =>
       explorable(statusById.get(r.id), r, albumKnown ? owned.has(r.id) : null),
     ).length;
     return { unlock, proficiency, cookable, uncollected, uncooked, explore };
@@ -860,7 +860,7 @@ export function CookingWorkbenchModal({
                   >
                     {filteredRecipes.map((recipe) => {
                       return (
-                        <CookingCatalogGridCard
+                        <RecipeGridCard
                           key={recipe.id}
                           recipe={recipe}
                           onOpen={() => setDetailId(recipe.id)}
@@ -881,7 +881,7 @@ export function CookingWorkbenchModal({
                     })}
                   </div>
                 ) : (
-                  <CookingCatalogList
+                  <RecipeList
                     recipes={filteredRecipes}
                     highlight={highlight}
                     onOpen={(recipeId) => setDetailId(recipeId)}
@@ -895,7 +895,7 @@ export function CookingWorkbenchModal({
                           uncooked={uncookedById.get(recipeId) ?? null}
                           compact
                         />
-                        {cuisineById.get(recipeId) && planButton(cuisineById.get(recipeId)!)}
+                        {recipeById.get(recipeId) && planButton(recipeById.get(recipeId)!)}
                       </>
                     )}
                   />

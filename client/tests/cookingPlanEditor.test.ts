@@ -3,7 +3,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
 import type { CookingSlotIngredientsProps } from '@/features/cooking/CookingSlotIngredients';
-import type { CuisineRecord } from '@/records/cooking/cookingRecord';
+import type { CookingRecord } from '@/records/cooking/cookingRecord';
 import {
   estimateServings,
   planOptionValue,
@@ -12,7 +12,7 @@ import {
   slotCandidates,
   type AutoCookPlanEntry,
 } from '@/records/cookingPlan/cookingAutoCookPlan';
-import { CUISINE_RECIPES, getCategoryLabel, getRecipeName, getSlotLabel } from '@/catalog/recipes';
+import { RECIPES, getCategoryLabel, getRecipeName, getSlotLabel } from '@/catalog/recipes';
 import type { RecipeStatusInfo } from '@/records/recipeStatus/recipeStatus';
 import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
@@ -67,7 +67,7 @@ const records = vi.hoisted(() => {
   return { state };
 });
 vi.mock('@/records/cooking/cookingRecordStore', () => ({
-  useCuisineRecordStore: Object.assign((select: (state: typeof records.state) => unknown) => select(records.state), {
+  useCookingRecordStore: Object.assign((select: (state: typeof records.state) => unknown) => select(records.state), {
     getState: () => records.state,
   }),
 }));
@@ -75,7 +75,7 @@ vi.mock('@/records/cooking/cookingRecordStore', () => ({
 import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from '@/features/cooking/CookingAutoCookPlanEditor';
 import { CookingPlanOptionEditor } from '@/features/cooking/CookingPlanOptionEditor';
 
-const soup = CUISINE_RECIPES.find((recipe) => recipe.name === '时鱼汤')!;
+const soup = RECIPES.find((recipe) => recipe.name === '时鱼汤')!;
 const [fish, otherFish] = slotCandidates(soup)[0];
 const entries: AutoCookPlanEntry[] = sanitizePlan({
   entries: [
@@ -86,7 +86,7 @@ const entries: AutoCookPlanEntry[] = sanitizePlan({
 const info = (status: RecipeStatusInfo['status'], proficiency: RecipeStatusInfo['proficiency'] = null): RecipeStatusInfo =>
   ({ status, proficiency, basis: 'record', unlockLevel: null });
 const statusById = new Map([['时鱼汤', info('unlocked', 2)], ['菌菇汤', info('locked')], ['天然沙拉', info('unlocked', 0)]]);
-const record = (items: Record<string, number[]>): CuisineRecord => ({
+const record = (items: Record<string, number[]>): CookingRecord => ({
   schema_version: 1,
   cooking_level: null,
   recipes: {},
@@ -130,7 +130,7 @@ const mouseDown = (element: WorkbenchElement) => React.act(async () => {
   return event;
 });
 const results = () => dom.document.body.elements().filter((element) => element.getAttribute('data-autocook-result') !== null);
-const fourSlots = CUISINE_RECIPES.find((recipe) => plannable(recipe) && recipe.ingredients.length > 3)!;
+const fourSlots = RECIPES.find((recipe) => plannable(recipe) && recipe.ingredients.length > 3)!;
 const shape = (list: AutoCookPlanEntry[]) => list.map(({ recipe, portions, materials, target }) => [recipe, portions, materials[0] ?? null, target]);
 
 describe('the plan list as a controlled component', () => {
@@ -465,7 +465,7 @@ describe('the task option editor', () => {
   });
 
   it('marks an assorted dish the handbook has not collected as skipped, only when it keeps a collection', async () => {
-    const assorted = CUISINE_RECIPES.find((recipe) => recipe.name === '家常什锦砂锅')!;
+    const assorted = RECIPES.find((recipe) => recipe.name === '家常什锦砂锅')!;
     const value = planOptionValue([{ recipe: assorted.id, portions: 1, materials: [] } as unknown as AutoCookPlanEntry]);
     const marked = () => dom.document.body.elements().filter((element) => element.getAttribute('data-autocook-unlearned') !== null).length;
     for (const [collection, count] of [[undefined, 0], [[], 1], [[assorted.id], 0]] as const) {
@@ -477,7 +477,7 @@ describe('the task option editor', () => {
 
   it('does not call an assorted dish "not applicable": it says free cooking, or only that it is not learned', async () => {
     const [cooked, unseen] = ['家常什锦砂锅', '梦幻什锦烧烤'];
-    const name = (id: string) => getRecipeName(CUISINE_RECIPES.find((recipe) => recipe.id === id)!);
+    const name = (id: string) => getRecipeName(RECIPES.find((recipe) => recipe.id === id)!);
     const free = getCategoryLabel('free');
     const statuses = new Map([...statusById, [cooked, info('na')], [unseen, info('na')]]);
     const collected = new Set([cooked]);

@@ -6,17 +6,17 @@ import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Check, RefreshCw } from 'lucide-react';
 import { useAutoCookSettings } from '@/records/cookingPlan/store';
-import { useBagItemIds } from './useBackpackItemIds';
-import { useHandbookProgress } from '@/records/marks/store';
-import { loadBagShelves, useBag } from '@/flows/backpackScan';
+import { useBackpackItemIds } from './useBackpackItemIds';
+import { useHandbookMarks } from '@/records/marks/store';
+import { loadBackpack, useBackpackScan } from '@/flows/backpackScan';
 import { markGiven, undoGiven } from '@/flows/giftGiven';
 import { purchasesLeft, useWishShops } from '@/flows/wishShops';
 import { petitServerDayKey } from '@/stores/accountStateStore';
 import { useAppStore } from '@/stores/appStore';
-import { useCuisineRecordStore } from '@/records/cooking/store';
+import { useCookingRecordStore } from '@/records/cooking/store';
 import { skippedToday, useGiftPlanStore } from '@/records/giftPlan/store';
 import { useNeighborRecord } from '@/records/neighbors/store';
-import { BAG_SECTIONS, type BagShelves } from '@/records/inventory';
+import { BACKPACK_SECTIONS, type BagShelves } from '@/records/inventory';
 import {
   dislikeTests,
   planGifts,
@@ -32,8 +32,8 @@ import {
 } from '@/records/giftPlan';
 import { readKnownProgress } from '@/catalog/gameNames';
 import { autoCookServings, type AutoCookServings, plannable } from '@/records/cookingPlan';
-import type { CuisineRecipe } from '@/catalog/recipes';
-import { cuisineByName } from '@/catalog/handbookCooking';
+import type { Recipe } from '@/catalog/recipes';
+import { recipeByName } from '@/catalog/handbookCooking';
 import type { neighbors } from '@/catalog/handbookNeighbors';
 import type { LivingCatalog, LivingItem } from '@/catalog/livingCatalog';
 import type { LivingEntries } from '@/catalog/livingLookup';
@@ -91,10 +91,10 @@ export function GiftPlanPanel({ met: marked, living, ...labels }: Props) {
   const { accountKey, found, settled, sent, error, change } = useNeighborRecord();
   const { goal, giveLast, skipped, choose } = useGiftPlanStore();
   // 几份记录各认各的账号，不是同一个的不能一起算：分不清当前账号，或者料理工作台里选了别的账号时会这样
-  const bag = useBag();
+  const bag = useBackpackScan();
   const ownBag = bag.account === accountKey;
   const shelves = ownBag ? bag.shelves : NO_SHELVES;
-  const cooking = useCuisineRecordStore((state) => state.view);
+  const cooking = useCookingRecordStore((state) => state.view);
   const own = cooking?.selected_key === accountKey ? cooking.record : null;
   // 库存以背包记录里的为准，和料理「库存」是同一份
   const inventory = (ownBag ? bag.ingredients : null) ?? own?.inventory ?? null;
@@ -103,10 +103,10 @@ export function GiftPlanPanel({ met: marked, living, ...labels }: Props) {
   const several = (cooking?.accounts.filter(({ uid }) => uid).length ?? 0) > 1;
   const purchases = purchasesLeft(useWishShops());
   const cookSettings = useAutoCookSettings();
-  const ids = useBagItemIds(true);
+  const ids = useBackpackItemIds(true);
   useEffect(() => {
-    void loadBagShelves();
-    const cooking = useCuisineRecordStore.getState();
+    void loadBackpack();
+    const cooking = useCookingRecordStore.getState();
     if (!cooking.view && !cooking.loading) cooking.load().catch(() => undefined);
   }, []);
 
@@ -158,7 +158,7 @@ export function GiftPlanPanel({ met: marked, living, ...labels }: Props) {
         )}
       </div>
       {others ? <p className="text-caption text-warning" data-gift-other-account>{t('giftPlan.otherAccount')}</p>
-        : ownBag && !BAG_SECTIONS.some((key) => shelves[key] && !shelves[key].manual) && <p className="text-caption text-text-secondary" data-gift-no-bag>{t('giftPlan.noBag')}</p>}
+        : ownBag && !BACKPACK_SECTIONS.some((key) => shelves[key] && !shelves[key].manual) && <p className="text-caption text-text-secondary" data-gift-no-bag>{t('giftPlan.noBag')}</p>}
       {away.length > 0 && (
         <p className="flex flex-wrap items-center gap-2 text-caption text-text-secondary" data-gift-away>
           {t('giftPlan.away')}
@@ -226,7 +226,7 @@ type LaterProps = Pick<Props, 'living' | 'neighborLabel' | 'tagLabel' | 'itemLab
 /** 只有友邻服饰能解锁的喜好：先要有哪件普通款，有没有可以直接在这里标 */
 function LaterList({ neighbors: housed, receivers, supply, living, catalog, neighborLabel, tagLabel, itemLabel, opener, onSearch }: LaterProps) {
   const { t } = useTranslation();
-  const { owned: outfits, saveFailed, toggle } = useHandbookProgress(catalog.progressKey, catalog.ids, true);
+  const { owned: outfits, saveFailed, toggle } = useHandbookMarks(catalog.progressKey, catalog.ids, true);
   // 列出来的那件不变：取消标记后不换成另一件已有的，下次打开再重新挑
   const listed = useRef(new Map<string, LivingItem>());
   const later = housed.flatMap((neighbor) => outfitsToPrepare(receivers.get(neighbor.id)!, supply, living, outfits).map(({ gift, item: picked }) => {
@@ -319,7 +319,7 @@ type RowProps = Pick<Props, 'living' | 'neighborLabel' | 'tagLabel' | 'itemLabel
   /** 几位友邻今天都送这一样 */
   pieces: number;
   supply: GiftSupply;
-  autoCook: (recipe: CuisineRecipe) => AutoCookServings;
+  autoCook: (recipe: Recipe) => AutoCookServings;
   /** 入住了没有不是从游戏里读到的，可以改成还没入住 */
   unsettled: boolean;
   /** 没解锁的反感，拿背包里的哪件试 */
@@ -404,7 +404,7 @@ function WaitingRow({ neighbor, gift, pieces, supply, autoCook, unsettled, tests
 /** 怎么弄到这件：把几位要的一起加进自动做菜或自动制作，或者去聚合站找；没有按钮可放的写出来 */
 function Source({ gift: { name, source }, pieces, autoCook, living, label, onSearch }: Pick<RowProps, 'pieces' | 'autoCook' | 'living' | 'onSearch'> & { gift: GiftChoice; label: string }) {
   const { t } = useTranslation();
-  const recipe = cuisineByName.get(name);
+  const recipe = recipeByName.get(name);
   if (source === 'cook' && recipe && plannable(recipe)) {
     const { learned, servings } = autoCook(recipe);
     // 食材够，按设置却做不出这么多份的，加了也没用。没学会的，按钮会先问要不要去探索；说不准的不拦着

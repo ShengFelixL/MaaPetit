@@ -28,10 +28,10 @@ from maapetit.agent.cooking.vision.ingredients import (
 )
 from maapetit.agent.cooking.vision.recipe_cards import (
     card_selected,
-    catalog_cards,
+    find_cards,
     catalog_moved,
     catalog_overlap,
-    catalog_thumb,
+    recipe_thumb,
     dish_title_roi,
     locked_rows,
     recipe_key,
@@ -73,10 +73,10 @@ class CardTest(unittest.TestCase):
         frame = screen()
         frame[503:646, 37:158] = (148, 157, 159)
         frame[510:639, 44:151] = (139, 128, 136)
-        self.assertEqual(catalog_cards(frame), [])
+        self.assertEqual(find_cards(frame), [])
         frame[619:630, 91:103] = (146, 158, 158)
-        self.assertEqual(catalog_cards(frame), [(97, 567, False)])
-        self.assertEqual(catalog_cards(np.roll(frame, 40, axis=1)), [])
+        self.assertEqual(find_cards(frame), [(97, 567, False)])
+        self.assertEqual(find_cards(np.roll(frame, 40, axis=1)), [])
 
     def test_dimmed_cards_are_found_but_not_padlocks_or_grey_noise(self):
         frame = screen()
@@ -88,16 +88,16 @@ class CardTest(unittest.TestCase):
         frame[360:370, 120:220] = (40, 40, 40)
         frame[360:503, 300:421] = (147, 156, 159)  # on a column, its rim broken
         frame[360:366, 320:380] = (40, 40, 40)
-        self.assertEqual(catalog_cards(frame, include_dimmed=False), [])
-        self.assertEqual(catalog_cards(frame), [(97, 260, False), (360, 260, False)])
+        self.assertEqual(find_cards(frame, include_dimmed=False), [])
+        self.assertEqual(find_cards(frame), [(97, 260, False), (360, 260, False)])
         self.assertEqual(len(locked_rows(frame)), 1)
 
         mixed = screen()
         bright_card(mixed, 37, 92)
         dimmed_card(mixed, 37, 296)
         dimmed_card(mixed, 300, 296)
-        self.assertEqual(catalog_cards(mixed, include_dimmed=False), [(97, 156, False)])
-        self.assertEqual(catalog_cards(mixed), [(97, 156, False), (97, 360, False), (360, 360, False)])
+        self.assertEqual(find_cards(mixed, include_dimmed=False), [(97, 156, False)])
+        self.assertEqual(find_cards(mixed), [(97, 156, False), (97, 360, False), (360, 360, False)])
 
     def test_the_ribbon_and_the_selection_border_survive_the_residual_squeeze(self):
         for sx, sy in ((1., 1.), (1., .9), (.75, 1.), (.744, 1.)):
@@ -111,11 +111,11 @@ class CardTest(unittest.TestCase):
                 top = round(360 * (1 - sy))
                 w, h = round(1280 * sx), round(720 * sy)
                 frame[top:top + h, :w] = cv2.resize(source, (w, h))
-                [(x, y, pending)] = catalog_cards(frame, (sx, sy))
+                [(x, y, pending)] = find_cards(frame, (sx, sy))
                 self.assertTrue(pending)
                 self.assertTrue(card_selected(frame, x, y, (sx, sy)))
                 frame[y - 15:y + 20] = 0
-                self.assertFalse(catalog_cards(frame, (sx, sy)))
+                self.assertFalse(find_cards(frame, (sx, sy)))
 
     def test_a_1152_by_720_window_needs_its_scales(self):
         viewport = GameViewport((1152, 720), 0, 720)
@@ -123,8 +123,8 @@ class CardTest(unittest.TestCase):
         raw[83:212, 33:142] = (224, 248, 254)
         raw[89:204, 39:136] = (187, 181, 132)
         frame = viewport.normalize(raw)
-        self.assertEqual(catalog_cards(frame), [])
-        self.assertEqual(len(catalog_cards(frame, (viewport.horizontal_scale, viewport.vertical_scale))), 1)
+        self.assertEqual(find_cards(frame), [])
+        self.assertEqual(len(find_cards(frame, (viewport.horizontal_scale, viewport.vertical_scale))), 1)
 
     def test_padlocked_rows(self):
         frame = with_thumb(339)
@@ -144,8 +144,8 @@ class CardTest(unittest.TestCase):
 
 class ScrollTest(unittest.TestCase):
     def test_the_thumb(self):
-        self.assertIsNone(catalog_thumb(screen()))
-        thumb = catalog_thumb(with_thumb(161))
+        self.assertIsNone(recipe_thumb(screen()))
+        thumb = recipe_thumb(with_thumb(161))
         assert thumb is not None
         self.assertAlmostEqual(thumb[0], 161, delta=1)
         self.assertAlmostEqual(thumb[1], 299, delta=1)

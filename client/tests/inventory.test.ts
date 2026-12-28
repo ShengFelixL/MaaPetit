@@ -7,10 +7,10 @@ import { MATERIAL_PRICES } from '../src/catalog/materialPrices';
 import atlasSlots from '../../resource/data/cuisine_slot_items.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CuisineInventory } from '@/records/cooking/cookingRecord';
+import type { Inventory } from '@/records/cooking/cookingRecord';
 import { knownCounts, knownTotal, mayBe, possibleTotal, stockLevels } from '@/records/inventory/inventory';
 
-const inventory = (extra: Partial<CuisineInventory> = {}): CuisineInventory => ({
+const inventory = (extra: Partial<Inventory> = {}): Inventory => ({
   items: { 41002: [1, 0, 2], 30001: [4] },
   source: 'scan',
   updated_at: '2026-12-18T08:00:00Z',
@@ -56,7 +56,7 @@ describe('cuisine inventory states', () => {
 });
 
 describe('what is known of each star level', () => {
-  const known = (extra: Partial<CuisineInventory>, id = '41002') => knownCounts(stockLevels(inventory(extra)).get(id)!);
+  const known = (extra: Partial<Inventory>, id = '41002') => knownCounts(stockLevels(inventory(extra)).get(id)!);
 
   it('is a number, also 0, unless something about the level is not certain', () => {
     expect(known({})).toEqual([1, 0, 2]);

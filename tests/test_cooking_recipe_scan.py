@@ -15,17 +15,17 @@ from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
 from maapetit.agent.cooking.recipes.l2.recipe_list import (
     PENDING,
     THUMB_BOTTOM,
-    CatalogCard,
-    CatalogPage,
-    CookingCatalogVision,
+    RecipeCard,
+    RecipePage,
+    RecipeListVision,
     DishAtlas,
     DishGuess,
-    card_tier,
+    card_proficiency,
     parse_count,
 )
-from maapetit.agent.cooking.recipes.l3.recipe_list import RecipeCatalogMacros, TabReading
+from maapetit.agent.cooking.recipes.l3.recipe_list import RecipeListMacros, TabReading
 from maapetit.agent.cooking.recipes.l4.recipe_scan import load_categories, recipe_changes
-from maapetit.agent.cooking.record import CuisineRecordError, apply_recipe_scan, read_record, record_path
+from maapetit.agent.cooking.record import CookingRecordError, apply_recipe_scan, read_record, record_path
 from maapetit.agent.layers.l1 import STALE, BasicOps, Command, Observation, Sent
 from maapetit.agent.shared.item_lists import DISH_ATLAS
 
@@ -56,24 +56,24 @@ class CardTierTest(unittest.TestCase):
         def badge(frame):
             cv2.rectangle(frame, (170, 252), (230, 270), (60, 170, 230), -1)
 
-        self.assertEqual(card_tier(card_frame(ribbon), CENTER), PENDING)
-        self.assertEqual(card_tier(card_frame(badge), CENTER), 4)
+        self.assertEqual(card_proficiency(card_frame(ribbon), CENTER), PENDING)
+        self.assertEqual(card_proficiency(card_frame(badge), CENTER), 4)
         for count in (1, 2, 3):
-            self.assertEqual(card_tier(card_frame(hats(count)), CENTER), count)
+            self.assertEqual(card_proficiency(card_frame(hats(count)), CENTER), count)
 
     def test_dimmed_hats_are_counted_from_brightness(self):
-        self.assertEqual(card_tier(card_frame(hats(2, color=(175, 180, 185))), CENTER), 2)
+        self.assertEqual(card_proficiency(card_frame(hats(2, color=(175, 180, 185))), CENTER), 2)
 
     def test_unclear_row_is_none(self):
-        self.assertIsNone(card_tier(card_frame(lambda frame: None), CENTER))
-        self.assertIsNone(card_tier(card_frame(hats(4)), CENTER))
-        self.assertIsNone(card_tier(card_frame(lambda frame: None), (1270, 710)))
+        self.assertIsNone(card_proficiency(card_frame(lambda frame: None), CENTER))
+        self.assertIsNone(card_proficiency(card_frame(hats(4)), CENTER))
+        self.assertIsNone(card_proficiency(card_frame(lambda frame: None), (1270, 710)))
 
     def test_squeezed_capture_is_resized(self):
         frame = card_frame(hats(3))
         squeezed = cv2.resize(frame, (1280, 650), interpolation=cv2.INTER_AREA)
         center = (CENTER[0], round(CENTER[1] * 650 / 720))
-        self.assertEqual(card_tier(squeezed, center, (1.0, 650 / 720)), 3)
+        self.assertEqual(card_proficiency(squeezed, center, (1.0, 650 / 720)), 3)
 
 
 class DishAtlasTest(unittest.TestCase):
@@ -210,16 +210,16 @@ class ApplyRecipeScanTest(unittest.TestCase):
         self.assertEqual({recipes[name]["source"] for name in "甲乙丙丁"}, {"scan"})
 
     def test_rejects_bad_tiers_and_ignores_a_bad_level(self):
-        with self.assertRaises(CuisineRecordError):
+        with self.assertRaises(CookingRecordError):
             apply_recipe_scan(KEY, {"甲": 5}, [], None, root=self.root)
-        with self.assertRaises(CuisineRecordError):
+        with self.assertRaises(CookingRecordError):
             apply_recipe_scan(KEY, {"\x07": 1}, [], None, root=self.root)
         self.assertFalse(record_path(KEY, self.root).exists())
         apply_recipe_scan(KEY, {"甲": 1}, [], 300, root=self.root)
         self.assertIsNone(read_record(KEY, self.root)["cooking_level"])
 
 
-class FakeCatalog:
+class FakeRecipeList:
     """Pages of named cards; overlap knows the cards already read by their position.
     ``pictures`` maps a card's dish to what its picture is taken for (absent: not sure)."""
 
@@ -266,8 +266,8 @@ class FakeCatalog:
         return getattr(self, "end_shown", False) and self.index == len(self.pages) - 1
 
     def page(self, observation):
-        cards = tuple(CatalogCard(center, tier, False) for center, _, tier in self.pages[self.index])
-        return CatalogPage(cards, 0, (100, 200))
+        cards = tuple(RecipeCard(center, tier, False) for center, _, tier in self.pages[self.index])
+        return RecipePage(cards, 0, (100, 200))
 
     def thumb(self, observation):
         return self.page(observation).thumb
@@ -293,7 +293,7 @@ class FakeCatalog:
         return None if self.selected in self.unreadable else self.selected
 
 
-class SpringyCatalog(FakeCatalog):
+class SpringyCatalog(FakeRecipeList):
     """A short tab with no thumb whose list springs back: every drag reads as a move."""
 
     def __init__(self, pages, counts, **kwargs):
@@ -308,8 +308,8 @@ class SpringyCatalog(FakeCatalog):
         return self.observe()
 
     def page(self, observation):
-        cards = tuple(CatalogCard(center, tier, False) for center, _, tier in self.pages[self.index])
-        return CatalogPage(cards, 0, None)
+        cards = tuple(RecipeCard(center, tier, False) for center, _, tier in self.pages[self.index])
+        return RecipePage(cards, 0, None)
 
     def overlap(self, observation, page, previous, anchor, prior_thumb, names):
         return {}, "none"
@@ -326,9 +326,9 @@ class TitleLagTest(unittest.TestCase):
             "wait": lambda self, seconds: waits.append(seconds),
             "observe": lambda self: "later",
         })()
-        macros = RecipeCatalogMacros(catalog, None)  # type: ignore[arg-type]
-        self.assertEqual(macros._name_of("now", CatalogCard((80, 170), PENDING, False), {"甲", "乙"})[0], "甲")
-        self.assertEqual(macros._name_of("now", CatalogCard((190, 170), PENDING, False), {"甲", "乙"}), ("乙", "later"))
+        macros = RecipeListMacros(catalog, None)  # type: ignore[arg-type]
+        self.assertEqual(macros._name_of("now", RecipeCard((80, 170), PENDING, False), {"甲", "乙"})[0], "甲")
+        self.assertEqual(macros._name_of("now", RecipeCard((190, 170), PENDING, False), {"甲", "乙"}), ("乙", "later"))
         self.assertEqual(waits, [0.25])
 
 
@@ -340,7 +340,7 @@ class ReadTabTest(unittest.TestCase):
 
     def test_a_springy_short_tab_ends_after_two_scrolls_without_new_dishes(self):
         catalog = SpringyCatalog(self.PAGES, (4, 44))
-        reading = RecipeCatalogMacros(catalog, None).read_tab(3, {"甲", "乙", "丙", "丁"}, lambda reading: None)
+        reading = RecipeListMacros(catalog, None).read_tab(3, {"甲", "乙", "丙", "丁"}, lambda reading: None)
         self.assertEqual(reading.tiers, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
         self.assertEqual(catalog.drags, 3)
         self.assertFalse(reading.ended)  # it stopped without seeing the bottom: nothing is locked from it
@@ -348,14 +348,14 @@ class ReadTabTest(unittest.TestCase):
     def test_a_short_tab_whose_bottom_shows_ends_there(self):
         catalog = SpringyCatalog(self.PAGES[:1], (2, 44))
         catalog.end_shown = True
-        reading = RecipeCatalogMacros(catalog, None).read_tab(3, {"甲", "乙", "丙"}, lambda reading: None)
+        reading = RecipeListMacros(catalog, None).read_tab(3, {"甲", "乙", "丙"}, lambda reading: None)
         self.assertEqual((reading.ended, catalog.drags), (True, 0))
 
     def test_each_card_is_clicked_once_and_the_tab_is_complete(self):
-        catalog = FakeCatalog(self.PAGES, (3, 44))
+        catalog = FakeRecipeList(self.PAGES, (3, 44))
         catalog.index = 1  # the tab opens where it was left; the walk starts from the top
         progress = []
-        reading = RecipeCatalogMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, progress.append)
+        reading = RecipeListMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, progress.append)
         self.assertEqual(reading.tiers, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
         self.assertEqual(len(catalog.clicked), 4)
         self.assertTrue(reading.complete)
@@ -364,7 +364,7 @@ class ReadTabTest(unittest.TestCase):
     def test_each_click_on_a_page_is_aimed_from_the_picture_the_click_before_took(self):
         # A click makes the page's picture stale. The next card is aimed from the picture the
         # last selection took, so no screenshot is added for it.
-        catalog = FakeCatalog(self.PAGES, (3, 44))
+        catalog = FakeRecipeList(self.PAGES, (3, 44))
         given, taken = [], []
         select = catalog.select
 
@@ -374,30 +374,30 @@ class ReadTabTest(unittest.TestCase):
             return taken[-1]
 
         catalog.select = recording  # type: ignore[method-assign]
-        RecipeCatalogMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda reading: None)  # type: ignore[arg-type]
+        RecipeListMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda reading: None)  # type: ignore[arg-type]
         self.assertEqual(len(given), 4)  # 甲 乙 丙 on the first page, 丁 on the second
         self.assertIs(given[1], taken[0])
         self.assertIs(given[2], taken[1])
         self.assertIsNot(given[3], taken[2])  # a new page starts from its own picture
 
     def test_an_unread_name_keeps_the_tab_incomplete(self):
-        catalog = FakeCatalog(self.PAGES, (3, 44), unreadable={"丁"})
-        reading = RecipeCatalogMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda reading: None)
+        catalog = FakeRecipeList(self.PAGES, (3, 44), unreadable={"丁"})
+        reading = RecipeListMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda reading: None)
         self.assertEqual(reading.missed, 1)
         self.assertFalse(reading.complete)
 
     def test_pictures_name_cards_after_one_checked_click(self):
         names = {"甲", "乙", "丙", "丁"}
-        catalog = FakeCatalog(self.PAGES, (3, 44), pictures={name: name for name in names})
-        reading = RecipeCatalogMacros(catalog, None).read_tab(0, names, lambda reading: None)
+        catalog = FakeRecipeList(self.PAGES, (3, 44), pictures={name: name for name in names})
+        reading = RecipeListMacros(catalog, None).read_tab(0, names, lambda reading: None)
         self.assertEqual(reading.tiers, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
         self.assertEqual(len(catalog.clicked), 1)  # only the first, to check the pictures
         self.assertTrue(reading.complete)
 
     def test_a_wrong_picture_switches_back_to_clicking(self):
         names = {"甲", "乙", "丙", "丁"}
-        catalog = FakeCatalog(self.PAGES, (3, 44), pictures={"甲": "丁", "乙": "乙", "丙": "丙", "丁": "丁"})
-        macros = RecipeCatalogMacros(catalog, None)
+        catalog = FakeRecipeList(self.PAGES, (3, 44), pictures={"甲": "丁", "乙": "乙", "丙": "丙", "丁": "丁"})
+        macros = RecipeListMacros(catalog, None)
         reading = macros.read_tab(0, names, lambda reading: None)
         self.assertFalse(macros.trust_pictures)
         self.assertEqual(reading.tiers, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
@@ -405,8 +405,8 @@ class ReadTabTest(unittest.TestCase):
 
     def test_a_dish_claimed_twice_on_a_page_is_clicked(self):
         names = {"甲", "乙", "丙", "丁"}
-        catalog = FakeCatalog(self.PAGES, (3, 44), pictures={"甲": "甲", "乙": "丙", "丙": "丙", "丁": "丁"})
-        macros = RecipeCatalogMacros(catalog, None)
+        catalog = FakeRecipeList(self.PAGES, (3, 44), pictures={"甲": "甲", "乙": "丙", "丙": "丙", "丁": "丁"})
+        macros = RecipeListMacros(catalog, None)
         reading = macros.read_tab(0, names, lambda reading: None)
         self.assertTrue(macros.trust_pictures)
         self.assertEqual(reading.tiers, {"甲": 1, "乙": PENDING, "丙": 4, "丁": 2})
@@ -414,8 +414,8 @@ class ReadTabTest(unittest.TestCase):
 
     def test_select_dish_clicks_only_the_dish_it_looks_for(self):
         names = {"甲", "乙", "丙", "丁"}
-        catalog = FakeCatalog(self.PAGES, (3, 44), pictures={name: name for name in names})
-        macros = RecipeCatalogMacros(catalog, None)
+        catalog = FakeRecipeList(self.PAGES, (3, 44), pictures={name: name for name in names})
+        macros = RecipeListMacros(catalog, None)
         macros._picture_checked = True
         self.assertTrue(macros.select_dish("丁", "simple", names))
         self.assertEqual(catalog.clicked, [(190, 170)])
@@ -430,58 +430,58 @@ class ReadTabTest(unittest.TestCase):
         ]
         names = {"甲", "乙", "丙", "丁", "戊", "己", "庚"}
 
-        class Dimmed(FakeCatalog):
+        class Dimmed(FakeRecipeList):
             def page(self, observation):  # 庚: learned, short of ingredients (sorted below)
-                return CatalogPage(tuple(CatalogCard(center, tier, name == "庚")
+                return RecipePage(tuple(RecipeCard(center, tier, name == "庚")
                                          for center, name, tier in self.pages[self.index]), 0, (100, 200))
 
         catalog = Dimmed(pages, (3, 44))
-        macros = RecipeCatalogMacros(catalog, None)
+        macros = RecipeListMacros(catalog, None)
         self.assertTrue(macros.select_dish("丁", "simple", names, pending=True))
         self.assertEqual(catalog.clicked, [(80, 170), (190, 170), (190, 400)])
         self.assertEqual(catalog.selected, "丁")
         # Not among them: the walk from the top follows.
         catalog = Dimmed(pages, (3, 44))
-        macros = RecipeCatalogMacros(catalog, None)
+        macros = RecipeListMacros(catalog, None)
         self.assertTrue(macros.select_dish("乙", "simple", names, pending=True))
         self.assertEqual(catalog.clicked, [(80, 170), (190, 170), (190, 400), (80, 170), (190, 170)])
         self.assertEqual(catalog.selected, "乙")
 
     def test_a_walk_that_cannot_reach_the_top_does_not_start_halfway(self):
-        class Endless(FakeCatalog):
+        class Endless(FakeRecipeList):
             def scroll(self, observation, *, upward=False):
                 return self.observe()  # always "moved", never at the top
 
         with self.assertRaises(MacroFailed):
-            RecipeCatalogMacros(Endless(self.PAGES, (3, 44)), None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda r: None)
+            RecipeListMacros(Endless(self.PAGES, (3, 44)), None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda r: None)
 
     def test_a_list_that_does_not_move_fails_the_tab(self):
-        class Stuck(FakeCatalog):
+        class Stuck(FakeRecipeList):
             def scroll(self, observation, *, upward=False):
                 if upward:
                     return None
                 raise DetectionFailed("菜谱列表向下翻不动")
 
         with self.assertRaises(MacroFailed):
-            RecipeCatalogMacros(Stuck(self.PAGES, (3, 44)), None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda r: None)
+            RecipeListMacros(Stuck(self.PAGES, (3, 44)), None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda r: None)
 
     def test_the_end_is_judged_on_the_picture_the_scroll_looked_at(self):
-        class Flicker(FakeCatalog):
+        class Flicker(FakeRecipeList):
             # The settled page showed a thumb; the picture the scroll looked at did not.
             def thumb(self, observation):
                 return None
 
         catalog = Flicker(self.PAGES, (3, 44))
-        reading = RecipeCatalogMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda r: None)
+        reading = RecipeListMacros(catalog, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda r: None)
         self.assertFalse(reading.ended)
         self.assertFalse(reading.complete)
 
     def test_stop_propagates_and_is_not_read_as_a_failure(self):
         from maapetit.agent.task_control import TaskStopped
-        catalog = FakeCatalog(self.PAGES, (3, 44))
+        catalog = FakeRecipeList(self.PAGES, (3, 44))
         catalog.stopped = True
         with self.assertRaises(TaskStopped):
-            RecipeCatalogMacros(catalog, None).read_tab(0, {"甲"}, lambda reading: None)
+            RecipeListMacros(catalog, None).read_tab(0, {"甲"}, lambda reading: None)
 
 
 
@@ -547,7 +547,7 @@ class CatalogScrollTest(unittest.TestCase):
 
     def test_same_first_recipes_after_a_sent_drag_confirm_the_obscured_top(self):
         ops = CatalogOps()
-        vision = CookingCatalogVision(cast(BasicOps, ops))
+        vision = RecipeListVision(cast(BasicOps, ops))
         page = self.top_page()
         self.assertEqual(vision.thumb(page), (97, 235))
         with patch.object(ops, "observe", return_value=self.top_page()):
@@ -565,13 +565,13 @@ class CatalogScrollTest(unittest.TestCase):
         ):
             with self.subTest(state=state, upward=upward):
                 ops = CatalogOps(drag=state, native_wheel=state, wheel=state)
-                vision = CookingCatalogVision(cast(BasicOps, ops))
+                vision = RecipeListVision(cast(BasicOps, ops))
                 with patch.object(ops, "observe", return_value=after), self.assertRaises(DetectionFailed):
                     vision.scroll(page, upward=upward)
 
     def test_elastic_pull_off_the_top_is_not_another_page(self):
         ops = CatalogOps()
-        vision = CookingCatalogVision(cast(BasicOps, ops))
+        vision = RecipeListVision(cast(BasicOps, ops))
         stretched = self.top_page(offset=24)
         stretched.frame[218:235, 431:442] = 110
         page = self.top_page()
@@ -582,7 +582,7 @@ class CatalogScrollTest(unittest.TestCase):
 
     def test_stationary_recipes_in_the_middle_are_not_the_top(self):
         ops = CatalogOps()
-        vision = CookingCatalogVision(cast(BasicOps, ops))
+        vision = RecipeListVision(cast(BasicOps, ops))
         page = self.top_page()
         page.frame[:, 428:444] = 110
         page.frame[300:438, 431:442] = 177
@@ -591,7 +591,7 @@ class CatalogScrollTest(unittest.TestCase):
 
     def test_background_edge_does_not_split_a_thumb_at_the_top(self):
         ops = CatalogOps()
-        vision = CookingCatalogVision(ops)  # type: ignore[arg-type]
+        vision = RecipeListVision(ops)  # type: ignore[arg-type]
         frame = np.full((720, 1280, 3), 85, np.uint8)
         frame[88:227, 431:442] = 170
         frame[136:149, 428:430] = 185
@@ -607,9 +607,9 @@ class CatalogScrollTest(unittest.TestCase):
     def scroll(self, ops, thumb, moves, *, upward=False):
         """``moves``: what each look after an input shows (moved or not); then nothing moves."""
         looks = iter(moves)
-        with patch(f"{self.MODULE}.catalog_thumb", return_value=thumb), \
+        with patch(f"{self.MODULE}.recipe_thumb", return_value=thumb), \
                 patch(f"{self.MODULE}.catalog_moved", side_effect=lambda *a: next(looks, False)):
-            vision = CookingCatalogVision(ops)  # type: ignore[arg-type]
+            vision = RecipeListVision(ops)  # type: ignore[arg-type]
             return vision.scroll(vision.observe(), upward=upward)
 
     def test_a_list_short_of_its_end_that_does_not_move_is_not_the_end(self):
@@ -647,14 +647,14 @@ class CatalogScrollTest(unittest.TestCase):
     def selecting(self, ops, pages, selected=(True,)):
         """A vision whose pictures show ``pages`` in turn (card centres per picture, the last
         repeating) and whose selection border shows as ``selected`` says, in turn."""
-        vision = CookingCatalogVision(ops)  # type: ignore[arg-type]
+        vision = RecipeListVision(ops)  # type: ignore[arg-type]
         shown = {}
         borders = list(selected)
 
         def page(observation):
             if observation.seq not in shown:
                 centres = pages.pop(0) if len(pages) > 1 else pages[0]
-                shown[observation.seq] = CatalogPage(tuple(CatalogCard(c, 1, False) for c in centres), 0, None)
+                shown[observation.seq] = RecipePage(tuple(RecipeCard(c, 1, False) for c in centres), 0, None)
             return shown[observation.seq]
 
         def border(*args):
@@ -668,7 +668,7 @@ class CatalogScrollTest(unittest.TestCase):
             return vision.select(observation or ops.observe(), card)
 
     def test_select_gives_up_only_on_a_click_that_was_not_sent(self):
-        card = CatalogCard((200, 300), 1, False)
+        card = RecipeCard((200, 300), 1, False)
         self.assertIsNone(self.select(CatalogOps(click=Sent.NOT_SENT), card, [[(200, 300)]]))
         ops = CatalogOps(click=Sent.UNCERTAIN)
         self.assertIsNotNone(self.select(ops, card, [[(200, 300)]]))
@@ -676,14 +676,14 @@ class CatalogScrollTest(unittest.TestCase):
 
     def test_each_click_is_aimed_from_the_picture_it_names(self):
         # The card was read on an earlier picture; the latest one shows it 3 px lower.
-        card = CatalogCard((200, 300), 1, False)
+        card = RecipeCard((200, 300), 1, False)
         ops = CatalogOps()
         latest = ops.observe()
         self.assertIsNotNone(self.select(ops, card, [[(80, 303), (200, 303)]], observation=latest))
         self.assertEqual(ops.aims, [("click", (200, 303), latest)])
 
     def test_a_second_click_is_aimed_from_the_picture_that_showed_no_border(self):
-        card = CatalogCard((200, 300), 1, False)
+        card = RecipeCard((200, 300), 1, False)
         ops = CatalogOps()
         self.assertIsNotNone(self.select(ops, card, [[(200, 300)]], selected=(False, False, True)))
         (_, _, first), (_, _, second) = ops.aims
@@ -691,14 +691,14 @@ class CatalogScrollTest(unittest.TestCase):
         self.assertEqual(ops.looks, 1 + 2 + 1)  # the caller's, two looks for the border, one after the second click
 
     def test_a_card_no_longer_where_it_was_is_not_clicked(self):
-        card = CatalogCard((200, 300), 1, False)
+        card = RecipeCard((200, 300), 1, False)
         ops = CatalogOps()
         self.assertIsNone(self.select(ops, card, [[(200, 300 + 154)]]))  # the list moved a row
         self.assertEqual(ops.aims, [])
         self.assertEqual(ops.looks, 2)  # the caller's picture and one fresh look
 
     def test_a_card_missing_from_a_picture_caught_mid_change_is_found_on_a_fresh_look(self):
-        card = CatalogCard((200, 300), 1, False)
+        card = RecipeCard((200, 300), 1, False)
         ops = CatalogOps()
         old = ops.observe()
         self.assertIsNotNone(self.select(ops, card, [[], [(200, 300)]], observation=old))
@@ -707,7 +707,7 @@ class CatalogScrollTest(unittest.TestCase):
         self.assertIsNot(basis, old)
 
     def test_a_stale_click_looks_again_and_aims_from_the_new_picture(self):
-        card = CatalogCard((200, 300), 1, False)
+        card = RecipeCard((200, 300), 1, False)
         ops = CatalogOps(click=[STALE, Sent.SENT])
         old = ops.observe()
         self.assertIsNotNone(self.select(ops, card, [[(200, 300)], [(201, 300)]], observation=old))
@@ -718,7 +718,7 @@ class CatalogScrollTest(unittest.TestCase):
         self.assertEqual(ops.sent, ["click"])
 
     def test_pictures_that_keep_going_stale_fail_the_action_without_sending(self):
-        card = CatalogCard((200, 300), 1, False)
+        card = RecipeCard((200, 300), 1, False)
         ops = CatalogOps(click=STALE)
         with self.assertRaises(DetectionFailed):
             self.select(ops, card, [[(200, 300)]])
@@ -734,7 +734,7 @@ class CatalogScrollTest(unittest.TestCase):
 
     def test_a_tab_click_refused_as_stale_reads_the_header_again_first(self):
         ops = CatalogOps(click=[STALE, Sent.SENT])
-        vision = CookingCatalogVision(ops)  # type: ignore[arg-type]
+        vision = RecipeListVision(ops)  # type: ignore[arg-type]
         headers = iter([(False, None), (True, None)])
         with patch.object(vision, "tab_header", side_effect=lambda *a: next(headers)):
             vision.open_tab(1)  # the fresh picture already shows the tab: no click goes out
@@ -742,15 +742,15 @@ class CatalogScrollTest(unittest.TestCase):
 
     def test_a_tab_left_of_the_open_one_is_clicked_where_the_row_closes_up(self):
         """Run of 2026-12-20 12:03: 宴客 open, 招牌 sits at 132, not at 282 (宴客's own label)."""
-        from maapetit.agent.cooking.recipes.l2.recipe_list import CATALOG_TABS
+        from maapetit.agent.cooking.recipes.l2.recipe_list import LIST_TABS
 
-        vision = CookingCatalogVision(CatalogOps())  # type: ignore[arg-type]
-        self.assertEqual([vision.tab_x(index, 0) for index in range(4)], [tab[2] for tab in CATALOG_TABS])
+        vision = RecipeListVision(CatalogOps())  # type: ignore[arg-type]
+        self.assertEqual([vision.tab_x(index, 0) for index in range(4)], [tab[2] for tab in LIST_TABS])
         vision._open_tab = 2  # 宴客
         self.assertEqual([vision.tab_x(1, attempt) for attempt in range(3)], [132, 282, 132])
         self.assertEqual([vision.tab_x(0, 0), vision.tab_x(3, 0)], [80, 390])
         ops = CatalogOps(click=[Sent.SENT, Sent.SENT])
-        vision = CookingCatalogVision(ops)  # type: ignore[arg-type]
+        vision = RecipeListVision(ops)  # type: ignore[arg-type]
         vision._open_tab = 2
         headers = iter([(False, None), (True, None)])
         with patch.object(vision, "tab_header", side_effect=lambda *a: next(headers)):

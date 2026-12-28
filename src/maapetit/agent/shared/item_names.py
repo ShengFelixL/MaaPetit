@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Container, Sequence
 import re
 
-from .item_lists import LivingItems
+from .item_lists import ListedItems
 
 # What the name of an item looks like on its card.
 A_NAME = re.compile(r"[\u4e00-\u9fff][\u4e00-\u9fff0-9A-Za-z·：（）“”-]{1,15}")
@@ -34,7 +34,7 @@ def one_edit(one: str, other: str) -> bool:
     return one[start + (len(one) == len(other)):] == other[start + 1:]
 
 
-def name_on_card(items: LivingItems, quality: int, texts: Sequence[str]) -> str | None:
+def name_on_card(items: ListedItems, quality: int, texts: Sequence[str]) -> str | None:
     """The item the ``texts`` of a card name, when it has the ``quality`` its cell shows."""
     for text in texts:
         for read in _readings(text):
@@ -45,7 +45,7 @@ def name_on_card(items: LivingItems, quality: int, texts: Sequence[str]) -> str 
     return None
 
 
-def unlisted_name(items: LivingItems, cards: Sequence[Sequence[str]]) -> str | None:
+def unlisted_name(items: ListedItems, cards: Sequence[Sequence[str]]) -> str | None:
     """The name on a card that no item of its quality in the list has, when every one of the looks at
     it, ``cards``, read the same: goods are missing in the tables, or have the name of an item of another
     quality. One that differs from a listed name in a character is more likely misread."""
@@ -58,7 +58,7 @@ def unlisted_name(items: LivingItems, cards: Sequence[Sequence[str]]) -> str | N
     return None if name not in items.names and any(one_edit(name, listed) for listed in items.names) else name
 
 
-def album_name(items: LivingItems, name: str, quality: int | None, album: Container[str]) -> str | None:
+def album_name(items: ListedItems, name: str, quality: int | None, album: Container[str]) -> str | None:
     """The item a name read in the ``album`` means: the one of that name, or the only one of that quality
     that is one character away and was not read by its own name."""
     for read in _readings(name):

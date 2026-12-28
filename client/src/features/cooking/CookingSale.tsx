@@ -5,7 +5,7 @@ import { uiLanguage } from '@/i18n';
 import { cookingMaterialName } from '@/catalog/cookingMaterialName';
 import { perfectSale, saleIngredients } from '@/catalog/cookingSale';
 import { signed } from '@/utils/signed';
-import { getSlotLabel, type CuisineRecipe } from '@/catalog/recipes';
+import { getSlotLabel, type Recipe } from '@/catalog/recipes';
 import {
   getMaterialCookingCost,
   getMaterialSellPrice,
@@ -16,7 +16,7 @@ import {
 import { CookingSlotIngredients, SlotQualityTag } from './CookingSlotIngredients';
 
 /** 完美熟练度售价试算：每格选一种食材和星级，按回收价算这道菜卖多少 */
-export function CookingSale({ recipe }: { recipe: CuisineRecipe }) {
+export function CookingSale({ recipe }: { recipe: Recipe }) {
   const { t, i18n } = useTranslation();
   const lang = uiLanguage(i18n.resolvedLanguage ?? i18n.language);
   const [selections, setSelections] = useState<SlotSelections>({});

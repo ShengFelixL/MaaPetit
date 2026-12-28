@@ -10,7 +10,7 @@ import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Flame, X, Zap } from 'lucide-react';
 
-import { cuisineById } from '@/catalog/handbookCooking';
+import { recipeById } from '@/catalog/handbookCooking';
 import {
   getApplianceLabel,
   getCategoryLabel,
@@ -42,7 +42,7 @@ export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench }: Props) {
   useModalFocusTrap({ active: open, containerRef: dialog, onEscape: onClose });
   if (!recipeId) return null;
 
-  const recipe = cuisineById.get(recipeId);
+  const recipe = recipeById.get(recipeId);
   if (!recipe) return null;
   const name = getRecipeName(recipe);
 

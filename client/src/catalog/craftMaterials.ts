@@ -1,11 +1,11 @@
 /** 家具「材料库存」：做家具要用的材料，和背包里各有多少 */
-import type { CuisineInventory } from '@/records/cooking';
+import type { Inventory } from '@/records/cooking';
 import {
   certainCount,
   findInBag,
   heldCount,
   materialShelf,
-  type BagSectionId,
+  type BackpackSectionId,
   type BagShelves,
   noStock,
   starSlots,
@@ -16,7 +16,7 @@ import type { LivingCatalog } from './livingCatalog';
 import { getMaterialById, type MaterialCategory, type MaterialQuality } from './materialPrices';
 
 /** 这些材料都在背包的这两个页签里，只有活动用的「新春红包封面」不知道在哪个页签 */
-export const CRAFT_MATERIAL_TABS = ['planting', 'creatures'] as const satisfies readonly BagSectionId[];
+export const CRAFT_MATERIAL_TABS = ['planting', 'creatures'] as const satisfies readonly BackpackSectionId[];
 /** 按常用的程度排：木头和石头在前，花和虫只有少数家具要用 */
 export const CRAFT_MATERIAL_CATEGORIES = ['material', 'forage', 'crop', 'flower', 'terrestrial', 'aquatic'] as const satisfies readonly MaterialCategory[];
 
@@ -44,7 +44,7 @@ export interface CraftStock {
 }
 
 /** 每种材料有多少。能做菜的和料理「库存」是同一个数，按星级分开；其余是背包里的件数。确定没有才是 0 */
-export function craftStock(materials: readonly CraftMaterial[], shelves: BagShelves, ingredients: CuisineInventory | null): Map<string, CraftStock> {
+export function craftStock(materials: readonly CraftMaterial[], shelves: BagShelves, ingredients: Inventory | null): Map<string, CraftStock> {
   const stove = stockLevels(ingredients);
   const carriedAt = shelves.ingredients?.carried?.at ?? null;
   return new Map(materials.map(({ id }): [string, CraftStock] => {

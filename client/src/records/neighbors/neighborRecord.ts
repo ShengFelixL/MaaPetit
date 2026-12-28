@@ -6,7 +6,7 @@
  */
 import type { ItemId } from '@/catalog/backpackItemIds';
 import type { GiftReaction } from '@/catalog/neighborGifts';
-import type { CuisineAccount } from '@/records/cooking';
+import type { RecordAccount } from '@/records/cooking';
 import { command, query } from '@/utils/hostClient';
 
 /** 一条喜好在记录里怎么认：东西按编号，标签没有编号，按它的名字。由 `giftKey` 给出，写成东西的名字编译不过 */
@@ -39,10 +39,10 @@ export interface GivenGift extends SentGift {
   uses?: Readonly<Record<string, number>>;
 }
 
-export interface NeighborRecordView {
+export interface NeighborRecord {
   account_key: string;
   /** 能换着看的账号 */
-  accounts: CuisineAccount[];
+  accounts: RecordAccount[];
   found: NeighborsFound;
   /** 友邻编号 → 入住了没有；没有的是不知道 */
   settled: Readonly<Record<string, boolean>>;
@@ -50,12 +50,12 @@ export interface NeighborRecordView {
 }
 
 /** 一个账号的记录；不写账号时是当前账号的 */
-export function fetchNeighborRecord(accountKey: string | null = null): Promise<NeighborRecordView> {
+export function fetchNeighborRecord(accountKey: string | null = null): Promise<NeighborRecord> {
   const account = accountKey ? `&accountKey=${encodeURIComponent(accountKey)}` : '';
-  return query<NeighborRecordView>('get_account_record', `/account-record?record=neighbors${account}`, { record: 'neighbors', accountKey });
+  return query<NeighborRecord>('get_account_record', `/account-record?record=neighbors${account}`, { record: 'neighbors', accountKey });
 }
 
 /** `accountKey` 是页面上显示的那个账号，扫描时是游戏里登录的账号 */
-export function updateNeighborRecord(accountKey: string, changes: NeighborChanges): Promise<NeighborRecordView> {
-  return command<NeighborRecordView>('update_account_record', '/account-record', { record: 'neighbors', accountKey, changes });
+export function updateNeighborRecord(accountKey: string, changes: NeighborChanges): Promise<NeighborRecord> {
+  return command<NeighborRecord>('update_account_record', '/account-record', { record: 'neighbors', accountKey, changes });
 }

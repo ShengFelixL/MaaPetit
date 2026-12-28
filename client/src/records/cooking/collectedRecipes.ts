@@ -5,14 +5,14 @@
  * 旧版本存在本机 localStorage 的 `maapetit-cuisine-owned-v1`（不分账号）。第一次打开时，
  * 如果当前账号的记录里还没有这个字段，就把本机的旧勾选迁移进去一次。
  */
-import type { CuisineRecord } from './cookingRecord';
-import { CUISINE_RECIPES, LEGACY_RECIPE_ID_MAP } from '@/catalog/recipes';
+import type { CookingRecord } from './cookingRecord';
+import { RECIPES, LEGACY_RECIPE_ID_MAP } from '@/catalog/recipes';
 
 export const LEGACY_OWNED_STORAGE_KEY = 'maapetit-cuisine-owned-v1';
 /** 本机旧勾选迁移进了哪个账号；迁移进 default 的，识别到游戏账号后再迁移一次 */
 export const OWNED_MIGRATED_STORAGE_KEY = 'maapetit-cuisine-owned-migrated-v1';
 
-const VALID_RECIPE_IDS: ReadonlySet<string> = new Set(CUISINE_RECIPES.map((recipe) => recipe.id));
+const VALID_RECIPE_IDS: ReadonlySet<string> = new Set(RECIPES.map((recipe) => recipe.id));
 
 /** 换成现在的菜谱 id，去掉认不出的 */
 function knownRecipeIds(values: Iterable<unknown>): Set<string> {
@@ -26,7 +26,7 @@ function knownRecipeIds(values: Iterable<unknown>): Set<string> {
 }
 
 /** 账号记录里已收集的菜；没有记录时为空 */
-export function ownedRecipeIds(record: CuisineRecord | null | undefined): Set<string> {
+export function collectedRecipeIds(record: CookingRecord | null | undefined): Set<string> {
   return knownRecipeIds(record?.collected_recipes?.items ?? []);
 }
 
@@ -34,7 +34,7 @@ export function ownedRecipeIds(record: CuisineRecord | null | undefined): Set<st
  * 当前账号有没有图鉴数据（同步过万象收藏或勾选过）。没有时「未烹饪」只按待掌握判断，
  * 自由烹饪专属菜也不知道收没收集。记录里有 collected_recipes 字段（哪怕是空的）就算有。
  */
-export function hasCuisineAlbumData(record: CuisineRecord | null | undefined, owned: ReadonlySet<string>): boolean {
+export function hasCuisineAlbumData(record: CookingRecord | null | undefined, owned: ReadonlySet<string>): boolean {
   return owned.size > 0 || record?.collected_recipes != null;
 }
 

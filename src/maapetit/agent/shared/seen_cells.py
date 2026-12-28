@@ -6,7 +6,7 @@ cell gets that name only when it is the same picture all over, not merely the mo
 may differ by a flower as large as a few pixels. One name can have several pictures: 南天竹丛 is green
 or red, and a dish carries the marks of who cooked it.
 
-Some items do share one picture, such as all seedlings of flowers. ``LivingItems.shared`` lists them;
+Some items do share one picture, such as all seedlings of flowers. ``ListedItems.shared`` lists them;
 they are never kept here, so every one of their cells is opened.
 """
 

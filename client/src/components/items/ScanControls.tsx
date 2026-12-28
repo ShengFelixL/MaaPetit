@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Play, RefreshCw, Square, type LucideIcon } from 'lucide-react';
-import type { ScanProgress } from '@/runs';
+import type { RunProgress } from '@/runs';
 import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 
@@ -13,7 +13,7 @@ export function ScanControls({ name, texts, icon: Icon, progress, onOpen, onStar
   /** 界面文字所在的一段，里面有 trigger、running、tip、title、instructions、start */
   texts: string;
   icon: LucideIcon;
-  progress: ScanProgress;
+  progress: RunProgress;
   onOpen?: () => void;
   onStart: () => Promise<void>;
   onStop: () => void;

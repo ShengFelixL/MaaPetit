@@ -11,7 +11,7 @@ from maapetit.agent.registration import agent_action
 
 
 def assemble(context):
-    return cooking.inventory_macros(runtime_adapter.runtime_ops(context))
+    return cooking.ingredient_list_macros(runtime_adapter.runtime_ops(context))
 
 
 @agent_action("maapetit.next.cooking_inventory_scan")

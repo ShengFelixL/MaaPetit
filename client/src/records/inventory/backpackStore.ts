@@ -5,8 +5,8 @@
  * 桌面端和局域网 Web 读写同一份。食材不在这几份里，只记在同一个文件的食材库存（料理「库存」，
  * 平时通过 `records/cooking` 读写），一种食材只有一个数量。
  */
-import type { BagSectionId } from './backpackCounts';
-import type { CuisineInventory, EnteredCounts, UnresolvedStack } from '@/records/cooking';
+import type { BackpackSectionId } from './backpackCounts';
+import type { Inventory, EnteredCounts, UnreadStack } from '@/records/cooking';
 import { command, query } from '@/utils/hostClient';
 
 /** 物品 id → 件数；null 是在背包里但没看清数量 */
@@ -18,14 +18,14 @@ export interface BackpackScan {
   /** 没认准的格数 */
   unknown: number;
 }
-export type BackpackScans = Partial<Record<BagSectionId, BackpackScan>>;
+export type BackpackScans = Partial<Record<BackpackSectionId, BackpackScan>>;
 
 /** 一次扫描里的食材。没扫的页签里的食材，数量不动 */
 export interface ScannedIngredients {
   /** 食材 id → 各星级的数量 */
   items: Record<string, number[]>;
   /** 认出了食材，没看清数量或星级的格子 */
-  unresolved: (UnresolvedStack & { material: string })[];
+  unresolved: (UnreadStack & { material: string })[];
   /** 能看全这种食材的页签读完了，也没有没认准的格子，却没看到它：已经用完 */
   gone: string[];
   /** 能看全这种食材的页签里有没认准的格子，可能就是它：没读到的星级只能算旧数，不管这次有没有看到它 */
@@ -45,14 +45,14 @@ export interface BackpackSection extends BackpackScan {
   /** carried 里最早的件数是什么时候读到的 */
   carried_at?: string;
 }
-export type BackpackSections = Partial<Record<BagSectionId, BackpackSection>>;
+export type BackpackSections = Partial<Record<BackpackSectionId, BackpackSection>>;
 
 export interface BackpackView {
   selected_key: string;
   active_key: string | null;
   sections: BackpackSections;
   /** 食材库存；没有记录或读不出来时为 null */
-  ingredients: CuisineInventory | null;
+  ingredients: Inventory | null;
   /** 识别到账号以前记下的还单独留着，没有并进这个账号 */
   before_account?: boolean;
 }
@@ -63,7 +63,7 @@ export function fetchBackpack(): Promise<BackpackView> {
 }
 
 /** 手动改的件数，按页签；null 是拿掉。食材按星级分开，记在料理「库存」用的那一份 */
-export type BackpackChanges = Partial<Record<BagSectionId, BackpackItems>> & { ingredients?: Record<string, EnteredCounts> };
+export type BackpackChanges = Partial<Record<BackpackSectionId, BackpackItems>> & { ingredients?: Record<string, EnteredCounts> };
 
 /** 只改写到的物品，另外的保持不变。`accountKey` 是页面上显示的那个账号 */
 export function editBackpack(accountKey: string, changes: BackpackChanges): Promise<BackpackView> {

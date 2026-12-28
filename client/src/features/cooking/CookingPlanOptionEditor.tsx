@@ -9,7 +9,7 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from './CookingAutoCookPlanEditor';
-import { useCuisineRecordStore } from '@/records/cooking/store';
+import { useCookingRecordStore } from '@/records/cooking/store';
 import { useIngredientGroups } from '@/records/ingredientGroups/store';
 import {
   AUTO_COOK_QUALITIES,
@@ -23,9 +23,9 @@ import {
   type StockLimits,
 } from '@/records/cookingPlan';
 import type { CookingOptionKind } from '@/records/cookingOption';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 import { getRecipeStatus } from '@/records/recipeStatus';
-import { hasCuisineAlbumData, ownedRecipeIds } from '@/records/cooking';
+import { hasCuisineAlbumData, collectedRecipeIds } from '@/records/cooking';
 
 interface Props {
   kind: CookingOptionKind;
@@ -35,17 +35,17 @@ interface Props {
   error: string;
   disabled: boolean;
   onChange: (value: string) => void;
-  /** 同一任务交给智能体的参数（cookingOptionParams）：从里面取清单、品质和星级范围、保留数量 */
+  /** 同一任务交给智能体的参数（nodeParams）：从里面取清单、品质和星级范围、保留数量 */
   params: Record<string, unknown>;
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 /** 当前账号的料理记录：没加载过就加载一次，失败时只是没有记录 */
-function useCuisineRecord() {
-  const record = useCuisineRecordStore((state) => state.view?.record ?? null);
+function useKitchen() {
+  const record = useCookingRecordStore((state) => state.view?.record ?? null);
   useEffect(() => {
-    const store = useCuisineRecordStore.getState();
+    const store = useCookingRecordStore.getState();
     if (!store.view && !store.loading) store.load().catch(() => undefined);
   }, []);
   return record;
@@ -71,10 +71,10 @@ function Invalid({ label, error, disabled, onClear }: { label: ReactNode; error:
 
 export function CookingPlanOptionEditor({ kind, label, value, error, disabled, onChange, params }: Props) {
   const { t } = useTranslation();
-  const record = useCuisineRecord();
-  const owned = useMemo(() => ownedRecipeIds(record), [record]);
+  const record = useKitchen();
+  const owned = useMemo(() => collectedRecipeIds(record), [record]);
   const statusById = useMemo(
-    () => new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, getRecipeStatus(recipe, record, owned.has(recipe.id))])),
+    () => new Map(RECIPES.map((recipe) => [recipe.id, getRecipeStatus(recipe, record, owned.has(recipe.id))])),
     [record, owned],
   );
   const inventory = record?.inventory ?? null;

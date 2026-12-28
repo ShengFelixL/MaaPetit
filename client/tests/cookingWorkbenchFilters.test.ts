@@ -2,7 +2,7 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
-import type { CuisineInventory, CuisineRecordView } from '@/records/cooking/cookingRecord';
+import type { Inventory, CuisineRecordView } from '@/records/cooking/cookingRecord';
 import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
 
 const backend = vi.hoisted(() => ({ views: new Map<string, unknown>(), active: 'CN:100001' }));
@@ -15,19 +15,19 @@ vi.mock('@/records/cooking/cookingRecord', () => ({
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
 import { CookingWorkbenchModal } from '@/features/cooking/CookingWorkbenchModal';
-import { useCuisineRecordStore } from '@/records/cooking/cookingRecordStore';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
+import { RECIPES } from '@/catalog/recipes';
 import { cookingDetails } from '@/catalog/handbookCooking';
 
 /** 一道菜每个槽位的第一种候选各有 9 份，这道菜库存可做 */
-function stockFor(recipeName: string): CuisineInventory {
+function stockFor(recipeName: string): Inventory {
   const items: Record<string, number[]> = {};
   for (const slot of cookingDetails[recipeName]!.slotItems!) items[slot[0]] = [9];
   return { items, source: 'manual', updated_at: null };
 }
 
-const cookable = CUISINE_RECIPES.find((recipe) => cookingDetails[recipe.name]?.slotItems?.length)!;
-const view = (key: string, inventory: CuisineInventory | null): CuisineRecordView => ({
+const cookable = RECIPES.find((recipe) => cookingDetails[recipe.name]?.slotItems?.length)!;
+const view = (key: string, inventory: Inventory | null): CuisineRecordView => ({
   selected_key: key,
   active_key: 'CN:100001',
   accounts: [
@@ -53,7 +53,7 @@ beforeEach(async () => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   backend.views.set('CN:100001', view('CN:100001', stockFor(cookable.name)));
   backend.views.set('CN:100002', view('CN:100002', null));
-  useCuisineRecordStore.setState({ view: null, chosenKey: null, error: null, loading: false });
+  useCookingRecordStore.setState({ view: null, chosenKey: null, error: null, loading: false });
   const { createRoot } = await import('react-dom/client');
   root = createRoot(dom.document.body.appendChild(dom.document.createElement('div')) as unknown as HTMLElement);
 });
@@ -80,13 +80,13 @@ describe('the In stock filter across accounts', () => {
     await React.act(async () => toggle()!.click());
     expect(toggle()!.getAttribute('aria-pressed')).toBe('true');
     expect(cards().map((card) => card.getAttribute('data-cooking-card'))).toContain(cookable.id);
-    expect(cards().length).toBeLessThan(CUISINE_RECIPES.length);
+    expect(cards().length).toBeLessThan(RECIPES.length);
 
-    await React.act(async () => useCuisineRecordStore.getState().selectAccount('CN:100002'));
+    await React.act(async () => useCookingRecordStore.getState().selectAccount('CN:100002'));
     expect(toggle()).toBeUndefined();
-    expect(cards()).toHaveLength(CUISINE_RECIPES.length);
+    expect(cards()).toHaveLength(RECIPES.length);
 
-    await React.act(async () => useCuisineRecordStore.getState().selectAccount('CN:100001'));
+    await React.act(async () => useCookingRecordStore.getState().selectAccount('CN:100001'));
     expect(toggle()!.getAttribute('aria-pressed')).toBe('false');
   });
 });

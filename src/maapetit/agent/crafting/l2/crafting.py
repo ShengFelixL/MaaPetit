@@ -152,7 +152,7 @@ def _key(text: str) -> str:
     return normalize_zh_ocr(re.sub(r"\s", "", text)).translate(MISREAD)
 
 
-class CraftingVision:
+class CraftTableVision:
     """L2 for the crafting table. Holds an L1 ``BasicOps`` and the names of all furniture and materials."""
 
     def __init__(self, ops: BasicOps, names: Iterable[str], materials: Iterable[str] = ()):

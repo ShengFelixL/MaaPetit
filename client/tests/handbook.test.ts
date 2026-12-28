@@ -9,11 +9,11 @@ import zh from '@/i18n/locales/zh-CN';
 import tw from '@/i18n/locales/zh-TW';
 import { CROP_CATALOG, localizeCropPlantName, MUTANT_COLOR_TAGS } from '@/utils/cropPlanting';
 import i18n, { setLanguage, type SupportedLanguage } from '@/i18n';
-import { CUISINE_RECIPES, filterRecipes, getApplianceLabel, getBuffFamilyLabel, getCategoryLabel, getQualityLabel, getRecipeBuffLabel, getRecipeDetailNote, getRecipeName, getRecipeNote, getRecipeTagLabel, getSlotLabel } from '@/catalog/recipes';
+import { RECIPES, filterRecipes, getApplianceLabel, getBuffFamilyLabel, getCategoryLabel, getQualityLabel, getRecipeBuffLabel, getRecipeDetailNote, getRecipeName, getRecipeNote, getRecipeTagLabel, getSlotLabel } from '@/catalog/recipes';
 import { FLOWER_FAMILIES, FLOWER_RECIPES, getFamilyColorTiers, getFamilyRecipes, getFlowerIconName } from '@/utils/flowerHybrid';
 import { getColorName, getFamilyName, getFlowerDisplayName } from '@/utils/flowerLabels';
 import { daysUntilBirthday, handbookCreatureDescription, handbookName, handbookRecipeDescription, localizedItemName, matchesHandbookQuery, neighborBondUnlock, neighborText, readKnownProgress, vietnameseName } from '@/catalog/gameNames';
-import { cookingDetails, cookingItems, cuisineByName, recipeUsesItem } from '@/catalog/handbookCooking';
+import { cookingDetails, cookingItems, recipeByName, recipeUsesItem } from '@/catalog/handbookCooking';
 import { creatures, creatureSets, filterCreatures, type CreatureFilters } from '@/catalog/handbookCreatures';
 import { cropDetails, recipesForCrop } from '@/catalog/handbookCrops';
 import { flowerIsletName, flowerTargets, localizeFlowerText } from '@/catalog/handbookFlowers';
@@ -40,7 +40,7 @@ describe('handbook catalog integration', () => {
 
   it('indexes all workbench icons from the existing wiki table', () => {
     const names = [
-      ...CUISINE_RECIPES.map((recipe) => recipe.name),
+      ...RECIPES.map((recipe) => recipe.name),
       ...Object.values(cookingItems).map((item) => item.name),
       ...FLOWER_FAMILIES.flatMap(({ id }) => getFamilyColorTiers(id).map(({ color }) => getFlowerIconName(id, color))),
       ...CROP_CATALOG.flatMap((crop) => [crop.name, ...crop.fruits.map((fruit) => fruit.name)]),
@@ -86,10 +86,10 @@ describe('handbook catalog integration', () => {
   });
 
   it('keeps the 165 existing recipes, with 146 enriched recipes and price-sorted slots', () => {
-    expect(CUISINE_RECIPES).toHaveLength(165);
-    expect(CUISINE_RECIPES.filter((recipe) => cookingDetails[recipe.name])).toHaveLength(146);
+    expect(RECIPES).toHaveLength(165);
+    expect(RECIPES.filter((recipe) => cookingDetails[recipe.name])).toHaveLength(146);
     expect(Object.keys(cookingItems)).toHaveLength(395);
-    const tea = cuisineByName.get('和煦花果茶')!;
+    const tea = recipeByName.get('和煦花果茶')!;
     const [first, second] = cookingDetails[tea.name].slotItems;
     expect(first).toHaveLength(128);
     expect(second).toHaveLength(93);
@@ -127,7 +127,7 @@ describe('handbook catalog integration', () => {
     expect(filterNeighbors('manna', 'all', new Set()).map(({ id }) => id)).toEqual(['manna']);
     expect(filterNeighbors('', 'owned', new Set(['manna', 'unknown'])).map(({ id }) => id)).toEqual(['manna']);
     for (const neighbor of neighbors) {
-      expect(cuisineByName.has(neighbor.recipe.names['zh-CN'])).toBe(true);
+      expect(recipeByName.has(neighbor.recipe.names['zh-CN'])).toBe(true);
       expect(neighbor.encounterIsletIds.every((id) => isletById.get(id)?.neighbors.includes(neighbor.id))).toBe(true);
     }
     const companions = getCompanions('ore');
@@ -317,14 +317,14 @@ describe('Vietnamese handbook names', () => {
 
     it('shows every recipe label, buff, tag, slot and note in Vietnamese without Chinese', () => {
       const han = /[一-鿿]/;
-      const recipe = cuisineByName.get('和煦花果茶')!;
+      const recipe = recipeByName.get('和煦花果茶')!;
       expect(getCategoryLabel('signature')).toBe('Món Chủ Đạo');
       expect(getApplianceLabel('juicer')).toBe('Máy Ép Trái Cây');
       expect(getQualityLabel('gold')).toBe('Đặc Biệt');
       expect(getBuffFamilyLabel('fishing')).toBe('Sức Mạnh Câu Cá');
       expect(getRecipeDetailNote('斜杠两侧食材任选其一。')).not.toMatch(han);
       expect(getRecipeName(recipe)).not.toMatch(han);
-      for (const item of CUISINE_RECIPES) {
+      for (const item of RECIPES) {
         const texts = [
           getRecipeName(item), getCategoryLabel(item.category), getQualityLabel(item.quality),
           getApplianceLabel(item.appliance), getRecipeBuffLabel(item), getRecipeNote(item),
@@ -374,7 +374,7 @@ describe('Vietnamese handbook names', () => {
     });
 
     it('finds cooking recipes by the Vietnamese name shown on the card', () => {
-      const recipe = CUISINE_RECIPES.find((item) => vietnameseName(item.name))!;
+      const recipe = RECIPES.find((item) => vietnameseName(item.name))!;
       const shown = getRecipeName(recipe);
       expect(shown).toBe(vietnameseName(recipe.name));
       expect(filterRecipes({ query: shown }).map((item) => item.id)).toContain(recipe.id);
@@ -424,7 +424,7 @@ describe('Vietnamese handbook names', () => {
 });
 
 describe('MaaPetit-exclusive recipe reverse lookup', () => {
-  const exclusive = CUISINE_RECIPES.filter((recipe) => !cookingDetails[recipe.name]);
+  const exclusive = RECIPES.filter((recipe) => !cookingDetails[recipe.name]);
 
   it.each([
     ['30215', ['新春饺子', '姜饼曲奇', '琉璃水果派']], // Wheat
@@ -462,7 +462,7 @@ describe('MaaPetit-exclusive recipe reverse lookup', () => {
   });
 
   it('uses only the exact slot lists for all 146 enriched recipes', () => {
-    const enriched = CUISINE_RECIPES.filter((recipe) => cookingDetails[recipe.name]);
+    const enriched = RECIPES.filter((recipe) => cookingDetails[recipe.name]);
     expect(enriched).toHaveLength(146);
     for (const recipe of enriched) {
       const listed = [...new Set(cookingDetails[recipe.name].slotItems.flat())].sort();

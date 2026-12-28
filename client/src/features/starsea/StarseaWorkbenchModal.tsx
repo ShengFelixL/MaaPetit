@@ -6,7 +6,7 @@ import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkBut
 import { CollectIcon, CollectIconHint } from '@/components/items/CollectIcon';
 import { IsletChestBadge, IsletChestFilter, IsletChestRow, type ChestMark } from './IsletChest';
 import clsx from 'clsx';
-import { useHandbookProgress, useHandbookRecord } from '@/records/marks/store';
+import { useHandbookMarks, useHandbookRecord } from '@/records/marks/store';
 import { handbookName, isVietnameseLanguage, localizedItemName, neighborText } from '@/catalog/gameNames';
 import { creatureById, creatures } from '@/catalog/handbookCreatures';
 import { AlbumControls } from '@/components/items/AlbumControls';
@@ -768,7 +768,7 @@ export function StarseaWorkbenchModal({
   const [query, setQuery] = useState('');
   const detailSectionId = useId();
   // 只记星屿去没去过；批量标记也只改这一份，不会把岛上的生物记成已收集
-  const { owned, saveFailed, toggle, mark } = useHandbookProgress(
+  const { owned, saveFailed, toggle, mark } = useHandbookMarks(
     'maapetit-starsea-visited-v1',
     IDS,
     open,
@@ -778,7 +778,7 @@ export function StarseaWorkbenchModal({
     },
   );
   const caught = useHandbookRecord(CREATURE_RECORD_KEY, CREATURE_IDS, open);
-  const chests = useHandbookProgress('maapetit-starsea-chest-v1', chestIsletIds, open);
+  const chests = useHandbookMarks('maapetit-starsea-chest-v1', chestIsletIds, open);
   const [unopenedOnly, setUnopenedOnly] = useState(false);
   const chestOf = (id: string): ChestMark | undefined =>
     chestIsletIds.has(id) ? { opened: chests.owned.has(id), onToggle: () => chests.toggle(id) } : undefined;

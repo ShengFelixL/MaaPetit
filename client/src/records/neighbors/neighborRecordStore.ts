@@ -2,19 +2,19 @@
 import { create } from 'zustand';
 import i18n from '@/i18n';
 import { watchJournal } from '@/utils/hostClient';
-import { fetchNeighborRecord, updateNeighborRecord, type NeighborChanges, type NeighborRecordView, type NeighborsFound } from './neighborRecord';
+import { fetchNeighborRecord, updateNeighborRecord, type NeighborChanges, type NeighborRecord, type NeighborsFound } from './neighborRecord';
 import { loggers } from '@/utils/logger';
 
 interface NeighborRecordState {
   /** 记录是哪个账号的；还没读到时为 null，这时不能改 */
   accountKey: string | null;
   /** 能换着看的账号 */
-  accounts: NeighborRecordView['accounts'];
+  accounts: NeighborRecord['accounts'];
   /** 用户选的账号；没选过时为 null，打开页面时看当前账号的 */
   chosenKey: string | null;
   found: NeighborsFound;
-  settled: NeighborRecordView['settled'];
-  sent: NeighborRecordView['sent'];
+  settled: NeighborRecord['settled'];
+  sent: NeighborRecord['sent'];
   /** 上一次没有读出来的原因；这时 found 是之前读到的，从没读到过就是空的 */
   error: string | null;
   /** 读一个账号的记录；不写时是用户选的，没选过就是当前账号 */
@@ -31,7 +31,7 @@ let requests = 0;
 let viewing: string | null = null;
 
 export const useNeighborRecord = create<NeighborRecordState>((set, get) => {
-  const show = (request: number, { account_key: accountKey, accounts, found, settled, sent }: NeighborRecordView) => {
+  const show = (request: number, { account_key: accountKey, accounts, found, settled, sent }: NeighborRecord) => {
     if (request !== requests) return;
     viewing = accountKey;
     set({ accountKey, accounts, found, settled, sent, error: null });

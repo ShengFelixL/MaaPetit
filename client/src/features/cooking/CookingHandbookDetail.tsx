@@ -11,7 +11,7 @@ import {
   getRecipeName,
   getRecipeNote,
   getSlotLabel,
-  type CuisineRecipe,
+  type Recipe,
 } from '@/catalog/recipes';
 import { handbookName, handbookRecipeDescription } from '@/catalog/gameNames';
 import { cookingDetails, cookingItems, relatedRecipes } from '@/catalog/handbookCooking';
@@ -20,7 +20,7 @@ import { CookingSale } from './CookingSale';
 import { HandbookHero, HandbookLink, HandbookSection, handbookControl } from '@/components/ui/HandbookUI';
 
 interface Props {
-  recipe: CuisineRecipe;
+  recipe: Recipe;
   owned: ReadonlySet<string>;
   buff: ReactNode;
   onToggleOwned: () => void;

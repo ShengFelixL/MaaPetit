@@ -19,7 +19,7 @@ from typing import Any
 from maapetit.agent.album.l3.album import ALBUM_SECTIONS, AlbumMacros, AlbumReading, AlbumSection, AlbumTab, AlbumTitle
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
 from maapetit.agent.cooking.record import knows_other_accounts
-from maapetit.agent.layers.l4.task_report import ScanReport, cache_path, run_scan, scan_account
+from maapetit.agent.layers.l4.task_report import TaskReport, cache_path, run_task, scan_account
 from maapetit.agent.message_log import write_message
 from maapetit.agent.shared.kept_pictures import pictures_for, save_pictures
 
@@ -33,7 +33,7 @@ def report_path() -> Path:
     return cache_path("album-sync.json")
 
 
-def pictures_path(tab: str) -> Path:
+def album_file(tab: str) -> Path:
     """The pictures kept of the collected items of a 家具 or 服饰 tab, for the backpack scan."""
     return cache_path("album-pictures", f"{tab}.npz")
 
@@ -75,7 +75,7 @@ class AlbumPlan:
         return title.clear and self.known.get(tab.key) == (title.collected, title.total)
 
 
-class AlbumReport(ScanReport):
+class AlbumReport(TaskReport):
     """What the album scan reports: whose album it is, as far as could be told, and whether that is certain
     (``_look_at_account``); whether this computer knows other accounts too, which is only looked up once it is;
     names per tab, with the counts of its title; and the tabs it skipped."""
@@ -153,7 +153,7 @@ def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, section
     it says: then nothing is reported, for a count taken for 0 would clear what the user has, and one
     too low would hide a miss."""
     title = macros.open_tab(tab)
-    if plan.unchanged(tab, title) and (section.grouped or pictures_for(pictures_path(tab.key)) == title.collected):
+    if plan.unchanged(tab, title) and (section.grouped or pictures_for(album_file(tab.key)) == title.collected):
         title = macros.read_title_again()  # nothing is skipped on one reading alone
         if plan.unchanged(tab, title):
             report.skip(tab, title.collected, f"{tab.title} · 游戏与本地均为 {title.collected}，跳过滚动扫描")
@@ -178,7 +178,7 @@ def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, section
         return False
     if reading.pictures:
         try:
-            save_pictures(pictures_path(tab.key), reading.pictures.items(), reading.count)
+            save_pictures(album_file(tab.key), reading.pictures.items(), reading.count)
         except OSError as error:  # the names are what was asked for
             write_message(f"{LABEL} · {tab.title}的图标没有存下来：{error}", None)
     report.read(tab, reading, _summary(tab, reading))
@@ -206,7 +206,7 @@ def album_scan_task(macros: AlbumMacros, params: Mapping[str, Any]) -> bool:
         scan_album(macros, plan, report)
         return "扫描完成，正在匹配手册。"
 
-    return run_scan(macros, report, scan)
+    return run_task(macros, report, scan)
 
 
-__all__ = ["ALL_TABS", "AlbumPlan", "AlbumReport", "album_scan_task", "pictures_path", "report_path", "scan_album"]
+__all__ = ["ALL_TABS", "AlbumPlan", "AlbumReport", "album_scan_task", "album_file", "report_path", "scan_album"]

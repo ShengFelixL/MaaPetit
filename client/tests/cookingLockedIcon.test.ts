@@ -20,14 +20,14 @@ vi.mock('@/components/items/HandbookItemIcon', async () => {
   };
 });
 
-import { CookingCatalogList } from '@/features/cooking/RecipeCards';
+import { RecipeList } from '@/features/cooking/RecipeCards';
 import { CookingWorkbenchModal } from '@/features/cooking/CookingWorkbenchModal';
-import { useCuisineRecordStore } from '@/records/cooking/cookingRecordStore';
+import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
 import { NO_STATUS_CATEGORIES } from '@/records/recipeStatus/recipeStatus';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 
-const [locked, unlocked, unknown] = CUISINE_RECIPES.filter((recipe) => !NO_STATUS_CATEGORIES.has(recipe.category));
-const notApplicable = CUISINE_RECIPES.find((recipe) => NO_STATUS_CATEGORIES.has(recipe.category))!;
+const [locked, unlocked, unknown] = RECIPES.filter((recipe) => !NO_STATUS_CATEGORIES.has(recipe.category));
+const notApplicable = RECIPES.find((recipe) => NO_STATUS_CATEGORIES.has(recipe.category))!;
 const view: CuisineRecordView = {
   selected_key: 'CN:100001',
   active_key: 'CN:100001',
@@ -59,7 +59,7 @@ beforeEach(async () => {
   vi.stubGlobal('cancelAnimationFrame', dom.cancelFrame);
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   backend.view = view;
-  useCuisineRecordStore.setState({ view: null, chosenKey: null, error: null, loading: false });
+  useCookingRecordStore.setState({ view: null, chosenKey: null, error: null, loading: false });
   const { createRoot } = await import('react-dom/client');
   root = createRoot(dom.document.body.appendChild(dom.document.createElement('div')) as unknown as HTMLElement);
 });
@@ -90,7 +90,7 @@ describe('the dish icon on a recipe card', () => {
   it('is grey in the list layout too', async () => {
     await React.act(async () =>
       root!.render(
-        React.createElement(CookingCatalogList, {
+        React.createElement(RecipeList, {
           recipes: [locked, unlocked],
           onOpen: () => {},
           isLocked: (id: string) => id === locked.id,

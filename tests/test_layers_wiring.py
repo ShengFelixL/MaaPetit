@@ -19,8 +19,8 @@ import numpy as np
 
 from maapetit.agent.album.wiring import album_scan
 from maapetit.agent.backpack.wiring import backpack_scan as bag_scan
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import CookingInventoryVision, DetectionFailed
-from maapetit.agent.cooking.recipes.l2.recipe_list import CatalogCard, CatalogPage, CookingCatalogVision
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision, DetectionFailed
+from maapetit.agent.cooking.recipes.l2.recipe_list import RecipeCard, RecipePage, RecipeListVision
 from maapetit.agent.cooking.stove.l3.stove import PREPARE_REQUIRES
 from maapetit.agent.cooking.wiring import (
     auto_cook as cooking_auto_cook,
@@ -33,7 +33,7 @@ from maapetit.agent.layers.l1 import runtime_adapter
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
 from maapetit.agent.layers.l3.checkpoint import Requirement, checkpoint
 from maapetit.agent.neighbors.wiring import neighbor_scan
-from maapetit.agent.shared import item_lists as cooking_resources
+from maapetit.agent.shared import item_lists
 from maapetit.agent.task_control import TaskStopped
 
 FRAME = np.zeros((720, 1280, 3), np.uint8)
@@ -161,8 +161,8 @@ class KitchenOnDemandTest(unittest.TestCase):
             yield lambda *args, **kwargs: None
 
         ops = SimpleNamespace(stopped=False, overlay=overlay, log=lambda text: None)
-        heavy = ("DishAtlas", "ingredient_pictures", "IngredientPicker", "CookingCatalogVision",
-                 "CookingInventoryVision", "FreeCookingVision")
+        heavy = ("DishAtlas", "ingredient_pictures", "IngredientPicker", "RecipeListVision",
+                 "IngredientListVision", "FreeCookingVision")
         with contextlib.ExitStack() as stack:
             built = {name: stack.enter_context(patch.object(cooking, name)) for name in heavy}
             stoves = stack.enter_context(patch.object(cooking, "CookingStoveVision", wraps=CookingStoveVision))
@@ -178,7 +178,7 @@ class KitchenOnDemandTest(unittest.TestCase):
                 self.assertIsNotNone(kitchen.catalog)
                 self.assertIsNotNone(kitchen.free)
                 self.assertIsNotNone(kitchen.stove.slots)
-            self.assertEqual((built["DishAtlas"].load.call_count, built["CookingInventoryVision"].call_count,
+            self.assertEqual((built["DishAtlas"].load.call_count, built["IngredientListVision"].call_count,
                               built["IngredientPicker"].call_count, built["FreeCookingVision"].call_count), (1, 1, 1, 1))
             # The ingredient pictures come from the shared loader: the inventory and the picker ask it.
             self.assertEqual(built["ingredient_pictures"].call_count, 2)
@@ -326,10 +326,10 @@ class FallbackTest(unittest.TestCase):
 
         runtime = FakeRuntime()
         runtime.swipe = lambda *args, **kwargs: False  # refused midway: uncertain
-        catalog = CookingCatalogVision(RuntimeOps(runtime))
+        catalog = RecipeListVision(RuntimeOps(runtime))
         moves = iter([False, False, True])  # the drag: two looks; then the wheel
         with patch("maapetit.agent.layers.l1.runtime_adapter.native_input", side_effect=native), \
-                patch("maapetit.agent.cooking.recipes.l2.recipe_list.catalog_thumb", return_value=None), \
+                patch("maapetit.agent.cooking.recipes.l2.recipe_list.recipe_thumb", return_value=None), \
                 patch("maapetit.agent.cooking.recipes.l2.recipe_list.catalog_moved", side_effect=lambda *a: next(moves)):
             self.assertIsNotNone(catalog.scroll(catalog.observe()))
         self.assertEqual(wheel, [-480])
@@ -337,9 +337,9 @@ class FallbackTest(unittest.TestCase):
     def test_a_list_that_neither_way_moves_is_not_the_end(self):
         runtime = FakeRuntime()
         runtime.swipe = lambda *args, **kwargs: False
-        catalog = CookingCatalogVision(RuntimeOps(runtime))
+        catalog = RecipeListVision(RuntimeOps(runtime))
         with patch("maapetit.agent.layers.l1.runtime_adapter.native_input", return_value=False), \
-                patch("maapetit.agent.cooking.recipes.l2.recipe_list.catalog_thumb", return_value=(300, 360)), \
+                patch("maapetit.agent.cooking.recipes.l2.recipe_list.recipe_thumb", return_value=(300, 360)), \
                 patch("maapetit.agent.cooking.recipes.l2.recipe_list.catalog_moved", return_value=False):
             with self.assertRaises(DetectionFailed):
                 catalog.scroll(catalog.observe())
@@ -348,10 +348,10 @@ class FallbackTest(unittest.TestCase):
         for header, clicks in ((["水果类"] * 4 + ["全部"], 2), (["水果类"] * 3 + ["全部"] * 2, 1)):
             with self.subTest(header=header):
                 runtime = FakeRuntime()
-                inventory = CookingInventoryVision(RuntimeOps(runtime), SimpleNamespace())  # type: ignore[arg-type]
+                inventory = IngredientListVision(RuntimeOps(runtime), SimpleNamespace())  # type: ignore[arg-type]
                 labels = iter(header)
                 with patch("maapetit.agent.layers.l1.runtime_adapter.native_input", return_value=False), \
-                        patch.object(CookingInventoryVision, "category", side_effect=lambda *a: next(labels)), \
+                        patch.object(IngredientListVision, "category", side_effect=lambda *a: next(labels)), \
                         patch("maapetit.agent.cooking.ingredients.l2.ingredient_list.strip_position", return_value=(300, False)):
                     inventory.select_category(0, "全部")
                 self.assertEqual([name for name, *_ in runtime.sent], ["click"] * clicks)
@@ -360,8 +360,8 @@ class FallbackTest(unittest.TestCase):
 class ValidityTest(unittest.TestCase):
     def test_an_input_through_one_component_makes_the_others_observations_stale(self):
         ops = RuntimeOps(FakeRuntime())
-        catalog = CookingCatalogVision(ops)
-        inventory = CookingInventoryVision(ops, SimpleNamespace())  # type: ignore[arg-type]
+        catalog = RecipeListVision(ops)
+        inventory = IngredientListVision(ops, SimpleNamespace())  # type: ignore[arg-type]
         seen = catalog.observe()
         self.assertTrue(ops.is_current(seen))
         self.assertTrue(inventory.toggle_mode(seen).sent)  # 自由烹饪 toggle, through the inventory's L2
@@ -394,17 +394,17 @@ class ValidityTest(unittest.TestCase):
 class StaleBasisTest(unittest.TestCase):
     """Over the real adapter: an input aimed from a picture that no longer holds never reaches the game."""
 
-    CARD = CatalogCard((200, 300), 1, False)
+    CARD = RecipeCard((200, 300), 1, False)
 
     def setUp(self):
         self.runtime = FakeRuntime()
         self.ops = RuntimeOps(self.runtime)
-        self.catalog = CookingCatalogVision(self.ops)
-        self.inventory = CookingInventoryVision(self.ops, SimpleNamespace())  # type: ignore[arg-type]
+        self.catalog = RecipeListVision(self.ops)
+        self.inventory = IngredientListVision(self.ops, SimpleNamespace())  # type: ignore[arg-type]
 
     def test_a_click_from_a_picture_another_component_sent_input_after_is_refused(self):
         seen = self.inventory.observe()  # A looks at the cooking screen
-        with patch("maapetit.agent.cooking.recipes.l2.recipe_list.catalog_thumb", return_value=(300, 360)), \
+        with patch("maapetit.agent.cooking.recipes.l2.recipe_list.recipe_thumb", return_value=(300, 360)), \
                 patch("maapetit.agent.cooking.recipes.l2.recipe_list.catalog_moved", return_value=True):
             self.assertIsNotNone(self.catalog.scroll(self.catalog.observe()))  # B scrolls the recipe list
         received = list(self.runtime.sent)
@@ -428,7 +428,7 @@ class StaleBasisTest(unittest.TestCase):
     def test_a_closed_loop_action_looks_again_and_aims_from_the_new_picture(self):
         old = self.catalog.observe()
         self.assertTrue(self.inventory.toggle_mode(self.inventory.observe()).sent)  # makes ``old`` stale
-        page = CatalogPage((CatalogCard((201, 300), 1, False),), 0, None)
+        page = RecipePage((RecipeCard((201, 300), 1, False),), 0, None)
         with patch.object(self.catalog, "page", return_value=page), \
                 patch("maapetit.agent.cooking.recipes.l2.recipe_list.card_selected", return_value=True):
             self.assertIsNotNone(self.catalog.select(old, self.CARD))
@@ -468,8 +468,8 @@ class SharedResourceTest(unittest.TestCase):
     """Two callbacks share the read-only pictures and nothing that changes during a run."""
 
     def setUp(self):
-        cooking_resources._ingredient_pictures.cache_clear()
-        cooking_resources._dish_icons.cache_clear()
+        item_lists._ingredient_pictures.cache_clear()
+        item_lists._dish_icons.cache_clear()
 
     def build(self):
         macros = cooking_inventory_scan.assemble(object())
@@ -502,8 +502,8 @@ class SharedResourceTest(unittest.TestCase):
         self.assertIsNot(catalog2._catalog._dishes, catalog._catalog._dishes)
 
     def test_shared_pictures_cannot_be_changed(self):
-        pictures = cooking_resources.ingredient_pictures()
-        dishes = cooking_resources.dish_icons()
+        pictures = item_lists.ingredient_pictures()
+        dishes = item_lists.dish_icons()
         arrays = [pictures.icons, next(iter(pictures.by_name.values())), pictures.atlas.templates[0],
                   next(iter(pictures.atlas.backgrounds.values())), next(iter(dishes.values()))]
         for array in arrays:

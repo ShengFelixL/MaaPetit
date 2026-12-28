@@ -2,18 +2,18 @@
 import { useMemo, useState } from 'react';
 import { PackageOpen, Pencil } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { setMaterialCount, useBag } from '@/flows/backpackScan';
+import { setMaterialCount, useBackpackScan } from '@/flows/backpackScan';
 import type { EnteredCounts } from '@/records/cooking';
 import { CRAFT_MATERIAL_CATEGORIES, CRAFT_MATERIAL_TABS, craftMaterials, craftStock } from '@/catalog/craftMaterials';
 import { livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { matchesPinyinQuery } from '@/utils/pinyinSearch';
 import { compareStock, isStocked, StockGroup, stockRow, StockToolbar, type StockSort } from '@/components/items/StockCards';
-import { BagControls, bagTime, SECTION_LABELS } from '@/components/items/BackpackControls';
+import { BackpackControls, timeText, SECTION_LABELS } from '@/components/items/BackpackControls';
 
 export function MaterialStockPanel({ catalog }: { catalog: LivingCatalog }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const { shelves, ingredients, beforeAccount, loadFailed } = useBag();
+  const { shelves, ingredients, beforeAccount, loadFailed } = useBackpackScan();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<StockSort>('quality');
   const [editing, setEditing] = useState(false);
@@ -28,7 +28,7 @@ export function MaterialStockPanel({ catalog }: { catalog: LivingCatalog }) {
       return {
         ...stockRow({
           id, zhName: name, name: livingMaterialName(name, language), quality, levels,
-          carriedAt: carriedAt === null ? '-' : bagTime(carriedAt, language),
+          carriedAt: carriedAt === null ? '-' : timeText(carriedAt, language),
         }),
         category,
       };
@@ -70,7 +70,7 @@ export function MaterialStockPanel({ catalog }: { catalog: LivingCatalog }) {
         {doubts}
         {left}
         <div key="scan" className="mt-1 flex flex-wrap items-center justify-center gap-2">
-          <BagControls section={CRAFT_MATERIAL_TABS} />
+          <BackpackControls section={CRAFT_MATERIAL_TABS} />
           <button type="button" className="mp-btn mp-btn-sm" onClick={() => setEditing(true)} data-material-stock-fill>
             <Pencil className="h-3.5 w-3.5 shrink-0 text-accent" />
             {t('materialStock.fill')}
@@ -83,13 +83,13 @@ export function MaterialStockPanel({ catalog }: { catalog: LivingCatalog }) {
   return (
     <section className="shrink-0 space-y-3" data-material-stock="loaded">
       {/* 从空页面开始的扫描读到材料后换成这一页，它的窗口和进度要留着：按钮只是藏起来 */}
-      <div key="scan" hidden><BagControls section={CRAFT_MATERIAL_TABS} /></div>
+      <div key="scan" hidden><BackpackControls section={CRAFT_MATERIAL_TABS} /></div>
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="text-sm font-bold text-text-primary" data-mp-tooltip={t('materialStock.heldNote')}>{t('materialStock.held', { count: held, total: materials.length })}</h3>
         <span className="text-xs text-text-secondary">
           {tabs.map(({ key, name, shelf }) => (
             <span key={key} className="mr-3 inline-block" data-material-tab={key}>
-              {`${name} · ${shelf ? t('bag.scannedAt', { time: bagTime(shelf.at, language) }) : t('materialStock.notScanned')}`}
+              {`${name} · ${shelf ? t('bag.scannedAt', { time: timeText(shelf.at, language) }) : t('materialStock.notScanned')}`}
             </span>
           ))}
         </span>

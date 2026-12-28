@@ -22,13 +22,13 @@ from maapetit.agent.img_types import OCRHit
 from maapetit.agent.layers.l1 import Command, Sent
 from maapetit.agent.layers.l1.ops import NOT_SENT, STALE
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
-from maapetit.agent.layers.l4 import task_report as scan_report
+from maapetit.agent.layers.l4 import task_report
 from maapetit.agent.neighbors.l2 import neighbors as page
 from maapetit.agent.neighbors.l2.neighbors import Mark, NeighborVision
 from maapetit.agent.neighbors.l3.neighbors import NeighborMacros, found_out
 from maapetit.agent.neighbors.l4 import neighbor_scan
 from maapetit.agent.neighbors.l4.neighbor_scan import neighbor_scan_task
-from maapetit.agent.shared.item_lists import GIFT_KINDS, GIFT_LIST, Gifts, NeighborGifts, gift_icons, neighbor_gifts
+from maapetit.agent.shared.item_lists import REACTIONS, GIFT_LIST, Gifts, NeighborGifts, gift_icons, neighbor_gifts
 from maapetit.agent.stats_accounts import compute_uid_ocr_roi
 from maapetit.agent.task_control import TaskStopped
 
@@ -122,7 +122,7 @@ class Stars:
         """The marks of the page: middle, width of what is seen of it, and what it says."""
         person = self.people[self.shown]
         y = 181.0
-        for kind in GIFT_KINDS:
+        for kind in REACTIONS:
             yield kind, y, None
             row, x = y + page.FIRST_ROW, self.size[0] - 378 + self._slide()
             for mark in getattr(person, kind):
@@ -294,8 +294,8 @@ class Refused(RuntimeOps):
 @pytest.fixture
 def report(tmp_path, monkeypatch):
     monkeypatch.setattr(neighbor_scan, "report_path", lambda: tmp_path / "neighbor-scan.json")
-    monkeypatch.setattr(scan_report, "write_message", lambda *_: None)
-    monkeypatch.setattr(scan_report, "certain_account_key", lambda: "CN:500000001")
+    monkeypatch.setattr(task_report, "write_message", lambda *_: None)
+    monkeypatch.setattr(task_report, "certain_account_key", lambda: "CN:500000001")
     return lambda: json.loads((tmp_path / "neighbor-scan.json").read_text(encoding="utf-8"))
 
 
@@ -609,7 +609,7 @@ def test_a_page_that_never_stands_still_ends_the_scan(report):
 
 
 def test_does_not_start_without_knowing_the_account(report, monkeypatch):
-    monkeypatch.setattr(scan_report, "certain_account_key", lambda: None)
+    monkeypatch.setattr(task_report, "certain_account_key", lambda: None)
     game = Stars([Person("友甲")])
     assert scan(game) is False and not game.keys and not game.clicks
     game.uid = "500000002"

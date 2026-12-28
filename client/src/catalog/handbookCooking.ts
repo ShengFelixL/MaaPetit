@@ -1,8 +1,8 @@
 import details from '@/data/handbook/cookingDetails.json';
 import cropData from '@/data/handbook/cropDetails.json';
 import {
-  CUISINE_RECIPES, PANTRY_OPTIONS, expandPantrySelection,
-  type CookingApplianceId, type CuisineRecipe, type IngredientId,
+  RECIPES, PANTRY_OPTIONS, expandPantrySelection,
+  type CookingApplianceId, type Recipe, type CookingTag,
 } from './recipes';
 import { creatureById } from './handbookCreatures';
 import { getMaterialById, isMaterialAllowedForAppliance } from './materialPrices';
@@ -25,13 +25,13 @@ interface RecipeDetails {
 
 export const cookingDetails: Readonly<Record<string, RecipeDetails>> = details.recipes;
 export const cookingItems: Readonly<Record<string, { name: string; enName: string; price: number; quality: number }>> = details.items;
-export const cuisineById = new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, recipe]));
-export const cuisineByName = new Map(CUISINE_RECIPES.map((recipe) => [recipe.name, recipe]));
+export const recipeById = new Map(RECIPES.map((recipe) => [recipe.id, recipe]));
+export const recipeByName = new Map(RECIPES.map((recipe) => [recipe.name, recipe]));
 
 const ingredientByName = new Map(PANTRY_OPTIONS.filter((option) => !option.isCategory)
   .map(({ label, id }) => [label, id]));
 const ingredientByCropItem = new Map(Object.values(cropData.crops).flatMap(({ ingredientId, fruits }) =>
-  Object.values(fruits).map((id) => [String(id), ingredientId.replaceAll('-', '_') as IngredientId] as const)));
+  Object.values(fruits).map((id) => [String(id), ingredientId.replaceAll('-', '_') as CookingTag] as const)));
 
 // 拾贝粥 lists the cooking catalog's full shellfish group, alongside its grain group.
 const shellfishIds = new Set(cookingDetails['拾贝粥'].slotItems.flat()
@@ -48,7 +48,7 @@ function pantryForItem(itemId: string, name: string, appliance?: CookingApplianc
   return expandPantrySelection([], appliance);
 }
 
-export function recipeUsesItem(recipe: CuisineRecipe, itemId: string) {
+export function recipeUsesItem(recipe: Recipe, itemId: string) {
   if (!Object.prototype.hasOwnProperty.call(cookingItems, itemId)) return false;
   const material = getMaterialById(Number(itemId));
   if (material && !isMaterialAllowedForAppliance(material, recipe.appliance)) return false;
@@ -63,10 +63,10 @@ export function recipeUsesItem(recipe: CuisineRecipe, itemId: string) {
     item.quality >= minimumQuality[slot.quality] && slot.accepts.some((accepted) => pantry.has(accepted)));
 }
 
-export function relatedRecipes(recipe: CuisineRecipe) {
+export function relatedRecipes(recipe: Recipe) {
   const itemIds = new Set(cookingDetails[recipe.name]?.slotItems.flat() ?? []);
   const accepts = new Set(recipe.ingredients.flatMap((slot) => slot.accepts));
-  return CUISINE_RECIPES.filter((candidate) => candidate.id !== recipe.id).map((candidate) => {
+  return RECIPES.filter((candidate) => candidate.id !== recipe.id).map((candidate) => {
     const items = new Set(cookingDetails[candidate.name]?.slotItems.flat() ?? []);
     const common = [...itemIds].filter((id) => items.has(id)).length;
     const sharedSlots = candidate.ingredients.filter((slot) => slot.accepts.some((id) => accepts.has(id))).length;

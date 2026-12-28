@@ -1,11 +1,11 @@
 /** 材料、果子和生物的小卡：友邻手册里点开看怎么获得、卖多少钱、背包里有几个 */
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { loadBagShelves } from '@/flows/backpackScan';
+import { loadBackpack } from '@/flows/backpackScan';
 import { handbookName } from '@/catalog/gameNames';
 import type { GiftItem } from '@/catalog/handbookGiftItems';
 import { ShopSearchButton, type SearchMarket } from './ShopSearchButton';
-import { BagBadge, useBagEntry } from './BackpackControls';
+import { BackpackBadge, useBackpackEntry } from './BackpackControls';
 import { creatureCardInfo } from './creatureCardInfo';
 import { HandbookItemIcon } from './HandbookItemIcon';
 import { PeekDialog } from '@/components/ui/PeekDialog';
@@ -26,8 +26,8 @@ export function GiftItemPeek({ item, ...props }: Props) {
 function PeekCard({ item, label, onClose, onSearchAggregator }: Props & { item: GiftItem }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const inBag = useBagEntry(item.id);
-  useEffect(() => { void loadBagShelves(); }, []);
+  const inBag = useBackpackEntry(item.id);
+  useEffect(() => { void loadBackpack(); }, []);
   const { creature, material } = item;
   const info = creature && creatureCardInfo(creature, language, t);
   const places = info ? [info.locText, info.seasonPart, info.timePart]
@@ -35,7 +35,7 @@ function PeekCard({ item, label, onClose, onSearchAggregator }: Props & { item: 
   return (
     <PeekDialog
       name={label(item.name)}
-      icon={<BagBadge entry={inBag}><HandbookItemIcon name={item.name} size={56} /></BagBadge>}
+      icon={<BackpackBadge entry={inBag}><HandbookItemIcon name={item.name} size={56} /></BackpackBadge>}
       note={item.price !== null && t('handbook.price', { price: item.price })}
       onClose={onClose}
       data-gift-item-peek={item.id}

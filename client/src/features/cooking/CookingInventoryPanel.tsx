@@ -3,10 +3,10 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { Loader2, PackageOpen, ScanLine, Square } from 'lucide-react';
 import { AddStockItem } from '@/components/items/StockEdit';
-import { bagTime } from '@/components/items/BackpackControls';
+import { timeText } from '@/components/items/BackpackControls';
 import { compareStock, isStocked, StockGroup, stockQualityClass, stockRow, StockToolbar, type StockRow, type StockSort } from '@/components/items/StockCards';
-import type { CuisineInventory, UnresolvedStack } from '@/records/cooking';
-import { cuisineScanAvailable, startInventoryScan, stopCuisineScan, useCuisineScan } from '@/flows/cookingRun';
+import type { Inventory, UnreadStack } from '@/records/cooking';
+import { cookingRunAvailable, startInventoryScan, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
 import { isPartial, stockLevels, unresolvedStacks } from '@/records/inventory';
 import { getMaterialById, type MaterialCategory, type MaterialQuality } from '@/catalog/materialPrices';
 import { cookingItems } from '@/catalog/handbookCooking';
@@ -24,28 +24,28 @@ interface CookingStockRow extends StockRow {
 /** 没认出是哪种食材的格子，相同的合在一起 */
 interface UnresolvedGroup {
   key: string;
-  stack: UnresolvedStack;
+  stack: UnreadStack;
   cells: number;
 }
 
 function formatTime(value: string | null | undefined, language: string): string {
-  return value ? bagTime(Date.parse(value), language) : '-';
+  return value ? timeText(Date.parse(value), language) : '-';
 }
 
 /** 扫描库存：交给智能体在自由烹饪里逐屏读取，扫描中可以停止 */
 function ScanInventoryButton() {
   const { t } = useTranslation();
-  const kind = useCuisineScan((state) => state.kind);
-  const stopping = useCuisineScan((state) => state.stopping);
-  const message = useCuisineScan((state) => (state.messageKind === 'inventory' ? state.message : ''));
-  const available = cuisineScanAvailable();
+  const kind = useCookingRun((state) => state.kind);
+  const stopping = useCookingRun((state) => state.stopping);
+  const message = useCookingRun((state) => (state.messageKind === 'inventory' ? state.message : ''));
+  const available = cookingRunAvailable();
   const note = !available ? t('cookingWorkbench.inventoryScanDesktopOnly') : message;
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       {kind === 'inventory' ? (
         <button
           type="button"
-          onClick={stopCuisineScan}
+          onClick={stopCookingRun}
           disabled={stopping}
           className={clsx('mp-btn mp-btn-sm shrink-0', stopping ? 'mp-btn-warn' : 'mp-btn-danger')}
           data-cooking-inventory-scan="running"
@@ -97,7 +97,7 @@ function UnresolvedChip({ group }: { group: UnresolvedGroup }) {
 }
 
 /** 库存面板：按材料分类显示库存数量。库存够做哪些菜在菜谱页用「库存可做」筛选 */
-export function CookingInventoryPanel({ inventory }: { inventory: CuisineInventory | null }) {
+export function CookingInventoryPanel({ inventory }: { inventory: Inventory | null }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const [query, setQuery] = useState('');

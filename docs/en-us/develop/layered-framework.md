@@ -99,7 +99,7 @@ The folders and packages in the tables may only be used from the top down. In th
 
 These folders were made in one move, and the code in them was left as it was. So some files still borrow from each other. That is listed in `client/tests/old-crossings.txt` and `tests/old_crossings.txt`, a block for each thing that belongs elsewhere. Whoever gives it its place turns the imports that use it and takes the block out. Lines only leave the two lists, and nothing new goes onto them.
 
-Where a file stood and where it is now says `scripts/old_places.txt`.
+Where a file stood and where it is now, and what a name was and what it is now, says `scripts/old_places.txt`.
 
 **When your pull request is older than the move**, you need not solve the conflicts one by one. Commit your changes, then run these three lines on your branch (`upstream` is the remote of this repository; use your name for it):
 
@@ -109,7 +109,7 @@ git restore --source=upstream/main -- scripts/move_batch.py
 uv run --no-project python scripts/move_batch.py --carry upstream/main
 ```
 
-They do the same moves on your branch and merge, so your pull request still has only your own changes. This needs git 2.40 or newer and takes a minute or two. Where you and others changed the same lines it stops: solve and commit as in any merge, and run it again. At the end run the type checks of both languages, since a file that you added may still use an old name.
+They make the same moves and changes of names on your branch and merge, so your pull request still has only your own changes. This needs git 2.40 or newer and takes a minute or two. Where you and others changed the same lines it stops: solve and commit as in any merge, and run it again. At the end run the type checks of both languages, since a file that you added may still use an old name.
 
 To review such a move, run the script with `--check` and the commit before it. It does the same moves once more, so what it lists was changed by hand.
 

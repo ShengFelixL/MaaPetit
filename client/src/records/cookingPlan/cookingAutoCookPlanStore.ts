@@ -1,6 +1,6 @@
 /** 工作台「自动做菜」和「自动探索」页签的方案：本机分开保存，只在各自的页签发起时使用 */
 import { create } from 'zustand';
-import type { CuisineRecipe } from '@/catalog/recipes';
+import type { Recipe } from '@/catalog/recipes';
 import {
   AUTO_COOK_PLAN_KEY,
   AUTO_EXPLORE_PLAN_KEY,
@@ -56,7 +56,7 @@ export interface AutoCookPlanState {
 function createPlanStore(
   key: string,
   shape: (plan: AutoCookPlan) => AutoCookPlan = (plan) => plan,
-  accept: (recipe: CuisineRecipe) => boolean = plannable,
+  accept: (recipe: Recipe) => boolean = plannable,
   defaults: AutoCookPlan = DEFAULT_AUTO_COOK_PLAN,
 ) {
   return create<AutoCookPlanState>()((set, get) => {

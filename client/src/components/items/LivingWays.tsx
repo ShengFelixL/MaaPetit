@@ -12,7 +12,7 @@ import { limitedSizes } from '@/catalog/handbookGiftTags';
 import { neighborVersionId } from '@/catalog/neighborVersion';
 import { ShopSearchButton } from './ShopSearchButton';
 import { HandbookLink } from '@/components/ui/HandbookUI';
-import { BagCount, useBagEntry } from './BackpackControls';
+import { BackpackCount, useBackpackEntry } from './BackpackControls';
 import { livingWayLabel, neighborWay } from './livingCardInfo';
 
 /**
@@ -27,7 +27,7 @@ export function LivingWays({ catalog, item, onSearchAggregator }: {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const sizes = limitedSizes(item);
-  const neighborVersion = useBagEntry(item.neighbor ? neighborVersionId(item.id) : null);
+  const neighborVersion = useBackpackEntry(item.neighbor ? neighborVersionId(item.id) : null);
   return (
     <ul className="space-y-2">
       {livingWays(item).map((way) => (
@@ -57,7 +57,7 @@ export function LivingWays({ catalog, item, onSearchAggregator }: {
           <span className="font-semibold text-text-primary">{t('handbook.living.neighborOutfits')}</span>
           <span className="tabular-nums text-text-secondary">{neighborWay(item, t)}</span>
           {sizes && <span className="text-text-secondary">{t('handbook.living.neighborSizes', { sizes })}</span>}
-          <BagCount entry={neighborVersion} compact />
+          <BackpackCount entry={neighborVersion} compact />
           <p className="basis-full text-caption text-text-secondary" data-neighbor-note>
             {t(onSearchAggregator && item.glenn !== undefined ? 'handbook.living.neighborMarket' : 'handbook.living.neighborFirst')}
           </p>

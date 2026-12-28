@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import inventoryEdits from '../../tests/fixtures/cooking/inventory_edits.json';
-import type { CuisineInventory, CuisineRecord, CuisineRecordPatch, CuisineRecordView } from '@/records/cooking/cookingRecord';
+import type { Inventory, CookingRecord, CookingChanges, CuisineRecordView } from '@/records/cooking/cookingRecord';
 
 const backend = vi.hoisted(() => ({
-  records: new Map<string, CuisineRecord>(),
+  records: new Map<string, CookingRecord>(),
   active: 'CN:100001' as string,
-  patches: [] as { key: string | null; patch: CuisineRecordPatch }[],
+  patches: [] as { key: string | null; patch: CookingChanges }[],
   onJournal: null as (() => void) | null,
 }));
 
@@ -18,8 +18,8 @@ vi.mock('@/utils/hostClient', () => ({
   },
 }));
 vi.mock('@/records/cooking/cookingRecord', async () => {
-  const { applyPatch } = await import('@/records/cooking/cookingRecordStore');
-  const empty = (): CuisineRecord => ({ schema_version: 1, cooking_level: null, recipes: {}, inventory: null, updated_at: null });
+  const { withChanges } = await import('@/records/cooking/cookingRecordStore');
+  const empty = (): CookingRecord => ({ schema_version: 1, cooking_level: null, recipes: {}, inventory: null, updated_at: null });
   const view = (key: string): CuisineRecordView => ({
     selected_key: key,
     active_key: backend.active,
@@ -28,18 +28,18 @@ vi.mock('@/records/cooking/cookingRecord', async () => {
   });
   return {
     fetchCuisineRecord: vi.fn(async (key: string | null) => view(key ?? backend.active)),
-    updateCuisineRecord: vi.fn(async (key: string | null, patch: CuisineRecordPatch) => {
+    updateCuisineRecord: vi.fn(async (key: string | null, patch: CookingChanges) => {
       const selected = key ?? backend.active;
       backend.patches.push({ key, patch });
-      const next = applyPatch(view(selected), patch);
+      const next = withChanges(view(selected), patch);
       backend.records.set(selected, next.record);
       return next;
     }),
   };
 });
 
-import { applyPatch, cuisineDishProgressStorage, useCuisineRecordStore } from '@/records/cooking/cookingRecordStore';
-// 放在 store 后面：mock 工厂里要先拿到 store 的 applyPatch
+import { withChanges, cuisineDishProgressStorage, useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
+// 放在 store 后面：mock 工厂里要先拿到 store 的 withChanges
 import { fetchCuisineRecord, updateCuisineRecord } from '@/records/cooking/cookingRecord';
 import { askableMarks, takeMarks } from '@/records/album/albumMarksStore';
 import { commitAlbumSync, planAlbumSync, setDishProgressStorage, unmarkStale } from '@/records/album/albumSync';
@@ -47,9 +47,9 @@ import {
   LEGACY_OWNED_STORAGE_KEY,
   OWNED_MIGRATED_STORAGE_KEY,
   collectedRecipeChanges,
-  ownedRecipeIds,
+  collectedRecipeIds,
 } from '@/records/cooking/collectedRecipes';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 import { knownTotal, possibleTotal } from '@/records/inventory/inventory';
 
 class MemoryStorage {
@@ -65,8 +65,8 @@ class MemoryStorage {
   }
 }
 
-const [dishA, dishB, dishC] = CUISINE_RECIPES;
-const record = (overrides: Partial<CuisineRecord> = {}): CuisineRecord => ({
+const [dishA, dishB, dishC] = RECIPES;
+const record = (overrides: Partial<CookingRecord> = {}): CookingRecord => ({
   schema_version: 1,
   cooking_level: null,
   recipes: {},
@@ -74,7 +74,7 @@ const record = (overrides: Partial<CuisineRecord> = {}): CuisineRecord => ({
   updated_at: null,
   ...overrides,
 });
-const view = (overrides: Partial<CuisineRecord> = {}): CuisineRecordView => ({
+const view = (overrides: Partial<CookingRecord> = {}): CuisineRecordView => ({
   selected_key: 'CN:100001',
   active_key: 'CN:100001',
   accounts: [],
@@ -89,7 +89,7 @@ beforeEach(() => {
   backend.records.clear();
   backend.patches.length = 0;
   backend.active = 'CN:100001';
-  useCuisineRecordStore.setState({ view: null, chosenKey: null, error: null, loading: false });
+  useCookingRecordStore.setState({ view: null, chosenKey: null, error: null, loading: false });
 });
 
 afterEach(() => {
@@ -102,7 +102,7 @@ describe('hand edits in the optimistic view', () => {
     const scanned = view({
       inventory: { items: { 41001: [3, 0, 1], 30161: [12] }, source: 'scan', updated_at: 'x', complete: true } as never,
     });
-    const next = applyPatch(scanned, { inventory_items: { 41001: [3, 2, 1], 30161: null, 41002: [0, 0, 4] } });
+    const next = withChanges(scanned, { inventory_items: { 41001: [3, 2, 1], 30161: null, 41002: [0, 0, 4] } });
     expect(next.record.inventory).toMatchObject({
       items: { 41001: [3, 2, 1], 41002: [0, 0, 4] },
       source: 'manual',
@@ -110,37 +110,37 @@ describe('hand edits in the optimistic view', () => {
     });
     expect(next.record.inventory!.items).not.toHaveProperty('30161');
     expect(scanned.record.inventory!.items[30161]).toEqual([12]);
-    expect(applyPatch(view(), { inventory_items: { 30161: [7] } }).record.inventory).toMatchObject({
+    expect(withChanges(view(), { inventory_items: { 30161: [7] } }).record.inventory).toMatchObject({
       items: { 30161: [7] },
       source: 'manual',
     });
   });
 
   it('does not take an inventory begun by hand for a complete one', () => {
-    const begun = applyPatch(view(), { inventory_items: { 30161: [7] } }).record.inventory!;
+    const begun = withChanges(view(), { inventory_items: { 30161: [7] } }).record.inventory!;
     expect(begun.coverage).toBe('partial');
     expect([knownTotal(begun, '30161'), possibleTotal(begun, '41001')]).toEqual([7, Infinity]);
     // After a scan of the whole list a number corrected by hand says nothing about the others.
     const scanned = view({ inventory: { items: { 30161: [12] }, source: 'scan', updated_at: 'x' } });
-    expect(applyPatch(scanned, { inventory_items: { 30161: [7] } }).record.inventory).not.toHaveProperty('coverage');
+    expect(withChanges(scanned, { inventory_items: { 30161: [7] } }).record.inventory).not.toHaveProperty('coverage');
   });
 
   it.each(inventoryEdits)('$name', ({ before, changes, after }) => {
-    const next = applyPatch(view({ inventory: before as CuisineInventory | null }), { inventory_items: changes as never });
+    const next = withChanges(view({ inventory: before as Inventory | null }), { inventory_items: changes as never });
     expect(next.record.inventory).toEqual({ ...after, source: 'manual', updated_at: null });
   });
 
   it('ticks and unticks collected dishes one at a time', () => {
-    const next = applyPatch(view(), { collected_recipes: { [dishA.id]: true, [dishB.id]: true } });
-    expect(ownedRecipeIds(next.record)).toEqual(new Set([dishA.id, dishB.id]));
-    const unticked = applyPatch(next, { collected_recipes: { [dishA.id]: false } });
+    const next = withChanges(view(), { collected_recipes: { [dishA.id]: true, [dishB.id]: true } });
+    expect(collectedRecipeIds(next.record)).toEqual(new Set([dishA.id, dishB.id]));
+    const unticked = withChanges(next, { collected_recipes: { [dishA.id]: false } });
     expect(unticked.record.collected_recipes!.items).toEqual([dishB.id]);
-    expect(ownedRecipeIds(null).size).toBe(0);
+    expect(collectedRecipeIds(null).size).toBe(0);
   });
 
   it('only unticks dishes it knows, and maps old recipe ids', () => {
     expect(collectedRecipeChanges(['未来的新菜', dishA.id], [dishB.id])).toEqual({ [dishB.id]: true, [dishA.id]: false });
-    expect(ownedRecipeIds(record({ collected_recipes: { items: ['绵密麦奶', '未来的新菜'], updated_at: null } }))).toEqual(
+    expect(collectedRecipeIds(record({ collected_recipes: { items: ['绵密麦奶', '未来的新菜'], updated_at: null } }))).toEqual(
       new Set(['绵绵麦奶']),
     );
   });
@@ -149,33 +149,33 @@ describe('hand edits in the optimistic view', () => {
 describe('moving the old local ticks into the account record', () => {
   it('migrates once into the current account and leaves other accounts empty', async () => {
     storage.setItem(LEGACY_OWNED_STORAGE_KEY, JSON.stringify([dishA.id, '绵密麦奶', 'unknown']));
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     expect(backend.patches).toEqual([
       { key: 'CN:100001', patch: { collected_recipes: { [dishA.id]: true, 绵绵麦奶: true } } },
     ]);
     expect(storage.getItem(OWNED_MIGRATED_STORAGE_KEY)).toBe('CN:100001');
-    expect(ownedRecipeIds(useCuisineRecordStore.getState().view!.record)).toEqual(new Set([dishA.id, '绵绵麦奶']));
+    expect(collectedRecipeIds(useCookingRecordStore.getState().view!.record)).toEqual(new Set([dishA.id, '绵绵麦奶']));
 
-    await useCuisineRecordStore.getState().load();
-    await useCuisineRecordStore.getState().selectAccount('CN:100002');
+    await useCookingRecordStore.getState().load();
+    await useCookingRecordStore.getState().selectAccount('CN:100002');
     expect(backend.patches).toHaveLength(1);
-    expect(useCuisineRecordStore.getState().view!.record.collected_recipes ?? null).toBeNull();
+    expect(useCookingRecordStore.getState().view!.record.collected_recipes ?? null).toBeNull();
   });
 
   it('does not touch a record that already has its own ticks', async () => {
     storage.setItem(LEGACY_OWNED_STORAGE_KEY, JSON.stringify([dishA.id]));
     backend.records.set('CN:100001', record({ collected_recipes: { items: [], updated_at: null } }));
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     expect(backend.patches).toEqual([]);
   });
 
   it('moves ticks again once a game account replaces the default record', async () => {
     storage.setItem(LEGACY_OWNED_STORAGE_KEY, JSON.stringify([dishA.id]));
     backend.active = 'default';
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     expect(storage.getItem(OWNED_MIGRATED_STORAGE_KEY)).toBe('default');
     backend.active = 'CN:100003';
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     expect(backend.patches.map((entry) => entry.key)).toEqual(['default', 'CN:100003']);
     expect(storage.getItem(OWNED_MIGRATED_STORAGE_KEY)).toBe('CN:100003');
   });
@@ -196,7 +196,7 @@ describe('hand edits over a partial scan', () => {
         ],
       } as never,
     });
-    const next = applyPatch(partial, { inventory_items: { 41001: [1, 4, 2] } }).record.inventory!;
+    const next = withChanges(partial, { inventory_items: { 41001: [1, 4, 2] } }).record.inventory!;
     expect(next.carried).toEqual({ 30161: [12] });
     expect(next.unresolved).toEqual([{ rank: 1, stars: 2, count: null }]);
     expect(next.coverage).toBe('partial');
@@ -214,7 +214,7 @@ describe('hand edits over a partial scan', () => {
         unresolved: [{ rank: 0, stars: 3, count: null, material: '41001' }],
       } as never,
     });
-    const next = applyPatch(partial, { inventory_items: { 41001: [0, 4, 0] } }).record.inventory!;
+    const next = withChanges(partial, { inventory_items: { 41001: [0, 4, 0] } }).record.inventory!;
     expect(next).not.toHaveProperty('carried');
     expect(next).not.toHaveProperty('carried_at');
     expect(next).not.toHaveProperty('unresolved');
@@ -256,16 +256,16 @@ describe('saving while other saves or account switches are in flight', () => {
   });
 
   it('keeps the account the user switched to when a save for the old account answers late', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const replies = holdReplies();
     try {
-      const saving = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
-      await useCuisineRecordStore.getState().selectAccount('CN:100002');
-      expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100002');
+      const saving = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
+      await useCookingRecordStore.getState().selectAccount('CN:100002');
+      expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100002');
       await replies.drainNewestFirst();
       await saving;
-      expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100002');
-      expect(useCuisineRecordStore.getState().view!.record.inventory).toBeNull();
+      expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100002');
+      expect(useCookingRecordStore.getState().view!.record.inventory).toBeNull();
       expect(backend.records.get('CN:100001')!.inventory!.items).toEqual({ 30161: [5] });
     } finally {
       replies.restore();
@@ -273,14 +273,14 @@ describe('saving while other saves or account switches are in flight', () => {
   });
 
   it('does not roll back a newer edit when an older reply arrives last', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const replies = holdReplies();
     try {
-      const first = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
-      const second = useCuisineRecordStore.getState().setInventoryItem('41001', [1, 0, 0]);
+      const first = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
+      const second = useCookingRecordStore.getState().setInventoryItem('41001', [1, 0, 0]);
       await replies.drainNewestFirst();
       await Promise.all([first, second]);
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5], 41001: [1, 0, 0] });
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5], 41001: [1, 0, 0] });
       expect(backend.records.get('CN:100001')!.inventory!.items).toEqual({ 30161: [5], 41001: [1, 0, 0] });
     } finally {
       replies.restore();
@@ -288,22 +288,22 @@ describe('saving while other saves or account switches are in flight', () => {
   });
 
   it('writes edits to the same ingredient in the order they were made', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const replies = holdReplies();
     try {
-      const edits = [5, 6, 7].map((count) => useCuisineRecordStore.getState().setInventoryItem('30161', [count]));
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [7] });
+      const edits = [5, 6, 7].map((count) => useCookingRecordStore.getState().setInventoryItem('30161', [count]));
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [7] });
       await replies.drainNewestFirst();
       await Promise.all(edits);
       expect(backend.patches.map((entry) => entry.patch.inventory_items)).toEqual([{ 30161: [5] }, { 30161: [6] }, { 30161: [7] }]);
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [7] });
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [7] });
     } finally {
       replies.restore();
     }
   });
 
   it('ignores a reload that was read before a save already answered', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const fetch = vi.mocked(fetchCuisineRecord);
     const real = fetch.getMockImplementation()!;
     let releaseLoad!: () => void;
@@ -313,31 +313,31 @@ describe('saving while other saves or account switches are in flight', () => {
       return stale;
     });
     try {
-      const loading = useCuisineRecordStore.getState().load();
-      await useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
+      const loading = useCookingRecordStore.getState().load();
+      await useCookingRecordStore.getState().setInventoryItem('30161', [5]);
       releaseLoad();
       await loading;
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
     } finally {
       fetch.mockImplementation(real);
     }
   });
 
   it('takes back only the edit that failed and keeps the one still being saved', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const replies = holdReplies();
     try {
-      const first = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
-      const second = useCuisineRecordStore.getState().setInventoryItem('41001', [1, 0, 0]);
+      const first = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
+      const second = useCookingRecordStore.getState().setInventoryItem('41001', [1, 0, 0]);
       await vi.waitFor(() => expect(replies.held.length).toBeGreaterThan(0));
       backend.records.delete('CN:100001'); // 后端没写进去
       replies.held.shift()!.fail(new Error('disk full'));
       await first; // 工作台里的修改失败时不抛错，只记下错误
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 41001: [1, 0, 0] });
-      expect(useCuisineRecordStore.getState().error).toContain('disk full');
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 41001: [1, 0, 0] });
+      expect(useCookingRecordStore.getState().error).toContain('disk full');
       await replies.drainNewestFirst();
       await second;
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 41001: [1, 0, 0] });
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 41001: [1, 0, 0] });
       expect(backend.records.get('CN:100001')!.inventory!.items).toEqual({ 41001: [1, 0, 0] });
     } finally {
       replies.restore();
@@ -347,7 +347,7 @@ describe('saving while other saves or account switches are in flight', () => {
 
 /** 延迟后端写盘本身：commit() 之前磁盘里仍是写前旧快照，模拟真实异步落盘窗口 */
 function deferWrites() {
-  const pending: { key: string | null; patch: CuisineRecordPatch; commit: () => void; fail: (error: Error) => void }[] = [];
+  const pending: { key: string | null; patch: CookingChanges; commit: () => void; fail: (error: Error) => void }[] = [];
   const update = vi.mocked(updateCuisineRecord);
   const real = update.getMockImplementation()!;
   update.mockImplementation(
@@ -376,15 +376,15 @@ describe('save and load serialization race conditions', () => {
   });
 
   it('defers load() until an in-flight save() finishes writing so pre-save disk data cannot clobber it', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     vi.mocked(fetchCuisineRecord).mockClear();
     const writes = deferWrites();
     try {
-      const saving = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
+      const saving = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
 
       // 写盘尚未落盘时触发 load()（如焦点回归、弹窗重开或外部事件）
-      const loading = useCuisineRecordStore.getState().load();
+      const loading = useCookingRecordStore.getState().load();
       await Promise.resolve();
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(fetchCuisineRecord).not.toHaveBeenCalled();
@@ -394,7 +394,7 @@ describe('save and load serialization race conditions', () => {
       await Promise.all([saving, loading]);
 
       expect(fetchCuisineRecord).toHaveBeenCalledTimes(1);
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
       expect(backend.records.get('CN:100001')!.inventory!.items).toEqual({ 30161: [5] });
     } finally {
       writes.restore();
@@ -402,12 +402,12 @@ describe('save and load serialization race conditions', () => {
   });
 
   it('defers cuisine-record-changed reload triggered while a queued second save is still in flight', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     vi.mocked(fetchCuisineRecord).mockClear();
     const writes = deferWrites();
     try {
-      const first = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
-      const second = useCuisineRecordStore.getState().setInventoryItem('30161', [6]);
+      const first = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
+      const second = useCookingRecordStore.getState().setInventoryItem('30161', [6]);
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
 
       // 第一次保存刚写完就发出 cuisine-record-changed 事件，此时第二次保存还在排队
@@ -420,9 +420,9 @@ describe('save and load serialization race conditions', () => {
       writes.pending.shift()!.commit();
       await second;
       await vi.waitFor(() => expect(fetchCuisineRecord).toHaveBeenCalledTimes(1));
-      await vi.waitFor(() => expect(useCuisineRecordStore.getState().loading).toBe(false));
+      await vi.waitFor(() => expect(useCookingRecordStore.getState().loading).toBe(false));
 
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [6] });
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [6] });
       expect(backend.records.get('CN:100001')!.inventory!.items).toEqual({ 30161: [6] });
     } finally {
       writes.restore();
@@ -430,7 +430,7 @@ describe('save and load serialization race conditions', () => {
   });
 
   it('keeps a newer save intact when an older in-flight load resolves either during or after the save', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const fetch = vi.mocked(fetchCuisineRecord);
     const realFetch = fetch.getMockImplementation()!;
     let releaseFirstLoad!: () => void;
@@ -442,20 +442,20 @@ describe('save and load serialization race conditions', () => {
     const writes = deferWrites();
     try {
       // 场景 1：旧 load 先返回，此时新 save 仍在写盘中，随后 save 落盘
-      const loading = useCuisineRecordStore.getState().load();
+      const loading = useCookingRecordStore.getState().load();
       await vi.waitFor(() => expect(releaseFirstLoad).toBeDefined());
 
-      const saving = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
+      const saving = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
 
       releaseFirstLoad();
       await loading;
       // 旧快照返回时，尚未确认的乐观修改仍在视图上，不会被覆盖
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
 
       writes.pending.shift()!.commit();
       await saving;
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
       expect(backend.records.get('CN:100001')!.inventory!.items).toEqual({ 30161: [5] });
 
       // 场景 2：旧 load 在新 save 已经落盘后才返回，不得覆盖新保存，也不得发起多余读取
@@ -466,10 +466,10 @@ describe('save and load serialization race conditions', () => {
         await new Promise<void>((resolve) => (releaseSecondLoad = resolve));
         return stale;
       });
-      const slowLoad = useCuisineRecordStore.getState().load();
+      const slowLoad = useCookingRecordStore.getState().load();
       await vi.waitFor(() => expect(releaseSecondLoad).toBeDefined());
 
-      const newerSave = useCuisineRecordStore.getState().setInventoryItem('30161', [9]);
+      const newerSave = useCookingRecordStore.getState().setInventoryItem('30161', [9]);
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
       writes.pending.shift()!.commit();
       await newerSave;
@@ -477,7 +477,7 @@ describe('save and load serialization race conditions', () => {
       releaseSecondLoad();
       await slowLoad;
       expect(fetch).toHaveBeenCalledTimes(1);
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [9] });
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [9] });
     } finally {
       writes.restore();
       fetch.mockImplementation(realFetch);
@@ -485,7 +485,7 @@ describe('save and load serialization race conditions', () => {
   });
 
   it('does not let a stale in-flight load clear an error recorded by a newer failed save', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const fetch = vi.mocked(fetchCuisineRecord);
     const realFetch = fetch.getMockImplementation()!;
     let releaseSlowLoad!: () => void;
@@ -496,19 +496,19 @@ describe('save and load serialization race conditions', () => {
     });
     const writes = deferWrites();
     try {
-      const slowLoad = useCuisineRecordStore.getState().load();
+      const slowLoad = useCookingRecordStore.getState().load();
       await vi.waitFor(() => expect(releaseSlowLoad).toBeDefined());
 
-      const failingSave = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
+      const failingSave = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
       writes.pending.shift()!.fail(new Error('disk full'));
       await failingSave;
-      expect(useCuisineRecordStore.getState().error).toContain('disk full');
+      expect(useCookingRecordStore.getState().error).toContain('disk full');
 
       releaseSlowLoad();
       await slowLoad;
-      expect(useCuisineRecordStore.getState().error).toContain('disk full');
-      expect(useCuisineRecordStore.getState().view!.record.inventory).toBeNull();
+      expect(useCookingRecordStore.getState().error).toContain('disk full');
+      expect(useCookingRecordStore.getState().view!.record.inventory).toBeNull();
     } finally {
       writes.restore();
       fetch.mockImplementation(realFetch);
@@ -516,17 +516,17 @@ describe('save and load serialization race conditions', () => {
   });
 
   it('drains multiple sequential queued saves (including one queued while load waits) before load reads disk', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     vi.mocked(fetchCuisineRecord).mockClear();
     const writes = deferWrites();
     try {
-      const first = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
-      const second = useCuisineRecordStore.getState().setInventoryItem('30161', [6]);
+      const first = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
+      const second = useCookingRecordStore.getState().setInventoryItem('30161', [6]);
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
 
       // load() 在前两次保存排队时触发；等待期间又追加第三次保存
-      const loading = useCuisineRecordStore.getState().load();
-      const third = useCuisineRecordStore.getState().setInventoryItem('41001', [1, 0, 0]);
+      const loading = useCookingRecordStore.getState().load();
+      const third = useCookingRecordStore.getState().setInventoryItem('41001', [1, 0, 0]);
 
       writes.pending.shift()!.commit();
       await first;
@@ -547,7 +547,7 @@ describe('save and load serialization race conditions', () => {
         { 30161: [6] },
         { 41001: [1, 0, 0] },
       ]);
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({
         30161: [6],
         41001: [1, 0, 0],
       });
@@ -561,29 +561,29 @@ describe('save and load serialization race conditions', () => {
   });
 
   it('recovers cleanly when a save rejects so subsequent saves and loads are never poisoned', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const writes = deferWrites();
     try {
-      const failing = useCuisineRecordStore.getState().saveRecipesCollected({ [dishA.id]: true });
+      const failing = useCookingRecordStore.getState().saveRecipesCollected({ [dishA.id]: true });
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
 
       // 失败的保存还在途时发起 load()，写盘失败后 load() 和后续 save() 都能正常恢复
-      const pendingLoad = useCuisineRecordStore.getState().load();
+      const pendingLoad = useCookingRecordStore.getState().load();
       writes.pending.shift()!.fail(new Error('permission denied'));
       await expect(failing).rejects.toThrow('permission denied');
       await pendingLoad;
 
-      expect(useCuisineRecordStore.getState().error).toBeNull();
-      expect(ownedRecipeIds(useCuisineRecordStore.getState().view!.record).size).toBe(0);
+      expect(useCookingRecordStore.getState().error).toBeNull();
+      expect(collectedRecipeIds(useCookingRecordStore.getState().view!.record).size).toBe(0);
 
-      const followUpSave = useCuisineRecordStore.getState().setInventoryItem('41001', [2, 0, 0]);
+      const followUpSave = useCookingRecordStore.getState().setInventoryItem('41001', [2, 0, 0]);
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
       writes.pending.shift()!.commit();
       await followUpSave;
 
-      await useCuisineRecordStore.getState().load();
-      expect(useCuisineRecordStore.getState().error).toBeNull();
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 41001: [2, 0, 0] });
+      await useCookingRecordStore.getState().load();
+      expect(useCookingRecordStore.getState().error).toBeNull();
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 41001: [2, 0, 0] });
       expect(backend.records.get('CN:100001')!.inventory!.items).toEqual({ 41001: [2, 0, 0] });
     } finally {
       writes.restore();
@@ -591,23 +591,23 @@ describe('save and load serialization race conditions', () => {
   });
 
   it('does not block switching to accountB when accountA has an in-flight save, and keeps accountB intact when accountA finishes', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const writes = deferWrites();
     try {
-      const savingA = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
+      const savingA = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
 
       // 切到账号 B 不应被账号 A 的写盘卡住
-      await useCuisineRecordStore.getState().selectAccount('CN:100002');
-      expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100002');
-      expect(useCuisineRecordStore.getState().view!.record.inventory).toBeNull();
+      await useCookingRecordStore.getState().selectAccount('CN:100002');
+      expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100002');
+      expect(useCookingRecordStore.getState().view!.record.inventory).toBeNull();
 
       // 账号 A 在后台落盘完成时，当前展示的账号 B 保持不变，不被账号 A 的回复串号覆盖
       writes.pending.shift()!.commit();
       await savingA;
 
-      expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100002');
-      expect(useCuisineRecordStore.getState().view!.record.inventory).toBeNull();
+      expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100002');
+      expect(useCookingRecordStore.getState().view!.record.inventory).toBeNull();
       expect(backend.records.get('CN:100001')!.inventory!.items).toEqual({ 30161: [5] });
       expect(backend.records.get('CN:100002')).toBeUndefined();
     } finally {
@@ -616,18 +616,18 @@ describe('save and load serialization race conditions', () => {
   });
 
   it('awaits accountA in-flight save when switching away to accountB and then switching back to accountA', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const writes = deferWrites();
     try {
-      const savingA = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
+      const savingA = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
 
-      await useCuisineRecordStore.getState().selectAccount('CN:100002');
-      expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100002');
+      await useCookingRecordStore.getState().selectAccount('CN:100002');
+      expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100002');
 
       // 账号 A 的保存仍在途时切回账号 A，应当等账号 A 落盘后再读
       vi.mocked(fetchCuisineRecord).mockClear();
-      const switchBackToA = useCuisineRecordStore.getState().selectAccount('CN:100001');
+      const switchBackToA = useCookingRecordStore.getState().selectAccount('CN:100001');
       await Promise.resolve();
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(fetchCuisineRecord).not.toHaveBeenCalled();
@@ -636,8 +636,8 @@ describe('save and load serialization race conditions', () => {
       await Promise.all([savingA, switchBackToA]);
 
       expect(fetchCuisineRecord).toHaveBeenCalledTimes(1);
-      expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100001');
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
+      expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100001');
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
       expect(backend.records.get('CN:100002')).toBeUndefined();
     } finally {
       writes.restore();
@@ -645,17 +645,17 @@ describe('save and load serialization race conditions', () => {
   });
 
   it('re-fetches if a follow-game load unexpectedly resolves to an account whose save was in flight', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const writes = deferWrites();
     try {
       // 账号 A 上有一笔慢写盘在途
-      const savingA = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
+      const savingA = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
 
       // 用户先切到账号 B，此时客户端记录的 active_key 是 B（假设游戏切到了 B）
       backend.active = 'CN:100002';
-      await useCuisineRecordStore.getState().selectAccount('CN:100002');
-      expect(useCuisineRecordStore.getState().view!.active_key).toBe('CN:100002');
+      await useCookingRecordStore.getState().selectAccount('CN:100002');
+      expect(useCookingRecordStore.getState().view!.active_key).toBe('CN:100002');
 
       // 后端游戏账号悄然切回 A，客户端尚未得知，prepare() 跟随游戏账号重新加载
       backend.active = 'CN:100001';
@@ -670,27 +670,27 @@ describe('save and load serialization race conditions', () => {
 
       expect(aligned).toBe('CN:100001');
       expect(fetchCuisineRecord).toHaveBeenCalledTimes(2);
-      expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100001');
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
+      expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100001');
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
     } finally {
       writes.restore();
     }
   });
 
   it('rolls back a failed edit on accountA and records the error after an earlier selectAccount(accountB) failed', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     vi.mocked(fetchCuisineRecord).mockRejectedValueOnce(new Error('offline'));
-    await useCuisineRecordStore.getState().selectAccount('CN:100002');
+    await useCookingRecordStore.getState().selectAccount('CN:100002');
     // 切换账号 B 失败：chosenKey 已是 B，但当前视图仍停留在 A 且 loading 已结束
-    expect(useCuisineRecordStore.getState().chosenKey).toBe('CN:100002');
-    expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100001');
-    expect(useCuisineRecordStore.getState().loading).toBe(false);
+    expect(useCookingRecordStore.getState().chosenKey).toBe('CN:100002');
+    expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100001');
+    expect(useCookingRecordStore.getState().loading).toBe(false);
 
     vi.mocked(fetchCuisineRecord).mockClear();
     const writes = deferWrites();
     try {
-      const failingEdit = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
-      expect(useCuisineRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
+      const failingEdit = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
+      expect(useCookingRecordStore.getState().view!.record.inventory!.items).toEqual({ 30161: [5] });
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
 
       writes.pending.shift()!.fail(new Error('disk full'));
@@ -698,22 +698,22 @@ describe('save and load serialization race conditions', () => {
 
       // 失败的乐观修改应当按账号 A 的磁盘状态回滚，并记录本次保存错误
       expect(fetchCuisineRecord).toHaveBeenCalledWith('CN:100001');
-      expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100001');
-      expect(useCuisineRecordStore.getState().view!.record.inventory).toBeNull();
-      expect(useCuisineRecordStore.getState().error).toContain('disk full');
+      expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100001');
+      expect(useCookingRecordStore.getState().view!.record.inventory).toBeNull();
+      expect(useCookingRecordStore.getState().error).toContain('disk full');
     } finally {
       writes.restore();
     }
   });
 
   it('suppresses accountA rollback fetch and error while switching to accountB is still in flight', async () => {
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const fetch = vi.mocked(fetchCuisineRecord);
     const realFetch = fetch.getMockImplementation()!;
     let releaseSwitchB!: () => void;
     const writes = deferWrites();
     try {
-      const failingSaveA = useCuisineRecordStore.getState().setInventoryItem('30161', [5]);
+      const failingSaveA = useCookingRecordStore.getState().setInventoryItem('30161', [5]);
       await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
 
       fetch.mockClear();
@@ -721,22 +721,22 @@ describe('save and load serialization race conditions', () => {
         await new Promise<void>((resolve) => (releaseSwitchB = resolve));
         return realFetch(key);
       });
-      const switchingToB = useCuisineRecordStore.getState().selectAccount('CN:100002');
+      const switchingToB = useCookingRecordStore.getState().selectAccount('CN:100002');
       await vi.waitFor(() => expect(releaseSwitchB).toBeDefined());
-      expect(useCuisineRecordStore.getState().loading).toBe(true);
+      expect(useCookingRecordStore.getState().loading).toBe(true);
 
       // 切往账号 B 正在加载中，账号 A 保存失败不应触发账号 A 的回滚读取或闪现错误
       writes.pending.shift()!.fail(new Error('disk full'));
       await failingSaveA;
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(fetch).toHaveBeenCalledWith('CN:100002');
-      expect(useCuisineRecordStore.getState().error).toBeNull();
+      expect(useCookingRecordStore.getState().error).toBeNull();
 
       releaseSwitchB();
       await switchingToB;
-      expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100002');
-      expect(useCuisineRecordStore.getState().view!.record.inventory).toBeNull();
-      expect(useCuisineRecordStore.getState().error).toBeNull();
+      expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100002');
+      expect(useCookingRecordStore.getState().view!.record.inventory).toBeNull();
+      expect(useCookingRecordStore.getState().error).toBeNull();
     } finally {
       writes.restore();
       fetch.mockImplementation(realFetch);
@@ -753,12 +753,12 @@ describe('album sync writes dishes into the record', () => {
     const merge = planAlbumSync({ dishes: { count: 1, names: [dishB.name] } });
     expect(merge.totalAdded).toBe(1);
     await commitAlbumSync(merge);
-    expect(ownedRecipeIds(useCuisineRecordStore.getState().view!.record)).toEqual(new Set([dishA.id, dishB.id]));
+    expect(collectedRecipeIds(useCookingRecordStore.getState().view!.record)).toEqual(new Set([dishA.id, dishB.id]));
     expect(backend.patches).toHaveLength(1);
     expect(backend.patches[0]).toEqual({ key: 'CN:100001', patch: { collected_recipes: { [dishB.id]: true } } });
 
     const marks = askableMarks(await takeMarks(), 'CN:100001');
-    const next = planAlbumSync({ dishes: { count: 1, total: CUISINE_RECIPES.length, names: [dishC.name] } }, marks);
+    const next = planAlbumSync({ dishes: { count: 1, total: RECIPES.length, names: [dishC.name] } }, marks);
     await commitAlbumSync(next);
     await unmarkStale(next.stale);
     expect(backend.patches.slice(1).map(({ patch }) => patch)).toEqual([
@@ -770,11 +770,11 @@ describe('album sync writes dishes into the record', () => {
 
   it('goes back to the game account before syncing, like the ingredient sync', async () => {
     backend.records.set('CN:100002', record({ collected_recipes: { items: [dishA.id], updated_at: null } }));
-    await useCuisineRecordStore.getState().selectAccount('CN:100002');
+    await useCookingRecordStore.getState().selectAccount('CN:100002');
     setDishProgressStorage(cuisineDishProgressStorage);
     expect(await cuisineDishProgressStorage.prepare!(null)).toBe('CN:100001');
-    expect(useCuisineRecordStore.getState().chosenKey).toBeNull();
-    expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100001');
+    expect(useCookingRecordStore.getState().chosenKey).toBeNull();
+    expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100001');
     await commitAlbumSync(planAlbumSync({ dishes: { count: 1, names: [dishB.name] } }));
     expect(backend.patches).toHaveLength(1);
     expect(backend.patches[0].key).toBe('CN:100001');
@@ -785,15 +785,15 @@ describe('album sync writes dishes into the record', () => {
     backend.records.set('CN:100002', record({ collected_recipes: { items: [dishA.id], updated_at: null } }));
     setDishProgressStorage(cuisineDishProgressStorage);
     expect(await cuisineDishProgressStorage.prepare!('CN:100002')).toBe('CN:100002');
-    expect(useCuisineRecordStore.getState()).toMatchObject({ chosenKey: 'CN:100002', view: { selected_key: 'CN:100002' } });
+    expect(useCookingRecordStore.getState()).toMatchObject({ chosenKey: 'CN:100002', view: { selected_key: 'CN:100002' } });
     await commitAlbumSync(planAlbumSync({ dishes: { count: 1, names: [dishB.name] } }));
     expect(backend.patches).toEqual([{ key: 'CN:100002', patch: { collected_recipes: { [dishB.id]: true } } }]);
 
     expect(await cuisineDishProgressStorage.prepare!('CN:100001')).toBe('CN:100001');
-    expect(useCuisineRecordStore.getState().chosenKey).toBeNull();
+    expect(useCookingRecordStore.getState().chosenKey).toBeNull();
     backend.active = 'CN:100003'; // the workbench goes on following the game
-    await useCuisineRecordStore.getState().load();
-    expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100003');
+    await useCookingRecordStore.getState().load();
+    expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100003');
     // The record that was opened is not on screen any more: nothing is written to the one that is.
     await expect(commitAlbumSync(planAlbumSync({ dishes: { count: 1, names: [dishC.name] } }))).rejects.toThrow();
     expect(backend.patches).toHaveLength(1);
@@ -806,10 +806,10 @@ describe('album sync writes dishes into the record', () => {
     vi.mocked(fetchCuisineRecord).mockImplementation(host);
     try {
       expect(await cuisineDishProgressStorage.prepare!('CN:100001')).toBe('CN:100001');
-      await useCuisineRecordStore.getState().load(); // it stays open
-      expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100001');
+      await useCookingRecordStore.getState().load(); // it stays open
+      expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100001');
       expect(await cuisineDishProgressStorage.prepare!('CN:100002')).toBe('CN:100002');
-      expect(useCuisineRecordStore.getState().chosenKey).toBeNull();
+      expect(useCookingRecordStore.getState().chosenKey).toBeNull();
     } finally {
       vi.mocked(fetchCuisineRecord).mockImplementation(real);
     }
@@ -817,7 +817,7 @@ describe('album sync writes dishes into the record', () => {
 
   it('opens the scanned account though something else loads the record at the same time', async () => {
     backend.records.set('CN:100002', record({ collected_recipes: { items: [dishA.id], updated_at: null } }));
-    await useCuisineRecordStore.getState().load();
+    await useCookingRecordStore.getState().load();
     const preparing = cuisineDishProgressStorage.prepare!('CN:100002');
     // The record changed elsewhere: the store loads once more, and drops the first answer for the slow second one.
     const real = vi.mocked(fetchCuisineRecord).getMockImplementation()!;
@@ -841,7 +841,7 @@ describe('album sync writes dishes into the record', () => {
     });
     const marks = await cuisineDishProgressStorage.marks!();
     expect([...marks]).toEqual([['CN:100001', JSON.stringify([dishA.id, dishB.id].sort())], ['CN:100002', null]]);
-    expect(useCuisineRecordStore.getState()).toMatchObject({ view: null, chosenKey: null });
+    expect(useCookingRecordStore.getState()).toMatchObject({ view: null, chosenKey: null });
   });
 
   it('refuses to save dishes before the record is loaded, rolling back the other groups', async () => {
@@ -860,7 +860,7 @@ describe('album sync writes dishes into the record', () => {
     const plan = planAlbumSync({ crop: { count: 1, names: ['小麦'] }, dishes: { count: 1, names: [dishB.name] } });
     await expect(commitAlbumSync(plan)).rejects.toThrow('connection lost');
     expect(storage.getItem('maapetit-crop-owned-v1')).toBeNull();
-    expect(ownedRecipeIds(useCuisineRecordStore.getState().view!.record)).toEqual(new Set([dishA.id]));
+    expect(collectedRecipeIds(useCookingRecordStore.getState().view!.record)).toEqual(new Set([dishA.id]));
     expect(backend.records.get('CN:100001')!.collected_recipes!.items).toEqual([dishA.id]);
   });
 
@@ -868,16 +868,16 @@ describe('album sync writes dishes into the record', () => {
     setDishProgressStorage(cuisineDishProgressStorage);
     await cuisineDishProgressStorage.prepare!(null);
     const plan = planAlbumSync({ dishes: { count: 1, names: [dishB.name] } });
-    await useCuisineRecordStore.getState().selectAccount('CN:100002');
+    await useCookingRecordStore.getState().selectAccount('CN:100002');
     await expect(commitAlbumSync(plan)).rejects.toThrow();
     expect(backend.patches).toEqual([]);
   });
 
   it('reports no account when the game account record cannot be loaded', async () => {
-    await useCuisineRecordStore.getState().selectAccount('CN:100002');
+    await useCookingRecordStore.getState().selectAccount('CN:100002');
     vi.mocked(fetchCuisineRecord).mockRejectedValueOnce(new Error('offline'));
     expect(await cuisineDishProgressStorage.prepare!(null)).toBeNull();
-    expect(useCuisineRecordStore.getState().view!.selected_key).toBe('CN:100002');
+    expect(useCookingRecordStore.getState().view!.selected_key).toBe('CN:100002');
     setDishProgressStorage(cuisineDishProgressStorage);
     await expect(commitAlbumSync(planAlbumSync({ dishes: { count: 1, names: [dishB.name] } }))).rejects.toThrow();
     expect(backend.patches).toEqual([]);

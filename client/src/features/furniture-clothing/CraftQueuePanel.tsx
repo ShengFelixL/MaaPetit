@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, Hammer, Heart, Minus, Plus, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useBag } from '@/flows/backpackScan';
+import { useBackpackScan } from '@/flows/backpackScan';
 import { dismissCraftRun, startCraftQueue, stopCraftQueue, useCraftRun } from '@/flows/craftQueue';
 import { useCraftQueueStore } from '@/records/craftQueue/store';
 import { useWishlistStore } from '@/records/wishlist/store';
@@ -19,7 +19,7 @@ import {
   type CraftNeed,
   type CraftState,
 } from '@/records/craftQueue';
-import { bagEntry } from '@/records/inventory';
+import { entryOf } from '@/records/inventory';
 import { CRAFT_WAY, DEFAULT_LIVING_FILTERS, filterLiving, livingItemName, livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/catalog/neighborGifts';
 import { signed } from '@/utils/signed';
@@ -28,7 +28,7 @@ import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookSection } from '@/components/ui/HandbookUI';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { undoToast } from '@/components/ui/undoToast';
-import { BagCount, bagTime } from '@/components/items/BackpackControls';
+import { BackpackCount, timeText } from '@/components/items/BackpackControls';
 
 const STEP_CLASS =
   'rounded p-1 text-text-secondary hover:bg-bg-hover disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent';
@@ -58,7 +58,7 @@ export function CraftQueuePanel({ catalog, onOpen }: {
   const { entries, unsettled, atLeast, move, setCount, remove, clear } = useCraftQueueStore();
   const { busy, stopping, lines, progress, collected, otherAccount } = useCraftRun();
   const wishes = useWishlistStore((state) => state.wishes);
-  const shelves = useBag((state) => state.shelves);
+  const shelves = useBackpackScan((state) => state.shelves);
   const wanted = useMemo(() => craftWishes(catalog, wishes, entries), [catalog, wishes, entries]);
   const estimate = useMemo(() => estimateCrafts(catalog, entries, shelves), [catalog, entries, shelves]);
   /** 扫描过「种植及材料」；只手动填过几种的不算 */
@@ -91,7 +91,7 @@ export function CraftQueuePanel({ catalog, onOpen }: {
                 {possible >= count ? t('craftQueue.enough') : possible ? t('craftQueue.enoughFor', { count: possible }) : t('craftQueue.notEnough')}
               </span>
             )}
-            <BagCount entry={bagEntry(shelves.furniture, id)} />
+            <BackpackCount entry={entryOf(shelves.furniture, id)} />
           </div>
           <p className="text-caption text-text-secondary">
             {Object.entries(catalog.byId.get(id)?.craft ?? {})
@@ -174,7 +174,7 @@ export function CraftQueuePanel({ catalog, onOpen }: {
             {entries.map(row)}
           </ul>
           <p className="flex flex-wrap gap-x-2 text-caption text-text-secondary" data-craft-notes>
-            {scanned && <span>{t('craftQueue.scanned', { time: bagTime(scanned.at, language) })}</span>}
+            {scanned && <span>{t('craftQueue.scanned', { time: timeText(scanned.at, language) })}</span>}
             {!known && <span>{t('craftQueue.notScanned')}</span>}
             {earnings.unpriced > 0 && <span>{t('craftQueue.earningsUnpriced', { count: earnings.unpriced })}</span>}
           </p>

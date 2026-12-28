@@ -21,18 +21,18 @@ import cv2
 import numpy as np
 
 from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
-    CATALOG_ROI,
-    CookingInventoryVision,
+    RECIPE_LIST_ROI,
+    IngredientListVision,
     DetectionFailed,
     StaleBudget,
 )
 from maapetit.agent.cooking.vision.recipe_cards import (
     card_selected,
-    catalog_cards,
+    find_cards,
     catalog_moved,
     catalog_overlap,
-    catalog_thumb,
-    dimmed_catalog_cards,
+    recipe_thumb,
+    dimmed_cards,
     dish_title_roi,
     locked_rows,
     recipe_key,
@@ -46,14 +46,14 @@ from maapetit.agent.shared.item_lists import DISH_ATLAS, dish_icons
 from maapetit.agent.task_control import TaskStopped
 
 # (label, record category, x to click while the previous tab is open, header label x while open)
-CATALOG_TABS = (
+LIST_TABS = (
     ("简单", "simple", 80, 108),
     ("招牌", "signature", 282, 163),
     ("宴客", "banquet", 336, 218),
     ("秘制", "secret", 390, 273),
 )
 TAB_Y = 50
-# The open tab draws its label beside its icon, so the icons right of it sit where CATALOG_TABS
+# The open tab draws its label beside its icon, so the icons right of it sit where LIST_TABS
 # has them and the ones left of it close up from the left edge (宴客 open: 简单 80, 招牌 132; 2026-12-20).
 TAB_ICON_LEFT, TAB_ICON_STEP = 80, 52
 CARD_ROW_PITCH = 154  # from one row of recipe cards to the next
@@ -77,15 +77,15 @@ DISH_MIN_MARGIN = 0.13
 
 
 @dataclass(frozen=True)
-class CatalogCard:
+class RecipeCard:
     center: tuple[int, int]
     tier: int | str | None  # 1 入门, 2 掌握, 3 熟练, 4 完美, "pending" 待掌握, None unclear
     dimmed: bool  # mastered but short of ingredients
 
 
 @dataclass(frozen=True)
-class CatalogPage:
-    cards: tuple[CatalogCard, ...]
+class RecipePage:
+    cards: tuple[RecipeCard, ...]
     padlocks: int  # level-locked cards in view
     thumb: tuple[int, int] | None
 
@@ -96,7 +96,7 @@ def _hat_blobs(mask: np.ndarray[Any, np.dtype[np.bool_]]) -> int:
                if stats[i, 4] >= 30 and 8 <= stats[i, 2] <= 20 and 6 <= stats[i, 3] <= 20 and stats[i, 0] > 0)
 
 
-def card_tier(frame: Frame, center: tuple[int, int], scales: tuple[float, float] = (1.0, 1.0)) -> int | str | None:
+def card_proficiency(frame: Frame, center: tuple[int, int], scales: tuple[float, float] = (1.0, 1.0)) -> int | str | None:
     """Proficiency from the card's bottom row: the 待掌握 ribbon, the 完美 badge, or 1-3 chef hats."""
     sx, sy = scales
     cx, cy = center
@@ -212,13 +212,13 @@ class DishAtlas:
         return DishGuess(scores[0][1], scores[0][0], scores[0][0] - runner_up)
 
 
-class CookingCatalogVision:
+class RecipeListVision:
     """L2 for the recipe list. Holds only an L1 ``BasicOps``."""
 
     def __init__(self, ops: BasicOps, dishes: DishAtlas | None = None):
         self._ops = ops
         self._dishes = dishes
-        self._page: tuple[int, CatalogPage] | None = None  # the last page read, by observation
+        self._page: tuple[int, RecipePage] | None = None  # the last page read, by observation
         self._open_tab: int | None = None  # the tab ``open_tab`` last saw open
 
     # ── passthroughs for the layer above ────────────────────────────────
@@ -241,7 +241,7 @@ class CookingCatalogVision:
 
     def is_catalog(self, observation: Observation) -> bool:
         sx, sy = observation.scales
-        x, y, w, h = CATALOG_ROI
+        x, y, w, h = RECIPE_LIST_ROI
         roi = (hud_x(x, sx), round(y * sy), round(w * sx), round(h * sy))
         return any("烹饪能力" in text_key(text) for text in self._read(observation, roi, zoom=1.0))
 
@@ -257,7 +257,7 @@ class CookingCatalogVision:
 
     def tab_header(self, observation: Observation, index: int) -> tuple[bool, tuple[int, int] | None]:
         """Whether tab ``index`` is open, and its ``unlocked/total`` when shown (秘制 shows none)."""
-        label, _, _, label_x = CATALOG_TABS[index]
+        label, _, _, label_x = LIST_TABS[index]
         sx, sy = observation.scales
 
         def roi(base: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
@@ -270,22 +270,22 @@ class CookingCatalogVision:
 
     def thumb(self, observation: Observation) -> tuple[int, int] | None:
         """The list's scroll thumb (top, bottom) in reference y, or None when none shows."""
-        return cast(tuple[int, int] | None, catalog_thumb(observation.frame, observation.scales))
+        return cast(tuple[int, int] | None, recipe_thumb(observation.frame, observation.scales))
 
-    def page(self, observation: Observation) -> CatalogPage:
+    def page(self, observation: Observation) -> RecipePage:
         if self._page is not None and self._page[0] == observation.seq:
             return self._page[1]
         frame, scales = observation.frame, observation.scales
-        bright = catalog_cards(frame, scales, include_dimmed=False)
-        cards = [CatalogCard((cx, cy), card_tier(frame, (cx, cy), scales), False) for cx, cy, _ in bright]
-        cards += [CatalogCard((cx, cy), card_tier(frame, (cx, cy), scales), True)
-                  for cx, cy in dimmed_catalog_cards(frame, scales, bright)]
+        bright = find_cards(frame, scales, include_dimmed=False)
+        cards = [RecipeCard((cx, cy), card_proficiency(frame, (cx, cy), scales), False) for cx, cy, _ in bright]
+        cards += [RecipeCard((cx, cy), card_proficiency(frame, (cx, cy), scales), True)
+                  for cx, cy in dimmed_cards(frame, scales, bright)]
         cards.sort(key=lambda card: (card.center[1] // 15, card.center[0]))
-        page = CatalogPage(tuple(cards), len(locked_rows(frame, scales)), catalog_thumb(frame, scales))
+        page = RecipePage(tuple(cards), len(locked_rows(frame, scales)), recipe_thumb(frame, scales))
         self._page = (observation.seq, page)
         return page
 
-    def locate(self, observation: Observation, card: CatalogCard) -> tuple[int, int] | None:
+    def locate(self, observation: Observation, card: RecipeCard) -> tuple[int, int] | None:
         """Where ``card``, read on this or an earlier picture of the list, is on ``observation``:
         the nearest card within ``CARD_SLACK`` of its centre, or None (the list moved)."""
         x, y = card.center
@@ -293,7 +293,7 @@ class CookingCatalogVision:
                 if abs(other.center[0] - x) <= CARD_SLACK and abs(other.center[1] - y) <= CARD_SLACK]
         return min(near, key=lambda c: abs(c[0] - x) + abs(c[1] - y)) if near else None
 
-    def identify(self, observation: Observation, card: CatalogCard, names: Collection[str]) -> DishGuess:
+    def identify(self, observation: Observation, card: RecipeCard, names: Collection[str]) -> DishGuess:
         """Which of ``names`` the card shows, from its picture alone (no click)."""
         if self._dishes is None:
             return DishGuess(None, 0.0, 0.0)
@@ -310,7 +310,7 @@ class CookingCatalogVision:
                     return name
         return None
 
-    def overlap(self, observation: Observation, page: CatalogPage, previous: dict[tuple[int, int], tuple[str, bool]],
+    def overlap(self, observation: Observation, page: RecipePage, previous: dict[tuple[int, int], tuple[str, bool]],
                 anchor: tuple[int, int, str] | None, prior_thumb: tuple[int, int] | None,
                 names: Collection[str]) -> tuple[dict[tuple[int, int], tuple[str, bool]], str]:
         """Cards already read on the page before, from the kept selection or the thumb's travel
@@ -326,17 +326,17 @@ class CookingCatalogVision:
 
     # ── commands and closed-loop actions ───────────────────────────────
     def tab_x(self, index: int, attempt: int) -> int:
-        """Where to click tab ``index``: right of the open tab at its CATALOG_TABS place, left of it
+        """Where to click tab ``index``: right of the open tab at its LIST_TABS place, left of it
         closed up from the left edge. The open tab is the one last seen; tries alternate, so a
         wrong guess (the game reopened on another tab) costs one click."""
-        right = CATALOG_TABS[index][2]
+        right = LIST_TABS[index][2]
         left = TAB_ICON_LEFT + index * TAB_ICON_STEP
         order = (left, right) if self._open_tab is not None and index < self._open_tab else (right, left)
         return order[attempt % 2]
 
     def open_tab(self, index: int) -> Observation:
         """Click a tab icon until its label shows in the header."""
-        label = CATALOG_TABS[index][0]
+        label = LIST_TABS[index][0]
         observation = self._ops.observe()
         looks = StaleBudget(self._ops, f"切换到「{label}」分类")
         clicks = 0
@@ -378,7 +378,7 @@ class CookingCatalogVision:
             observation, before = fresh, after
         return observation
 
-    def select(self, observation: Observation, card: CatalogCard) -> Observation | None:
+    def select(self, observation: Observation, card: RecipeCard) -> Observation | None:
         """Click a card and confirm its selection border; the picture showing it, or None.
 
         ``observation`` is the latest picture the caller has; ``card`` may come from an earlier
@@ -417,7 +417,7 @@ class CookingCatalogVision:
                     return basis
         return None
 
-    def end_visible(self, page: CatalogPage, scales: tuple[float, float]) -> bool:
+    def end_visible(self, page: RecipePage, scales: tuple[float, float]) -> bool:
         """Positive evidence that a list with no thumb ends on this page: below its last row of
         cards there is room for a whole row, and it is empty (the Secret tab with few recipes)."""
         if page.thumb is not None or not page.cards or page.padlocks:
@@ -440,7 +440,7 @@ class CookingCatalogVision:
     def _skips_a_row(before: tuple[int, int] | None, after: Observation) -> bool:
         """Whether the list went down further than a screen less one row, by its thumb: a row may
         then have passed unseen. Unknown (no thumb) counts as no."""
-        now = catalog_thumb(after.frame, after.scales)
+        now = recipe_thumb(after.frame, after.scales)
         if before is None or now is None:
             return False
         sy = after.scales[1]
@@ -478,7 +478,7 @@ class CookingCatalogVision:
         The ordinary wheel comes last: how far it moves the list is not known on every system,
         so a page that went too far to keep a row in common raises instead of skipping dishes.
         """
-        thumb = catalog_thumb(observation.frame, observation.scales)
+        thumb = recipe_thumb(observation.frame, observation.scales)
         if thumb and (thumb[0] <= THUMB_TOP if upward else thumb[1] >= THUMB_BOTTOM):
             return None
         methods = ["拖动列表", "前台滚轮", "滚轮"]

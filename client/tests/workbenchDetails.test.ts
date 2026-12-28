@@ -10,7 +10,7 @@ import { CreatureWorkbenchModal } from '@/features/creatures/CreatureWorkbenchMo
 import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
 import { StarseaWorkbenchModal } from '@/features/starsea/StarseaWorkbenchModal';
 import { isletById, islets } from '@/catalog/handbookStarsea';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 import { MAX_FERTILIZER_INPUT_ITEMS } from '@/utils/cropPlanting';
 import { neighborById } from '@/catalog/handbookNeighbors';
 import { cookingDetails } from '@/catalog/handbookCooking';
@@ -343,7 +343,7 @@ describe('workbench detail navigation', () => {
 
   it('names things only in the language of the interface', async () => {
     const [neighbor, creature, islet] = [neighborById.get('medowlyn')!, creatureById.get('41009')!, isletById.get('insect-chorus')!];
-    const recipe = CUISINE_RECIPES.find(({ name }) => name === '云朵小饼干')!;
+    const recipe = RECIPES.find(({ name }) => name === '云朵小饼干')!;
     const crop = CROP_CATALOG[0];
     const foreign = (names: { 'zh-CN': string; 'zh-TW'?: string; en?: string }) =>
       [names.en, names['zh-TW']].filter((name) => name && name !== names['zh-CN']);
@@ -868,7 +868,7 @@ describe('cooking handbook filter by neighbor', () => {
     const toggle = dom.document.body.elements('button').find((entry) => entry.getAttribute('data-cooking-filters-toggle') !== null)!;
     await click(toggle);
     const option = dom.document.body.elements('button').find((entry) => entry.getAttribute('data-neighbor-option') === 'harpeno')!;
-    const any = CUISINE_RECIPES.filter((recipe) => giftReactions(recipe, 'harpeno').length > 0).length;
+    const any = RECIPES.filter((recipe) => giftReactions(recipe, 'harpeno').length > 0).length;
     expect(text(option)).toContain(String(any));
     await click(option);
     expect(cards()).toHaveLength(any);

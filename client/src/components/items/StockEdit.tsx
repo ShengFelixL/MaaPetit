@@ -8,8 +8,8 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { HandbookItemIcon } from './HandbookItemIcon';
 import { SearchInput } from '@/components/ui/SearchInput';
-import type { CuisineInventory, EnteredCounts } from '@/records/cooking';
-import { useCuisineRecordStore } from '@/records/cooking/store';
+import type { Inventory, EnteredCounts } from '@/records/cooking';
+import { useCookingRecordStore } from '@/records/cooking/store';
 import { cookingItems } from '@/catalog/handbookCooking';
 import { cookingMaterialName } from '@/catalog/cookingMaterialName';
 import { getMaterialById, type MaterialCategory } from '@/catalog/materialPrices';
@@ -129,7 +129,7 @@ export function StockItemEditor({ id, name, counts, carried, onChange, removable
   removable?: boolean;
 }) {
   const { t } = useTranslation();
-  const setInventoryItem = useCuisineRecordStore((state) => state.setInventoryItem);
+  const setInventoryItem = useCookingRecordStore((state) => state.setInventoryItem);
   const save = onChange ?? setInventoryItem;
   return (
     <>
@@ -163,11 +163,11 @@ interface Candidate {
 }
 
 /** 添加食材：搜索或展开列表挑一种库存里没有的，填好数量再添加 */
-export function AddStockItem({ inventory, onAdded }: { inventory: CuisineInventory | null; onAdded?: () => void }) {
+export function AddStockItem({ inventory, onAdded }: { inventory: Inventory | null; onAdded?: () => void }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const setInventoryItem = useCuisineRecordStore((state) => state.setInventoryItem);
-  const ready = useCuisineRecordStore((state) => state.view !== null);
+  const setInventoryItem = useCookingRecordStore((state) => state.setInventoryItem);
+  const ready = useCookingRecordStore((state) => state.view !== null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<{ id: string; levels: StockLevels } | null>(null);

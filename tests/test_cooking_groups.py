@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from maapetit.agent.cooking.groups import IngredientGroup, IngredientGroupError, groups_path, read_ingredient_groups
 from maapetit.agent.cooking.plans.l4.auto_cook import Recipes, Settings, auto_cook_task, parse_plan, run_plan
-from maapetit.agent.cooking.plans.l4.explore import UnlockData
+from maapetit.agent.cooking.plans.l4.explore import FreeDishes
 from maapetit.agent.cooking.plans.l4.groups import PRESETS, Groups, needs_stored
 from maapetit.agent.cooking.stock import NO_RESERVE, Reserve
 from tests import test_cooking_auto_cook as kitchen_tests
@@ -101,7 +101,7 @@ class ExpandTest(unittest.TestCase):
         self.assertEqual((entry.choices[0].reserve, entry.blocked), (Reserve(stars=(3,)), ()))
 
     def test_free_cooking_holds_the_ingredient_to_the_limit(self):
-        data = UnlockData.load()
+        data = FreeDishes.load()
         name = next(name for name, recipe in data.recipes.items() if recipe.category == "free"
                     and SALMON in (recipe.slots[0].names or ()))
         entry, _ = parse(["group:u-a"], groups(**{"u-a": {SALMON: 1, BLUE: None}}), recipe=name)
@@ -122,7 +122,7 @@ class BlockedDishTest(unittest.TestCase):
         plan = [{"recipe": "时鱼汤", "portions": 5, "materials": materials, **entry},
                 {"recipe": "汤汁番茄鱼", "portions": 1, "materials": []}]
         entries, _ = parse_plan(plan, RECIPES, 0, keep=keep, groups=groups(**{"u-a": {SALMON: 1}}))
-        catalog, stove = kitchen_tests.FakeCatalog(), kitchen_tests.FakeStove({}, {})
+        catalog, stove = kitchen_tests.FakeRecipeList(), kitchen_tests.FakeStove({}, {})
         stove.shown_slots = lambda names=None: []
         select = catalog.select_dish
 

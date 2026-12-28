@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 import { cookingDetails, cookingItems } from '@/catalog/handbookCooking';
 import {
   MATERIAL_PRICES,
@@ -53,7 +53,7 @@ beforeEach(() => {
   vi.resetModules();
 });
 
-const recipe = (name: string) => CUISINE_RECIPES.find((entry) => entry.name === name)!;
+const recipe = (name: string) => RECIPES.find((entry) => entry.name === name)!;
 const stock = (items: Record<string, number[]>) => ({ items, source: 'manual' as const, updated_at: null });
 
 describe('stock that was not read', () => {
@@ -127,7 +127,7 @@ describe('stock that was not read', () => {
 
 describe('auto-cook plan', () => {
   it('keeps only recipes the agent can find in the recipe list, once each, with bounded portions', () => {
-    const free = CUISINE_RECIPES.find((entry) => !plannable(entry))!;
+    const free = RECIPES.find((entry) => !plannable(entry))!;
     const plan = sanitizePlan({
       entries: [
         { recipe: '时鱼汤', portions: 12 },
@@ -149,7 +149,7 @@ describe('auto-cook plan', () => {
       ['菌菇汤', 15], // saved by an earlier dev build in rounds
     ]);
     expect(plan).toMatchObject({ maxQuality: 'blue', stopWhenFull: true });
-    const many = sanitizePlan({ entries: CUISINE_RECIPES.filter(plannable).map((entry) => ({ recipe: entry.id, portions: 1 })) });
+    const many = sanitizePlan({ entries: RECIPES.filter(plannable).map((entry) => ({ recipe: entry.id, portions: 1 })) });
     expect(many.entries).toHaveLength(AUTO_COOK_MAX_DISHES);
   });
 
@@ -239,7 +239,7 @@ describe('servings from the inventory', () => {
     expect(estimateServings(soup, stock({ 41002: [1, 0, 0] }))).toBe(0);
     expect(estimateServings(soup, stock({ 41002: [2, 1, 2] }))).toBe(2);
     expect(estimateServings(soup, stock({ 41002: [3], 41006: [0, 0, 4] }))).toBe(3);
-    const feast = CUISINE_RECIPES.find((entry) => entry.ingredients.length === 0)!;
+    const feast = RECIPES.find((entry) => entry.ingredients.length === 0)!;
     expect(estimateServings(feast, stock({ 41002: [5] }))).toBeNull();
   });
 
@@ -268,7 +268,7 @@ describe('servings from the inventory', () => {
   });
 
   it('gives 0 at once when a slot has nothing in range, however wide the other slots are', () => {
-    const banquet = CUISINE_RECIPES.find((entry) => {
+    const banquet = RECIPES.find((entry) => {
       const slots = cookingDetails[entry.name]?.slotItems ?? [];
       return slots.length === 4 && slots[3].every((id) => (cookingItems[id]?.quality ?? 0) >= 3)
         && slots.slice(0, 3).reduce((product, slot) => product * new Set(slot).size, 1) > 5000;
@@ -315,7 +315,7 @@ describe('servings from the inventory', () => {
     };
     let seed = 11;
     const random = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
-    const dishes = CUISINE_RECIPES.filter((entry) => {
+    const dishes = RECIPES.filter((entry) => {
       const slots = cookingDetails[entry.name]?.slotItems ?? [];
       return slots.length >= 2 && new Set(slots.flat()).size <= 16;
     }).slice(0, 25);
@@ -518,7 +518,7 @@ describe('chosen ingredients and stock', () => {
 
   it('aligns every recipe slot definition with its handbook slotCandidates at the exact same index', () => {
     let checked = 0;
-    for (const dish of CUISINE_RECIPES) {
+    for (const dish of RECIPES) {
       const candidateSlots = slotCandidates(dish);
       if (candidateSlots.length === 0) continue;
       checked += 1;

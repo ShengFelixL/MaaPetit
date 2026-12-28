@@ -6,7 +6,7 @@
  */
 
 import rawMaterialPrices from '@resource-data/material_prices.json';
-import type { CookingApplianceId, IngredientId, IngredientSlot } from './recipes';
+import type { CookingApplianceId, CookingTag, IngredientSlot } from './recipes';
 
 export type MaterialCategory =
   | 'aquatic'
@@ -32,8 +32,8 @@ export interface MaterialPriceEntry {
   readonly sellPrices: readonly [number] | readonly [number, number, number];
   /** 商店购买价（碎钱），仅肉/蛋/奶等商店直售材料有值 */
   readonly buyPrice?: number;
-  /** 可匹配的料理槽位标签 ID（与 catalog/recipes.ts 的 IngredientId 对齐） */
-  readonly cookingTags?: readonly IngredientId[];
+  /** 可匹配的料理槽位标签 ID（与 catalog/recipes.ts 的 CookingTag 对齐） */
+  readonly cookingTags?: readonly CookingTag[];
   /** 中文名无声调全拼（小写，用于搜索） */
   readonly pinyin: string;
   /** 中文名拼音首字母串（小写，用于搜索） */
@@ -62,7 +62,7 @@ const MATERIAL_BY_NAME = new Map<string, MaterialPriceEntry>(
 
 const COOKABLE_MATERIALS: ReadonlyArray<{
   entry: MaterialPriceEntry;
-  tags: ReadonlySet<IngredientId>;
+  tags: ReadonlySet<CookingTag>;
 }> = MATERIAL_PRICES.filter((e) => e.cookingTags && e.cookingTags.length > 0).map((entry) => ({
   entry,
   tags: new Set(entry.cookingTags),
@@ -95,7 +95,7 @@ export function getMaterialCookingCost(entry: MaterialPriceEntry, star: Material
 }
 
 /** 不能放进榨汁机的食材标签（游戏内实测；荤菜里贝类、蛋能放，奶本来就有榨汁机菜谱在用） */
-export const JUICER_BANNED_TAGS: ReadonlySet<IngredientId> = new Set([
+export const JUICER_BANNED_TAGS: ReadonlySet<CookingTag> = new Set([
   'any_fish',
   'freshwater_fish',
   'sea_fish',

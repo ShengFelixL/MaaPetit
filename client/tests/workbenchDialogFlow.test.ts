@@ -4,7 +4,7 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountStatusActions } from '@/components/AccountStatusActions';
-import { cookingDetails, cuisineByName } from '@/catalog/handbookCooking';
+import { cookingDetails, recipeByName } from '@/catalog/handbookCooking';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
 
@@ -36,7 +36,7 @@ vi.mock('@/components/ResidentAssistModal', () => ({
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
 const neighborFlow = neighbors.flatMap((source) => {
-  const recipe = cuisineByName.get(source.recipe.names['zh-CN']);
+  const recipe = recipeByName.get(source.recipe.names['zh-CN']);
   const giftReactions = recipe ? cookingDetails[recipe.name]?.giftReactions : undefined;
   const targetId = giftReactions?.flatMap(({ neighborId }) => neighborId)
     .find((id) => id !== source.id && neighbors.some((neighbor) => neighbor.id === id));

@@ -10,7 +10,7 @@ import { FlowerHandbookDetail } from '@/components/flowerWorkbench/FlowerHandboo
 import { flowerTargets } from '@/catalog/handbookFlowers';
 import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
 import { StarseaWorkbenchModal } from '@/features/starsea/StarseaWorkbenchModal';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
 
 const props = { open: true, onClose: () => {}, variant: 'page' } as const;
@@ -222,7 +222,7 @@ describe('handbook layout navigation', () => {
       expect(value).toMatch(/^\d+/);
       expect(value).toBe(i18n.t('flowerWorkbench.priceCoins', { price: parseInt(value, 10) }));
     }
-    if (name === 'cooking') expect(rows).toHaveLength(CUISINE_RECIPES.length);
+    if (name === 'cooking') expect(rows).toHaveLength(RECIPES.length);
   });
 
   it('distinguishes a hybrid without a known formula from a base parent', async () => {

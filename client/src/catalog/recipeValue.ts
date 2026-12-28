@@ -1,5 +1,5 @@
 import { perfectSale } from './cookingSale';
-import type { CuisineRecipe, IngredientSlot } from './recipes';
+import type { Recipe, IngredientSlot } from './recipes';
 import {
   getMaterialCookingCost,
   getMaterialSellPrice,
@@ -19,7 +19,7 @@ export interface RecipeValue {
 const values = new Map<string, RecipeValue | null>();
 
 /** 一道菜的材料价和卖价；没有固定食材的菜（神秘料理、奇迹盛宴）是 null */
-export function recipeValue(recipe: CuisineRecipe): RecipeValue | null {
+export function recipeValue(recipe: Recipe): RecipeValue | null {
   let value = values.get(recipe.id);
   if (value === undefined) {
     value = calculate(recipe);
@@ -31,7 +31,7 @@ export function recipeValue(recipe: CuisineRecipe): RecipeValue | null {
 /** 「瘦小」的作物是减产的，价钱减半，平时不会专门拿来做菜 */
 const isStunted = ({ category, quality }: MaterialPriceEntry) => category === 'crop' && quality === 0;
 
-function calculate(recipe: CuisineRecipe): RecipeValue | null {
+function calculate(recipe: Recipe): RecipeValue | null {
   const slots = recipe.ingredients.map((slot) => {
     const candidates = getSlotCandidateMaterials(slot, recipe.appliance).filter((material) => !isStunted(material));
     const price = Math.min(...candidates.map((material) => getMaterialCookingCost(material)));
@@ -44,27 +44,27 @@ function calculate(recipe: CuisineRecipe): RecipeValue | null {
 }
 
 /** 性价比：每花 1 碎钱的材料恢复多少力气 */
-export function staminaPerCoin(recipe: CuisineRecipe): number | null {
+export function staminaPerCoin(recipe: Recipe): number | null {
   const value = recipeValue(recipe);
   return value && recipe.stamina !== null ? recipe.stamina / value.cost : null;
 }
 
 /** 做成菜卖掉，比材料本身多得多少碎钱 */
-export function cookingProfit(recipe: CuisineRecipe): number | null {
+export function cookingProfit(recipe: Recipe): number | null {
   const value = recipeValue(recipe);
   return value && value.sale - value.cost;
 }
 
 export type RecipeSortMode = 'default' | 'stamina_desc' | 'efficiency_desc' | 'profit_desc';
 
-const SORT_VALUES: Readonly<Record<Exclude<RecipeSortMode, 'default'>, (recipe: CuisineRecipe) => number | null>> = {
+const SORT_VALUES: Readonly<Record<Exclude<RecipeSortMode, 'default'>, (recipe: Recipe) => number | null>> = {
   stamina_desc: (recipe) => recipe.stamina,
   efficiency_desc: staminaPerCoin,
   profit_desc: cookingProfit,
 };
 
 /** 从高到低，算不出的放最后；相同时力气多的在前，再相同时食材少的在前 */
-export function sortRecipes(recipes: readonly CuisineRecipe[], sortBy: RecipeSortMode): CuisineRecipe[] {
+export function sortRecipes(recipes: readonly Recipe[], sortBy: RecipeSortMode): Recipe[] {
   if (sortBy === 'default') return [...recipes];
   const valueOf = SORT_VALUES[sortBy];
   const keyed = recipes.map((recipe) => ({ recipe, value: valueOf(recipe) ?? Number.NEGATIVE_INFINITY }));

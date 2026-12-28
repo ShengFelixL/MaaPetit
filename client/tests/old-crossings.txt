@@ -17,12 +17,12 @@ How much there is of a material to craft with (craftStock), in one file with whi
   catalog/craftMaterials.ts -> records/cooking/index.ts
   catalog/craftMaterials.ts -> records/inventory/index.ts
 
-How many there are of an ingredient, as the host tells it (CuisineInventory), in one file with the record of the dishes: so records/inventory/
+How many there are of an ingredient, as the host tells it (Inventory), in one file with the record of the dishes: so records/inventory/
   records/inventory/backpackCounts.ts -> records/cooking/index.ts
   records/inventory/backpackStore.ts -> records/cooking/index.ts
   records/inventory/inventory.ts -> records/cooking/index.ts
 
-Which accounts there are (CuisineAccount), in one file with the record of the dishes: so records/account/
+Which accounts there are (RecordAccount), in one file with the record of the dishes: so records/account/
   records/neighbors/neighborRecord.ts -> records/cooking/index.ts
 
 The names of furniture and clothing, loaded when they are needed (livingIdResolver), in one file with the album sync: so catalog/

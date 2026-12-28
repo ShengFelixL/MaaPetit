@@ -28,7 +28,7 @@ vi.mock('@/features/furniture-clothing/LivingHandbook', () => ({ LivingHandbook:
 
 import { FurnitureWorkbenchModal } from '@/features/furniture-clothing/FurnitureWorkbenchModal';
 import { CraftQueuePanel } from '@/features/furniture-clothing/CraftQueuePanel';
-import { useBag } from '@/flows/backpackScan';
+import { useBackpackScan } from '@/flows/backpackScan';
 import { startCraftQueue, stopCraftQueue, useCraftRun } from '@/flows/craftQueue';
 import { useCraftQueueStore } from '@/records/craftQueue/craftQueueStore';
 import { useWishlistStore } from '@/records/wishlist/wishlistStore';
@@ -55,7 +55,7 @@ beforeEach(() => {
   mocks.getAllStates.mockResolvedValue({ instances: {} });
   useCraftQueueStore.setState({ entries: [], unsettled: null });
   useCraftRun.setState({ busy: false, stopping: false, lines: [], progress: [], collected: 0, otherAccount: false });
-  useBag.setState({ shelves: {} });
+  useBackpackScan.setState({ shelves: {} });
   useWishlistStore.setState({ wishes: {} });
 });
 
@@ -293,7 +293,7 @@ describe('the tab', () => {
 
   it('fills an empty queue from the wishlist and shows what is short', async () => {
     useWishlistStore.setState({ wishes: { [chair]: { count: 3 } } });
-    useBag.setState({ shelves: planting({ [ORE]: ORE_EACH }) });
+    useBackpackScan.setState({ shelves: planting({ [ORE]: ORE_EACH }) });
     await show();
     expect(at('data-craft-empty')).toBeDefined();
     expect(at('data-craft-run').getAttribute('disabled')).not.toBeNull();
@@ -325,7 +325,7 @@ describe('the tab', () => {
 
   it('sums up the materials in one row above the entries, without a number nobody can place', async () => {
     useCraftQueueStore.getState().atLeast([{ id: chair, count: 1 }]);
-    useBag.setState({ shelves: { furniture: { at: 1, unknown: 0, counts: { [chair]: 2 } } } });
+    useBackpackScan.setState({ shelves: { furniture: { at: 1, unknown: 0, counts: { [chair]: 2 } } } });
     await show();
     const rows = elements().filter((element) => ['data-craft-total', 'data-craft-row'].some((name) => element.getAttribute(name) !== null));
     expect(rows.map((row) => row.getAttribute('data-craft-row'))).toEqual([null, chair]);
@@ -363,14 +363,14 @@ describe('the tab', () => {
     expect(text()).toContain(`×${ORE_EACH}`);
     const why = () => elements().filter((element) => element.getAttribute('data-mp-tooltip') === 'craftQueue.unsureNote').map((element) => element.textContent);
     expect(why()).toEqual([]);
-    await React.act(async () => useBag.setState({ shelves: { planting: { at: 1, unknown: 1, counts: {} } } }));
+    await React.act(async () => useBackpackScan.setState({ shelves: { planting: { at: 1, unknown: 1, counts: {} } } }));
     expect(why()).toEqual([`? / ${ORE_EACH}`]);
     expect(at('data-craft-possible')).toBeUndefined();
-    await React.act(async () => useBag.setState({ shelves: planting({}) }));
+    await React.act(async () => useBackpackScan.setState({ shelves: planting({}) }));
     expect(text()).toContain(`0 / ${ORE_EACH}`);
     expect(why()).toEqual([]);
     // Some other material entered by hand is no scan.
-    await React.act(async () => useBag.setState({ shelves: { planting: { at: 1, unknown: 0, counts: { 1: 2 }, manual: true } } }));
+    await React.act(async () => useBackpackScan.setState({ shelves: { planting: { at: 1, unknown: 0, counts: { 1: 2 }, manual: true } } }));
     expect(text()).toContain(`×${ORE_EACH}`);
     expect(text()).toContain('craftQueue.notScanned');
     expect(why()).toEqual([]);

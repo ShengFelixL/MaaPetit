@@ -1,4 +1,4 @@
-import type { CuisineInventory, EnteredCounts } from '@/records/cooking/cookingRecord';
+import type { Inventory, EnteredCounts } from '@/records/cooking/cookingRecord';
 import * as React from 'react';
 import { createElement } from 'react';
 import type { Root } from 'react-dom/client';
@@ -9,7 +9,7 @@ import { WorkbenchEvent, makeWorkbenchDom, type WorkbenchElement } from './stubs
 
 import { AddStockItem, StockItemEditor, draftsToCounts, starSlots } from '@/components/items/StockEdit';
 import { CookingInventoryPanel } from '@/features/cooking/CookingInventoryPanel';
-import { useCuisineRecordStore } from '@/records/cooking/cookingRecordStore';
+import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
 import { cookingItems } from '@/catalog/handbookCooking';
 
 beforeEach(() => setLanguage('zh-CN'));
@@ -77,7 +77,7 @@ describe('typing in the inventory tab', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('document', dom.document);
     vi.stubGlobal('window', dom.document.defaultView);
-    useCuisineRecordStore.setState({
+    useCookingRecordStore.setState({
       setInventoryItem: async (id, counts) => {
         saved.push([id, counts]);
       },
@@ -88,7 +88,7 @@ describe('typing in the inventory tab', () => {
 
   afterEach(async () => {
     if (root) await React.act(async () => root!.unmount());
-    useCuisineRecordStore.setState(useCuisineRecordStore.getInitialState(), true);
+    useCookingRecordStore.setState(useCookingRecordStore.getInitialState(), true);
     root = null;
     vi.unstubAllGlobals();
   });
@@ -132,8 +132,8 @@ describe('typing in the inventory tab', () => {
   });
 
   it('adds an ingredient with the levels typed in, and the others are 0 only in a complete inventory', async () => {
-    useCuisineRecordStore.setState({ view: { selected_key: 'default', active_key: null, accounts: [], record: {} } as never });
-    const add = async (inventory: CuisineInventory | null) => {
+    useCookingRecordStore.setState({ view: { selected_key: 'default', active_key: null, accounts: [], record: {} } as never });
+    const add = async (inventory: Inventory | null) => {
       await React.act(async () => root!.render(createElement(AddStockItem, { inventory })));
       const element = (name: string, value?: string) =>
         dom.document.body.elements().find((found) => (value === undefined ? found.getAttribute(name) !== null : found.getAttribute(name) === value))!;
@@ -167,7 +167,7 @@ describe('typing in the inventory tab', () => {
 
     await React.act(async () => root!.render(createElement(AddStockItem, { inventory })));
     const add = dom.document.body.elements('input').find((input) => input.getAttribute('data-stock-add-search') !== null)!;
-    useCuisineRecordStore.setState({ view: { selected_key: 'default', active_key: null, accounts: [], record: {} } as never });
+    useCookingRecordStore.setState({ view: { selected_key: 'default', active_key: null, accounts: [], record: {} } as never });
     await React.act(async () => add.input('ssjl'));
     const results = () => dom.document.body.elements().flatMap((element) => element.getAttribute('data-stock-add-result') ?? []);
     expect(results()).not.toContain('41001'); // 已经在库存里
@@ -181,7 +181,7 @@ describe('typing in the inventory tab', () => {
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 
-const render = (inventory: CuisineInventory) => renderToStaticMarkup(createElement(CookingInventoryPanel, { inventory }));
+const render = (inventory: Inventory) => renderToStaticMarkup(createElement(CookingInventoryPanel, { inventory }));
 
 describe('inventory panel', () => {
   it('localizes the displayed name even when the scanner only returned a name', () => {

@@ -50,7 +50,7 @@ from maapetit.agent.cooking.slots.l3.slots import (
     Part,
     SlotChoice,
     SlotMacros,
-    SlotPlan,
+    ChosenSlot,
     SlotSeen,
     SlotShown,
     Survey,
@@ -204,7 +204,7 @@ class _StartRules:
     tier: str
     daily_full_stops: bool = False
     cap: int | None = None  # most portions the round may cook; None: the batch is not limited
-    plans: tuple["SlotPlan", ...] = ()
+    plans: tuple["ChosenSlot", ...] = ()
     rows: list[int] = field(default_factory=list)  # slot rows seen this round: one gone is unknown
     expected_slots: int = 0  # known from a listed recipe, never inferred from a partial selection
     bar_expected: bool | None = None  # the record: True at 掌握 or above, False below it, None unknown
@@ -545,7 +545,7 @@ class StoveMacros:
                       f"（已完成 {run.rounds} 轮），为免多做已停止。")
 
     def _prepare(self, run: CookRun, tier: str, auto_max: bool, daily_full_stops: bool,
-                 want: int | None = None, plans: Sequence[SlotPlan] = (),
+                 want: int | None = None, plans: Sequence[ChosenSlot] = (),
                  bar_expected: bool | None = None, *, expected_slots: int = 0) -> _Ready | None:
         """Check the ingredient slots on two clear frames after the last quantity change, setting
         the batch first: to ``want`` when given (the round's cap), else to the most allowed when
@@ -955,7 +955,7 @@ class StoveMacros:
             return run
         tier = normalize_cook_max_quality(max_quality)
         selected = selected if selected is not None else {}
-        plans = [SlotPlan(choice, counted=choice.name in selected) for choice in choices]
+        plans = [ChosenSlot(choice, counted=choice.name in selected) for choice in choices]
         for plan in plans:
             same = [other for other in plans if other is not plan and other.choice.name == plan.choice.name]
             plan.shared = bool(same)  # one stack may feed two slots: refill through the list
@@ -1050,7 +1050,7 @@ class StoveMacros:
                 progress(run)
         return run
 
-    def _note_use(self, run: CookRun, ready: _Ready, plans: Sequence[SlotPlan],
+    def _note_use(self, run: CookRun, ready: _Ready, plans: Sequence[ChosenSlot],
                   names: Sequence[Sequence[str]] | None, untracked: set[int],
                   selected: dict[str, Survey]) -> list[str | None]:
         """Note what the round just cooked took: one unit a dish from each slot, of the ingredient
@@ -1092,7 +1092,7 @@ class StoveMacros:
                 selected[name] = selected[name].after(stars, seen.rank, dishes, count)
         return [seen.name for seen in shown]
 
-    def _prepare_choices(self, run: CookRun, plans: Sequence[SlotPlan], tier: str, max_portions: int, cooked: int,
+    def _prepare_choices(self, run: CookRun, plans: Sequence[ChosenSlot], tier: str, max_portions: int, cooked: int,
                          stock_limit: int | None, daily_full_stops: bool, max_stars: int = 3,
                          bar_expected: bool | None = None, rotate: bool = False,
                          selected: dict[str, Survey] | None = None, *, expected_slots: int = 0,
@@ -1228,16 +1228,16 @@ class StoveMacros:
         return button is not None and stove.batch(observation, button).state == "none"
 
 
-def _uses(plans: Sequence[SlotPlan], plan: SlotPlan) -> int:
+def _uses(plans: Sequence[ChosenSlot], plan: ChosenSlot) -> int:
     """How many of the dish's slots ``plan``'s ingredient is chosen for, at its star levels."""
     return sum(1 for other in plans if other.choice.part == plan.choice.part)
 
 
-def _slots(plans: Sequence[SlotPlan]) -> list[tuple[int, Part]]:
+def _slots(plans: Sequence[ChosenSlot]) -> list[tuple[int, Part]]:
     return [(plan.choice.index, plan.choice.part) for plan in plans]
 
 
-def _stock_limit(plans: Sequence[SlotPlan]) -> int:
+def _stock_limit(plans: Sequence[ChosenSlot]) -> int:
     """Portions the chosen ingredients allow, from the stock read for them: each portion takes
     one unit from every slot it is chosen for."""
     return portions_from_stock((plan.stock, _uses(plans, plan)) for plan in plans)

@@ -46,10 +46,10 @@ import { IngredientGroupManager } from '@/features/cooking/IngredientGroupManage
 import { useAutoCookPlanStore } from '@/records/cookingPlan/cookingAutoCookPlanStore';
 import { useIngredientGroupStore } from '@/records/ingredientGroups/ingredientGroupStore';
 import { dishesUsingGroup, dropPlanGroup, estimateServings, materialShortages, pickLevels, pickStock, resolveSlot, sanitizePlan, slotCandidates } from '@/records/cookingPlan/cookingAutoCookPlan';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 import { groupMembers, listGroups, newGroupId } from '@/records/ingredientGroups/ingredientGroups';
 
-const soup = CUISINE_RECIPES.find((recipe) => recipe.name === '时鱼汤')!;
+const soup = RECIPES.find((recipe) => recipe.name === '时鱼汤')!;
 const candidates = slotCandidates(soup)[0];
 const [first, second] = ['41002', '41006'];
 const custom: IngredientGroup[] = [{ id: 'u-a', name: '下饭鱼', items: [{ id: first, max_stars: 1 }, { id: second }, { id: '30001' }] }];

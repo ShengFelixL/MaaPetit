@@ -25,24 +25,24 @@ vi.mock('@/runs/workbenchTask', () => ({ runWorkbenchTask: host.run }));
 vi.mock('@/records/cooking/cookingRecordStore', async () => {
   const { create } = await import('zustand');
   return {
-    useCuisineRecordStore: create(() => ({ chosenKey: 'CN:200002' as string | null, load: host.load })),
+    useCookingRecordStore: create(() => ({ chosenKey: 'CN:200002' as string | null, load: host.load })),
   };
 });
 
-import { useCuisineRecordStore } from '@/records/cooking/cookingRecordStore';
+import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
 import i18n from '@/i18n';
-import { scanDishes, startAutoCook, startInventoryScan, startRecipeScan, stopCuisineScan, useCuisineScan } from '@/flows/cookingRun';
+import { scanDishes, startAutoCook, startInventoryScan, startRecipeScan, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
 
 type RunOptions = { signal: AbortSignal; onSuccess: () => Promise<void>; onError: (message: string, aborted: boolean) => void };
 
 beforeEach(() => {
-  useCuisineScan.setState(useCuisineScan.getInitialState());
+  useCookingRun.setState(useCookingRun.getInitialState());
   host.windows = false;
   host.read.mockReset();
   host.sync = null;
   host.run.mockReset();
   host.load.mockClear();
-  useCuisineRecordStore.setState({ chosenKey: 'CN:200002' });
+  useCookingRecordStore.setState({ chosenKey: 'CN:200002' });
 });
 
 describe('cuisine scans from the workbench', () => {
@@ -52,26 +52,26 @@ describe('cuisine scans from the workbench', () => {
       host.read.mockResolvedValue(JSON.stringify({ scan: params.scan, time: new Date().toISOString(), dishes: [], skipped: 0 }));
       await onSuccess();
     });
-    const { editPlan } = useCuisineScan.getState();
+    const { editPlan } = useCookingRun.getState();
     editPlan({ mode: 'reserve', buff: true, edits: new Map([['1/53', 2]]) });
-    const submitted = useCuisineScan.getState().draft;
-    useCuisineScan.setState({ active: new AbortController(), kind: 'foodSelect' });
+    const submitted = useCookingRun.getState().draft;
+    useCookingRun.setState({ active: new AbortController(), kind: 'foodSelect' });
     editPlan({ mode: 'ratio', buff: false, edits: new Map() });
-    expect(useCuisineScan.getState().draft).toBe(submitted);
-    useCuisineScan.setState({ active: null, kind: null, messageKind: 'foodSelect', message: 'selected' });
+    expect(useCookingRun.getState().draft).toBe(submitted);
+    useCookingRun.setState({ active: null, kind: null, messageKind: 'foodSelect', message: 'selected' });
     editPlan({ perfect: true });
-    expect(useCuisineScan.getState().message).toBe('');
+    expect(useCookingRun.getState().message).toBe('');
     await scanDishes();
     expect(host.run).toHaveBeenCalledOnce();
-    expect(useCuisineScan.getState().draft).toEqual({ ...submitted, perfect: true, edits: new Map() });
+    expect(useCookingRun.getState().draft).toEqual({ ...submitted, perfect: true, edits: new Map() });
   });
 
   it('keeps the plan after an aborted rescan and ignores incomplete progress', async () => {
     host.windows = true;
     const food = { scan: 'last', time: new Date().toISOString(), dishes: [], skipped: 0 };
-    useCuisineScan.setState({ food });
+    useCookingRun.setState({ food });
     const edits = new Map([['1/53', 2]]);
-    useCuisineScan.getState().editPlan({ edits });
+    useCookingRun.getState().editPlan({ edits });
     host.read.mockResolvedValue('{');
     const failure = vi.fn();
     host.run.mockImplementation(async ({ failureDetail, onError }) => {
@@ -80,8 +80,8 @@ describe('cuisine scans from the workbench', () => {
     });
     await scanDishes();
     expect(failure).toHaveBeenCalledWith('');
-    expect(useCuisineScan.getState().food).toBe(food);
-    expect(useCuisineScan.getState().draft.edits).toBe(edits);
+    expect(useCookingRun.getState().food).toBe(food);
+    expect(useCookingRun.getState().draft.edits).toBe(edits);
   });
 
   it('requires the Windows wheel only for dish scans', async () => {
@@ -97,24 +97,24 @@ describe('cuisine scans from the workbench', () => {
     await i18n.changeLanguage('vi-VN');
     let running = '';
     host.run.mockImplementation(async ({ onSuccess }: RunOptions) => {
-      running = useCuisineScan.getState().message;
+      running = useCookingRun.getState().message;
       await onSuccess();
     });
     await startAutoCook({ explore: true });
     expect(host.run).toHaveBeenCalledWith(expect.objectContaining({ label: 'Bắt đầu khám phá' }));
-    expect(useCuisineScan.getState().messageKind).toBe('explore');
+    expect(useCookingRun.getState().messageKind).toBe('explore');
     expect(running).toBe('Đang khám phá món…');
-    expect(useCuisineScan.getState().message).toBe('Đã hoàn thành lượt khám phá');
+    expect(useCookingRun.getState().message).toBe('Đã hoàn thành lượt khám phá');
     await startAutoCook({});
-    expect(useCuisineScan.getState().messageKind).toBe('autoCook');
+    expect(useCookingRun.getState().messageKind).toBe('autoCook');
     expect(running).toBe('Đang nấu theo kế hoạch…');
-    expect(useCuisineScan.getState().message).toBe('Đã hoàn thành kế hoạch nấu ăn');
+    expect(useCookingRun.getState().message).toBe('Đã hoàn thành kế hoạch nấu ăn');
   });
 
   it('follows the game account again after a scan, so the update shows', async () => {
     host.run.mockImplementation(async ({ onSuccess }: RunOptions) => onSuccess());
     await startRecipeScan();
-    expect(useCuisineRecordStore.getState().chosenKey).toBeNull();
+    expect(useCookingRecordStore.getState().chosenKey).toBeNull();
     expect(host.load).toHaveBeenCalledTimes(1);
   });
 
@@ -123,11 +123,11 @@ describe('cuisine scans from the workbench', () => {
     host.sync = () => new Promise<boolean>((resolve) => { gate.finish = resolve; });
     const running = startInventoryScan();
     await vi.waitFor(() => expect(gate.finish).toBeDefined());
-    stopCuisineScan();
+    stopCookingRun();
     gate.finish?.(true);
     await running;
     expect(host.run).not.toHaveBeenCalled();
-    expect(useCuisineScan.getState()).toMatchObject({ active: null, kind: null, stopping: false, message: '' });
+    expect(useCookingRun.getState()).toMatchObject({ active: null, kind: null, stopping: false, message: '' });
   });
 
   it('takes one stop and shows it until the agent has wound down', async () => {
@@ -143,14 +143,14 @@ describe('cuisine scans from the workbench', () => {
     await vi.waitFor(() => expect(task.signal).toBeDefined());
     const aborts = vi.fn();
     task.signal?.addEventListener('abort', aborts);
-    stopCuisineScan();
-    stopCuisineScan();
-    expect(useCuisineScan.getState().stopping).toBe(true);
+    stopCookingRun();
+    stopCookingRun();
+    expect(useCookingRun.getState().stopping).toBe(true);
     expect(aborts).toHaveBeenCalledTimes(1);
     task.release?.();
     await running;
-    expect(useCuisineScan.getState()).toMatchObject({ active: null, stopping: false });
-    expect(useCuisineRecordStore.getState().chosenKey).toBe('CN:200002'); // a stopped scan keeps the account shown
+    expect(useCookingRun.getState()).toMatchObject({ active: null, stopping: false });
+    expect(useCookingRecordStore.getState().chosenKey).toBe('CN:200002'); // a stopped scan keeps the account shown
     expect(host.load).toHaveBeenCalledTimes(1); // and shows what the agent wrote before the stop
   });
 });

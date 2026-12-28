@@ -3,10 +3,10 @@
  * record store, with the host's records and the scan itself played by the test.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CuisineRecord, CuisineRecordPatch, CuisineRecordView } from '@/records/cooking/cookingRecord';
+import type { CookingRecord, CookingChanges, CuisineRecordView } from '@/records/cooking/cookingRecord';
 
 const host = vi.hoisted(() => ({
-  records: new Map<string, CuisineRecord>(),
+  records: new Map<string, CookingRecord>(),
   /** The game account the host treats as current: it learns of a change late. */
   active: 'CN:500000001',
   offline: false,
@@ -23,8 +23,8 @@ vi.mock('@/utils/paths', () => ({ isTauri: () => false }));
 vi.mock('../src/runs/workbenchTask', () => ({ runWorkbenchTask: mocks.runWorkbenchTask }));
 vi.mock('@/utils/hostClient', () => ({ watchJournal: () => () => undefined }));
 vi.mock('@/records/cooking/cookingRecord', async () => {
-  const { applyPatch } = await import('@/records/cooking/cookingRecordStore');
-  const empty = (): CuisineRecord => ({ schema_version: 1, cooking_level: null, recipes: {}, inventory: null, updated_at: null });
+  const { withChanges } = await import('@/records/cooking/cookingRecordStore');
+  const empty = (): CookingRecord => ({ schema_version: 1, cooking_level: null, recipes: {}, inventory: null, updated_at: null });
   const view = (key: string): CuisineRecordView => ({
     selected_key: key,
     active_key: host.active,
@@ -35,11 +35,11 @@ vi.mock('@/records/cooking/cookingRecord', async () => {
   const reachable = () => { if (host.offline) throw new Error('offline'); };
   return {
     fetchCuisineRecord: async (key: string | null) => { reachable(); return view(key ?? host.active); },
-    updateCuisineRecord: async (key: string | null, patch: CuisineRecordPatch) => {
+    updateCuisineRecord: async (key: string | null, patch: CookingChanges) => {
       reachable();
       const account = key ?? host.active;
       host.writes.push(account);
-      const { record } = applyPatch(view(account), patch);
+      const { record } = withChanges(view(account), patch);
       host.records.set(account, patch.collected ? { ...record, collected: { ...patch.collected, updated_at: null } } : record);
       return view(account);
     },
@@ -47,11 +47,11 @@ vi.mock('@/records/cooking/cookingRecord', async () => {
 });
 
 import { setLanguage } from '@/i18n';
-import { useCuisineRecordStore } from '@/records/cooking/cookingRecordStore';
+import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
 import { applyAlbumChoices, confirmStale, keepStale, startAlbum, useAlbum, type AlbumSyncReport } from '@/flows/album';
 import { CLOTHING_TABS, FURNITURE_TABS, resolveAlbumItemId, type AlbumResults } from '@/records/album/albumSync';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 import { getAllBaseFlowerKeys } from '@/utils/flowerHybrid';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { creatures } from '@/catalog/handbookCreatures';
@@ -62,7 +62,7 @@ const ME = 'CN:500000001';
 const OTHER = 'CN:500000002';
 const CREATURES = 'maapetit-creature-owned-v1';
 const FLOWERS = 'maapetit-flower-owned-v1';
-const [soup, stew, cake, salad] = CUISINE_RECIPES;
+const [soup, stew, cake, salad] = RECIPES;
 const [carp, eel, trout] = creatures.filter(({ kind }) => kind === 'fish');
 const fishName = (fish: typeof carp) => fish.names['zh-CN'];
 /** A page read to its end. The total is as large as any list of the handbook. */
@@ -111,7 +111,7 @@ beforeEach(() => {
   host.records.clear();
   host.writes.length = 0;
   Object.assign(host, { active: ME, offline: false });
-  useCuisineRecordStore.setState({ view: null, chosenKey: null, error: null, loading: false });
+  useCookingRecordStore.setState({ view: null, chosenKey: null, error: null, loading: false });
   useAlbum.setState({ busy: false, saving: false, sections: ['creature', 'plant', 'dishes'], lines: [], lastPlan: null, pendingStale: null, review: null });
 });
 

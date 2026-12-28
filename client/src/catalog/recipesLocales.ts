@@ -8,7 +8,7 @@ import type {
   CookingApplianceId,
   DishCategoryId,
   DishQuality,
-  IngredientId,
+  CookingTag,
 } from './recipes';
 
 export type ExtraCookingLocale = 'zh-TW' | 'ja' | 'ko';
@@ -26,7 +26,7 @@ export interface CookingLocaleTables {
   categories: Record<DishCategoryId, { label: string; hint: string }>;
   qualities: Record<DishQuality, { label: string; short: string }>;
   buffFamilies: Record<BuffFamilyId, { label: string; summary: string }>;
-  pantryOptions: Partial<Record<IngredientId, string>>;
+  pantryOptions: Partial<Record<CookingTag, string>>;
   buffLabels: Record<string, string>;
   tagLabels: Record<string, string>;
   slotLabels: Record<string, string>;

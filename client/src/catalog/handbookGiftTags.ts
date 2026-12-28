@@ -14,7 +14,7 @@
  */
 import wiki from '@/data/handbook/neighborGiftTags.json';
 import { CROP_CATALOG } from '@/utils/cropPlantingData';
-import { CUISINE_RECIPES, type IngredientId } from './recipes';
+import { RECIPES, type CookingTag } from './recipes';
 import { creatures } from './handbookCreatures';
 import { flowerDetails } from './handbookFlowers';
 import { neighborById, neighbors } from './handbookNeighbors';
@@ -113,15 +113,15 @@ const RECIPE_TAGS = new Set(['素菜', '荤菜', '甜点', '饮品', '烧烤', '
 const DISH_TAGS: ReadonlySet<string> = new Set([...RECIPE_TAGS, '神秘菜肴']);
 
 /** 「含…」标签对应的食材：只算写明这一类的格子，写明草莓、龙虾的另有「含草莓」「含龙虾」 */
-const INGREDIENT_TAGS: Readonly<Record<string, readonly IngredientId[]>> = {
+const INGREDIENT_TAGS: Readonly<Record<string, readonly CookingTag[]>> = {
   含水果: ['any_fruit', 'red_fruit', 'green_fruit', 'yellow_fruit', 'blue_fruit'],
   含番茄: ['tomato'],
   含海鲜: ['any_seafood'],
 };
 
 /** 食谱里有一格写明就是这类食材的菜 */
-function recipesWith(accepted: readonly IngredientId[]): string[] {
-  return CUISINE_RECIPES
+function recipesWith(accepted: readonly CookingTag[]): string[] {
+  return RECIPES
     .filter(({ ingredients }) => ingredients.some(({ accepts }) => accepts.every((id) => accepted.includes(id))))
     .map((recipe) => recipe.name);
 }
@@ -135,12 +135,12 @@ function localItems(tag: string): string[] {
     case '鲜花':
       return Object.keys(flowerDetails);
     case '神秘菜肴':
-      return CUISINE_RECIPES.filter((recipe) => recipe.category === 'mysterious').map((recipe) => recipe.name);
+      return RECIPES.filter((recipe) => recipe.category === 'mysterious').map((recipe) => recipe.name);
     case '辣椒':
       return CROP_CATALOG.find((crop) => crop.name === tag)?.fruits.map((fruit) => fruit.name) ?? [];
     default:
       return RECIPE_TAGS.has(tag)
-        ? CUISINE_RECIPES.filter((recipe) => recipe.tags.includes(tag)).map((recipe) => recipe.name)
+        ? RECIPES.filter((recipe) => recipe.tags.includes(tag)).map((recipe) => recipe.name)
         : [];
   }
 }

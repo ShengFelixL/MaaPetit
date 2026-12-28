@@ -13,10 +13,10 @@ from pathlib import Path
 
 from maapetit.agent.cooking.free.l2.free import FreeCookingVision
 from maapetit.agent.cooking.free.l3.free import FreeCookMacros
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import CookingInventoryVision
-from maapetit.agent.cooking.ingredients.l3.ingredient_list import CookingMacros
-from maapetit.agent.cooking.recipes.l2.recipe_list import CookingCatalogVision, DishAtlas
-from maapetit.agent.cooking.recipes.l3.recipe_list import RecipeCatalogMacros
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision
+from maapetit.agent.cooking.ingredients.l3.ingredient_list import IngredientListMacros
+from maapetit.agent.cooking.recipes.l2.recipe_list import RecipeListVision, DishAtlas
+from maapetit.agent.cooking.recipes.l3.recipe_list import RecipeListMacros
 from maapetit.agent.cooking.slots.l2.picker import IngredientPicker
 from maapetit.agent.cooking.slots.l3.slots import SlotMacros
 from maapetit.agent.cooking.stove.l2.stove import CookingStoveVision
@@ -27,18 +27,18 @@ from maapetit.agent.shared.item_lists import INGREDIENT_ATLAS, ingredient_pictur
 ATLAS = INGREDIENT_ATLAS
 
 
-def inventory_vision(ops: BasicOps, atlas_path: Path = ATLAS) -> CookingInventoryVision:
-    return CookingInventoryVision(ops, ingredient_pictures(atlas_path))
+def inventory_vision(ops: BasicOps, atlas_path: Path = ATLAS) -> IngredientListVision:
+    return IngredientListVision(ops, ingredient_pictures(atlas_path))
 
 
-def inventory_macros(ops: BasicOps, atlas_path: Path = ATLAS) -> CookingMacros:
+def ingredient_list_macros(ops: BasicOps, atlas_path: Path = ATLAS) -> IngredientListMacros:
     """The free-cooking ingredient list (inventory scan)."""
-    return CookingMacros(inventory_vision(ops, atlas_path))
+    return IngredientListMacros(inventory_vision(ops, atlas_path))
 
 
-def catalog_macros(ops: BasicOps, atlas_path: Path = ATLAS) -> RecipeCatalogMacros:
+def recipe_list_macros(ops: BasicOps, atlas_path: Path = ATLAS) -> RecipeListMacros:
     """The recipe list, with the free-cooking list beside it (recipe scan, auto cook)."""
-    return RecipeCatalogMacros(CookingCatalogVision(ops, DishAtlas.load()), inventory_vision(ops, atlas_path))
+    return RecipeListMacros(RecipeListVision(ops, DishAtlas.load()), inventory_vision(ops, atlas_path))
 
 
 class Kitchen:
@@ -52,14 +52,14 @@ class Kitchen:
         self._ops = ops
         self._atlas_path = atlas_path
         self._vision = CookingStoveVision(ops)
-        self._inventory: CookingInventoryVision | None = None
+        self._inventory: IngredientListVision | None = None
         self._picker: list[IngredientPicker | None] = []  # empty until built; None without pictures
-        self._catalog: RecipeCatalogMacros | None = None
+        self._catalog: RecipeListMacros | None = None
         self._free: FreeCookMacros | None = None
         self._dishes: list[DishAtlas | None] = []  # empty until loaded; None when it cannot be read
         self.stove = StoveMacros(self._vision, slots=self._slot_macros)
 
-    def _inventory_vision(self) -> CookingInventoryVision:
+    def _inventory_vision(self) -> IngredientListVision:
         if self._inventory is None:
             self._inventory = inventory_vision(self._ops, self._atlas_path)
         return self._inventory
@@ -82,9 +82,9 @@ class Kitchen:
         return SlotMacros(self._vision, picker) if picker is not None else None
 
     @property
-    def catalog(self) -> RecipeCatalogMacros:
+    def catalog(self) -> RecipeListMacros:
         if self._catalog is None:
-            self._catalog = RecipeCatalogMacros(CookingCatalogVision(self._ops, self._dish_atlas()),
+            self._catalog = RecipeListMacros(RecipeListVision(self._ops, self._dish_atlas()),
                                                 self._inventory_vision())
         return self._catalog
 

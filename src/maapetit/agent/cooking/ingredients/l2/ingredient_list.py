@@ -2,7 +2,7 @@
 
 Ported from the stable edition at e13f8338:
 
-- ``recipe_explore``: ``inventory_thumb``, ``tab_position``,
+- ``recipe_explore``: ``list_thumb``, ``tab_position``,
   ``select_inventory_tab``, ``scroll_inventory``, ``visible_count``,
   ``toggle_cooking_mode`` and ``_ExploreSession.free_screen`` / ``is_catalog``.
 - ``recipe_vision.inventory``: cell finding, split from identification so that
@@ -57,10 +57,10 @@ STRIP_REACH = 10  # how far past the strip's edges a selected box may reach
 STRIP_ARROW_MARGIN, STRIP_EDGE_MARGIN = 20, 12  # a category this near an arrow, or the strip's plain edge, is out of view
 CATEGORY_ROI = (99, 111, 145, 29)
 MODE_ROI = (65, 654, 153, 44)  # bottom-left button text, HUD anchored
-CATALOG_ROI = (1038, 12, 115, 35)  # 烹饪能力, top right, HUD anchored
+RECIPE_LIST_ROI = (1038, 12, 115, 35)  # 烹饪能力, top right, HUD anchored
 EXPLORE_ROI = (128, 14, 96, 28)  # 探索菜肴 over the dish name on the 探索菜肴 page, top left
 EXPLORE_BACK = (1220, 39)  # the back arrow of the 探索菜肴 page, top right (x HUD anchored)
-TOGGLE_POINT = (36, 34)  # x, distance from the bottom edge
+MODE_BUTTON = (36, 34)  # x, distance from the bottom edge
 ALL_CATEGORY = "全部"
 GIANT_WORDS = ("巨型", "巨大", "特大")
 
@@ -89,7 +89,7 @@ LIST_BACKGROUND = (212, 234, 236)  # BGR of the cream list panel
 TRACK_COLOR, THUMB_COLOR = (204, 225, 228), (184, 207, 212)
 # Centres of whole rings lie within WHOLE_SPAN of each other. A page move of at most
 # WHOLE_SPAN - ROW_PITCH leaves at least one row whole on both pages, so the next page can be
-# placed against the one before (``CookingMacros`` aligns them). The drag aims half a row short.
+# placed against the one before (``IngredientListMacros`` aligns them). The drag aims half a row short.
 WHOLE_SPAN = VIEW_BOTTOM - VIEW_TOP - 2 * RING_RADIUS
 MAX_PAGE_SHIFT = WHOLE_SPAN - ROW_PITCH
 PAGE_SHIFT = MAX_PAGE_SHIFT - ROW_PITCH / 2
@@ -248,7 +248,7 @@ def _mask(image: Frame, low, high) -> Frame:
     return cv2.inRange(image, np.asarray(low, dtype=np.uint8), np.asarray(high, dtype=np.uint8))
 
 
-def inventory_thumb(panel: Frame, layout: ListLayout = FREE_LIST) -> tuple[int, int] | None:
+def list_thumb(panel: Frame, layout: ListLayout = FREE_LIST) -> tuple[int, int] | None:
     """The list's scroll thumb as (top, bottom), or None when no thumb is visible."""
     top, bottom = layout.list_area[1] - 1, layout.scan_bottom
     column = panel[top:bottom, TRACK_X, :3].astype(np.int16)
@@ -660,7 +660,7 @@ class DigitReader:
         return None
 
 
-class CookingInventoryVision:
+class IngredientListVision:
     """L2 for the cooking screens' ingredient list. Holds an L1 ``BasicOps`` and the shared,
     read-only ingredient pictures (``shared.item_lists.ingredient_pictures``)."""
 
@@ -719,7 +719,7 @@ class CookingInventoryVision:
         if any("退出自由烹饪" in text for text in texts):
             return "free"
         if any("自由烹饪" in text for text in texts) or any(
-                "烹饪能力" in text for text in self._text(observation, CATALOG_ROI, hud="top_right")):
+                "烹饪能力" in text for text in self._text(observation, RECIPE_LIST_ROI, hud="top_right")):
             return "catalog"
         if any("探索菜肴" in text for text in self._text(observation, EXPLORE_ROI, hud="top_left")):
             return "explore"
@@ -731,7 +731,7 @@ class CookingInventoryVision:
         return next((text_key(hit.text) for hit in hits), "")
 
     def thumb(self, observation: Observation) -> tuple[int, int] | None:
-        return inventory_thumb(observation.panel(), self.layout)
+        return list_thumb(observation.panel(), self.layout)
 
     @staticmethod
     def content_shift(before: tuple[int, int], after: tuple[int, int]) -> float:
@@ -751,7 +751,7 @@ class CookingInventoryVision:
         when there is no stack). One missing piece is not proof, so the answer is False.
         """
         panel = observation.panel()
-        if inventory_thumb(panel, self.layout) is not None or not track_absent(panel, self.layout):
+        if list_thumb(panel, self.layout) is not None or not track_absent(panel, self.layout):
             return False
         if any(cell.clipped for cell in cells):
             return False
@@ -939,7 +939,7 @@ class CookingInventoryVision:
     def toggle_mode(self, observation: Observation) -> Command:
         """Click the bottom-left mode button seen on ``observation``; ``stale`` when that picture
         no longer holds (nothing sent: look again before deciding)."""
-        return self._ops.click(*observation.hud_point(*TOGGLE_POINT), basis=observation)
+        return self._ops.click(*observation.hud_point(*MODE_BUTTON), basis=observation)
 
     def leave_explore(self, observation: Observation) -> Command:
         """Click the back arrow of the 探索菜肴 page seen on ``observation``."""

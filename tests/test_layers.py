@@ -559,11 +559,11 @@ PAIRS = {
         {"cooking/bars.py": "def full(frame):\n    return frame[0, 0, 0] > 9"}),
     the_layers_of_a_place_are_its_own: Pair(
         "who changes a step of the backpack breaks a task that he never heard of",
-        {"action/npc_chat.py": "from maapetit.agent.backpack.l3.backpack import BagMacros"},
-        {"action/npc_chat.py": "from maapetit.agent.shared.l2.backpack_panel import BagVision"}),
+        {"action/npc_chat.py": "from maapetit.agent.backpack.l3.backpack import BackpackMacros"},
+        {"action/npc_chat.py": "from maapetit.agent.shared.l2.backpack_panel import BackpackPanel"}),
     the_old_cooking_tasks_take_nothing_new: Pair(
         "they can no longer be deleted as they are",
-        {"recipe_vision.py": "from maapetit.agent.layers.l4.task_report import run_scan"},
+        {"recipe_vision.py": "from maapetit.agent.layers.l4.task_report import run_task"},
         {"recipe_vision.py": "from maapetit.agent.shared.item_cell import read_number"}),
     main_imports_the_wiring_entries_only: Pair(
         "nothing is registered, and the task is not there when a player starts it",
@@ -621,7 +621,7 @@ EXAMPLE = {  # as small as a feature gets, with a page that others open, too
     "example/l2/__init__.py": "", "example/l2/page.py": "from maapetit.agent.layers.l1 import BasicOps\nfrom maapetit.agent.shared.l2.phone import Phone\n"
                                                         "from maapetit.agent.shared.item_names import name_on_card\nfrom ..letters import letters",
     "example/l3/__init__.py": "", "example/l3/page.py": "from maapetit.agent.layers.l3.checkpoint import checkpoint\nfrom ..l2.page import PageVision",
-    "example/l4/__init__.py": "", "example/l4/visit.py": "from maapetit.agent.layers.l4.task_report import ScanReport, run_scan\n"
+    "example/l4/__init__.py": "", "example/l4/visit.py": "from maapetit.agent.layers.l4.task_report import TaskReport, run_task\n"
                                                          "from maapetit.agent.shared.item_lists import living_items\nfrom ..l3.page import PageMacros",
     "example/wiring/__init__.py": "", "example/wiring/visit.py": "from maapetit.agent.layers.l1 import runtime_adapter\nfrom ..l2.page import PageVision\n"
                                                                  "from ..l3.page import PageMacros\nfrom ..l4.visit import visit_task",
@@ -650,7 +650,7 @@ def test_a_new_feature_is_let_in_and_held_to_the_same_rules():
 COMMON = """
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
 from maapetit.agent.layers.l3.checkpoint import checkpoint
-from maapetit.agent.layers.l4.task_report import run_scan
+from maapetit.agent.layers.l4.task_report import run_task
 from maapetit.agent.shared.l2.phone import Phone
 """
 
@@ -718,7 +718,7 @@ def test_a_layer_that_uses_one_further_down_is_found(source, found):
     ("layers/l3/oven.py", "", "cooking/l3/"),
     ("dish_prices.py", "", "goes to cooking/"),
     ("action/neighbor_visit.py", "", "goes to neighbors/"),
-    ("action/backpack_parcels.py", "from maapetit.agent.shared.l2.backpack_panel import BagVision", "goes to backpack/"),
+    ("action/backpack_parcels.py", "from maapetit.agent.shared.l2.backpack_panel import BackpackPanel", "goes to backpack/"),
     ("cooking/bag_notes.py", "", "say backpack, not bag"),
     ("cooking/stove/l2/bars.py", "import cv2", "never goes through L1"),
     ("cooking/stove/l2/bars.py", "from maapetit.agent.layers.l1 import BasicOps\nfrom maapetit.agent.daily.runtime import Runtime", "through BasicOps"),
@@ -727,8 +727,8 @@ def test_a_layer_that_uses_one_further_down_is_found(source, found):
     ("cooking/bars.py", "from maapetit.agent.cooking.slots.l3.slots import SlotMacros", "Take what it needs as an argument"),
     ("cooking/bars.py", "from maapetit.agent.daily.runtime import Runtime", "Take what it needs as an argument"),
     ("cooking/bars.py", "from maapetit.agent.action.npc_chat import talk", "What both need goes to shared/"),
-    ("action/npc_chat.py", "from maapetit.agent.backpack.l3.backpack import BagMacros", "RuntimeOps(runtime) of layers/l1/runtime_adapter.py"),
-    ("recipe_vision.py", "from maapetit.agent.layers.l4.task_report import run_scan", "deleted as it is"),
+    ("action/npc_chat.py", "from maapetit.agent.backpack.l3.backpack import BackpackMacros", "RuntimeOps(runtime) of layers/l1/runtime_adapter.py"),
+    ("recipe_vision.py", "from maapetit.agent.layers.l4.task_report import run_task", "deleted as it is"),
     ("main.py", "import maapetit.agent.cooking.plans.l4.auto_cook", "the modules in wiring/"),
     ("cooking/stove/l3/bars.py", "import numpy as np\nnp.load('bars.npz')", "bars.py:2 opens a picture file"),
     ("crafting/l3/crafting.py", "def make():\n    try:\n        f()\n    except Exception:\n        pass", "crafting.py make (line 4): a stop ends here"),

@@ -4,8 +4,8 @@
  */
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { loadBagShelves } from '@/flows/backpackScan';
-import { useHandbookProgress } from '@/records/marks/store';
+import { loadBackpack } from '@/flows/backpackScan';
+import { useHandbookMarks } from '@/records/marks/store';
 import { livingItemName, livingLabel } from '@/catalog/livingCatalog';
 import type { LivingEntry } from '@/catalog/livingLookup';
 import { HandbookItemIcon } from './HandbookItemIcon';
@@ -29,7 +29,7 @@ export function LivingPeekCard({ entry, ...props }: Props) {
 function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift = false }: Props & { entry: LivingEntry }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const { owned, saveFailed, toggle } = useHandbookProgress(catalog.progressKey, catalog.ids, true);
+  const { owned, saveFailed, toggle } = useHandbookMarks(catalog.progressKey, catalog.ids, true);
   const id = String(item.id);
   const name = livingItemName(item, language);
   const text = (value: string) => livingLabel(value, language);
@@ -42,7 +42,7 @@ function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift 
 
   const neighborVersion = gift && catalog.id === 'clothing';
   useEffect(() => {
-    if (neighborVersion) void loadBagShelves();
+    if (neighborVersion) void loadBackpack();
   }, [neighborVersion]);
 
   return (

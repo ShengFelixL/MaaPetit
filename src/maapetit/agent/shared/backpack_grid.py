@@ -53,7 +53,7 @@ _RING = (_far < 28 ** 2) & (_far > 24 ** 2)
 
 
 @dataclass(frozen=True, eq=False)
-class BagRow:
+class BackpackRow:
     """One row of the grid as one picture shows it."""
 
     y: float
@@ -101,7 +101,7 @@ def _discs(picture: Frame) -> tuple[list[tuple[float, float]], Frame]:
     return found, panel
 
 
-def bag_rows(picture: Frame) -> list[BagRow]:
+def backpack_rows(picture: Frame) -> list[BackpackRow]:
     """The rows that show whole, top to bottom.
 
     Discs that stand apart place the rows. The other cells of a row follow from its height, so a
@@ -145,11 +145,11 @@ def bag_rows(picture: Frame) -> list[BagRow]:
                 continue  # nothing but the panel: the list ends before this cell
             cells[column], centres[column] = cell.copy(), (cx, cy)
         if cells:
-            result.append(BagRow(row, cells, centres))
+            result.append(BackpackRow(row, cells, centres))
     return result
 
 
-def rest_at_end(rows: Sequence[BagRow], height: int, *, top: bool) -> bool:
+def rest_at_end(rows: Sequence[BackpackRow], height: int, *, top: bool) -> bool:
     """Whether ``rows`` stand as they do with the list at its top, or at its end, on a picture of
     ``height``. A list in the middle can stand so by chance, and a short one never does at its end."""
     if not rows:
@@ -158,7 +158,7 @@ def rest_at_end(rows: Sequence[BagRow], height: int, *, top: bool) -> bool:
     return abs(off) <= REST_DELTA
 
 
-def ends_below(rows: Sequence[BagRow], picture: Frame) -> bool:
+def ends_below(rows: Sequence[BackpackRow], picture: Frame) -> bool:
     """Whether nothing but the panel shows where a row after the last one of ``rows`` would begin. So it is
     where a list ends that does not fill the page, and on an empty tab. Nothing can be seen there with a longer
     list at its end: it stands too low (``rest_at_end``)."""
@@ -185,7 +185,7 @@ def cell_difference(a: Frame, b: Frame) -> float:
     return float(np.abs(soft[0] - soft[1]).mean())
 
 
-def same_place(before: Sequence[BagRow], after: Sequence[BagRow]) -> bool | None:
+def same_place(before: Sequence[BackpackRow], after: Sequence[BackpackRow]) -> bool | None:
     """Whether the grid did not move between two pictures. None when it may have, all the same: by whole rows, through
     cells that look alike, with so few others that the cursor can have changed them."""
     if len(before) != len(after) or any(abs(a.y - b.y) > 3 for a, b in zip(before, after)):
@@ -253,7 +253,7 @@ class BagList:
 
     def __init__(self) -> None:
         self._rows: list[dict[int, list[Frame]]] = []
-        self._page: Sequence[BagRow] = ()
+        self._page: Sequence[BackpackRow] = ()
         self._top = 0  # the row the last page started with
         self._open: set[int] = set()  # rows that stay loose, whatever page comes next
         self._last = range(0)  # the loose ones of the last page
@@ -266,7 +266,7 @@ class BagList:
     def loose(self) -> frozenset[int]:
         return frozenset(self._open.union(self._last))
 
-    def add(self, page: Sequence[BagRow], move: Move = Move()) -> None:
+    def add(self, page: Sequence[BackpackRow], move: Move = Move()) -> None:
         """Add the next page further down, after ``move``. The rows it shares with the ones before place
         it; a page may start a little above the last one, when the list springs back."""
         if not page:
@@ -298,7 +298,7 @@ class BagList:
         cells = [views[-1] for row in self._rows[first:] for views in row.values()]
         return all(cell_difference(cells[0], cell) <= SAME_CELL for cell in cells[1:])
 
-    def _fits(self, page: Sequence[BagRow], first: int, end: int, moved: float) -> list[tuple[float, int]]:
+    def _fits(self, page: Sequence[BackpackRow], first: int, end: int, moved: float) -> list[tuple[float, int]]:
         """Where ``page`` can belong: how far down the list went then, and the row from ``first`` up to
         ``end`` that it starts with. The place nearest to ``moved`` is first."""
         latest = [{column: views[-1] for column, views in row.items()} for row in self._rows]
@@ -313,7 +313,7 @@ class BagList:
         return sorted(((went, row) for against, went, row in fits if against <= least + 1),
                       key=lambda fit: abs(fit[0] - moved))
 
-    def find_above(self, page: Sequence[BagRow], move: Move = Move()) -> int:
+    def find_above(self, page: Sequence[BackpackRow], move: Move = Move()) -> int:
         """The row ``page`` starts with, on the way back up the list, after ``move``."""
         by = move.by if same_place(self._page, page) is False else 0.0  # the game may not have answered
         fits = self._fits(page, max(0, self._top - len(page)), min(self._top + SPRING, len(self._rows)), by)

@@ -6,8 +6,8 @@ import { CROP_CATALOG, type CropDef } from '@/utils/cropPlanting';
 import { cropDetails, dreamcrownNotes, recipesForCrop } from '@/catalog/handbookCrops';
 import { uiLanguage } from '@/i18n';
 import { isVietnameseLanguage, localizedItemName } from '@/catalog/gameNames';
-import { ownedRecipeIds } from '@/records/cooking';
-import { useCuisineRecordStore } from '@/records/cooking/store';
+import { collectedRecipeIds } from '@/records/cooking';
+import { useCookingRecordStore } from '@/records/cooking/store';
 import { localizeFlowerText } from '@/catalog/handbookFlowers';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookHero, HandbookLink, HandbookSection, handbookControl } from '@/components/ui/HandbookUI';
@@ -165,10 +165,10 @@ function resolveNoteLocale(language: string): NoteLocale | null {
 export function CropHandbookDetail({ crop, owned, onToggle, onRadiant, onRecipe }: Props) {
   const { t, i18n } = useTranslation();
   // 「可以做的菜」上的勾：料理食谱工作台当前账号的图鉴收集
-  const cuisineRecord = useCuisineRecordStore((state) => state.view?.record ?? null);
-  const knownRecipes = useMemo(() => ownedRecipeIds(cuisineRecord), [cuisineRecord]);
+  const cuisineRecord = useCookingRecordStore((state) => state.view?.record ?? null);
+  const knownRecipes = useMemo(() => collectedRecipeIds(cuisineRecord), [cuisineRecord]);
   useEffect(() => {
-    if (!useCuisineRecordStore.getState().view) void useCuisineRecordStore.getState().load();
+    if (!useCookingRecordStore.getState().view) void useCookingRecordStore.getState().load();
   }, []);
   const lang = uiLanguage(i18n.language);
   const noteLocale = resolveNoteLocale(lang);

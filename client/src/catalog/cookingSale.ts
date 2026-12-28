@@ -1,4 +1,4 @@
-import type { CuisineRecipe } from './recipes';
+import type { Recipe } from './recipes';
 import { getSlotCandidateMaterials, type SlotSelections } from './materialPrices';
 
 // One rounding step for the complete dish. Keep tenths integral until display.
@@ -8,7 +8,7 @@ export function perfectSale(total: number) {
   return { sale, tenths, adjustment: (sale * 10 - tenths) / 10 };
 }
 
-export function saleIngredients(recipe: CuisineRecipe, selections: SlotSelections = {}) {
+export function saleIngredients(recipe: Recipe, selections: SlotSelections = {}) {
   return recipe.ingredients.map((slot, index) => {
     const candidates = getSlotCandidateMaterials(slot, recipe.appliance);
     const id = selections[index];

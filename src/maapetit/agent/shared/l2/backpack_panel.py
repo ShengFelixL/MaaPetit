@@ -33,9 +33,9 @@ from maapetit.agent.shared.backpack_grid import (
     PANEL,
     ROW_PITCH,
     SAME_CELL,
-    BagRow,
+    BackpackRow,
     Move,
-    bag_rows,
+    backpack_rows,
     cell_difference,
     ends_below,
     for_neighbor,
@@ -49,7 +49,7 @@ from maapetit.agent.zh_text import normalize_zh_ocr
 
 
 @dataclass(frozen=True)
-class BagTab:
+class BackpackTab:
     key: str      # its name in the report
     title: str    # its name in the game's title
     y: int        # its icon on a 720 px high picture
@@ -58,13 +58,13 @@ class BagTab:
     versions: bool = False  # it can hold the version of an item that neighbors wear
 
 
-BAG_TABS = (  # from the top
-    BagTab("consumables", "消耗品", 215, True),
-    BagTab("planting", "种植及材料", 273, True),
-    BagTab("creatures", "生物", 331, True, stars=True),
-    BagTab("clothing", "服装", 389, False, versions=True),
-    BagTab("furniture", "家具", 447, True),
-    BagTab("others", "其他", 505, True),
+BACKPACK_TABS = (  # from the top
+    BackpackTab("consumables", "消耗品", 215, True),
+    BackpackTab("planting", "种植及材料", 273, True),
+    BackpackTab("creatures", "生物", 331, True, stars=True),
+    BackpackTab("clothing", "服装", 389, False, versions=True),
+    BackpackTab("furniture", "家具", 447, True),
+    BackpackTab("others", "其他", 505, True),
 )
 TAB_X = 1222
 
@@ -116,7 +116,7 @@ MIN_STAR = 7
 SHEET_COLUMNS, SHEET_ROWS = 10, 5  # of the picture kept of cells that could not be named
 
 
-class BagVision:
+class BackpackPanel:
     """L2 for the backpack. Holds only an L1 ``BasicOps``."""
 
     def __init__(self, ops: BasicOps):
@@ -159,7 +159,7 @@ class BagVision:
 
     def is_open(self, observation: Observation) -> bool:
         title = re.sub(r"[^\u4e00-\u9fff]", "", self._text(observation, HEADER_ROI))
-        if not any(tab.title == title for tab in BAG_TABS):  # other pages show such words among others
+        if not any(tab.title == title for tab in BACKPACK_TABS):  # other pages show such words among others
             foot = self._text(observation, FOOTER_ROI)
             if not any(word in foot for word in SORT_WORDS):
                 return False
@@ -170,13 +170,13 @@ class BagVision:
         text = self._text(observation, HUD_ROI)
         return any(word in text for word in HUD_WORDS)
 
-    def shows(self, observation: Observation, tab: BagTab) -> bool:
+    def shows(self, observation: Observation, tab: BackpackTab) -> bool:
         return tab.title in self._text(observation, HEADER_ROI)
 
-    def rows(self, observation: Observation) -> list[BagRow]:
-        return bag_rows(uniform_picture(observation.frame, observation.scales))
+    def rows(self, observation: Observation) -> list[BackpackRow]:
+        return backpack_rows(uniform_picture(observation.frame, observation.scales))
 
-    def at_end(self, observation: Observation, rows: Sequence[BagRow], *, top: bool, stopped: bool) -> bool:
+    def at_end(self, observation: Observation, rows: Sequence[BackpackRow], *, top: bool, stopped: bool) -> bool:
         """Whether the list goes no further up (``top``) or down. A row where a list comes to rest shows that only
         when the last move was ``stopped`` there: by chance about every 14th place looks the same."""
         picture = uniform_picture(observation.frame, observation.scales)
@@ -337,7 +337,7 @@ class BagVision:
                     return  # sent, uncertain or stale: the next look decides
         self._ops.press("backpack", post_delay=0.8)
 
-    def open_tab(self, tab: BagTab, observation: Observation) -> Observation:
+    def open_tab(self, tab: BackpackTab, observation: Observation) -> Observation:
         """Open one tab of the open backpack, and wait until its grid stands still."""
         looks = StaleBudget(self._ops, f"切换到背包的「{tab.title}」")
         tries = 0

@@ -7,14 +7,14 @@ import {
   autoCookParams,
   defaultPortions,
   explorable,
-  needsUnlock,
+  isUnlearned,
   planFromOption,
   recipeRounds,
   sanitizePlan,
   stillToExplore,
-  unlockable,
+  fitsTray,
 } from '@/records/cookingPlan/cookingAutoCookPlan';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 import type { RecipeStatusInfo } from '@/records/recipeStatus/recipeStatus';
 
 const values = new Map<string, string>();
@@ -38,22 +38,22 @@ const info = (status: RecipeStatusInfo['status'], proficiency: RecipeStatusInfo[
 
 describe('learned or not', () => {
   it('counts locked and never-cooked dishes as not learned', () => {
-    expect(needsUnlock(info('locked'))).toBe(true);
-    expect(needsUnlock(info('unlocked', 0))).toBe(true); // 待掌握: shows 探索菜肴 in the game
-    expect(needsUnlock(info('unlocked', 1))).toBe(false);
-    expect(needsUnlock(info('unlocked'))).toBe(false);
-    expect(needsUnlock(info('unknown'))).toBe(false);
-    expect(needsUnlock(undefined)).toBe(false);
+    expect(isUnlearned(info('locked'))).toBe(true);
+    expect(isUnlearned(info('unlocked', 0))).toBe(true); // 待掌握: shows 探索菜肴 in the game
+    expect(isUnlearned(info('unlocked', 1))).toBe(false);
+    expect(isUnlearned(info('unlocked'))).toBe(false);
+    expect(isUnlearned(info('unknown'))).toBe(false);
+    expect(isUnlearned(undefined)).toBe(false);
     expect([defaultPortions('unlock'), defaultPortions('cook')]).toEqual([0, 5]);
   });
 
   it('takes a four-slot dish too: the agent explores it on its own page', () => {
-    const four = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === 4)!;
-    const three = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === 3)!;
+    const four = RECIPES.find((recipe) => recipe.ingredients.length === 4)!;
+    const three = RECIPES.find((recipe) => recipe.ingredients.length === 3)!;
     expect([four, three].every(Boolean)).toBe(true);
-    expect([needsUnlock(info('locked'), four), needsUnlock(info('unlocked', 0), four)]).toEqual([true, true]);
-    expect([needsUnlock(info('locked'), three), needsUnlock(info('unlocked', 0), three)]).toEqual([true, true]);
-    expect([unlockable(four), unlockable(three)]).toEqual([true, true]);
+    expect([isUnlearned(info('locked'), four), isUnlearned(info('unlocked', 0), four)]).toEqual([true, true]);
+    expect([isUnlearned(info('locked'), three), isUnlearned(info('unlocked', 0), three)]).toEqual([true, true]);
+    expect([fitsTray(four), fitsTray(three)]).toEqual([true, true]);
   });
 
   it('cooks every dish of the auto-cook plan, and drops an old explore-only entry instead of cooking it all', () => {
@@ -92,7 +92,7 @@ describe('learned or not', () => {
 describe('auto-explore tab', () => {
   it('keeps every dish as explore only, saved apart from the auto-cook plan', async () => {
     const { useAutoCookPlanStore, useExplorePlanStore } = await import('@/records/cookingPlan/cookingAutoCookPlanStore');
-    const four = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === 4)!;
+    const four = RECIPES.find((recipe) => recipe.ingredients.length === 4)!;
     // A fresh explore plan allows ingredients up to gold; the auto-cook plan keeps blue.
     expect([useExplorePlanStore.getState().plan.maxQuality, useAutoCookPlanStore.getState().plan.maxQuality]).toEqual(['gold', 'blue']);
     const explore = useExplorePlanStore.getState();
@@ -118,7 +118,7 @@ describe('auto-explore tab', () => {
   });
 
   it('drops the dishes the record now has as learned, and keeps those still unknown', () => {
-    const assorted = CUISINE_RECIPES.find((recipe) => recipe.category === 'free')!;
+    const assorted = RECIPES.find((recipe) => recipe.category === 'free')!;
     const entries = sanitizePlan({ entries: [] }).entries.concat(
       ['时鱼汤', '天然沙拉', '菌菇汤', assorted.id].map((recipe) => ({ recipe, portions: 0, materials: [], target: 'unlock' as const })),
     );
@@ -129,7 +129,7 @@ describe('auto-explore tab', () => {
 
   it('takes a free cooking dish until the handbook has it', async () => {
     const { useExplorePlanStore } = await import('@/records/cookingPlan/cookingAutoCookPlanStore');
-    const assorted = CUISINE_RECIPES.find((recipe) => recipe.category === 'free')!;
+    const assorted = RECIPES.find((recipe) => recipe.category === 'free')!;
     expect([explorable(info('na'), assorted), explorable(info('na'), assorted, true), explorable(info('na'), assorted, null)]).toEqual([true, false, false]);
     useExplorePlanStore.getState().add(assorted.id);
     expect(useExplorePlanStore.getState().plan.entries.map(({ recipe, target }) => [recipe, target])).toEqual([
@@ -138,12 +138,12 @@ describe('auto-explore tab', () => {
     // The auto-cook tab takes it too: the agent cooks it in free cooking, one portion a cook.
     expect(sanitizePlan({ entries: [{ recipe: assorted.id, portions: 0 }] }).entries.map(({ recipe }) => recipe)).toEqual([assorted.id]);
     const exact = (rounds: number) => ({ rounds, bound: 'exact' });
-    expect([recipeRounds(assorted, 7), recipeRounds(assorted, 0), recipeRounds(assorted, -1), recipeRounds(CUISINE_RECIPES.find((r) => r.category === 'simple')!, 7, 2)])
+    expect([recipeRounds(assorted, 7), recipeRounds(assorted, 0), recipeRounds(assorted, -1), recipeRounds(RECIPES.find((r) => r.category === 'simple')!, 7, 2)])
       .toEqual([exact(7), exact(0), null, exact(2)]);
   });
 
   it('counts one portion a round until the dish can be cooked in batches', () => {
-    const dish = CUISINE_RECIPES.find((recipe) => recipe.category === 'simple')!;
+    const dish = RECIPES.find((recipe) => recipe.category === 'simple')!;
     const rounds = (proficiency: RecipeStatusInfo['proficiency'], ...portions: number[]) =>
       portions.map((count) => recipeRounds(dish, count, proficiency)).map((count) => count && `${count.bound} ${count.rounds}`);
     // 入门: up to 5 portions one by one, then 5 a round. How far it already is, or how many portions
@@ -153,11 +153,11 @@ describe('auto-explore tab', () => {
     // The same when the record does not say: one round would be too few for a dish that cannot be batched yet.
     expect(rounds(null, 1, 5, 12)).toEqual(['exact 1', 'most 5', 'about 7']);
     for (const proficiency of [2, 4] as const) expect(rounds(proficiency, 5, 12)).toEqual(['exact 1', 'exact 3']);
-    expect(recipeRounds(CUISINE_RECIPES.find((recipe) => recipe.category === 'free')!, 12, 1)).toEqual({ rounds: 12, bound: 'exact' });
+    expect(recipeRounds(RECIPES.find((recipe) => recipe.category === 'free')!, 12, 1)).toEqual({ rounds: 12, bound: 'exact' });
   });
 
   it('offers only dishes not learned yet that fit in free cooking', () => {
-    const three = CUISINE_RECIPES.find((recipe) => recipe.ingredients.length === 3)!;
+    const three = RECIPES.find((recipe) => recipe.ingredients.length === 3)!;
     expect([explorable(info('locked'), three), explorable(info('unlocked', 0), three)]).toEqual([true, true]);
     expect([explorable(info('unlocked', 1), three), explorable(info('unknown'), three)]).toEqual([false, false]);
   });

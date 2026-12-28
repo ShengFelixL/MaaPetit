@@ -4,7 +4,7 @@ import { readKnownProgress } from '@/catalog/gameNames';
 import { toast } from 'sonner';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
 
-export function useHandbookProgress(
+export function useHandbookMarks(
   key: string,
   ids: ReadonlySet<string>,
   open: boolean,

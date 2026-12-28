@@ -10,7 +10,7 @@ import type {
   CookingApplianceId,
   DishCategoryId,
   DishQuality,
-  IngredientId,
+  CookingTag,
 } from './recipes';
 
 export const VI_APPLIANCE_LABELS: Record<CookingApplianceId, string> = {
@@ -71,7 +71,7 @@ export const VI_BUFF_FAMILIES: Record<BuffFamilyId, { label: string; summary: st
   },
 };
 
-export const VI_PANTRY_OPTION_LABELS: Partial<Record<IngredientId, string>> = {
+export const VI_PANTRY_OPTION_LABELS: Partial<Record<CookingTag, string>> = {
   any_fish: 'Cá',
   freshwater_fish: 'Cá Nước Ngọt',
   sea_fish: 'Cá Biển',

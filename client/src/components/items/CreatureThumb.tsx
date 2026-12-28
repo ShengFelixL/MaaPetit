@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { handbookName } from '@/catalog/gameNames';
 import type { Creature } from '@/catalog/handbookCreatures';
-import { BagBadge, useBagEntry } from './BackpackControls';
+import { BackpackBadge, useBackpackEntry } from './BackpackControls';
 import { CollectIcon } from './CollectIcon';
 import { creatureCardInfo, creatureQualityClass } from './creatureCardInfo';
 import { HandbookItemIcon } from './HandbookItemIcon';
@@ -18,11 +18,11 @@ export function CreatureThumb({ item, checked, onToggle, className = 'size-[72px
 }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const inBag = useBagEntry(item.id);
+  const inBag = useBackpackEntry(item.id);
   const { rankText } = creatureCardInfo(item, language, t);
   const mark = t('handbook.markOwned');
   return (
-    <BagBadge entry={inBag}>
+    <BackpackBadge entry={inBag}>
       <CollectIcon
         checked={checked}
         label={`${mark} · ${handbookName(item.names, language)} · ${rankText}`}
@@ -36,7 +36,7 @@ export function CreatureThumb({ item, checked, onToggle, className = 'size-[72px
       >
         <HandbookItemIcon name={item.names['zh-CN']} size={64} className="max-h-full max-w-full !bg-transparent" />
       </CollectIcon>
-    </BagBadge>
+    </BackpackBadge>
   );
 }
 

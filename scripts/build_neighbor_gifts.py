@@ -20,7 +20,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from maapetit.agent.shared.item_lists import GIFT_ATLAS, GIFT_KINDS, GIFT_LIST, bag_goods, living_items, living_pack
+from maapetit.agent.shared.item_lists import GIFT_ATLAS, REACTIONS, GIFT_LIST, backpack_goods, living_items, living_pack
 from maapetit.agent.shared.item_pictures import ICON_SIZE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +32,7 @@ def gift_list() -> str:
     rows = []
     for neighbor in json.loads(HANDBOOK.read_text(encoding="utf-8")):
         row = {"id": neighbor["id"], "name": neighbor["names"]["zh-CN"]}
-        for kind in GIFT_KINDS:
+        for kind in REACTIONS:
             gifts = neighbor["gifts"][kind]
             row[kind] = {"items": {str(gift["itemId"]): gift["name"] for gift in gifts if gift["kind"] == "item"},
                          "tags": [gift["name"] for gift in gifts if gift["kind"] == "tag"]}
@@ -41,8 +41,8 @@ def gift_list() -> str:
 
 
 def build_icons(pack: Path) -> None:
-    names = sorted({name for neighbor in json.loads(gift_list()) for kind in GIFT_KINDS for name in neighbor[kind]["items"].values()})
-    pictures = {name: icon for items in (*bag_goods(pack=pack).values(), *living_items(pack=pack).values())
+    names = sorted({name for neighbor in json.loads(gift_list()) for kind in REACTIONS for name in neighbor[kind]["items"].values()})
+    pictures = {name: icon for items in (*backpack_goods(pack=pack).values(), *living_items(pack=pack).values())
                 for name, icon in zip(items.names, items.icons()) if name in names and icon is not None}
     if absent := [name for name in names if name not in pictures]:
         raise SystemExit(f"No picture of {absent}. {GIFT_ATLAS.name} was not replaced.")

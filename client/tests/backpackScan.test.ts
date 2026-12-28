@@ -24,11 +24,11 @@ vi.mock('sonner', () => ({ toast: mocks.toast }));
 vi.mock('@/i18n', () => ({ default: { t: (key: string) => key } }));
 
 import type { BackpackScans, BackpackSections, ScannedIngredients } from '@/records/inventory/backpackStore';
-import type { CuisineInventory } from '@/records/cooking/cookingRecord';
-import { loadBagShelves, presetBagSection, startBagScan, stopBagScan, toggleBagSection, useBag } from '@/flows/backpackScan';
+import type { Inventory } from '@/records/cooking/cookingRecord';
+import { loadBackpack, presetBackpackSection, startBackpackScan, stopBackpackScan, toggleBackpackSection, useBackpackScan } from '@/flows/backpackScan';
 import { WORKBENCH_PROGRESS_RELOAD_EVENT } from '@/hooks/useSaveWorkbenchProgress';
 import { collectedIngredients, commitAlbumSync, loadLivingCatalogs, markCollected, planAlbumSync } from '@/records/album/albumSync';
-import { bagEntry, bagShelves, collectedInBag, countBag, findInBag, type BagTabResult } from '@/records/inventory/backpackCounts';
+import { entryOf, bagShelves, collectedInBag, countBag, findInBag, type BagTabResult } from '@/records/inventory/backpackCounts';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { knownTotal, possibleTotal } from '@/records/inventory/inventory';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
@@ -53,7 +53,7 @@ const BEFORE = '2026-12-01T07:00:00Z';
 const saved = (scans: BackpackScans): BackpackSections => Object.fromEntries(
   Object.entries(scans).map(([key, scan]) => [key, { ...scan, source: 'scan', updated_at: AT }]));
 const ACCOUNT = 'CN:500000001';
-const view = (sections: BackpackSections, ingredients: CuisineInventory | null = null, active: string | null = ACCOUNT) =>
+const view = (sections: BackpackSections, ingredients: Inventory | null = null, active: string | null = ACCOUNT) =>
   ({ selected_key: ACCOUNT, active_key: active, sections, ingredients });
 const NO_INGREDIENTS: ScannedIngredients = { items: {}, unresolved: [], gone: [], doubtful: [], full: false };
 const CLOTHING = { cells: 1, unknown: 0, items: [{ name: '小星苗玩偶鞋1', count: 1 }] };
@@ -70,7 +70,7 @@ beforeEach(async () => {
   });
   vi.stubGlobal('window', new EventTarget());
   mocks.saveBackpackScan.mockImplementation(async (_account: string, scans: BackpackScans) => view(saved(scans)));
-  useBag.setState({ busy: false, stopping: false, sections: ['furniture'], lines: [], shelves: {}, loadFailed: false });
+  useBackpackScan.setState({ busy: false, stopping: false, sections: ['furniture'], lines: [], shelves: {}, loadFailed: false });
   await loadLivingCatalogs(['furniture', 'clothing']);
 });
 
@@ -126,10 +126,10 @@ describe('what a scan leaves', () => {
     const { furniture } = bagShelves({
       furniture: { items: { [chair]: null }, unknown: 3, source: 'scan', updated_at: AT, carried: { [stool]: 28 }, carried_at: BEFORE },
     });
-    expect(bagEntry(furniture, chair)).toEqual({ count: null, at: Date.parse(AT), old: false });
-    expect(bagEntry(furniture, stool)).toEqual({ count: 28, at: Date.parse(BEFORE), old: true });
-    expect(bagEntry(furniture, 'x')).toBeNull();
-    expect(bagEntry(undefined, chair)).toBeNull();
+    expect(entryOf(furniture, chair)).toEqual({ count: null, at: Date.parse(AT), old: false });
+    expect(entryOf(furniture, stool)).toEqual({ count: 28, at: Date.parse(BEFORE), old: true });
+    expect(entryOf(furniture, 'x')).toBeNull();
+    expect(entryOf(undefined, chair)).toBeNull();
   });
 
   it('filters the handbook by what is in the backpack', () => {
@@ -220,7 +220,7 @@ describe('ingredients in a scan', () => {
 
   it('are no known stock when an unread cell on their tab may be them', () => {
     // What is stored after a creature tab with one cell not recognized: nine sunfish from before.
-    const inventory: CuisineInventory = {
+    const inventory: Inventory = {
       items: { [koi.id]: [1, 0, 0], [strawberry.id]: [32] }, source: 'scan', updated_at: AT, coverage: 'partial',
       carried: { [sunfish.id]: [9, 0, 0] }, carried_at: BEFORE,
     };
@@ -293,11 +293,11 @@ describe('what is in the backpack', () => {
 
 describe('the stored counts', () => {
   const chairs = (count: number) => view(saved({ furniture: { items: { [chair]: count }, unknown: 0 } }));
-  const shown = () => useBag.getState().shelves.furniture?.counts[chair];
+  const shown = () => useBackpackScan.getState().shelves.furniture?.counts[chair];
 
   it('are read again when another client saves, watching only once', async () => {
     mocks.fetchBackpack.mockResolvedValueOnce(chairs(1)).mockResolvedValueOnce(chairs(2));
-    await loadBagShelves();
+    await loadBackpack();
     expect(shown()).toBe(1);
     expect(mocks.saved).toHaveLength(1);
     mocks.saved[0]();
@@ -308,8 +308,8 @@ describe('the stored counts', () => {
   it('are the latest read, whichever answers first', async () => {
     let answer!: (value: unknown) => void;
     mocks.fetchBackpack.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; })).mockResolvedValueOnce(chairs(2));
-    const early = loadBagShelves();
-    await loadBagShelves();
+    const early = loadBackpack();
+    await loadBackpack();
     answer(chairs(1));
     await early;
     expect(shown()).toBe(2);
@@ -317,11 +317,11 @@ describe('the stored counts', () => {
 
   it('stay on the page when a later read fails, with a word about it', async () => {
     mocks.fetchBackpack.mockResolvedValueOnce(chairs(1)).mockRejectedValueOnce(new Error('broken')).mockResolvedValueOnce(chairs(3));
-    await loadBagShelves();
-    await loadBagShelves();
-    expect([shown(), useBag.getState().loadFailed]).toEqual([1, true]);
-    await loadBagShelves();
-    expect([shown(), useBag.getState().loadFailed]).toEqual([3, false]);
+    await loadBackpack();
+    await loadBackpack();
+    expect([shown(), useBackpackScan.getState().loadFailed]).toEqual([1, true]);
+    await loadBackpack();
+    expect([shown(), useBackpackScan.getState().loadFailed]).toEqual([3, false]);
   });
 });
 
@@ -335,13 +335,13 @@ describe('running a scan', () => {
   it('scans the chosen sections and stores what was found', async () => {
     report('succeeded', { furniture: FURNITURE, clothing: CLOTHING });
     mocks.runWorkbenchTask.mockImplementation(async (run: Run) => {
-      expect(useBag.getState().busy).toBe(true);
+      expect(useBackpackScan.getState().busy).toBe(true);
       await run.poll();
-      expect(useBag.getState().lines).toEqual(['first', 'last line']);
+      expect(useBackpackScan.getState().lines).toEqual(['first', 'last line']);
       await run.onSuccess();
     });
-    toggleBagSection('clothing');
-    await startBagScan();
+    toggleBackpackSection('clothing');
+    await startBackpackScan();
     const run = mocks.runWorkbenchTask.mock.calls[0][0] as Run;
     expect(run.entry).toBe('MaaPetit_BagScanNext');
     expect(run.params.tabs).toEqual(['clothing', 'furniture']);
@@ -349,8 +349,8 @@ describe('running a scan', () => {
     expect(mocks.apiGet).toHaveBeenCalledWith(`/scan-report?report=bag-scan&session=${run.params.session}`);
     const { sections: scans } = countBag({ furniture: FURNITURE, clothing: CLOTHING })!;
     expect(mocks.saveBackpackScan.mock.calls).toEqual([[ACCOUNT, scans, NO_INGREDIENTS]]);
-    expect(useBag.getState()).toMatchObject({ busy: false, shelves: bagShelves(saved(scans)) });
-    expect(useBag.getState().lines.slice(-2)).toEqual(['bag.collected', 'bag.saved']);
+    expect(useBackpackScan.getState()).toMatchObject({ busy: false, shelves: bagShelves(saved(scans)) });
+    expect(useBackpackScan.getState().lines.slice(-2)).toEqual(['bag.collected', 'bag.saved']);
     expect(new Set(owned('furniture'))).toEqual(new Set([chair, stool]));
     expect(owned('clothing')).toEqual([shoes]);
   });
@@ -358,11 +358,11 @@ describe('running a scan', () => {
   it('keeps the section that was read when the next one fails, and says why it failed', async () => {
     report('failed', { furniture: FURNITURE }, 'why');
     mocks.runWorkbenchTask.mockImplementation(async (run: Run) => { throw new Error(await run.failureDetail()); });
-    await startBagScan();
+    await startBackpackScan();
     const [account, scans] = mocks.saveBackpackScan.mock.calls[0];
     expect([account, Object.keys(scans)]).toEqual([ACCOUNT, ['furniture']]);
-    expect(Object.keys(useBag.getState().shelves)).toEqual(['furniture']);
-    expect(useBag.getState().lines.at(-1)).toBe('why');
+    expect(Object.keys(useBackpackScan.getState().shelves)).toEqual(['furniture']);
+    expect(useBackpackScan.getState().lines.at(-1)).toBe('why');
     await vi.waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith('why'));
   });
 
@@ -372,64 +372,64 @@ describe('running a scan', () => {
     mocks.fetchBackpack.mockResolvedValue({ ...view(now, null, 'CN:500000002'), selected_key: 'CN:500000002' });
     report('succeeded', { furniture: FURNITURE });
     mocks.runWorkbenchTask.mockImplementation((run: Run) => run.onSuccess());
-    await startBagScan();
+    await startBackpackScan();
     expect(mocks.saveBackpackScan.mock.calls[0][0]).toBe(ACCOUNT);
-    expect(useBag.getState().lines).toContain('bag.otherAccount');
-    expect(useBag.getState().lines).not.toContain('bag.collected');
+    expect(useBackpackScan.getState().lines).toContain('bag.otherAccount');
+    expect(useBackpackScan.getState().lines).not.toContain('bag.collected');
     expect(owned('furniture')).toEqual([]);
-    await vi.waitFor(() => expect(useBag.getState().shelves).toEqual(bagShelves(now)));
+    await vi.waitFor(() => expect(useBackpackScan.getState().shelves).toEqual(bagShelves(now)));
   });
 
   it('stores nothing when it is not said whose backpack was scanned', async () => {
     mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: ['x'], account: null, results: { furniture: FURNITURE } });
     mocks.runWorkbenchTask.mockImplementation((run: Run) => run.onSuccess());
-    await startBagScan();
+    await startBackpackScan();
     expect(mocks.saveBackpackScan).not.toHaveBeenCalled();
-    expect(useBag.getState().lines.at(-1)).toBe('bag.invalid');
+    expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.invalid');
   });
 
   it('stores nothing when stopped or when the report is malformed', async () => {
     report('succeeded', { furniture: { ...FURNITURE, cells: 1.5 } });
     mocks.runWorkbenchTask.mockImplementation((run: Run) => run.onSuccess());
-    await startBagScan();
-    expect(useBag.getState().lines.at(-1)).toBe('bag.invalid');
+    await startBackpackScan();
+    expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.invalid');
 
     report('succeeded', {});
-    await startBagScan();
-    expect(useBag.getState().lines.at(-1)).toBe('bag.failed');
+    await startBackpackScan();
+    expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.failed');
     expect(mocks.toast.success).not.toHaveBeenCalled();
 
     report('stopped', { furniture: FURNITURE });
     mocks.runWorkbenchTask.mockImplementation(async (run: Run) => {
-      stopBagScan();
-      expect(run.signal.aborted && useBag.getState().stopping).toBe(true);
+      stopBackpackScan();
+      expect(run.signal.aborted && useBackpackScan.getState().stopping).toBe(true);
       await run.failureDetail();
       run.onError('x', true);
     });
-    await startBagScan();
-    expect(useBag.getState()).toMatchObject({ busy: false, stopping: false });
-    expect(useBag.getState().lines.at(-1)).toBe('bag.stopped');
+    await startBackpackScan();
+    expect(useBackpackScan.getState()).toMatchObject({ busy: false, stopping: false });
+    expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.stopped');
     expect(mocks.saveBackpackScan).not.toHaveBeenCalled();
     expect(owned('furniture')).toEqual([]);
   });
 
   it('says so when the counts cannot be saved, and keeps showing the old ones', async () => {
     const shelves = bagShelves(saved({ furniture: { items: { [chair]: 1 }, unknown: 0 } }));
-    useBag.setState({ shelves });
+    useBackpackScan.setState({ shelves });
     report('succeeded', { furniture: FURNITURE });
     mocks.saveBackpackScan.mockRejectedValue(new Error('disk'));
     mocks.runWorkbenchTask.mockImplementation((run: Run) => run.onSuccess());
-    await startBagScan();
-    expect(useBag.getState()).toMatchObject({ busy: false, shelves });
-    expect(useBag.getState().lines.at(-1)).toBe('bag.saveFailed');
+    await startBackpackScan();
+    expect(useBackpackScan.getState()).toMatchObject({ busy: false, shelves });
+    expect(useBackpackScan.getState().lines.at(-1)).toBe('bag.saveFailed');
   });
 
   it('always keeps one section and starts from the one of the page', () => {
-    toggleBagSection('furniture');
-    expect(useBag.getState().sections).toEqual(['furniture']);
-    presetBagSection('clothing');
-    toggleBagSection('furniture');
-    toggleBagSection('creatures');
-    expect(useBag.getState().sections).toEqual(['creatures', 'clothing', 'furniture']);
+    toggleBackpackSection('furniture');
+    expect(useBackpackScan.getState().sections).toEqual(['furniture']);
+    presetBackpackSection('clothing');
+    toggleBackpackSection('furniture');
+    toggleBackpackSection('creatures');
+    expect(useBackpackScan.getState().sections).toEqual(['creatures', 'clothing', 'furniture']);
   });
 });

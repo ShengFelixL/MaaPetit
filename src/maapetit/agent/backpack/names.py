@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from maapetit.agent.img_types import Frame
 from maapetit.agent.shared.backpack_grid import for_neighbor
-from maapetit.agent.shared.item_lists import LivingItems
+from maapetit.agent.shared.item_lists import ListedItems
 from maapetit.agent.shared.item_matching import ItemMatcher, Look
 from maapetit.agent.shared.item_names import name_on_card, unlisted_name
 from maapetit.agent.shared.item_pictures import ItemPicture, cell_disc, cell_picture
@@ -28,14 +28,14 @@ from maapetit.agent.shared.seen_cells import SeenCells
 Place = tuple[int, int]  # row and column in the list
 
 
-class BagNames:
+class BackpackNames:
     """Names the cells of one tab, which can hold ``items``.
 
     ``album``: the pictures the album scan kept, by the name read there. ``opened``: those of cells
     whose cards were read in earlier scans, with their names. ``stacks``: as for ``ItemMatcher``.
     ``versions``: the tab can hold the version for neighbors of an item, too."""
 
-    def __init__(self, items: LivingItems, album: Mapping[str, ItemPicture],
+    def __init__(self, items: ListedItems, album: Mapping[str, ItemPicture],
                  opened: Sequence[tuple[str, ItemPicture]], *, stacks: bool, versions: bool = False):
         self._items = items
         self._versions = versions
@@ -93,4 +93,4 @@ class BagNames:
         return cell_picture(cell)
 
 
-__all__ = ["BagNames", "Place"]
+__all__ = ["BackpackNames", "Place"]

@@ -25,12 +25,12 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFaile
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation, TextHit
 from maapetit.agent.layers.l1.ops import text_key
-from maapetit.agent.shared.item_lists import GIFT_KINDS
+from maapetit.agent.shared.item_lists import REACTIONS
 from maapetit.agent.shared.item_matching import REACH, likeness
 from maapetit.agent.shared.item_pictures import CELL, ICON_SIZE, icon_picture
 from maapetit.agent.task_control import TaskStopped
 
-HEADINGS = dict(zip(GIFT_KINDS, ("喜爱", "好感", "反感")))
+HEADINGS = dict(zip(REACTIONS, ("喜爱", "好感", "反感")))
 BELOW = "关于"  # the heading after them, on most pages
 PAGE, TAB, ENTRY = "星湾", "资料", "星湾"
 DIARY, TRAVELLING = "交换日记", "正在星海旅行"  # a page only neighbors who moved in have, and what the others are doing
@@ -89,7 +89,7 @@ class Profile:
     """What the page says about one neighbor."""
 
     name: str
-    marks: Mapping[str, tuple[Mark, ...]]  # by ``GIFT_KINDS``; empty when the page is not clear
+    marks: Mapping[str, tuple[Mark, ...]]  # by ``REACTIONS``; empty when the page is not clear
     left: float = field(default=0.0, compare=False)  # where its headings are: it slides in
 
 
@@ -293,7 +293,7 @@ class NeighborVision:
         """The marks under each heading, or none at all when some are not clear."""
         ends = [headings[word].y for word in (*HEADINGS.values(), BELOW) if word in headings]
         marks: dict[str, tuple[Mark, ...]] = {}
-        for number, kind in enumerate(GIFT_KINDS):
+        for number, kind in enumerate(REACTIONS):
             foot = ends[number + 1] if number + 1 < len(ends) else float(picture.shape[0])
             read = self._section(picture, texts, ends[number], foot)
             if not read:

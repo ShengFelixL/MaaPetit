@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
 import { CollectIcon, CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
-import { useHandbookProgress } from '@/records/marks/store';
+import { useHandbookMarks } from '@/records/marks/store';
 import { daysUntilBirthday, handbookName, hasNeighborText, neighborBondUnlock, neighborText } from '@/catalog/gameNames';
-import { cuisineByName } from '@/catalog/handbookCooking';
+import { recipeByName } from '@/catalog/handbookCooking';
 import { filterNeighbors, neighborById, neighbors, type Gift } from '@/catalog/handbookNeighbors';
 import { isletById } from '@/catalog/handbookStarsea';
 import { AccountPicker } from '@/components/ui/AccountPicker';
@@ -18,13 +18,13 @@ import { GiftTagPeek } from './GiftTagPeek';
 import { GiftPlanPanel } from './GiftPlanPanel';
 import { NeighborGifts } from './NeighborGifts';
 import { NeighborScanControls } from './NeighborScanControls';
-import { BagControls } from '@/components/items/BackpackControls';
+import { BackpackControls } from '@/components/items/BackpackControls';
 import { LivingPeekCard } from '@/components/items/LivingPeekCard';
 import { marketItemName } from '@/components/aggregator/aggregatorLocale';
 import type { SearchMarket } from '@/components/items/ShopSearchButton';
 import { giftItem } from '@/catalog/handbookGiftItems';
 import { useLivingEntries } from '@/catalog/livingLookup';
-import { BAG_SECTIONS } from '@/records/inventory';
+import { BACKPACK_SECTIONS } from '@/records/inventory';
 import type { GiftReaction } from '@/catalog/neighborGifts';
 import { foundCount, foundState, giftKey, metByRecord, NEXT_FOUND, type NeighborsFound } from '@/records/neighbors';
 import { useNeighborRecord } from '@/records/neighbors/store';
@@ -288,7 +288,7 @@ export function NeighborWorkbenchModal({
   const [peekTag, setPeekTag] = useState<(Gift & { reaction: GiftReaction }) | null>(null);
   const [peekLiving, setPeekLiving] = useState<{ name: string; gift: boolean } | null>(null);
   const [peekItem, setPeekItem] = useState<string | null>(null);
-  const { owned: marked, saveFailed, toggle, mark } = useHandbookProgress(
+  const { owned: marked, saveFailed, toggle, mark } = useHandbookMarks(
     'maapetit-neighbor-met-v1',
     neighborIds,
     open,
@@ -352,7 +352,7 @@ export function NeighborWorkbenchModal({
   };
   /** 点开一样礼物：料理弹食谱，家具和服饰、材料和生物弹各自的小卡，不销毁友邻手册；没有资料的返回 undefined，不做假链接 */
   const openGift = (gift: string): (() => void) | undefined => {
-    const dish = cuisineByName.get(gift);
+    const dish = recipeByName.get(gift);
     if (dish) return () => setPeekRecipeId(dish.id);
     if (living.has(gift)) return () => setPeekLiving({ name: gift, gift: true });
     return giftItem(gift) ? () => setPeekItem(gift) : undefined;
@@ -369,7 +369,7 @@ export function NeighborWorkbenchModal({
   const isZh = language.toLowerCase().startsWith('zh');
   // Player nicknames have no official non-Chinese source; show only translated ones for non-zh locales.
   const playerNicknames = neighbor ? (isZh ? neighbor.playerNicknames : neighbor.playerNicknames.filter((nick) => hasNeighborText(nick, language))).map(nt) : [];
-  const recipe = neighbor && cuisineByName.get(neighbor.recipe.names['zh-CN']);
+  const recipe = neighbor && recipeByName.get(neighbor.recipe.names['zh-CN']);
   const friend = neighbor?.friendId ? neighborById.get(neighbor.friendId) : undefined;
   const birthday = neighbor ? daysUntilBirthday(neighbor.birthday.month, neighbor.birthday.day) : 0;
 
@@ -562,7 +562,7 @@ export function NeighborWorkbenchModal({
           </>
         ) : undefined
       }
-      actions={isPage ? <>{choosing && <BagControls section={BAG_SECTIONS} />}<NeighborScanControls /></> : undefined}
+      actions={isPage ? <>{choosing && <BackpackControls section={BACKPACK_SECTIONS} />}<NeighborScanControls /></> : undefined}
     >
       {!isPage && accountPicker && <div className="mb-3">{accountPicker}</div>}
       {!isPage && detailContent ? (

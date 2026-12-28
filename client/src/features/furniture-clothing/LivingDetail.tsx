@@ -7,12 +7,12 @@ import {
   type LivingCatalog,
   type LivingItem,
 } from '@/catalog/livingCatalog';
-import { bagEntry, type BagShelf } from '@/records/inventory';
+import { entryOf, type BagShelf } from '@/records/inventory';
 import { handbookName } from '@/catalog/gameNames';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { GIFT_REACTIONS } from '@/catalog/neighborGifts';
 import { HandbookHero, HandbookLink, HandbookSection } from '@/components/ui/HandbookUI';
-import { BagLine } from '@/components/items/BackpackControls';
+import { BackpackLine } from '@/components/items/BackpackControls';
 import { CraftButton } from '@/components/items/CraftButton';
 import { craftProfitText } from '@/components/items/livingCardInfo';
 import { LivingThumb } from '@/components/items/LivingThumb';
@@ -36,7 +36,7 @@ export function LivingDetail({ catalog, item, named, owned, bag, onToggle, onOpe
   const text = (value: string) => livingLabel(value, language);
   const id = String(item.id);
   const name = livingItemName(item, language);
-  const inBag = bagEntry(bag, id);
+  const inBag = entryOf(bag, id);
   const isOwned = owned.has(id);
   const profit = craftProfitText(item, t);
   const members = item.set ? catalog.sets.get(item.set) ?? [] : [];
@@ -69,7 +69,7 @@ export function LivingDetail({ catalog, item, named, owned, bag, onToggle, onOpe
             ...(item.dye ? [t('handbook.living.dye')] : []),
           ].join(' · ')}
         </p>
-        <BagLine entry={inBag} />
+        <BackpackLine entry={inBag} />
         <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={() => onToggle(id)} aria-pressed={isOwned} className="mp-btn mp-btn-xs">
             {t(isOwned ? 'handbook.labels.owned' : 'handbook.markOwned')}

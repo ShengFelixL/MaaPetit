@@ -8,10 +8,10 @@ import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from '
 import clsx from 'clsx';
 import { RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useHandbookProgress } from '@/records/marks/store';
-import { loadBagShelves, useBag } from '@/flows/backpackScan';
+import { useHandbookMarks } from '@/records/marks/store';
+import { loadBackpack, useBackpackScan } from '@/flows/backpackScan';
 import { useWishlistStore } from '@/records/wishlist/store';
-import type { BagSectionId, BagShelf } from '@/records/inventory';
+import type { BackpackSectionId, BagShelf } from '@/records/inventory';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { countGifts, EMPTY_NEIGHBOR_GIFT_FILTER, type NeighborGiftFilter } from '@/catalog/neighborGifts';
 import {
@@ -46,7 +46,7 @@ import {
   handbookControl,
   type HandbookLayout,
 } from '@/components/ui/HandbookUI';
-import { BagControls } from '@/components/items/BackpackControls';
+import { BackpackControls } from '@/components/items/BackpackControls';
 import { LivingCard, LivingListHead } from './LivingCard';
 import { LivingDetail } from './LivingDetail';
 import { livingWayLabel, pressed } from '@/components/items/livingCardInfo';
@@ -83,7 +83,7 @@ export interface LivingTab {
   /** 排在愿望单前面 */
   beforeWishlist?: boolean;
   /** 在这个页签里点「扫描背包」时默认扫哪几个页签；不写时是页面自己的那一类 */
-  bagSections?: readonly BagSectionId[];
+  bagSections?: readonly BackpackSectionId[];
 }
 
 const BROWSE = 'browse';
@@ -103,10 +103,10 @@ export function LivingHandbook({
 }) {
   const { t } = useTranslation();
   const isPage = variant === 'page';
-  const { owned, saveFailed, toggle, mark } = useHandbookProgress(catalog.progressKey, catalog.ids, open);
-  const bag = useBag(({ shelves }) => shelves[catalog.id]);
+  const { owned, saveFailed, toggle, mark } = useHandbookMarks(catalog.progressKey, catalog.ids, open);
+  const bag = useBackpackScan(({ shelves }) => shelves[catalog.id]);
   useEffect(() => {
-    if (open) void loadBagShelves();
+    if (open) void loadBackpack();
   }, [open]);
   const [tab, setTab] = useState<string>(BROWSE);
   const [view, setView] = useState<LivingView>(START_VIEW);
@@ -164,7 +164,7 @@ export function LivingHandbook({
       context={isPage ? (
         <HandbookProgressPill label={pillLabel} current={owned.size} total={catalog.items.length} />
       ) : undefined}
-      actions={isPage ? <><BagControls section={extraTab?.bagSections ?? catalog.id} /><AlbumControls section={catalog.id} /></> : undefined}
+      actions={isPage ? <><BackpackControls section={extraTab?.bagSections ?? catalog.id} /><AlbumControls section={catalog.id} /></> : undefined}
     >
       {!isPage && detail ? detail : tab === WISHLIST ? (
         <Wishlist

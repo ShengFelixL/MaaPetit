@@ -1,7 +1,7 @@
 /** How many pieces of furniture the materials give, and what is short: the crafting queue, the gift suggestions and whoever asks next get one answer */
 import { describe, expect, it } from 'vitest';
 import { checkCrafts, craftsFromStock, piecesOf, shortBy, type WantedCraft } from '@/records/crafts/craftsFromStock';
-import type { CuisineInventory } from '@/records/cooking/cookingRecord';
+import type { Inventory } from '@/records/cooking/cookingRecord';
 import { bagShelves, type BagShelves } from '@/records/inventory/backpackCounts';
 import { estimateCrafts } from '@/records/craftQueue/craftQueue';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
@@ -15,7 +15,7 @@ const [WHEAT, FIR] = ['奇异小麦', '杉木'].map(idOf); // the first one is c
 const swings = (count: number) => ({ id: String(swing.id), craft: swing.craft!, count });
 /** After a scan of the materials that left nothing open. With `unread` one more stack of these was seen at the stove, and its number was not read */
 const scanned = (counts: Record<string, number | null>, stove: Record<string, number[]> = {}, unread: string[] = []): BagShelves => {
-  const ingredients: CuisineInventory = { items: stove, source: 'scan', updated_at: AT,
+  const ingredients: Inventory = { items: stove, source: 'scan', updated_at: AT,
     unresolved: unread.map((material) => ({ material, rank: null, stars: 0, count: null })) };
   return bagShelves({ planting: { items: counts, unknown: 0, source: 'scan', updated_at: AT } }, ingredients);
 };

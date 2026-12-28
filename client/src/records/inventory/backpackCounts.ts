@@ -4,7 +4,7 @@
  * 存在同一账号的背包文件里（`records/inventory/backpackStore.ts`）。每次扫描整份替换扫到的那几个页签；没认准的格子不存，
  * 只记个数。食材单独放：不管从哪个页签扫到，都记进料理「库存」用的那一份，不在页签里再记一次。
  */
-import type { CuisineInventory } from '@/records/cooking';
+import type { Inventory } from '@/records/cooking';
 import type { BackpackScan, BackpackScans, BackpackSections, ScannedIngredients } from './backpackStore';
 import { livingIdResolver, type BagCollection } from '@/records/album';
 import { knownCounts, stockLevels, starSlots, unresolvedStacks } from './inventory';
@@ -12,8 +12,8 @@ import { getMaterialById, MATERIAL_PRICES } from '@/catalog/materialPrices';
 import { neighborVersionId } from '@/catalog/neighborVersion';
 
 /** 游戏背包的六个页签，按游戏里的顺序；名字和 agent 的 shared/l2/backpack_panel.py 一致 */
-export const BAG_SECTIONS = ['consumables', 'planting', 'creatures', 'clothing', 'furniture', 'others'] as const;
-export type BagSectionId = (typeof BAG_SECTIONS)[number];
+export const BACKPACK_SECTIONS = ['consumables', 'planting', 'creatures', 'clothing', 'furniture', 'others'] as const;
+export type BackpackSectionId = (typeof BACKPACK_SECTIONS)[number];
 
 /**
  * agent 报告里的一个页签（cache/bag-scan.json，backpack/l4/backpack_scan.py）；`count` 为 null：认出了物品，没看清数量。
@@ -25,7 +25,7 @@ export interface BagTabResult {
   unknown: number;
   items: { id?: number | null; name: string; count: number | null; stars?: number; neighbor?: boolean }[];
 }
-export type BagResults = Partial<Record<BagSectionId, BagTabResult>>;
+export type BagResults = Partial<Record<BackpackSectionId, BagTabResult>>;
 
 /** 一类物品现在知道的件数 */
 export interface BagShelf {
@@ -45,10 +45,10 @@ export interface BagShelf {
   manual?: true;
 }
 /** `ingredients` 是料理「库存」里的食材，不管哪个页签扫到的 */
-export type BagShelves = Partial<Record<BagSectionId | 'ingredients', BagShelf>>;
+export type BagShelves = Partial<Record<BackpackSectionId | 'ingredients', BagShelf>>;
 
 /** 一件物品的件数和它是什么时候读到的；`old` 是沿用的旧数 */
-export interface BagEntry {
+export interface Entry {
   count: number | null;
   /** 一共几件说不准时，其中数到了几件；一件也没数到的不写 */
   read?: number;
@@ -106,7 +106,7 @@ function addStack(stocks: Map<string, Stock>, id: string, count: number | null, 
   stock.read = true;
 }
 
-function mergeIngredients(tabs: ReadonlyMap<BagSectionId, Map<string, Stock>>, sections: BackpackScans): ScannedIngredients {
+function mergeIngredients(tabs: ReadonlyMap<BackpackSectionId, Map<string, Stock>>, sections: BackpackScans): ScannedIngredients {
   const found: ScannedIngredients = { items: {}, unresolved: [], gone: [], doubtful: [], full: false };
   const complete = (tab: MaterialTab) => sections[tab]?.unknown === 0;
   for (const [id, tab] of INGREDIENT_TABS) {
@@ -129,8 +129,8 @@ function mergeIngredients(tabs: ReadonlyMap<BagSectionId, Map<string, Stock>>, s
  */
 export function countBag(results: BagResults | null | undefined): { sections: BackpackScans; ingredients: ScannedIngredients } | null {
   const sections: BackpackScans = {};
-  const stocks = new Map<BagSectionId, Map<string, Stock>>();
-  for (const section of BAG_SECTIONS) {
+  const stocks = new Map<BackpackSectionId, Map<string, Stock>>();
+  for (const section of BACKPACK_SECTIONS) {
     const tab = results?.[section];
     if (tab === undefined) continue;
     if (!validTab(tab)) return null;
@@ -158,7 +158,7 @@ export function countBag(results: BagResults | null | undefined): { sections: Ba
 
 /** 背包里有、图鉴里记收集的物品 id，按图鉴分；没看清件数的也算有。友邻版的编号图鉴里没有，不会把普通款标成已收集。能做菜的鱼和海岸生物在食材那一份里 */
 export function collectedInBag({ sections, ingredients }: { sections: BackpackScans; ingredients: ScannedIngredients }): [BagCollection, string[]][] {
-  const idsOf = (section: BagSectionId) => Object.keys(sections[section]?.items ?? {});
+  const idsOf = (section: BackpackSectionId) => Object.keys(sections[section]?.items ?? {});
   const eaten = [...Object.keys(ingredients.items), ...ingredients.unresolved.map(({ material }) => material)];
   const found: [BagCollection, string[]][] = [
     ['creature', [...idsOf('creatures'), ...eaten]],
@@ -169,7 +169,7 @@ export function collectedInBag({ sections, ingredients }: { sections: BackpackSc
 }
 
 /** 食材库存换成和页签一样的样子：各星级加起来，有一级不知道有几个就不知道总数 */
-function ingredientShelf(inventory: CuisineInventory): BagShelf {
+function ingredientShelf(inventory: Inventory): BagShelf {
   const counts: Record<string, number | null> = {};
   const read: Record<string, number> = {};
   const carried: Record<string, number> = {};
@@ -198,9 +198,9 @@ function ingredientShelf(inventory: CuisineInventory): BagShelf {
 }
 
 /** 背包文件换成页面用的样子 */
-export function bagShelves(sections: BackpackSections, ingredients: CuisineInventory | null = null): BagShelves {
+export function bagShelves(sections: BackpackSections, ingredients: Inventory | null = null): BagShelves {
   const shelves: BagShelves = {};
-  for (const key of BAG_SECTIONS) {
+  for (const key of BACKPACK_SECTIONS) {
     const section = sections[key];
     if (!section) continue;
     shelves[key] = {
@@ -221,7 +221,7 @@ export function bagShelves(sections: BackpackSections, ingredients: CuisineInven
 }
 
 /** 一类物品里的一件。背包里没有时为 null */
-export function bagEntry(shelf: BagShelf | undefined, id: string): BagEntry | null {
+export function entryOf(shelf: BagShelf | undefined, id: string): Entry | null {
   if (!shelf) return null;
   if (id in shelf.counts) {
     const read = shelf.read?.[id];
@@ -235,8 +235,8 @@ export function bagEntry(shelf: BagShelf | undefined, id: string): BagEntry | nu
 }
 
 /** 整个背包里的一件，不用知道它在哪个页签。在几个页签里都有时是同一份，取最近读到的 */
-export function findInBag(shelves: BagShelves, id: string): BagEntry | null {
-  const entries = Object.values(shelves).map((shelf) => bagEntry(shelf, id)).filter((entry) => entry !== null);
+export function findInBag(shelves: BagShelves, id: string): Entry | null {
+  const entries = Object.values(shelves).map((shelf) => entryOf(shelf, id)).filter((entry) => entry !== null);
   return entries.sort((a, b) => Number(a.old) - Number(b.old) || b.at - a.at)[0] ?? null;
 }
 

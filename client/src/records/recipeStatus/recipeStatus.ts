@@ -7,8 +7,8 @@
  * 解锁状态的来源依次是：手动或扫描记录；图鉴已收集（做过的菜一定已解锁）；
  * 按烹饪等级解锁的菜由等级推算。库存只用来判断「现在能不能做」，不改变状态。
  */
-import type { CuisineInventory, CuisineRecord, ProficiencyLevel } from '@/records/cooking';
-import type { CuisineRecipe } from '@/catalog/recipes';
+import type { Inventory, CookingRecord, ProficiencyLevel } from '@/records/cooking';
+import type { Recipe } from '@/catalog/recipes';
 import { knownTotal, possibleTotal } from '@/records/inventory';
 import { cookingDetails } from '@/catalog/handbookCooking';
 
@@ -37,8 +37,8 @@ export function isInferred(info: RecipeStatusInfo): boolean {
 }
 
 export function getRecipeStatus(
-  recipe: CuisineRecipe,
-  record: CuisineRecord | null,
+  recipe: Recipe,
+  record: CookingRecord | null,
   collected = false,
 ): RecipeStatusInfo {
   if (NO_STATUS_CATEGORIES.has(recipe.category)) {
@@ -70,9 +70,9 @@ export function getRecipeStatus(
  * 这次读到的数量就够时返回 true；把没读全的格子和没覆盖到的部分都按可能有货算也不够时返回 false；
  * 介于两者之间（未知可能补上缺口）、没有库存或这道菜没有槽位候选数据时返回 null（无法判断）。
  */
-export function canCookFromInventory(
-  recipe: CuisineRecipe,
-  inventory: CuisineInventory | null,
+export function hasIngredientsFor(
+  recipe: Recipe,
+  inventory: Inventory | null,
 ): boolean | null {
   if (!inventory) return null;
   const slots = cookingDetails[recipe.name]?.slotItems;
@@ -195,7 +195,7 @@ export function matchesStatusFilters(
 /** 解锁等级筛选项：按烹饪能力等级解锁的菜用等级数字，其余（友邻、任务、自由烹饪等）归为 other */
 export type UnlockLevelKey = number | 'other';
 
-export function unlockLevelKey(recipe: CuisineRecipe): UnlockLevelKey {
+export function unlockLevelKey(recipe: Recipe): UnlockLevelKey {
   const detail = cookingDetails[recipe.name];
   return detail?.unlockKind === 'level' && detail.level != null ? detail.level : 'other';
 }

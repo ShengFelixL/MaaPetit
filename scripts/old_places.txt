@@ -233,3 +233,132 @@ Cooking, the handbooks and the layered tasks
   tests/test_next_platforms.py -> tests/test_layers_platforms.py
   tests/test_next_wiring.py -> tests/test_layers_wiring.py
   tests/test_next_neighbors.py -> tests/test_neighbor_scan.py
+
+Names of the client, said in client/src
+  AlbumStorageChange -> AlbumChange
+  BAG_SECTIONS -> BACKPACK_SECTIONS
+  BagBadge -> BackpackBadge
+  BagControls -> BackpackControls
+  BagCount -> BackpackCount
+  BagEntry -> Entry
+  BagItemIds -> BackpackItemIds
+  BagLine -> BackpackLine
+  BagSectionId -> BackpackSectionId
+  BagState -> BackpackScanState
+  CONCRETE_SEASONS -> creatureSeasons
+  CONCRETE_TIMES -> creatureTimes
+  CONCRETE_WEATHERS -> creatureWeathers
+  CUISINE_RECIPES -> RECIPES
+  CookingCatalogGridCard -> RecipeGridCard
+  CookingCatalogList -> RecipeList
+  CuisineAccount -> RecordAccount
+  CuisineCollectedRecipes -> CollectedRecipes
+  CuisineInventory -> Inventory
+  CuisineRecipe -> Recipe
+  CuisineRecord -> CookingRecord
+  CuisineRecordPatch -> CookingChanges
+  CuisineScanKind -> CookingRunKind
+  CuisineScanState -> CookingRun
+  IngredientId -> CookingTag
+  NeighborRecordView -> NeighborRecord
+  LISTINGS_PER_WISH -> LISTINGS_PER_ITEM
+  ScanProgress -> RunProgress
+  ScanReport -> TaskReport
+  UnresolvedStack -> UnreadStack
+  applyPatch -> withChanges
+  bagEntry -> entryOf
+  bagTime -> timeText
+  canCookFromInventory -> hasIngredientsFor
+  cookingOptionParams -> nodeParams
+  cuisineById -> recipeById
+  cuisineByName -> recipeByName
+  cuisineScanAvailable -> cookingRunAvailable
+  loadBagItemIds -> loadBackpackItemIds
+  loadBagShelves -> loadBackpack
+  needsUnlock -> isUnlearned
+  ownedRecipeIds -> collectedRecipeIds
+  presetBagSection -> presetBackpackSection
+  startBagScan -> startBackpackScan
+  stopBagScan -> stopBackpackScan
+  stopCuisineScan -> stopCookingRun
+  toggleBagSection -> toggleBackpackSection
+  unlockable -> fitsTray
+  useBag -> useBackpackScan
+  useBagEntry -> useBackpackEntry
+  useBagItemIds -> useBackpackItemIds
+  useCuisineRecord -> useKitchen
+  useCuisineRecordStore -> useCookingRecordStore
+  useCuisineScan -> useCookingRun
+  shouldMigrateOwned -> shouldMove
+  useHandbookProgress -> useHandbookMarks
+
+Names of the agent, said in src/maapetit/agent
+  BAG_TABS -> BACKPACK_TABS
+  BagItem -> BackpackItem
+  BagMacros -> BackpackMacros
+  BagNames -> BackpackNames
+  BagPlan -> BackpackPlan
+  BagReading -> BackpackReading
+  BagReport -> BackpackReport
+  BagRow -> BackpackRow
+  BagScanAction -> BackpackScanAction
+  BagTab -> BackpackTab
+  BagVision -> BackpackPanel
+  CATALOG_ROI -> RECIPE_LIST_ROI
+  CatalogCard -> RecipeCard
+  CatalogPage -> RecipePage
+  CookingCatalogVision -> RecipeListVision
+  CookingInventoryVision -> IngredientListVision
+  CookingMacros -> IngredientListMacros
+  CuisineCatalog -> CookingCatalog
+  CuisineRecordError -> CookingRecordError
+  GIFT_KINDS -> REACTIONS
+  InventoryWalk -> ListWalk
+  LivingItems -> ListedItems
+  REWARD_MARGIN -> REWARD_MIN_MARGIN
+  REWARD_SURE -> REWARD_MIN_SCORE
+  RecipeCatalogMacros -> RecipeListMacros
+  SEEK_MARGIN -> BACK_MARGIN
+  ScanReport -> TaskReport
+  SlotChoices -> SlotPicks
+  SlotPlan -> ChosenSlot
+  TIER_NAMES -> PROFICIENCY_NAMES
+  TOGGLE_POINT -> MODE_BUTTON
+  UnlockData -> FreeDishes
+  UnlockOutcome -> ExploreOutcome
+  Unlocker -> Explorer
+  _COOKING_FOLDERS -> COOKING
+  _Refill -> Refill
+  _UNREADABLE -> UNREADABLE
+  _bag_list -> _listed_items
+  _empty_plan -> _is_empty
+  _option_json -> option_value
+  _portions -> read_portions
+  _read_only -> read_only
+  _skip_dish -> _is_left_out
+  _valid_material_id -> valid_material_id
+  bag_goods -> backpack_goods
+  bag_numbers -> item_cell
+  bag_rows -> backpack_rows
+  bag_scan_task -> backpack_scan_task
+  card_tier -> card_proficiency
+  clean_inventory_items -> clean_items
+  cooking_resources -> item_lists
+  catalog_macros -> recipe_list_macros
+  dimmed_catalog_cards -> dimmed_cards
+  inventory_macros -> ingredient_list_macros
+  opened_path -> cards_file
+  pictures_path -> album_file
+  run_scan -> run_task
+  scan_bag -> scan_backpack
+  scan_report -> task_report
+  FakeCatalog -> FakeRecipeList
+  UnlockDataTest -> FreeDishesTest
+  cooking/free/l3/free.py: Stack -> StackKey
+  cooking/ingredients/l2/ingredient_list.py: inventory_thumb -> list_thumb
+  cooking/recipes/l2/recipe_list.py: CATALOG_TABS -> LIST_TABS
+  cooking/recipes/l3/recipe_list.py: enter_catalog -> enter_recipe_list
+  cooking/vision/recipe_cards.py: catalog_cards -> find_cards
+  cooking/vision/recipe_cards.py: catalog_thumb -> recipe_thumb
+  crafting/l2/crafting.py: CraftingVision -> CraftTableVision
+  shared/backpack_record.py: read_backpack -> read_file

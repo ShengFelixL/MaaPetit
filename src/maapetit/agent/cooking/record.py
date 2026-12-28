@@ -23,10 +23,10 @@ from maapetit.agent.shared.backpack_record import (
     INGREDIENTS,
     BackpackError,
     backpack_path,
-    read_backpack,
+    read_file,
     write_section,
 )
-from .catalog import CuisineCatalog, load_catalog
+from .catalog import CookingCatalog, load_catalog
 from maapetit.agent.file_io import process_file_lock, read_json, write_json
 from maapetit.agent.runtime_paths import data_directory
 from maapetit.paths import app_root
@@ -44,7 +44,7 @@ MAX_COOKING_LEVEL = 99
 PROFICIENCY_LEVELS = range(0, 5)
 
 
-class CuisineRecordError(RuntimeError):
+class CookingRecordError(RuntimeError):
     """The record could not be read or written safely."""
 
 
@@ -93,7 +93,7 @@ def active_account_key(root: Path | None = None) -> str | None:
 
 
 # The folders under ``config`` whose accounts the cooking record and the backpack are opened for.
-_COOKING_FOLDERS = ("accounts", "cuisine", "backpack")
+COOKING = ("accounts", "cuisine", "backpack")
 
 
 def _accounts_in(root: Path | None, folders: Iterable[str]) -> set[str]:
@@ -103,7 +103,7 @@ def _accounts_in(root: Path | None, folders: Iterable[str]) -> set[str]:
 
 def _known_account_keys(root: Path | None) -> set[str]:
     """The accounts something is recorded for, the ones the client counts (``account_rules.rs::known_accounts``)."""
-    return _accounts_in(root, (*_COOKING_FOLDERS, "neighbors"))
+    return _accounts_in(root, (*COOKING, "neighbors"))
 
 
 def default_account_key(root: Path | None = None) -> str:
@@ -111,7 +111,7 @@ def default_account_key(root: Path | None = None) -> str:
 
     An account that only other records know comes after a default record: no account takes that over, so it
     would seem gone."""
-    if key := active_account_key(root) or min(_accounts_in(root, _COOKING_FOLDERS), default=None):
+    if key := active_account_key(root) or min(_accounts_in(root, COOKING), default=None):
         return key
     if record_path("default", root).is_file() or backpack_path(_root(root), "default").is_file():
         return "default"
@@ -170,9 +170,9 @@ def _read_own(key: str, root: Path | None) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as error:
-        raise CuisineRecordError("料理记录无法读取。") from error
+        raise CookingRecordError("料理记录无法读取。") from error
     if not isinstance(value, dict) or value.get("schema_version") != SCHEMA_VERSION:
-        raise CuisineRecordError("料理记录格式无效。")
+        raise CookingRecordError("料理记录格式无效。")
     return value
 
 
@@ -187,9 +187,9 @@ def read_record(key: str, root: Path | None = None) -> dict[str, Any]:
     before it drops them there, so a read in between finds them in one of the two."""
     record = _read_own(key, root)
     try:
-        backpack = read_backpack(_root(root), key)
+        backpack = read_file(_root(root), key)
     except BackpackError as error:
-        raise CuisineRecordError(str(error)) from error
+        raise CookingRecordError(str(error)) from error
     if INGREDIENTS in backpack["sections"]:
         record["inventory"] = backpack["sections"][INGREDIENTS]
         record["updated_at"] = _latest(record.get("updated_at"), backpack.get("updated_at"))
@@ -209,20 +209,20 @@ def _write_record(key: str, record: dict[str, Any], root: Path | None, *, invent
         write_json(path, {name: value for name, value in record.items() if name != "inventory"})
 
 
-def _valid_material_id(material_id: object) -> bool:
+def valid_material_id(material_id: object) -> bool:
     return isinstance(material_id, str) and material_id.isascii() and material_id.isdigit() and 0 < len(material_id) <= 10
 
 
-def clean_inventory_items(items: Mapping[str, list[int]]) -> dict[str, list[int]]:
+def clean_items(items: Mapping[str, list[int]]) -> dict[str, list[int]]:
     """Validate the same limits as the Rust side so the client never rejects our file."""
     if len(items) > MAX_MATERIALS:
-        raise CuisineRecordError("库存材料数量超出上限。")
+        raise CookingRecordError("库存材料数量超出上限。")
     clean: dict[str, list[int]] = {}
     for material_id, counts in items.items():
-        if not _valid_material_id(material_id):
-            raise CuisineRecordError(f"材料编号无效：{material_id}")
+        if not valid_material_id(material_id):
+            raise CookingRecordError(f"材料编号无效：{material_id}")
         if not 1 <= len(counts) <= MAX_STARS or any(not 0 <= int(count) <= MAX_COUNT for count in counts):
-            raise CuisineRecordError(f"材料数量无效：{material_id}")
+            raise CookingRecordError(f"材料数量无效：{material_id}")
         clean[material_id] = [int(count) for count in counts]
     return clean
 
@@ -238,28 +238,28 @@ def clean_unresolved(entries: Iterable[Mapping[str, Any]]) -> list[dict[str, Any
     clean: list[dict[str, Any]] = []
     for entry in entries:
         if not isinstance(entry, Mapping):
-            raise CuisineRecordError("未识别格子的格式无效。")
+            raise CookingRecordError("未识别格子的格式无效。")
         rank, stars, count = entry.get("rank"), entry.get("stars", 0), entry.get("count")
         material, name = entry.get("material"), entry.get("name")
         if rank is not None and not (isinstance(rank, int) and 0 <= rank <= MAX_RANK):
-            raise CuisineRecordError("未识别格子的品质无效。")
+            raise CookingRecordError("未识别格子的品质无效。")
         if not (isinstance(stars, int) and 0 <= stars <= MAX_STARS):
-            raise CuisineRecordError("未识别格子的星级无效。")
+            raise CookingRecordError("未识别格子的星级无效。")
         if count is not None and not (isinstance(count, int) and 0 <= count <= MAX_COUNT):
-            raise CuisineRecordError("未识别格子的数量无效。")
+            raise CookingRecordError("未识别格子的数量无效。")
         item: dict[str, Any] = {"rank": rank, "stars": stars, "count": count}
         if material is not None:
-            if not _valid_material_id(material):
-                raise CuisineRecordError(f"材料编号无效：{material}")
+            if not valid_material_id(material):
+                raise CookingRecordError(f"材料编号无效：{material}")
             item["material"] = material
         if name is not None:
             if not (isinstance(name, str) and 0 < len(name) <= MAX_NAME_LEN
                     and not any(unicodedata.category(ch) == "Cc" for ch in name)):
-                raise CuisineRecordError("未识别格子的名字无效。")
+                raise CookingRecordError("未识别格子的名字无效。")
             item["name"] = name
         clean.append(item)
     if len(clean) > MAX_MATERIALS:
-        raise CuisineRecordError("未识别的格子过多。")
+        raise CookingRecordError("未识别的格子过多。")
     return clean
 
 
@@ -289,7 +289,7 @@ def carried_counts(previous: object, items: Mapping[str, list[int]]) -> tuple[di
             continue
         for material_id, value in counts_by_id.items():
             counts = _counts(value)
-            if not isinstance(material_id, str) or not _valid_material_id(material_id) or counts is None:
+            if not isinstance(material_id, str) or not valid_material_id(material_id) or counts is None:
                 continue
             fresh = items.get(material_id)
             if fresh is not None and len(fresh) != len(counts):
@@ -317,12 +317,12 @@ def _store_lock(root: Path | None) -> Generator[None, None, None]:
     file, so nothing may touch its bytes before the lock is ours: this locks byte 0 at
     once, Windows locks past the end of a file, and never writes to it. LK_LOCK retries
     for about 10 seconds; if the client holds the file longer, nothing is written and
-    CuisineRecordError says why.
+    CookingRecordError says why.
     """
     with process_file_lock(
         cuisine_dir(root) / "store.lock",
         marker=False,
-        on_windows_error=lambda: CuisineRecordError(
+        on_windows_error=lambda: CookingRecordError(
             "料理记录被客户端占用，等了约 10 秒仍未释放，这次没有写入。"
         ),
     ):
@@ -340,7 +340,7 @@ def replace_inventory(key: str, items: Mapping[str, list[int]], *, root: Path | 
     and levels the scan did not read keep their earlier counts under ``carried``.
     Old records without these fields read as complete with nothing unresolved.
     """
-    clean = clean_inventory_items(items)
+    clean = clean_items(items)
     pending = clean_unresolved(unresolved)
     with _store_lock(root):
         record = read_record(key, root)
@@ -376,15 +376,15 @@ def merge_inventory_levels(key: str, readings: Mapping[str, Mapping[int, int]], 
             inventory = {"items": {}, "coverage": "partial", "source": "scan", "updated_at": stamp}
             record["inventory"] = inventory
         if not isinstance(inventory, dict):
-            raise CuisineRecordError("库存记录格式无效。")
+            raise CookingRecordError("库存记录格式无效。")
         items = inventory.get("items")
         carried = inventory.get("carried", {})
         if not isinstance(items, dict) or not isinstance(carried, dict):
-            raise CuisineRecordError("库存记录格式无效。")
+            raise CookingRecordError("库存记录格式无效。")
         pending = clean_unresolved(inventory.get("unresolved", ()))
         unread = inventory.get("unread_levels", {})
         if not isinstance(unread, dict):
-            raise CuisineRecordError("库存未盘点星级格式无效。")
+            raise CookingRecordError("库存未盘点星级格式无效。")
         for material, levels in readings.items():
             expected = {0} if 0 in levels else set(range(1, MAX_STARS + 1))
             size = len(expected)
@@ -392,7 +392,7 @@ def merge_inventory_levels(key: str, readings: Mapping[str, Mapping[int, int]], 
             older = _counts(carried.get(material))
             if not levels or not expected.issuperset(levels) or (material in items and
                     (counts is None or len(counts) != size)):
-                raise CuisineRecordError("库存星级与食材不匹配。")
+                raise CookingRecordError("库存星级与食材不匹配。")
             # Only real scan failures belong in unresolved. Full scans confirm absent
             # materials as zero. Partial picker rows need a separate presence marker.
             pending = [entry for entry in pending if entry.get("material") != material
@@ -418,7 +418,7 @@ def merge_inventory_levels(key: str, readings: Mapping[str, Mapping[int, int]], 
                     carried[material] = older
                 else:
                     carried.pop(material, None)
-        inventory["items"] = clean_inventory_items(items)
+        inventory["items"] = clean_items(items)
         if unread:
             inventory["unread_levels"] = unread
         else:
@@ -479,7 +479,7 @@ def read_collected(key: str, root: Path | None = None) -> Collected | None:
     """The account's collected ingredients, written by the client after 同步万象收藏; None when unknown."""
     try:
         collected = read_record(key, root).get("collected")
-    except CuisineRecordError:
+    except CookingRecordError:
         return None
     if not isinstance(collected, dict):
         return None
@@ -507,17 +507,17 @@ def apply_recipe_scan(key: str, unlocked: Mapping[str, int | None], locked: Iter
     """
     for name, tier in unlocked.items():
         if not _valid_recipe_id(name) or (tier is not None and tier not in PROFICIENCY_LEVELS):
-            raise CuisineRecordError(f"菜谱状态无效：{name}")
+            raise CookingRecordError(f"菜谱状态无效：{name}")
     locked = [name for name in locked if name not in unlocked]
     if any(not _valid_recipe_id(name) for name in locked):
-        raise CuisineRecordError("菜谱编号无效。")
+        raise CookingRecordError("菜谱编号无效。")
     if cooking_level is not None and not 1 <= cooking_level <= MAX_COOKING_LEVEL:
         cooking_level = None
     with _store_lock(root):
         record = read_record(key, root)
         recipes = record.get("recipes")
         if not isinstance(recipes, dict):
-            raise CuisineRecordError("料理记录格式无效。")
+            raise CookingRecordError("料理记录格式无效。")
         stamp = _now()
         for name, tier in unlocked.items():
             if tier is None:
@@ -528,7 +528,7 @@ def apply_recipe_scan(key: str, unlocked: Mapping[str, int | None], locked: Iter
         for name in locked:
             recipes[name] = {"state": "locked", "proficiency": None, "source": "scan", "updated_at": stamp}
         if len(recipes) > MAX_RECIPES:
-            raise CuisineRecordError("料理记录条目过多。")
+            raise CookingRecordError("料理记录条目过多。")
         if cooking_level is not None:
             record["cooking_level"] = cooking_level
         record["updated_at"] = stamp
@@ -546,12 +546,12 @@ def mark_unlocked(key: str, names: Iterable[str], *, explored: bool = False,
     the only collected dish). Everything else in the record stays untouched."""
     names = list(dict.fromkeys(names))
     if any(not _valid_recipe_id(name) for name in names):
-        raise CuisineRecordError("菜谱编号无效。")
+        raise CookingRecordError("菜谱编号无效。")
     with _store_lock(root):
         record = read_record(key, root)
         recipes = record.get("recipes")
         if not isinstance(recipes, dict):
-            raise CuisineRecordError("料理记录格式无效。")
+            raise CookingRecordError("料理记录格式无效。")
         stamp = _now()
         for name in names:
             old = recipes.get(name)
@@ -561,12 +561,12 @@ def mark_unlocked(key: str, names: Iterable[str], *, explored: bool = False,
                 tier = 1  # 入门: the first cook
             recipes[name] = {"state": "unlocked", "proficiency": tier, "source": "scan", "updated_at": stamp}
         if len(recipes) > MAX_RECIPES:
-            raise CuisineRecordError("料理记录条目过多。")
+            raise CookingRecordError("料理记录条目过多。")
         collected = record.get("collected_recipes")
         if explored and isinstance(collected, dict) and isinstance(collected.get("items"), list):
             items = sorted({*(item for item in collected["items"] if isinstance(item, str)), *names})
             if len(items) > MAX_RECIPES:
-                raise CuisineRecordError("料理记录条目过多。")
+                raise CookingRecordError("料理记录条目过多。")
             record["collected_recipes"] = {"items": items, "updated_at": stamp}
         record["updated_at"] = stamp
         _write_record(key, record, root)
@@ -580,7 +580,7 @@ def mark_collected(key: str, names: Iterable[str], *, root: Path | None = None) 
     would read as the only collected dish."""
     names = list(dict.fromkeys(names))
     if any(not _valid_recipe_id(name) for name in names):
-        raise CuisineRecordError("菜谱编号无效。")
+        raise CookingRecordError("菜谱编号无效。")
     with _store_lock(root):
         record = read_record(key, root)
         collected = record.get("collected_recipes")
@@ -588,7 +588,7 @@ def mark_collected(key: str, names: Iterable[str], *, root: Path | None = None) 
             return False
         items = sorted({*(item for item in collected["items"] if isinstance(item, str)), *names})
         if len(items) > MAX_RECIPES:
-            raise CuisineRecordError("料理记录条目过多。")
+            raise CookingRecordError("料理记录条目过多。")
         stamp = _now()
         record["collected_recipes"] = {"items": items, "updated_at": stamp}
         record["updated_at"] = stamp
@@ -607,7 +607,7 @@ class MaterialIndex:
             )
 
     @classmethod
-    def load(cls, catalog: CuisineCatalog | None = None) -> "MaterialIndex":
+    def load(cls, catalog: CookingCatalog | None = None) -> "MaterialIndex":
         """From the game catalog (the bundled one by default)."""
         materials = (catalog or load_catalog()).materials.values()
         return cls([{"id": material.id, "name": material.name, "quality": material.quality,

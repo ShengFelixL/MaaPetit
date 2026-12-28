@@ -24,8 +24,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from maapetit.agent.cooking.free.l3.free import FreeCookMacros, FreeDish, Stack
-from maapetit.agent.cooking.plans.l4.explore import QUALITY_RANK, Supply, UnlockData, short_slot
+from maapetit.agent.cooking.free.l3.free import FreeCookMacros, FreeDish, StackKey
+from maapetit.agent.cooking.plans.l4.explore import QUALITY_RANK, Supply, FreeDishes, short_slot
 from maapetit.agent.cooking.slots.l3.slots import SlotChoice
 from maapetit.agent.cooking.stock import Reserve
 from maapetit.agent.cooking.stove.l3.stove import Used
@@ -58,10 +58,10 @@ class FreeCooker:
     takes used units off the inventory record and returns the names taken off; ``record`` writes
     a dish explored by its first cook into the collection."""
 
-    def __init__(self, free: FreeCookMacros, data: UnlockData, log: Callable[[str], None], *,
+    def __init__(self, free: FreeCookMacros, data: FreeDishes, log: Callable[[str], None], *,
                  collected: Callable[[str], bool | None] | None = None,
                  supply: Supply | None = None,
-                 stock: Callable[[FreeDish, int], Mapping[Stack, int] | None] | None = None,
+                 stock: Callable[[FreeDish, int], Mapping[StackKey, int] | None] | None = None,
                  consume: Callable[[Sequence[Used], Callable[[str], None]], list[str]] | None = None,
                  record: Callable[[str, bool], None] | None = None):
         self._free = free
@@ -73,7 +73,7 @@ class FreeCooker:
         self._consume = consume
         self._record = record
 
-    def _record_stock(self, dish: FreeDish, max_stars: int) -> Mapping[Stack, int] | None:
+    def _record_stock(self, dish: FreeDish, max_stars: int) -> Mapping[StackKey, int] | None:
         try:
             return self._stock(dish, max_stars) if self._stock is not None else None
         except TaskStopped:
@@ -81,7 +81,7 @@ class FreeCooker:
         except (OSError, RuntimeError, ValueError):  # the screen can still be read
             return None
 
-    def _spend(self, used: Sequence[Stack], total: dict[str, int]) -> None:
+    def _spend(self, used: Sequence[StackKey], total: dict[str, int]) -> None:
         if not used or self._consume is None:
             return
         taken = set(self._consume([Used(stack.name, stack.rank, stack.stars, 1) for stack in used], self._log))

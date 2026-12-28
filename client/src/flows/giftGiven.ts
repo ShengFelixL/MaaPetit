@@ -5,11 +5,11 @@
  */
 import { useNeighborRecord } from '@/records/neighbors/store';
 import type { GiftChoice } from '@/records/giftPlan';
-import { loadBagShelves } from './backpackScan';
+import { loadBackpack } from './backpackScan';
 import type { GivenGift } from '@/records/neighbors';
 
 async function note(neighbor: string, given: GivenGift | null): Promise<void> {
-  if (await useNeighborRecord.getState().change({ sent: { [neighbor]: given } })) await loadBagShelves();
+  if (await useNeighborRecord.getState().change({ sent: { [neighbor]: given } })) await loadBackpack();
 }
 
 /** `gift` 是送出的推荐，送了别的时为 null：只记今天送过。`uses` 是背包里用掉的，编号 → 几件 */

@@ -2,7 +2,7 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { setLanguage } from '@/i18n';
-import { cuisineByName } from '@/catalog/handbookCooking';
+import { recipeByName } from '@/catalog/handbookCooking';
 import { giftItem } from '@/catalog/handbookGiftItems';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { loadLivingEntries } from '@/catalog/livingLookup';
@@ -51,7 +51,7 @@ describe('gifts that are neither dishes nor furniture nor clothes', () => {
     const living = await loadLivingEntries();
     const named = neighbors.flatMap((neighbor) => Object.values(neighbor.gifts).flat())
       .filter((gift) => gift.kind !== 'tag').map((gift) => gift.name);
-    expect(named.filter((name) => !cuisineByName.has(name) && !living.has(name) && !giftItem(name))).toEqual([]);
+    expect(named.filter((name) => !recipeByName.has(name) && !living.has(name) && !giftItem(name))).toEqual([]);
   });
 
   it('means the cut bamboo, not the plant of the same name', () => {

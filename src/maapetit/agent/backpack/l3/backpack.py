@@ -6,17 +6,17 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from maapetit.agent.backpack.names import BagNames, Place
+from maapetit.agent.backpack.names import BackpackNames, Place
 from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l2 import Observation
-from maapetit.agent.shared.backpack_grid import BagList, BagRow, Move, same_place
-from maapetit.agent.shared.item_lists import LivingItems
+from maapetit.agent.shared.backpack_grid import BagList, BackpackRow, Move, same_place
+from maapetit.agent.shared.item_lists import ListedItems
 from maapetit.agent.shared.item_pictures import ItemPicture
-from maapetit.agent.shared.l2.backpack_panel import BAG_TABS, BagTab, BagVision
+from maapetit.agent.shared.l2.backpack_panel import BACKPACK_TABS, BackpackTab, BackpackPanel
 
-__all__ = ["BAG_TABS", "BagItem", "BagMacros", "BagReading", "BagTab"]
+__all__ = ["BACKPACK_TABS", "BackpackItem", "BackpackMacros", "BackpackReading", "BackpackTab"]
 
 MAX_MOVES = 120
 END_REPEATS = 3   # moves in a row that change nothing: the list stops here, or the game does not answer
@@ -27,7 +27,7 @@ MAX_UNREAD = 4    # different cards in a row without a name: the card is not whe
 
 
 @dataclass(frozen=True)
-class BagItem:
+class BackpackItem:
     name: str
     count: int | None  # None when the number was not certain
     stars: int = 0     # of a creature; 0 when the tab shows none
@@ -36,21 +36,21 @@ class BagItem:
 
 
 @dataclass
-class BagReading:
+class BackpackReading:
     """One tab, read. Cells whose item stayed uncertain are only counted. ``whole``: the list was seen from
     its top to its end for certain."""
 
     cells: int
     whole: bool
-    items: list[BagItem] = field(default_factory=list)
+    items: list[BackpackItem] = field(default_factory=list)
     unknown: int = 0
     opened: list[tuple[str, ItemPicture]] = field(default_factory=list)  # cells whose names were read on their cards
 
 
-class BagMacros:
+class BackpackMacros:
     """L3 for the backpack. Holds only an L2 vision, and the items each tab can show."""
 
-    def __init__(self, bag: BagVision, items: Mapping[str, LivingItems]):
+    def __init__(self, bag: BackpackPanel, items: Mapping[str, ListedItems]):
         self._bag = bag
         self._items = items
 
@@ -63,17 +63,17 @@ class BagMacros:
         self._bag.log(text)
 
     def account_key(self) -> str | None:
-        """The account the game shows (``BagVision.account_key``)."""
+        """The account the game shows (``BackpackPanel.account_key``)."""
         return self._bag.account_key()
 
     # ── macros ──────────────────────────────────────────────────────────
-    def read_tab(self, tab: BagTab, album: Mapping[str, ItemPicture], opened: Sequence[tuple[str, ItemPicture]],
-                 note: Callable[[str], None]) -> BagReading:
+    def read_tab(self, tab: BackpackTab, album: Mapping[str, ItemPicture], opened: Sequence[tuple[str, ItemPicture]],
+                 note: Callable[[str], None]) -> BackpackReading:
         """Open ``tab``, go through its whole list, then name and count every cell. The ones no
         picture settles are selected, and their names read on their cards.
 
         ``album``: the pictures the album scan kept, by name. ``opened``: those of cells whose cards
-        were read in earlier scans, with their names. Neither is needed (``BagNames``)."""
+        were read in earlier scans, with their names. Neither is needed (``BackpackNames``)."""
         bag, items = self._bag, self._items[tab.key]
         try:
             observation = bag.open_tab(tab, bag.open())
@@ -84,9 +84,9 @@ class BagMacros:
         except DetectionFailed as error:
             raise MacroFailed(str(error)) from error
         cells = listed.cells()
-        known = BagNames(items, album, opened, stacks=tab.stacks, versions=tab.versions)
+        known = BackpackNames(items, album, opened, stacks=tab.stacks, versions=tab.versions)
         names, guesses = known.name(cells, bag.check)
-        reading = BagReading(len(cells), from_top and to_end and not listed.loose)
+        reading = BackpackReading(len(cells), from_top and to_end and not listed.loose)
         unsure = {place: cell for place, cell in cells.items() if place not in names}
         if len(unsure) > READ_STEP and not items.ordered:
             note(f"{tab.title} · 有 {len(unsure)} 格要点开读名字，认过一次的下次大多不用再点")
@@ -108,7 +108,7 @@ class BagMacros:
             if count is None:
                 uncounted[place] = names[place]
             stars = bag.stars(cell, listed.views(place)) if tab.stars else 0
-            reading.items.append(BagItem(names[place], count, stars,
+            reading.items.append(BackpackItem(names[place], count, stars,
                                          items.number(names[place], bag.quality(cell)),
                                          tab.versions and bag.for_neighbor(cell)))
         bag.check()
@@ -118,15 +118,15 @@ class BagMacros:
         self._keep(tab, "背包里没看清数量的格子", "names", cells, uncounted)
         return reading
 
-    def _keep(self, tab: BagTab, reason: str, what: str, cells: Mapping[Place, Frame], about: Mapping[Place, str]) -> None:
+    def _keep(self, tab: BackpackTab, reason: str, what: str, cells: Mapping[Place, Frame], about: Mapping[Place, str]) -> None:
         """Keep the pictures of the cells ``about`` tells something of, for a later look at them."""
         if about:
             number = {place: index for index, place in enumerate(cells, start=1)}
             self._bag.keep_cells(reason, [cells[place] for place in about], {
                 "tab": tab.key, "cells": len(cells), what: [f"{number[place]}: {text}" for place, text in about.items()]})
 
-    def _read_cards(self, tab: BagTab, observation: Observation, listed: BagList, unsure: Mapping[Place, Frame],
-                    known: BagNames, opened: list[tuple[str, ItemPicture]], note: Callable[[str], None]) -> dict[Place, str]:
+    def _read_cards(self, tab: BackpackTab, observation: Observation, listed: BagList, unsure: Mapping[Place, Frame],
+                    known: BackpackNames, opened: list[tuple[str, ItemPicture]], note: Callable[[str], None]) -> dict[Place, str]:
         """Go back up the list from its end and read the names of the ``unsure`` cells on their cards.
         Adds the pictures of the items to know next time to ``opened``. A cell that looks like one
         opened a moment ago is not opened.
@@ -178,8 +178,8 @@ class BagMacros:
             note(f"{tab.title} · 没有点开全部认不准的格子：{error}")
         return names
 
-    def _read_card(self, tab: BagTab, place: Place, centre: tuple[int, int], cell: Frame,
-                   known: BagNames) -> tuple[str | None, str]:
+    def _read_card(self, tab: BackpackTab, place: Place, centre: tuple[int, int], cell: Frame,
+                   known: BackpackNames) -> tuple[str | None, str]:
         """Open one cell and read its name on the card, larger and larger until it is known. Returns also
         what the card says, empty when none shows."""
         cards: list[tuple[str, ...]] = []
@@ -198,7 +198,7 @@ class BagMacros:
             self._bag.log(f"{tab.title}第 {row + 1} 行第 {column + 1} 格点开后没读到认识的名字：{said or '没有文字'}")
         return name, said
 
-    def _walk(self, tab: BagTab, observation: Observation, note: Callable[[str], None],
+    def _walk(self, tab: BackpackTab, observation: Observation, note: Callable[[str], None],
               cells: BagList | None) -> tuple[Observation, bool]:
         """Move the list to its top, or with ``cells`` to its end, adding every page. Returns where it
         stopped, and whether that is an end for certain.
@@ -242,7 +242,7 @@ class BagMacros:
                 note(f"{tab.title} · {way} {step + 1}")
         raise MacroFailed(f"背包的「{tab.title}」翻不到头。")
 
-    def _away_and_back(self, observation: Observation, rows: Sequence[BagRow], late: Move, *,
+    def _away_and_back(self, observation: Observation, rows: Sequence[BackpackRow], late: Move, *,
                        upward: bool) -> tuple[Observation, Move, bool]:
         """Move the list away from ``rows``, where it stopped, and back, further than it was moved away. ``late``:
         what the game may still answer of the moves before.
@@ -258,7 +258,7 @@ class BagMacros:
             observation = bag.settle()
         return observation, moved, answered
 
-    def _add(self, cells: BagList, page: Sequence[BagRow], moved: Move) -> None:
+    def _add(self, cells: BagList, page: Sequence[BackpackRow], moved: Move) -> None:
         try:
             cells.add(page, moved)
         except DetectionFailed:

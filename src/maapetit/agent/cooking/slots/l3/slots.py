@@ -19,7 +19,7 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     ROW_PITCH,
     VIEW_BOTTOM,
     VIEW_TOP,
-    CookingInventoryVision,
+    IngredientListVision,
     DetectionFailed,
 )
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
@@ -115,7 +115,7 @@ class _StackReading:
         # thumb rounding error without matching the next row.
         if self.thumb is None or other.thumb is None:
             return False
-        shift = CookingInventoryVision.content_shift(self.thumb, other.thumb)
+        shift = IngredientListVision.content_shift(self.thumb, other.thumb)
         return abs(self.y - shift - other.y) < ROW_PITCH / 2
 
     def clarity(self) -> tuple[bool, bool, float]:
@@ -191,14 +191,14 @@ class Survey:
 
 
 @dataclass(eq=False)
-class _Refill:
+class Refill:
     """Slots drawing from the same physical stack share one refill limit."""
 
     left: int
 
 
 @dataclass
-class SlotPlan:
+class ChosenSlot:
     """A chosen slot during one ``cook``: what the list showed and which stack fed it last."""
 
     choice: SlotChoice
@@ -211,7 +211,7 @@ class SlotPlan:
     survey: Survey | None = None
     counted: bool = False  # remaining quantities already include every completed round
     out: bool = False  # the list showed no unit of the ingredient this slot may use (another ingredient could)
-    source: _Refill | None = None
+    source: Refill | None = None
     drawn_from: int | None = None
     pending: tuple[int, ...] = ()  # other slots still to be filled on a change of ingredients
 
@@ -268,7 +268,7 @@ class _Ledger:
     off ``plan.left`` of every plan, so the difference tells what each slot gave since."""
 
     usable: dict[int | None, int] = field(default_factory=dict)
-    fills: list[tuple[SlotPlan, dict[int | None, int], int]] = field(default_factory=list)
+    fills: list[tuple[ChosenSlot, dict[int | None, int], int]] = field(default_factory=list)
 
     def reserve_slots(self, budget: dict[BudgetKey, int], part: Part, pool: int | None, free: int) -> None:
         """Keep the full stock for the dish limit. Only this round's fills share the remainder."""
@@ -443,7 +443,7 @@ class SlotMacros:
         # A new recipe cannot safely be selected from an unconfirmed screen.
         raise MacroFailed("没能从食材列表回到烹饪界面，请确认游戏在前台且右上角返回键未被遮挡")
 
-    def prepare(self, plan: SlotPlan, want: int, max_rank: int = 3,
+    def prepare(self, plan: ChosenSlot, want: int, max_rank: int = 3,
                 need: tuple[int, int] | None = None, max_stars: int = 3, *,
                 uses: int = 1, budget: dict[BudgetKey, int] | None = None,
                 stage: Callable[[str], None] | None = None, t: CookingText = CookingText()) -> tuple[int, str | None]:
@@ -473,7 +473,7 @@ class SlotMacros:
         except DetectionFailed as error:  # the picture kept going out of date: nothing old was clicked
             return 0, str(error)
 
-    def _prepare(self, plan: SlotPlan, want: int, max_rank: int = 3,
+    def _prepare(self, plan: ChosenSlot, want: int, max_rank: int = 3,
                  need: tuple[int, int] | None = None, max_stars: int = 3, *,
                  uses: int = 1, budget: dict[BudgetKey, int] | None = None,
                  stage: Callable[[str], None] | None = None, t: CookingText = CookingText()) -> tuple[int, str | None]:
@@ -516,7 +516,7 @@ class SlotMacros:
         self._close_slot()
         return (0, problem) if problem is not None else (units, None)
 
-    def seen(self, plan: SlotPlan, observation: Observation) -> SlotSeen:
+    def seen(self, plan: ChosenSlot, observation: Observation) -> SlotSeen:
         """What the plan's slot shows on ``observation`` (``SlotSeen``)."""
         centers = self._slot_centers(observation)
         index = plan.choice.index
@@ -525,7 +525,7 @@ class SlotMacros:
         icon = self._picker.slot_icon(observation, centers[index], plan.choice.candidates)
         return SlotSeen(index, plan.choice.name, centers[index], icon)
 
-    def matches(self, plan: SlotPlan, observation: Observation | None = None) -> bool:
+    def matches(self, plan: ChosenSlot, observation: Observation | None = None) -> bool:
         """The cooking screen (``observation``, else a fresh picture) surely shows the chosen
         ingredient in the plan's slot."""
         return self.seen(plan, observation if observation is not None else self._stove.observe()).verdict is True
@@ -573,7 +573,7 @@ class SlotMacros:
             if not self._stove.stopped:
                 self._close_slot()
 
-    def confirmed_slots(self, plans: Sequence[SlotPlan], stock: Survey, want: int,
+    def confirmed_slots(self, plans: Sequence[ChosenSlot], stock: Survey, want: int,
                         max_rank: int, max_stars: int, budget: dict[BudgetKey, int]) -> set[int]:
         """One 10 badge on a verified stack accounts for both 5/5 slots of the dish."""
         first = plans[0]
@@ -617,7 +617,7 @@ class SlotMacros:
         if available < want * len(plans) or owned < placed + want * (len(plans) - len(full)):
             return set()
         ledger = self._ledgers[choice.part] = _Ledger(usable=room)
-        source = _Refill(owned)
+        source = Refill(owned)
         for plan in full:
             plan.stock, plan.survey = read.usable, stock
             plan.stack, plan.left = (stars, rank), available
@@ -627,7 +627,7 @@ class SlotMacros:
         self._stove.log(f"已确认「{choice.name}」{stars}★ 共 {placed} 个，沿用 {len(full)} 个槽位。")
         return {p.choice.index for p in full}
 
-    def refilled_slots(self, plans: Sequence[SlotPlan], want: int, budget: dict[BudgetKey, int]) -> set[int]:
+    def refilled_slots(self, plans: Sequence[ChosenSlot], want: int, budget: dict[BudgetKey, int]) -> set[int]:
         """Charge the shared stock as a group, but keep each matching slot independently."""
         first = plans[0]
         name = first.choice.name
@@ -675,8 +675,8 @@ class SlotMacros:
             ledger.reserve_slots(budget, part, pool, available - want * len(kept))
         return kept
 
-    def fill_order(self, plans: Sequence[SlotPlan], stock: Survey | None, max_rank: int,
-                   max_stars: int) -> Sequence[SlotPlan]:
+    def fill_order(self, plans: Sequence[ChosenSlot], stock: Survey | None, max_rank: int,
+                   max_stars: int) -> Sequence[ChosenSlot]:
         """Release a shared ingredient before dividing it among the slots that still need it."""
         targets = {plan.choice.name for plan in plans}
         if len(targets) == 1:
@@ -688,7 +688,7 @@ class SlotMacros:
         seen = self._stove.observe()
         centers = self._slot_centers(seen)
 
-        def holding(plan: SlotPlan) -> int:
+        def holding(plan: ChosenSlot) -> int:
             index = plan.choice.index
             if index >= len(centers):
                 return 0
@@ -731,7 +731,7 @@ class SlotMacros:
         button = self._stove.button(observation)
         return button is not None and self._stove.batch(observation, button).state == "none"
 
-    def _swap(self, plan: SlotPlan, center: tuple[int, int], others: Sequence[tuple[int, int]], held: str | None,
+    def _swap(self, plan: ChosenSlot, center: tuple[int, int], others: Sequence[tuple[int, int]], held: str | None,
               want: int, max_rank: int, need: tuple[int, int] | None,
               max_stars: int = 3, *, uses: int = 1, budget: dict[BudgetKey, int] | None = None,
               holding: int = 0, hold: int = 0, stage: Callable[[str], None] | None = None, t: CookingText = CookingText()) -> tuple[str | None, int]:
@@ -868,7 +868,7 @@ class SlotMacros:
             stack, _, could = used[0]
             plan.stack = (stack[0], stack[1])
             if separate is not None:
-                source = _Refill(separate)
+                source = Refill(separate)
                 plan.left = min(separate, stock.room().get(reserve.pool(stack[0]), 0))
             else:
                 plan.left = min(could, stack[2] or 0)
@@ -1061,12 +1061,12 @@ class SlotMacros:
                 if icon.sure and icon.name:
                     self._badge_pages[(icon.name, tab)] = top
 
-    def _holding(self, observation: Observation, centers: Sequence[tuple[int, int]], plan: SlotPlan,
+    def _holding(self, observation: Observation, centers: Sequence[tuple[int, int]], plan: ChosenSlot,
                  uses: int) -> int:
         """Units of ``plan``'s ingredient the slots hold on the cooking screen: all a read of its
         list can leave out. 0 when a slot not chosen for it shows it too: the game takes from it
         there, which the bookkeeping does not see, so no read may be raised (review of #955). Slots
-        that hold it to other star levels (``SlotPlan.apart``) take from stacks this read does not
+        that hold it to other star levels (``ChosenSlot.apart``) take from stacks this read does not
         count."""
         name, index = plan.choice.name, plan.choice.index
         showing = []
@@ -1083,7 +1083,7 @@ class SlotMacros:
             held += self._units(observation, center) or 0
         return held
 
-    def _carry(self, plan: SlotPlan, stock: Stock, hold: int = 0) -> Stock:
+    def _carry(self, plan: ChosenSlot, stock: Stock, hold: int = 0) -> Stock:
         """The round's first read of ``plan``'s ingredient, raised to what its bookkeeping knows
         is still usable (``cooking.stock.carry_over``), by no more than the ``hold`` units the
         slots hold of it (``_holding``). The bookkeeping starts with the cook's first read and
@@ -1101,7 +1101,7 @@ class SlotMacros:
         ledger.usable = stock.room()  # a pool the list no longer shows is not counted on
         return stock
 
-    def _record(self, plan: SlotPlan, used: Sequence[tuple[Stack, int, int]], source: _Refill | None) -> None:
+    def _record(self, plan: ChosenSlot, used: Sequence[tuple[Stack, int, int]], source: Refill | None) -> None:
         """Note how ``plan``'s slot was filled, for ``_carry`` in the rounds to come."""
         ledger = self._ledgers.get(plan.choice.part)
         if ledger is None:
@@ -1117,7 +1117,7 @@ class SlotMacros:
             sources = {member.source for member, _, _ in fills
                        if member.stack == plan.stack and member.source is not None}
             if not sources:
-                plan.source = _Refill(plan.left)
+                plan.source = Refill(plan.left)
             elif len(sources) == 1:
                 plan.source = next(iter(sources))
         ledger.fills = [*fills, (plan, placed, plan.left)]

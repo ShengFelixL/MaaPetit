@@ -6,7 +6,7 @@ import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import clsx from 'clsx';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { BookOpen, Pin, RotateCcw, Target } from 'lucide-react';
-import { useHandbookProgress } from '@/records/marks/store';
+import { useHandbookMarks } from '@/records/marks/store';
 import { creatureCardInfo } from '@/components/items/creatureCardInfo';
 import { CreatureThumb, CreatureWhen } from '@/components/items/CreatureThumb';
 import { ProgressSummary } from '@/components/ui/StatusBadge';
@@ -14,8 +14,8 @@ import { CreatureCard } from './CreatureCard';
 import { CreatureAlbum } from './CreatureAlbum';
 import { albumKindLabel, albumKinds, compareAlbumSlots } from '@/catalog/creatureAlbum';
 import { AlbumControls } from '@/components/items/AlbumControls';
-import { BagControls, BagLine, useBagEntry } from '@/components/items/BackpackControls';
-import { loadBagShelves } from '@/flows/backpackScan';
+import { BackpackControls, BackpackLine, useBackpackEntry } from '@/components/items/BackpackControls';
+import { loadBackpack } from '@/flows/backpackScan';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
 import { handbookCreatureDescription, handbookName, isVietnameseLanguage } from '@/catalog/gameNames';
 import {
@@ -174,7 +174,7 @@ export function CreatureWorkbenchModal({
   const [plannerArea, setPlannerArea] = useState<CreatureAreaFilter>('all');
   const [targetIds, setTargetIds] = useState<string[]>([]);
   const [pinnedPlans, setPinnedPlans] = useState<FarmingPlan[]>([]);
-  const { owned, toggle, mark, saveFailed } = useHandbookProgress(
+  const { owned, toggle, mark, saveFailed } = useHandbookMarks(
     'maapetit-creature-owned-v1',
     IDS,
     open,
@@ -322,9 +322,9 @@ export function CreatureWorkbenchModal({
   const collected = members.filter((item) => owned.has(item.id)).length;
   const encounterIslets = creature ? isletsForCreature(creature.id) : [];
   const isCreatureTargeted = creature ? targetIds.includes(creature.id) : false;
-  const inBag = useBagEntry(creature?.id ?? null);
+  const inBag = useBackpackEntry(creature?.id ?? null);
   useEffect(() => {
-    if (open) void loadBagShelves();
+    if (open) void loadBackpack();
   }, [open]);
 
   function change<K extends keyof CreatureFilters>(key: K, value: CreatureFilters[K]) {
@@ -432,7 +432,7 @@ export function CreatureWorkbenchModal({
             {creature.highlights.map((h) => localizeHighlight(h, language)).join(' · ')}
           </p>
         )}
-        <BagLine entry={inBag} />
+        <BackpackLine entry={inBag} />
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -588,7 +588,7 @@ export function CreatureWorkbenchModal({
           />
         ) : undefined
       }
-      actions={isPage ? <><BagControls section="creatures" /><AlbumControls /></> : undefined}
+      actions={isPage ? <><BackpackControls section="creatures" /><AlbumControls /></> : undefined}
     >
       {!isPage && detailContent ? (
         detailContent

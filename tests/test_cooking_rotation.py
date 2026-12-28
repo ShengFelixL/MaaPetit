@@ -18,7 +18,7 @@ from maapetit.agent.cooking.plans.l4.auto_cook import (
     outcome,
     parse_plan,
 )
-from maapetit.agent.cooking.plans.l4.explore import UnlockData
+from maapetit.agent.cooking.plans.l4.explore import FreeDishes
 from maapetit.agent.cooking.slots.l3.slots import SlotChoice
 from maapetit.agent.cooking.stock import Reserve, slots_out
 from maapetit.agent.cooking.stove.l4.rotation import MAX_MISSES, Rotation, enough, listed
@@ -374,7 +374,7 @@ class ParseTest(unittest.TestCase):
         self.assertFalse(any("没有在清单里指定给槽位" in text for text in logs))
 
     def test_free_cooking_takes_any_of_them(self):
-        data = UnlockData.load()
+        data = FreeDishes.load()
         name, recipe = next((name, recipe) for name, recipe in data.recipes.items()
                             if recipe.category == "free" and len(recipe.slots[0].names or ()) > 3)
         accepts = tuple(dict.fromkeys(recipe.slots[0].names or ()))

@@ -82,7 +82,7 @@ class Recipe:
     unlock: Unlock | None
 
 
-class CuisineCatalog:
+class CookingCatalog:
     """Materials by id and recipes by name. Immutable once built."""
 
     def __init__(self, materials: Mapping[int, Material], recipes: Mapping[str, Recipe]):
@@ -158,7 +158,7 @@ def parse_catalog(
     recipes: list[Mapping[str, Any]],
     slot_items: Mapping[str, list[list[str]]],
     unlocks: Mapping[str, str],
-) -> CuisineCatalog:
+) -> CookingCatalog:
     """Build the catalog from the decoded data files. Raises ValueError on bad data."""
     materials: dict[int, Material] = {}
     by_name: dict[str, list[Material]] = {}
@@ -223,11 +223,11 @@ def parse_catalog(
     strays = sorted(set(slot_items).union(unlocks).difference(built))
     if strays:
         raise ValueError(f"Candidate or unlock data for unknown recipes: {strays}")
-    return CuisineCatalog(materials, built)
+    return CookingCatalog(materials, built)
 
 
 @cache
-def _load(data_dir: Path) -> CuisineCatalog:
+def _load(data_dir: Path) -> CookingCatalog:
     def read(name: str, default: Any = None) -> Any:
         path = data_dir / name
         if default is not None and not path.is_file():
@@ -244,6 +244,6 @@ def _load(data_dir: Path) -> CuisineCatalog:
     )
 
 
-def load_catalog(data_dir: Path | None = None) -> CuisineCatalog:
+def load_catalog(data_dir: Path | None = None) -> CookingCatalog:
     """The bundled catalog, read once per directory."""
     return _load((data_dir or app_root() / "resource" / "data").resolve())

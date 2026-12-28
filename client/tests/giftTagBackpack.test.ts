@@ -12,16 +12,16 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('@/flows/backpackScan', async (original) => ({
   ...(await original<typeof import('@/flows/backpackScan')>()),
-  loadBagShelves: async () => undefined,
+  loadBackpack: async () => undefined,
 }));
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
 import { GiftTagPeek } from '@/features/neighbors/GiftTagPeek';
-import { useBag } from '@/flows/backpackScan';
-import { loadBagItemIds } from '@/catalog/backpackItemIds';
+import { useBackpackScan } from '@/flows/backpackScan';
+import { loadBackpackItemIds } from '@/catalog/backpackItemIds';
 import type { BagShelves } from '@/records/inventory/backpackCounts';
 import { giftTagItems } from '@/catalog/handbookGiftTags';
-import { loadBagItemIds as loadIds } from '@/catalog/backpackItemIds';
+import { loadBackpackItemIds as loadIds } from '@/catalog/backpackItemIds';
 import { giftItem } from '@/catalog/handbookGiftItems';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { loadLivingEntries, type LivingEntries } from '@/catalog/livingLookup';
@@ -42,7 +42,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await React.act(async () => root.unmount());
-  useBag.setState({ shelves: {} });
+  useBackpackScan.setState({ shelves: {} });
   vi.unstubAllGlobals();
 });
 
@@ -53,10 +53,10 @@ const peek = (name: string) => React.createElement(GiftTagPeek, {
   tag: { name }, neighborId: 'manna', label: (text: string) => text, living, opener: () => undefined, onClose: vi.fn(),
 });
 const open = async (name: string, shelves: BagShelves) => {
-  useBag.setState({ shelves });
+  useBackpackScan.setState({ shelves });
   await React.act(async () => {
     root.render(peek(name));
-    await loadBagItemIds();
+    await loadBackpackItemIds();
   });
 };
 const shelf = (counts: Record<string, number | null>, old: Record<string, number> = {}) =>
@@ -64,7 +64,7 @@ const shelf = (counts: Record<string, number | null>, old: Record<string, number
 
 describe('the item list of a gift tag', () => {
   it('has an id for every item it can list, so that none stays without a count', async () => {
-    const ids = await loadBagItemIds();
+    const ids = await loadBackpackItemIds();
     const names = new Set(neighbors.flatMap((neighbor) => Object.values(neighbor.gifts).flat())
       .filter((gift) => gift.kind === 'tag')
       .flatMap((gift) => {
@@ -82,12 +82,12 @@ describe('the item list of a gift tag', () => {
     vi.stubGlobal('window', new Proxy(dom.document.defaultView as object, {
       get: (view, key) => (key === 'event' ? update() : Reflect.get(view, key)),
     }));
-    await loadBagItemIds();
+    await loadBackpackItemIds();
     expect(update).not.toHaveBeenCalled();
   });
 
   it('puts what is in the backpack first, whichever tab it is in', async () => {
-    const ids = await loadBagItemIds();
+    const ids = await loadBackpackItemIds();
     const [white, bench, top, shirt] = ['白百合', '布艺小方凳', '粉白波点吊带', '学院白衬衣'].map((name) => ids.get(name)!);
     const before = giftTagItems('白色', living, 'manna')!;
     // An outfit of the player's own is no gift; the version for neighbors is.
@@ -100,7 +100,7 @@ describe('the item list of a gift tag', () => {
   });
 
   it('says when a number was not read or is an earlier one', async () => {
-    const ids = await loadBagItemIds();
+    const ids = await loadBackpackItemIds();
     const [first, second] = giftTagItems('水生生物')!.items;
     await open('水生生物', { creatures: shelf({ [ids.get(first)!]: null }, { [ids.get(second)!]: 4 }) });
     expect(rows().slice(0, 2)).toEqual([`${first}×?`, `${second}×4`]);

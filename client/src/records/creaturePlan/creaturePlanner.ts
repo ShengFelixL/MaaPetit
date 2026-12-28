@@ -17,9 +17,9 @@ export type PlanSourceKind = 'home' | 'starsea-islet' | 'custom-filter';
 export type PlanSortMode = 'coverage' | 'missing' | 'focused' | 'rare';
 export type CompanionScope = 'same-habitat' | 'all-kinds';
 
-export const CONCRETE_SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const;
-export const CONCRETE_TIMES = ['day', 'night'] as const;
-export const CONCRETE_WEATHERS = ['clear', 'rain', 'snow'] as const;
+export const creatureSeasons = ['spring', 'summer', 'autumn', 'winter'] as const;
+export const creatureTimes = ['day', 'night'] as const;
+export const creatureWeathers = ['clear', 'rain', 'snow'] as const;
 
 export interface FarmingPlan {
   id: string;
@@ -172,7 +172,7 @@ function mergeScenarioCells(cells: readonly ScenarioCell[]): MergedScenario[] {
   }>();
 
   for (const entry of byTimeWeather.values()) {
-    const seasons = CONCRETE_SEASONS.filter((s) => entry.seasons.has(s));
+    const seasons = creatureSeasons.filter((s) => entry.seasons.has(s));
     const seasonsKey = seasons.join(',');
     const key = `${entry.sig}|${seasonsKey}|${entry.weather}`;
     const existing = bySeasonWeather.get(key);
@@ -201,7 +201,7 @@ function mergeScenarioCells(cells: readonly ScenarioCell[]): MergedScenario[] {
   }>();
 
   for (const entry of bySeasonWeather.values()) {
-    const times = CONCRETE_TIMES.filter((t) => entry.times.has(t));
+    const times = creatureTimes.filter((t) => entry.times.has(t));
     const timesKey = times.join(',');
     const key = `${entry.sig}|${entry.seasonsKey}|${timesKey}`;
     const existing = bySeasonTime.get(key);
@@ -219,9 +219,9 @@ function mergeScenarioCells(cells: readonly ScenarioCell[]): MergedScenario[] {
   }
 
   return [...bySeasonTime.values()].map((entry) => ({
-    seasons: normalizeMergedDimension(entry.seasons, CONCRETE_SEASONS, null),
-    times: normalizeMergedDimension(entry.times, CONCRETE_TIMES, 'all'),
-    weathers: normalizeMergedDimension([...entry.weathers], CONCRETE_WEATHERS, 'all'),
+    seasons: normalizeMergedDimension(entry.seasons, creatureSeasons, null),
+    times: normalizeMergedDimension(entry.times, creatureTimes, 'all'),
+    weathers: normalizeMergedDimension([...entry.weathers], creatureWeathers, 'all'),
     coveredIds: entry.coveredIds,
     poolIds: entry.poolIds,
   }));
@@ -360,9 +360,9 @@ export function buildTargetPlans(options: TargetPlannerOptions): FarmingPlan[] {
   const sortBy = options.sortBy ?? 'coverage';
   const maxPlans = options.maxPlans ?? 24;
 
-  const candidateSeasons = seasonFilter === 'any' ? [...CONCRETE_SEASONS] : [seasonFilter];
-  const candidateTimes = timeFilter === 'any' ? [...CONCRETE_TIMES] : [timeFilter];
-  const candidateWeathers = weatherFilter === 'any' ? [...CONCRETE_WEATHERS] : [weatherFilter];
+  const candidateSeasons = seasonFilter === 'any' ? [...creatureSeasons] : [seasonFilter];
+  const candidateTimes = timeFilter === 'any' ? [...creatureTimes] : [timeFilter];
+  const candidateWeathers = weatherFilter === 'any' ? [...creatureWeathers] : [weatherFilter];
 
   const homeRawPlans: FarmingPlan[] = [];
   const homePlanets: Array<'hexia' | 'tafa'> =

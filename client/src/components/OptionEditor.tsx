@@ -59,7 +59,7 @@ import { CastAimResetButton } from './CastAimResetButton';
 import { GameKeyInput } from './GameKeyInput';
 import { DirectMLDevicePicker } from './DirectMLDevicePicker';
 import { MovementStepsEditor } from './MovementStepsEditor';
-import { cookingOptionKind, cookingOptionParams } from '@/records/cookingOption';
+import { cookingOptionKind, nodeParams } from '@/records/cookingOption';
 import {
   SelectDropdown,
   useDropdownPosition,
@@ -1004,7 +1004,7 @@ export function OptionEditor({
                   value={inputValue}
                   error={resolveI18nText(input.pattern_msg, langKey)}
                   disabled={effectiveDisabled}
-                  params={cookingOptionParams(
+                  params={nodeParams(
                     globalScope ? undefined : task,
                     projectInterface,
                     node,

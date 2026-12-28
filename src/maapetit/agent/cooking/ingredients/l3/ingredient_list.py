@@ -19,7 +19,7 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     RANK_COLOURS,
     ROW_PITCH,
     Cell,
-    CookingInventoryVision,
+    IngredientListVision,
     DetectionFailed,
     TrayNotEmpty,
     grid_column,
@@ -190,7 +190,7 @@ def place(before: PageGrid, after: PageGrid, raw_shift: float, estimate: ShiftEs
     return both[0]
 
 
-class InventoryWalk:
+class ListWalk:
     """Pages of the 全部 list from the top, each placed on the list grid, then how far the walk got.
 
     Iterate it for the pages. Afterwards ``complete`` says whether the pages cover the whole
@@ -204,7 +204,7 @@ class InventoryWalk:
     recognised is selected and named by its card, once.
     """
 
-    def __init__(self, vision: CookingInventoryVision, names: Mapping[int, Collection[str]] | None = None):
+    def __init__(self, vision: IngredientListVision, names: Mapping[int, Collection[str]] | None = None):
         self._vision = vision
         self._names = names
         self._cards: dict[tuple[int, int], str | None] = {}  # slot → what its card said
@@ -363,10 +363,10 @@ class InventoryWalk:
         raise MacroFailed("食材列表未到底，已达到翻页上限。")
 
 
-class CookingMacros:
-    """L3 for the cooking screens. Holds only the L2 ``CookingInventoryVision``."""
+class IngredientListMacros:
+    """L3 for the cooking screens. Holds only the L2 ``IngredientListVision``."""
 
-    def __init__(self, vision: CookingInventoryVision):
+    def __init__(self, vision: IngredientListVision):
         self._vision = vision
 
     # ── passthroughs for the layer above ────────────────────────────────
@@ -425,10 +425,10 @@ class CookingMacros:
         except DetectionFailed as error:
             raise MacroFailed(str(error)) from error
 
-    def inventory_pages(self, names: Mapping[int, Collection[str]] | None = None) -> InventoryWalk:
+    def inventory_pages(self, names: Mapping[int, Collection[str]] | None = None) -> ListWalk:
         """Rewind the 全部 list to the top, then read it one page at a time down to the end. With
         ``names`` (background rank → names), stacks no picture named are named by their cards.
 
         Iterate the result for the pages; then its ``complete`` and ``reason`` say whether the
         pages cover the whole list."""
-        return InventoryWalk(self._vision, names)
+        return ListWalk(self._vision, names)

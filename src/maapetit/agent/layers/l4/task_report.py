@@ -27,7 +27,7 @@ def cache_path(*parts: str) -> Path:
     return data_directory(app_root()).joinpath("cache", *parts)
 
 
-class ScanReport:
+class TaskReport:
     """Every note rewrites the file, so the client can show progress."""
 
     def __init__(self, label: str, session: str, path: Path):
@@ -94,7 +94,7 @@ def scan_account(macros: AccountMacros, note: Callable[[str], None]) -> str:
     return current
 
 
-def run_scan(macros: Macros, report: ScanReport, scan: Callable[[], str]) -> bool:
+def run_task(macros: Macros, report: TaskReport, scan: Callable[[], str]) -> bool:
     """Run ``scan``, which returns the last line of a run that worked, and leave a final state
     whatever happens: the client waits for one."""
     label = report.label

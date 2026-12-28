@@ -3,7 +3,7 @@ import { dispatchWorkbenchProgressReload } from '@/hooks/useSaveWorkbenchProgres
 import { creatureById, creatures, findFishCreatureId } from '@/catalog/handbookCreatures';
 import { FISH_TRAD_TO_SIMP } from '@/utils/fishRarity';
 import { CROP_CATALOG } from '@/utils/cropPlantingData';
-import { CUISINE_RECIPES, getRecipeName, LEGACY_RECIPE_ID_MAP } from '@/catalog/recipes';
+import { RECIPES, getRecipeName, LEGACY_RECIPE_ID_MAP } from '@/catalog/recipes';
 import { flowerTargets } from '@/catalog/handbookFlowers';
 import { flowerKey, getAllBaseFlowerKeys, getFlowerIconName } from '@/utils/flowerHybrid';
 import { getFlowerDisplayName } from '@/utils/flowerLabels';
@@ -139,7 +139,7 @@ export type AlbumGroup = 'creature' | 'crop' | 'flower' | 'cuisine' | LivingCata
 /** 可以拿来问要不要取消的标记（`records/album/albumMarksStore.ts`）。没有给的组只补充 */
 export type AlbumMarks = ReadonlyMap<AlbumGroup, ReadonlySet<Id>>;
 
-export interface AlbumStorageChange {
+export interface AlbumChange {
   group: AlbumGroup;
   key: string;
   before: string | null;
@@ -164,7 +164,7 @@ export interface AlbumUncovered {
 
 export interface AlbumSyncPlan {
   /** 要补上的 */
-  changes: AlbumStorageChange[];
+  changes: AlbumChange[];
   /** 该取消的，问过再取消（`unmarkStale`） */
   stale: AlbumStale[];
   /** 有标记说不准该不该取消的几页 */
@@ -426,7 +426,7 @@ const KNOWN_CROP_IDS = new Set<Id>(CROP_CATALOG.flatMap((c) => c.fruits.map((f) 
 const KNOWN_FLOWER_IDS = new Set<Id>(
   Array.from(flowerTargets.values(), ({ family, color }) => flowerKey(family, color)),
 );
-const KNOWN_CUISINE_IDS = new Set<Id>(CUISINE_RECIPES.map((r) => r.id));
+const KNOWN_CUISINE_IDS = new Set<Id>(RECIPES.map((r) => r.id));
 
 function knownIdsOf(group: AlbumGroup): ReadonlySet<Id> {
   switch (group) {
@@ -520,7 +520,7 @@ function catalogEntriesForTab(tab: AlbumTab): [string, Id][] {
       return pairs;
     });
   }
-  return CUISINE_RECIPES.map((r) => [r.name, r.id]);
+  return RECIPES.map((r) => [r.name, r.id]);
 }
 
 /** 图鉴里应该在这几页上的物品。肤色没有页签，游戏里看不到收没收集 */
@@ -542,7 +542,7 @@ function itemName(group: AlbumGroup, id: Id): string {
     const { family, color } = [...flowerTargets.values()].find((item) => flowerKey(item.family, item.color) === id)!;
     return getFlowerDisplayName(family, color);
   }
-  if (group === 'cuisine') return getRecipeName(CUISINE_RECIPES.find((recipe) => recipe.id === id)!);
+  if (group === 'cuisine') return getRecipeName(RECIPES.find((recipe) => recipe.id === id)!);
   return livingItemName!(livingCatalogs.get(group)!.byId.get(String(id))!, language);
 }
 
@@ -648,7 +648,7 @@ export function planAlbumSync(results: AlbumResults, marks: AlbumMarks = new Map
     { group: 'clothing', scopes: [CLOTHING_TABS] },
   ];
 
-  const changes: AlbumStorageChange[] = [];
+  const changes: AlbumChange[] = [];
   const stale: AlbumStale[] = [];
   const uncovered: AlbumUncovered[] = [];
   for (const { group, scopes } of groups) {
@@ -708,9 +708,9 @@ export function planAlbumSync(results: AlbumResults, marks: AlbumMarks = new Map
  * dishes go to the cooking record last and are awaited, so a refused or failed record write rolls the
  * `localStorage` groups back and rejects without notifying anyone.
  */
-async function commitChanges(changes: readonly Pick<AlbumStorageChange, 'key' | 'before' | 'next'>[]): Promise<void> {
+async function commitChanges(changes: readonly Pick<AlbumChange, 'key' | 'before' | 'next'>[]): Promise<void> {
   const dish = changes.find((change) => change.key === DISH_PROGRESS_KEY);
-  const written: Pick<AlbumStorageChange, 'key' | 'before'>[] = [];
+  const written: Pick<AlbumChange, 'key' | 'before'>[] = [];
   try {
     if (dish && !dishStorage) throw new Error(i18n.t('album.dishRecordUnavailable'));
     for (const change of changes) {

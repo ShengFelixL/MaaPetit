@@ -23,7 +23,7 @@ export interface RecipeRecordEntry {
  * 扫描看到了、但没读全的一格：没认出图标、没读清数量，或两屏读到的不一样。
  * 数量未知，既不当成 0，也不当成有货。
  */
-export interface UnresolvedStack {
+export interface UnreadStack {
   /** 格子底色给出的品质：0 白、1 蓝、2 紫、3 金；null 表示这个位置漏检了，连品质也不知道 */
   rank: 0 | 1 | 2 | 3 | null;
   /** 格子上的星级，0 表示没看到星级 */
@@ -36,13 +36,13 @@ export interface UnresolvedStack {
   name?: string;
 }
 
-export interface CuisineInventory {
+export interface Inventory {
   /** 材料编号 -> 各星级数量；没有星级的材料只有一个数 */
   items: Record<string, number[]>;
   source: RecordSource;
   updated_at: string | null;
   /** 这次扫描没读全的格子；没有这个字段表示没有 */
-  unresolved?: UnresolvedStack[];
+  unresolved?: UnreadStack[];
   /** partial：扫描没覆盖整个列表，或者从手动填的几种开始、还没完整扫描过；没有这个字段表示覆盖完整（旧记录都是这样） */
   coverage?: 'full' | 'partial';
   /** 选料盘点或手动填写只涉及部分星级时，记录每种食材尚未盘点的星级；那几级在 items 里先写 0 */
@@ -62,23 +62,23 @@ export interface CuisineCollected {
 }
 
 /** 图鉴里已收集的菜（菜谱 id）：工作台手动勾选或「同步万象收藏」写入；旧记录没有这个字段 */
-export interface CuisineCollectedRecipes {
+export interface CollectedRecipes {
   items: string[];
   updated_at: string | null;
 }
 
-export interface CuisineRecord {
+export interface CookingRecord {
   schema_version: 1;
   cooking_level: number | null;
   recipes: Record<string, RecipeRecordEntry>;
-  inventory: CuisineInventory | null;
+  inventory: Inventory | null;
   collected?: CuisineCollected | null;
   /** null 或没有这个字段表示这个账号还没有记录过图鉴收集 */
-  collected_recipes?: CuisineCollectedRecipes | null;
+  collected_recipes?: CollectedRecipes | null;
   updated_at: string | null;
 }
 
-export interface CuisineAccount {
+export interface RecordAccount {
   key: string;
   uid: string | null;
   is_active: boolean;
@@ -87,8 +87,8 @@ export interface CuisineAccount {
 export interface CuisineRecordView {
   selected_key: string;
   active_key: string | null;
-  accounts: CuisineAccount[];
-  record: CuisineRecord;
+  accounts: RecordAccount[];
+  record: CookingRecord;
 }
 
 export interface RecipeStateChange {
@@ -99,7 +99,7 @@ export interface RecipeStateChange {
 /** 手动改的一种材料，各星级的数量：某一级是 null 表示没改，保持原样；整个是 null 表示删掉这种材料 */
 export type EnteredCounts = (number | null)[] | null;
 
-export interface CuisineRecordPatch {
+export interface CookingChanges {
   cooking_level?: number | null;
   /** null 表示删掉这道菜的手动记录，回到按等级推算 */
   recipes?: Record<string, RecipeStateChange | null>;
@@ -118,7 +118,7 @@ export function fetchCuisineRecord(accountKey: string | null): Promise<CuisineRe
 
 export function updateCuisineRecord(
   accountKey: string | null,
-  patch: CuisineRecordPatch,
+  patch: CookingChanges,
 ): Promise<CuisineRecordView> {
   return command<CuisineRecordView>('update_cuisine_record', '/cuisine-record', { accountKey, patch });
 }

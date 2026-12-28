@@ -1,7 +1,7 @@
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CUISINE_RECIPES } from '@/catalog/recipes';
+import { RECIPES } from '@/catalog/recipes';
 import type { RecipeStatusInfo } from '@/records/recipeStatus/recipeStatus';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
@@ -14,7 +14,7 @@ vi.mock('react-i18next', () => ({
 }));
 const records = vi.hoisted(() => ({ state: { view: null as null | { record: unknown }, load: () => Promise.resolve() } }));
 vi.mock('@/records/cooking/cookingRecordStore', () => ({
-  useCuisineRecordStore: Object.assign((select: (state: typeof records.state) => unknown) => select(records.state), {
+  useCookingRecordStore: Object.assign((select: (state: typeof records.state) => unknown) => select(records.state), {
     getState: () => records.state,
   }),
 }));
@@ -31,7 +31,7 @@ const { AUTO_COOK_MAX_DISHES } = await import('@/records/cookingPlan/cookingAuto
 
 const info = (status: RecipeStatusInfo['status'], proficiency: RecipeStatusInfo['proficiency'] = null): RecipeStatusInfo =>
   ({ status, proficiency, basis: 'record', unlockLevel: null });
-const soup = CUISINE_RECIPES.find((recipe) => recipe.name === '时鱼汤')!;
+const soup = RECIPES.find((recipe) => recipe.name === '时鱼汤')!;
 
 let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;
@@ -120,7 +120,7 @@ describe('the + Auto-Cook button on a recipe card', () => {
     }
     await React.act(async () => {
       useAutoCookPlanStore.getState().setPortions(soup.id, 1);
-      useAutoCookPlanStore.getState().addMany(CUISINE_RECIPES.filter((recipe) => recipe.category === 'simple').map(({ id }) => id));
+      useAutoCookPlanStore.getState().addMany(RECIPES.filter((recipe) => recipe.category === 'simple').map(({ id }) => id));
     });
     expect(cooking()).toHaveLength(AUTO_COOK_MAX_DISHES);
     await click(toggle());
@@ -162,7 +162,7 @@ describe('the + Auto-Cook button on a recipe card', () => {
 
 describe('a full Auto-Cook list', () => {
   it('still lets a dish not learned go to Auto-Explore alone', async () => {
-    const others = CUISINE_RECIPES.filter((recipe) => recipe.id !== soup.id && recipe.category === 'simple');
+    const others = RECIPES.filter((recipe) => recipe.id !== soup.id && recipe.category === 'simple');
     for (const recipe of others.slice(0, AUTO_COOK_MAX_DISHES)) useAutoCookPlanStore.getState().add(recipe.id);
     expect(cooking()).toHaveLength(AUTO_COOK_MAX_DISHES);
     await render(info('unlocked', 2));
@@ -176,7 +176,7 @@ describe('a full Auto-Cook list', () => {
 });
 
 describe('the plan button shared by cards, details and the neighbor recipe peek', () => {
-  const show = (recipe: (typeof CUISINE_RECIPES)[number], status?: RecipeStatusInfo) =>
+  const show = (recipe: (typeof RECIPES)[number], status?: RecipeStatusInfo) =>
     React.act(async () => root.render(React.createElement(PlanButton, { recipe, info: status })));
   const marks = () => dom.document.body.elements()
     .flatMap((element) => ['data-autocook-toggle'].filter((name) => element.getAttribute(name) !== null));
@@ -184,13 +184,13 @@ describe('the plan button shared by cards, details and the neighbor recipe peek'
   it('offers Auto-Cook for every dish it cooks, assorted ones too, and nothing for the others', async () => {
     await show(soup, info('unlocked', 2));
     expect(marks()).toEqual(['data-autocook-toggle']);
-    const miracle = CUISINE_RECIPES.find((recipe) => recipe.category === 'miracle')!;
+    const miracle = RECIPES.find((recipe) => recipe.category === 'miracle')!;
     await show(miracle, info('na'));
     expect(marks()).toEqual([]);
   });
 
   it('asks first about an assorted dish the handbook has not collected, and only then', async () => {
-    const assorted = CUISINE_RECIPES.find((recipe) => recipe.category === 'free')!;
+    const assorted = RECIPES.find((recipe) => recipe.category === 'free')!;
     const button = () => dom.document.body.elements().find((element) => element.getAttribute('data-autocook-toggle') === assorted.id)!;
     // Without the handbook collection (万象收藏 never synced) it is not known: it goes in, the screen decides.
     await show(assorted, info('na'));

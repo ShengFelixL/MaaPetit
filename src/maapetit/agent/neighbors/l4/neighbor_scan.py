@@ -16,7 +16,7 @@ import re
 from typing import Any
 
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
-from maapetit.agent.layers.l4.task_report import ScanReport, cache_path, run_scan, scan_account
+from maapetit.agent.layers.l4.task_report import TaskReport, cache_path, run_task, scan_account
 from maapetit.agent.neighbors.l3.neighbors import NeighborMacros, NeighborReading
 
 LABEL = "友邻喜好扫描"
@@ -26,7 +26,7 @@ def report_path() -> Path:
     return cache_path("neighbor-scan.json")
 
 
-class NeighborReport(ScanReport):
+class NeighborReport(TaskReport):
     """What this scan reports: the ``account`` it belongs to and whether that is certain, and per neighbor
     (by the id of the handbook) and kind (``love``, ``like``, ``dislike``) whether each thing or tag was
     found out. ``settled`` says who moved in, as far as that is certain."""
@@ -98,7 +98,7 @@ def neighbor_scan_task(macros: NeighborMacros, params: Mapping[str, Any]) -> boo
         macros.log(f"{LABEL}未开始：缺少有效的会话编号。")
         return False
     report = NeighborReport(session)
-    return run_scan(macros, report, lambda: f"{LABEL}完成，{scan_neighbors(macros, report)}")
+    return run_task(macros, report, lambda: f"{LABEL}完成，{scan_neighbors(macros, report)}")
 
 
 __all__ = ["MacroFailed", "NeighborReport", "neighbor_scan_task", "report_path", "scan_neighbors"]

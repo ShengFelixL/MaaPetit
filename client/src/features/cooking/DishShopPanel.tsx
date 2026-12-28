@@ -1,9 +1,9 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCheck, ChevronRight, Coins, Info, RefreshCw, RotateCcw, ScanLine, Square, Utensils, Zap } from 'lucide-react';
-import { dishScanAvailable, scanDishes, selectDishes, stopCuisineScan, useCuisineScan } from '@/flows/cookingRun';
+import { dishScanAvailable, scanDishes, selectDishes, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
 import { planDishes, type DishScan } from '@/records/dishShop';
-import { cuisineById } from '@/catalog/handbookCooking';
+import { recipeById } from '@/catalog/handbookCooking';
 import { getRecipeName } from '@/catalog/recipes';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { SwitchTrack } from '@/components/ui/SwitchTrack';
@@ -11,11 +11,11 @@ import { Segmented } from '@/components/ui/Segmented';
 
 export function DishShopPanel() {
   const { t } = useTranslation();
-  const { food, kind, messageKind, message, stopping } = useCuisineScan();
+  const { food, kind, messageKind, message, stopping } = useCookingRun();
   const available = dishScanAvailable();
   const active = kind === 'foodScan' || kind === 'foodSelect';
   const scan = active ? (
-    <button className="mp-btn mp-btn-sm mp-btn-danger" disabled={stopping} onClick={stopCuisineScan}>
+    <button className="mp-btn mp-btn-sm mp-btn-danger" disabled={stopping} onClick={stopCookingRun}>
       <Square size={14} /> {t('cookingWorkbench.inventoryScanStop')}
     </button>
   ) : (
@@ -52,7 +52,7 @@ function Planner({ food, disabled, scan }: { food: DishScan; disabled: boolean; 
   const [emptyKey, setEmptyKey] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const { t } = useTranslation();
-  const { draft: { mode, values, buff, perfect, edits }, editPlan } = useCuisineScan();
+  const { draft: { mode, values, buff, perfect, edits }, editPlan } = useCookingRun();
   const protectedSlots = useMemo(() => new Set(food.dishes.filter(
     d => (d.buff && buff) || (d.perfect && perfect),
   ).map(d => d.slot)), [food, buff, perfect]);
@@ -71,7 +71,7 @@ function Planner({ food, disabled, scan }: { food: DishScan; disabled: boolean; 
     }
     return Array.from(stacks.values(), levels => {
       const dish = levels[0].dish;
-      const recipe = cuisineById.get(dish.name);
+      const recipe = recipeById.get(dish.name);
       return {
         levels, dish, name: recipe ? getRecipeName(recipe) : dish.name,
         sell: levels.reduce((n, g) => n + g.sell, 0),

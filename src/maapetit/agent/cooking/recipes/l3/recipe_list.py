@@ -6,15 +6,15 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from maapetit.agent.cooking.ingredients.l2.ingredient_list import CookingInventoryVision, DetectionFailed
+from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision, DetectionFailed
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import STALE_FAILURE, MacroFailed
-from maapetit.agent.cooking.recipes.l2.recipe_list import CATALOG_TABS, PENDING, CatalogCard, CookingCatalogVision
+from maapetit.agent.cooking.recipes.l2.recipe_list import LIST_TABS, PENDING, RecipeCard, RecipeListVision
 from maapetit.agent.layers.l2 import Observation
 from maapetit.agent.task_control import TaskStopped
 
 MAX_PAGES = 40
 # (label, record category) of each tab, in the order the scan opens them.
-RECIPE_TABS = tuple((label, category) for label, category, _, _ in CATALOG_TABS)
+RECIPE_TABS = tuple((label, category) for label, category, _, _ in LIST_TABS)
 
 
 @dataclass
@@ -51,10 +51,10 @@ class TabReading:
         return self.mastered == self.counts[0]
 
 
-class RecipeCatalogMacros:
+class RecipeListMacros:
     """L3 for the recipe list. Holds only L2 visions."""
 
-    def __init__(self, catalog: CookingCatalogVision, stove: CookingInventoryVision):
+    def __init__(self, catalog: RecipeListVision, stove: IngredientListVision):
         self._catalog = catalog
         self._stove = stove
         # Card pictures name the cards without clicks. The first card named that way in a run
@@ -78,7 +78,7 @@ class RecipeCatalogMacros:
         return self._stove.account_key(self._stove.observe())
 
     # ── macros ──────────────────────────────────────────────────────────
-    def enter_catalog(self) -> int | None:
+    def enter_recipe_list(self) -> int | None:
         """From free cooking or the recipe list, end on the recipe list. Returns the cooking level."""
         stale = False
         for _ in range(3):
@@ -112,7 +112,7 @@ class RecipeCatalogMacros:
         and named from the title. Cards clicked on the page before are recognised by the kept
         selection or the scroll thumb's travel. Level-locked cards are not clicked.
         """
-        def visit(reading: TabReading, card: CatalogCard, name: str) -> bool:
+        def visit(reading: TabReading, card: RecipeCard, name: str) -> bool:
             if name not in reading.tiers:
                 reading.tiers[name] = card.tier
                 progress(reading)
@@ -139,7 +139,7 @@ class RecipeCatalogMacros:
         """Select ``target`` among the 待掌握 cards of tab ``index``, from the bottom of the list
         up. Stops on a page that shows a learned dish with its ingredients (everything above it
         is learned too) or at the top; False when the target was not among them."""
-        label = CATALOG_TABS[index][0]
+        label = LIST_TABS[index][0]
         catalog = self._catalog
         try:
             observation = catalog.open_tab(index)
@@ -192,11 +192,11 @@ class RecipeCatalogMacros:
             raise MacroFailed(str(error)) from error
 
     def _walk(self, index: int, names: Collection[str],
-              visit: Callable[[TabReading, CatalogCard, str], bool], *, stop_early: bool = False,
+              visit: Callable[[TabReading, RecipeCard, str], bool], *, stop_early: bool = False,
               select: bool = False) -> TabReading:
         """Name every unlocked card of tab ``index`` from the top, once each, and hand the name to
         ``visit``; stop when ``visit`` returns True, with that card selected when ``select``."""
-        label, category, _, _ = CATALOG_TABS[index]
+        label, category, _, _ = LIST_TABS[index]
         catalog = self._catalog
         try:
             observation = catalog.open_tab(index)
@@ -293,7 +293,7 @@ class RecipeCatalogMacros:
         claimed = [name for name in sure.values()]
         return {center: name for center, name in sure.items() if claimed.count(name) == 1}
 
-    def _check_picture(self, observation: Observation, card: CatalogCard, guessed: str,
+    def _check_picture(self, observation: Observation, card: RecipeCard, guessed: str,
                        names: Collection[str]) -> tuple[str | None, Observation]:
         """Click the first card named by its picture and compare with its title."""
         read, latest = self._name_of(observation, card, names)
@@ -308,7 +308,7 @@ class RecipeCatalogMacros:
         self.trust_pictures = False
         self._catalog.log(f"卡片图片和菜名对不上（{detail}），这次改为逐张点选读菜名。")
 
-    def _name_of(self, observation: Observation, card: CatalogCard,
+    def _name_of(self, observation: Observation, card: RecipeCard,
                  names: Collection[str]) -> tuple[str | None, Observation]:
         """Select ``card`` from the latest picture ``observation`` and read its title. Also returns
         the latest picture after that, for the next click on the page."""

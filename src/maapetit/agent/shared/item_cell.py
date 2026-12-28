@@ -9,7 +9,7 @@ decides, in this order:
    drawn larger, and some artwork has the shape of a digit.
 
 What stays open is None, never a guess. A cursor over the number is for the caller to notice, by
-comparing several pictures of a cell (``BagVision.count``).
+comparing several pictures of a cell (``BackpackPanel.count``).
 """
 
 from __future__ import annotations
