@@ -7,9 +7,9 @@
     uv run --no-project python scripts/move_batch.py --carry MAIN     bring this branch up to MAIN, over the moves made there
 
 ``scripts/old_places.txt`` is the table: what stood where, and where it goes, tests too. Code stays as it is. Only paths and imports
-change, and the openings of the client's modules (``records/<module>/index.ts`` and ``store.ts``, ``runs/index.ts``) are written from
-what others use of them. What the script cannot be sure of (a module named alone, a sentence that says where things are) it prints, to
-be looked at by hand. Afterwards run the type checks and the tests of both languages.
+change, and the openings of the client's modules (``records/<module>/index.ts`` and ``store.ts``, ``tasks/index.ts``, ``runs/index.ts``)
+are written from what others use of them. What the script cannot be sure of (a module named alone, a sentence that says where things
+are) it prints, to be looked at by hand. Afterwards run the type checks and the tests of both languages.
 
 ``--check`` is for the reviewer: the script runs once more on REF, so only what was done by hand is left to read.
 ``--carry`` is for a pull request that was open meanwhile. For each commit of the main line that adds to the table it merges the main
@@ -110,8 +110,12 @@ def ways_to_say(old: str, new: str) -> Iterator[tuple[str, str]]:
         if lead or "/" in a:
             yield lead + a, lead + b
     if base == CLIENT:
-        yield "@/" + a.rpartition(".")[0], "@/" + b.rpartition(".")[0]
-        yield f"`{a.rpartition('.')[0]}`", f"`{b.rpartition('.')[0]}`"
+        module, goes = a.rpartition(".")[0], b.rpartition(".")[0]
+        yield "@/" + module, "@/" + goes
+        yield f"`{module}`", f"`{goes}`"
+        if "/" in module:  # as a test asks for it, and as a pattern does
+            yield f"'{module}'", f"'{goes}'"
+            yield module.replace("/", r"\/"), goes.replace("/", r"\/")
     elif not a.endswith("/__init__.py"):
         yield dotted(old), dotted(new)
         if "/" in a:
@@ -213,21 +217,21 @@ class Said:
 # ---- imports of the client -----------------------------------------------------------------------------------------
 
 # The layers of these pages: a file that has to do with them asks for a moved file where it is now.
-OURS = re.compile(r"^client/src/(?:catalog|records|runs|flows|features|components/items)/")
+OURS = re.compile(r"^client/src/(?:catalog|records|tasks|runs|flows|features|components/items)/")
 NAMED = re.compile(r"""^import\s+(type\s+)?\{([^}]*)\}\s*from\s*(['"])([^'"\n]+)\3;?\n?""", re.M)
 SPECIFIER = re.compile(r"""(['"])((?:@/|\.\.?/)[^'"\s]+)\1""")
 NAMES, STAND_IN = re.compile(r"""['"]((?:@/|\.\.?/)[^'"\s]+)['"]"""), re.compile(r"""vi\.(?:do)?[mM]ock\(\s*['"]([^'"]+)['"]""")
-# A module of ``records/``, and ``runs/``, is used by its openings. What a module reads and saves goes through its ``store.ts``: such
-# files are named so. All that it works out, and all types, through its ``index.ts``. How anything is kept for an account, or on a
-# device, is no record itself, and neither is how a task runs.
+# A module of ``records/`` is used by its openings, and so are ``tasks/`` and ``runs/``. What a module reads and saves goes through its
+# ``store.ts``: such files are named so. All that it works out, and all types, through its ``index.ts``. How anything is kept for an
+# account, or on a device, is no record itself, and neither is how a task runs.
 KEEPS = re.compile(r"records/(?!(?:account|device)/)\w+/(?:use[A-Z]\w*|\w+(?:Store|Record))\.tsx?$")
-OPENING = re.compile(r"^client/src/(?:records/\w+/(?:index|store)|runs/index)\.ts$")
+OPENING = re.compile(r"^client/src/(?:records/\w+/(?:index|store)|(?:runs|tasks)/index)\.ts$")
 ENDINGS = ("", ".ts", ".tsx", "/index.ts", "/index.tsx")
 
 
 def module_of(path: str) -> str | None:
     """The folder with openings that a file belongs to."""
-    found = re.match(rf"{CLIENT}(records/\w+|runs)/", path)
+    found = re.match(rf"{CLIENT}(records/\w+|runs|tasks)/", path)
     return str(found[1]) if found else None
 
 

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const invokeMock = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: { getState: () => ({ backendOS: 'windows', backendArch: 'x86_64' }) } }));
-vi.mock('@/services/configService', () => ({ backupConfigBeforeUpdate: vi.fn() }));
+vi.mock('@/stores/configFile', () => ({ backupConfigBeforeUpdate: vi.fn() }));
 
 import {
   extractChangelogForVersion,

@@ -4,9 +4,9 @@ import { listen } from '@tauri-apps/api/event';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { SwitchButton } from '@/components/FormControls';
+import { SwitchButton } from '@/components/ui/FormControls';
 import { HelpTip } from '@/components/ui/HelpTip';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { formatStorageBytes } from '@/utils/storagePolicy';
 import { detectPlatform, isTauri, openDirectory } from '@/utils/paths';
 

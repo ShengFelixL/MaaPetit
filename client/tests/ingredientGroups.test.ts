@@ -42,7 +42,7 @@ vi.mock('@/components/ui/DialogFrame', () => ({
   DialogFrame: ({ open, title, children, footer }: { open: boolean; title: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode }) =>
     open ? React.createElement('div', { 'data-dialog': title }, children, footer) : null,
 }));
-vi.mock('@/components/ConfirmDialog', () => ({
+vi.mock('@/components/ui/ConfirmDialog', () => ({
   ConfirmDialog: ({ open, message, onConfirm }: { open: boolean; message: string; onConfirm: () => void }) =>
     open ? React.createElement('button', { 'data-confirm': message, onClick: onConfirm }) : null,
 }));

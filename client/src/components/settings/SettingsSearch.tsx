@@ -4,11 +4,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { getInterfaceLangKey } from '@/i18n';
-import { isDebugVersion } from '@/services/updateService';
 import { useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
 import { isTauri, isWindowsOS } from '@/utils/paths';
 import { stripInlineRichText } from '@/utils/richText';
+import { isDebugVersion } from '@/utils/version';
 import type { TocItem } from './navigation';
 import { filterSettings, searchable, type Entry, type SettingsIndex } from './searchIndex';
 

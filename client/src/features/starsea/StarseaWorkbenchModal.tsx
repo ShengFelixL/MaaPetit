@@ -37,7 +37,7 @@ import { AccountPicker } from '@/components/ui/AccountPicker';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import { useIsMobile } from '@/hooks/useIsMobile';
-import { MobileSheet } from '@/components/shell/MobileSheet';
+import { MobileSheet } from '@/components/ui/MobileSheet';
 import {
   HandbookChoice,
   HandbookLayoutToggle,

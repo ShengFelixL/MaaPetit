@@ -12,7 +12,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { ChangelogModal } from '../ChangelogModal';
 import { ManualWelcomeDialog } from '@/components/WelcomeDialog';
 import { getInterfaceLangKey } from '@/i18n';
-import { isTauri, loggers } from '@/utils';
+import { loggers } from '@/utils/logger';
+import { isTauri } from '@/utils/paths';
 import { buildDocsUrl } from '@/utils/docsLinks';
 import {
   resolveContent,

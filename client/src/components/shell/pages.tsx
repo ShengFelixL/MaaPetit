@@ -1,7 +1,7 @@
 import { lazy, type ComponentProps, type ComponentType } from 'react';
 import { GAME_ICONS } from '@/assets/gameIcons';
 import { isTauri, isWindowsOS } from '@/utils/paths';
-import { DesktopMainWorkspace } from './DesktopMainWorkspace';
+import { TasksPage } from '@/features/tasks/TasksPage';
 
 /** What the shell gives to a page. One that needs none of it takes no props. */
 export interface PageProps<Target = null> {
@@ -155,7 +155,7 @@ export const PAGES = {
     title: 'redesign.nav.instances',
     worksIn: 'everywhere',
     startsAnew: true,
-    component: DesktopMainWorkspace,
+    component: TasksPage,
   },
   settings: {
     title: 'settings.title',

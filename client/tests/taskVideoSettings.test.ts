@@ -16,7 +16,7 @@ vi.mock('react', async (importOriginal) => {
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => zh.debug[key.split('.')[1] as keyof typeof zh.debug] }),
 }));
-vi.mock('@/components/ConfirmDialog', () => ({ ConfirmDialog: () => null }));
+vi.mock('@/components/ui/ConfirmDialog', () => ({ ConfirmDialog: () => null }));
 vi.mock('@/components/ui/HelpTip', () => ({ HelpTip: () => null }));
 vi.mock('@/utils/paths', () => ({ isTauri: () => true, detectPlatform: () => 'windows' }));
 

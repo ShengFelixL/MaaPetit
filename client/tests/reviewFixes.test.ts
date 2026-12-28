@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveDevProjectFile } from '../devProjectFiles';
 import { formatDuration } from '../src/components/FishingReportPanel';
-import { computeAnchoredPopoverStyle } from '../src/components/shell/popoverPosition';
+import { computeAnchoredPopoverStyle } from '../src/components/ui/popoverPosition';
 import { STARSEA_OPTION_B_REGIONS } from '../src/features/starsea/starseaMapAssets';
 import { StarseaMap } from '../src/features/starsea/StarseaMap';
 import { starMaps } from '../src/catalog/handbookStarsea';
@@ -198,7 +198,7 @@ describe('Theme color-scheme, CSS contract & InstallConfirmModal', () => {
       const modalSrc = readFileSync(new URL('../src/components/InstallConfirmModal.tsx', import.meta.url), 'utf8');
       const appSrc = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
       const workspaceSrc = readFileSync(
-        new URL('../src/components/shell/DesktopMainWorkspace.tsx', import.meta.url),
+        new URL('../src/features/tasks/TasksPage.tsx', import.meta.url),
         'utf8',
       );
       expect(modalSrc).not.toContain('mp-welcome-prose');

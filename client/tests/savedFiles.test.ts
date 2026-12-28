@@ -23,11 +23,13 @@ const SAVED = '../tests/fixtures/saved';
 const ACCOUNT = 'CN:500000001';
 type Kept = Record<string, unknown>;
 
-/** Notes of the program: without them it looks once more, and the player has lost nothing */
+/** Notes of the program: without them it looks once more, or a page has its usual size, and the player has lost nothing */
 const NOTES = {
   'maapetit-album-session-v1': 'which scan of the album was the last',
   'maapetit-cuisine-owned-migrated-v1': 'which account has got the marks of dishes from before they were kept for each account',
   'maapetit-marks-for-accounts-v1': 'which accounts are still to get the marks of the handbooks from before that',
+  'maapetit-queue-width-v2': 'how wide the list of the tasks was drawn',
+  'maapetit-logs-height-v2': 'how high the log below it was drawn',
 };
 /** The marks of a handbook, from before each account had its own. They are read once more to give them to the accounts, but not written any more */
 const LISTS: Record<string, string> = {
@@ -217,8 +219,8 @@ describe('what the pages keep now', () => {
   it('has every key that these pages keep something under', () => {
     const sources = LAYERS.flatMap((folder) =>
       readdirSync(`src/${folder}`, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file)).map((file) => readFileSync(`src/${folder}/${file}`, 'utf8')));
-    // The one of the likes ends with the name of the client
-    const keys = new Set(sources.flatMap((source) => [...source.matchAll(/['"`](maapetit-[a-z-]+-v\d+|maapetit\.[\w.-]+)(['"`]|\$\{)/g)].map(([, key, end]) => (end === '${' ? key + CLIENT : key))));
+    // The one of the likes ends with the name of the client. The modules of the agent are called `maapetit.agent.…`, too
+    const keys = new Set(sources.flatMap((source) => [...source.matchAll(/['"`](maapetit-[a-z-]+-v\d+|maapetit\.(?!agent\.)[\w.-]+)(['"`]|\$\{)/g)].map(([, key, end]) => (end === '${' ? key + CLIENT : key))));
     const today = Object.keys(read('today/browser.json'));
     expect(today).toEqual(expect.arrayContaining(['maapetit-craft-queue-v1', 'maapetit.aggregator.favorites']));
     // Not only what the records keep: which scan of the album was the last is noted by a flow

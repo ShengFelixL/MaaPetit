@@ -5,13 +5,13 @@ const host = vi.hoisted(() => ({ gameOpen: true, calls: [] as string[] }));
 const note = (call: string) => { host.calls.push(call); };
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('@/utils/controller', () => ({
+vi.mock('@/services/controller', () => ({
   resolvePreferredController: () => ({ name: 'pc', type: 'Win32' }),
   requiresUnlockedWorkstation: () => false,
   connectPreferredController: async () => (host.gameOpen ? { config: {}, deviceName: 'game', targetType: 'window' } : null),
 }));
-vi.mock('@/utils/pipelineOverride', () => ({ generateTaskPipelineOverride: () => '[]' }));
-vi.mock('@/components/connection/callbackCache', () => ({
+vi.mock('@/tasks/pipelineOverride', () => ({ generateTaskPipelineOverride: () => '[]' }));
+vi.mock('@/services/callbackCache', () => ({
   startGlobalCallbackListener: async () => undefined,
   waitForCtrlResult: async () => 'succeeded',
   waitForResResult: async () => 'succeeded',

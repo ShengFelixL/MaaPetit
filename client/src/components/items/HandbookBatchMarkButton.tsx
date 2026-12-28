@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { undoToast } from '@/components/ui/undoToast';
 import type { Marked } from '@/records/marks';
 import { notifyToast } from '@/utils/notifyToast';

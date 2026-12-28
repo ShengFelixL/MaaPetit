@@ -132,13 +132,16 @@ Each kind of thing lives in one place, and everything else gets it from there. I
 
 ```text
 Client: client/src/
-  features/     one folder for each page (now cooking, handbooks, furniture and clothing, neighbors, Star Sea, community market, flowers and crops; the others follow)
+  features/     one folder for each page
   components/   shared by several pages: buttons, dialogs, how an item is shown
   flows/        one job from start to finish: scan the backpack, craft the queued furniture
   runs/         how a task starts, how it stops, and what happens afterwards
+  services/     talks to the host and the network; background work
+  stores/       the settings of the app, and its current state
+  tasks/        which options a task has in your task queue
   records/      what belongs to the player: stock, collection marks, wishlist, and what is calculated from them
   catalog/      facts of the game: recipes, items, what neighbors like
-  the other folders   still as before; they follow later
+  utils/ types/ hooks/   small tools for everybody
 
 Agent: src/maapetit/agent/
   action/       tasks that move the character or hold keys down: fishing, tree chopping, navigation, Resident Assist
@@ -151,7 +154,7 @@ Agent: src/maapetit/agent/
 
 | You want to | Start here |
 | --- | --- |
-| Change a page | Its folder in `client/src/features/`; those not moved yet are in `client/src/components/` |
+| Change a page | Its folder in `client/src/features/` |
 | Fix a number that a page gets wrong | The module in `client/src/records/` that calculates it. A page only shows the result |
 | Add furniture, recipes or crops after a game update | The data is in `client/src/data/`, `client/src/catalog/` and `resource/data/`. Much of it is written by scripts: if `scripts/` has a matching `sync_...` or `build_...`, run that again instead of editing by hand |
 | Fix a screen that is not recognized | The stove, the backpack and the like have packages of their own; the main screen, the phone and dialogs are in `src/maapetit/agent/shared/` |

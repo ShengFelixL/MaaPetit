@@ -256,7 +256,7 @@ export type OptionType = 'select' | 'checkbox' | 'input' | 'switch' | 'hotkey';
 
 export interface CaseItem {
   name: string;
-  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/RichLabel.tsx */
+  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/options/RichLabel.tsx */
   label?: string;
   /** 选中这一项时显示在下拉框下面的说明 */
   description?: string;
@@ -269,7 +269,7 @@ export interface CaseItem {
 
 export interface InputItem {
   name: string;
-  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/RichLabel.tsx */
+  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/options/RichLabel.tsx */
   label?: string;
   description?: string;
   icon?: string;
@@ -291,7 +291,7 @@ export interface InputItem {
 
 export interface SelectOption {
   type?: 'select';
-  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/RichLabel.tsx */
+  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/options/RichLabel.tsx */
   label?: string;
   description?: string;
   icon?: string;
@@ -307,7 +307,7 @@ export interface SelectOption {
 /** v2.3.0: 多选框类型 */
 export interface CheckboxOption {
   type: 'checkbox';
-  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/RichLabel.tsx */
+  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/options/RichLabel.tsx */
   label?: string;
   description?: string;
   icon?: string;
@@ -325,7 +325,7 @@ export interface CheckboxOption {
 
 export interface SwitchOption {
   type: 'switch';
-  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/RichLabel.tsx */
+  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/options/RichLabel.tsx */
   label?: string;
   description?: string;
   icon?: string;
@@ -341,7 +341,7 @@ export interface InputOption {
   type: 'input';
   /** MXU 扩展：单字段输入与选项标题在同一行展示。 */
   layout?: 'inline';
-  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/RichLabel.tsx */
+  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/options/RichLabel.tsx */
   label?: string;
   description?: string;
   icon?: string;
@@ -359,7 +359,7 @@ export interface InputOption {
 
 export interface HotkeyOption {
   type: 'hotkey';
-  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/RichLabel.tsx */
+  /** 可选。UI 展示名称，支持国际化字符串（以 $ 开头）。MXU 扩展：支持行内 Markdown，渲染见 components/options/RichLabel.tsx */
   label?: string;
   description?: string;
   icon?: string;

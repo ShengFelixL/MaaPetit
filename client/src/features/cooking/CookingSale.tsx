@@ -13,7 +13,7 @@ import {
   type MaterialStar,
   type SlotSelections,
 } from '@/catalog/materialPrices';
-import { CookingSlotIngredients, SlotQualityTag } from './CookingSlotIngredients';
+import { CookingSlotIngredients, SlotQualityTag } from '@/components/items/CookingSlotIngredients';
 
 /** 完美熟练度售价试算：每格选一种食材和星级，按回收价算这道菜卖多少 */
 export function CookingSale({ recipe }: { recipe: Recipe }) {

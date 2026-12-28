@@ -1,6 +1,19 @@
-import { migrateSpotFlow } from '@/utils/spotFishingMigration';
+import {
+  migrateSpotFlow,
+  isMxuSpecialTask,
+  MXU_SPECIAL_TASKS,
+  getPretaskItems,
+  pretaskName,
+  isPretaskName,
+  getPretaskItem,
+  isStartGameTaskName,
+  normalizeLegacyTaskName,
+  START_GAME_TASK_NAME,
+  createDefaultOptionValue,
+  initializeAllOptionValues,
+} from '@/tasks';
 import { getInterfaceLangKey } from '@/i18n';
-import { isTelemetryBlockedByBuild } from '@/services/telemetryService';
+import { isTelemetryBlockedByBuild } from '../telemetrySwitch';
 import {
   type AccentColor,
   clearCustomAccents,
@@ -17,14 +30,8 @@ import {
 } from '@/types/config';
 import { serverForSource } from '@/catalog/aggregatorSource';
 import type { Instance, OptionValue, SelectedTask } from '@/types/interface';
-import { isMxuSpecialTask, MXU_SPECIAL_TASKS } from '@/types/specialTasks';
-import { getPretaskItems, pretaskName, isPretaskName, getPretaskItem } from '@/types/pretasks';
-import {
-  isStartGameTaskName,
-  normalizeLegacyTaskName,
-  START_GAME_TASK_NAME,
-} from '@/utils/startGameTask';
 import { loadExternalNotificationSettings } from '@/utils/notificationConfig';
+import { generateId } from '@/utils/generateId';
 import { loggers } from '@/utils/logger';
 import { normalizeExplorationSettings } from '@/types/exploration';
 import { clampBackgroundBlur } from '@/utils/wallpaper';
@@ -33,9 +40,8 @@ import {
   cacheBackendLayout,
   loadWebUIAppearance,
   loadWebUILayout,
-} from '@/services/appearanceStorage';
+} from '@/stores/appearanceStorage';
 import { isTauri } from '@/utils/paths';
-import { createDefaultOptionValue, generateId, initializeAllOptionValues } from '../helpers';
 import { resolveLogRetentionPolicy } from '@/utils/storagePolicy';
 import type { AppState, ImportConfigOptions } from '../types';
 import type { AppStore } from './storeTypes';

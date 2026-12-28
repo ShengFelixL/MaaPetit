@@ -15,7 +15,7 @@ import { sourceForServer } from '@/catalog/aggregatorSource';
 import { livingItemName } from '@/catalog/livingCatalog';
 import type { ShopStop } from '@/records/wishlist';
 import { StarCode } from '@/components/items/StarCode';
-import { NumberInput } from '@/components/FormControls';
+import { NumberInput } from '@/components/ui/FormControls';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { RecordLine } from '@/components/items/RecordLine';
 import { copyTextToClipboard } from '@/utils/clipboard';

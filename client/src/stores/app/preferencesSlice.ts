@@ -1,6 +1,4 @@
 import { getInterfaceLangKey, setLanguage as setI18nLanguage } from '@/i18n';
-import { maaService } from '@/services/maaService';
-import { isTelemetryBlockedByBuild, setTelemetryEnabled } from '@/services/telemetryService';
 import {
   type AccentColor,
   applyTheme,
@@ -11,17 +9,22 @@ import {
 import {
   DEFAULT_MAX_LOGS_PER_INSTANCE,
 } from '@/types/config';
+import { apiPost } from '@/utils/hostClient';
 import { loggers } from '@/utils/logger';
 import { normalizeExplorationSettings } from '@/types/exploration';
 import { clampBackgroundBlur, DEFAULT_BACKGROUND_BLUR } from '@/utils/wallpaper';
-import { patchWebUIAppearance, patchWebUILayout } from '@/services/appearanceStorage';
+import { patchWebUIAppearance, patchWebUILayout } from '@/stores/appearanceStorage';
 import { isTauri } from '@/utils/paths';
-import { moveItem } from '../helpers';
+import { moveItem } from '@/utils/lists';
+import { isTelemetryBlockedByBuild, setTelemetryEnabled } from '../telemetrySwitch';
 import { persistRuntimeLogs } from '@/utils/runtimeLogPersistence';
 import { DEFAULT_LOG_RETENTION_DAYS, VALID_LOG_RETENTION_DAYS } from '@/utils/storagePolicy';
 import type { AppState } from '../types';
 import type { AppStore } from './storeTypes';
 import { lookupInterfaceI18n, syncPresetInstanceNames } from './interfaceI18n';
+
+/** The last request to save debug images or not. The host keeps what it hears last, so the next one waits for it */
+let savingDraw: Promise<unknown> = Promise.resolve();
 
 export function createPreferencesSlice(set: AppStore['setState'], get: AppStore['getState']) {
   return {
@@ -226,7 +229,10 @@ export function createPreferencesSlice(set: AppStore['setState'], get: AppStore[
       set({ saveDraw: enabled });
       // 调用 MaaFramework API 设置全局选项
       try {
-        await maaService.setSaveDraw(enabled);
+        const request = savingDraw.then(() => apiPost<boolean>('/maa/save-draw', { enabled }));
+        savingDraw = request.catch(() => undefined);
+        await request;
+        loggers.maa.info('设置保存调试图像:', enabled);
       } catch (err) {
         loggers.app.error('设置保存调试图像失败:', err);
       }

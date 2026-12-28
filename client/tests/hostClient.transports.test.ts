@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadConfig } from '@/services/configService';
+import { loadConfig } from '@/stores/configFile';
 import { commitConfig, importHostConfig, query } from '@/services/hostClient';
-import { getCredentialStatus, setCredential, deleteCredential } from '@/services/credentialService';
+import { getCredentialStatus, setCredential, deleteCredential } from '@/stores/credentials';
 import { ApiGetError, apiDelete, apiGet, apiPost, apiPut } from '@/utils/backendApi';
 
 import { classifyWebHeartbeat } from '@/utils/webHeartbeat';

@@ -2,7 +2,7 @@ import { useSettingMatch } from '@/components/settings/settingFilter';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { useAppStore } from '@/stores/appStore';
-import { SwitchButton } from '@/components/FormControls';
+import { SwitchButton } from '@/components/ui/FormControls';
 import { HelpTip } from '@/components/ui/HelpTip';
 import { isTauri } from '@/utils/paths';
 

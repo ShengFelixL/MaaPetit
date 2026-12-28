@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { SwitchButton } from '@/components/FormControls';
+import { SwitchButton } from '@/components/ui/FormControls';
 
 type Props = {
   channel: string;

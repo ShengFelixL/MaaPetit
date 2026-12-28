@@ -34,7 +34,7 @@ vi.mock('@/utils/paths', async (original) => ({
   isTauri: () => platform.desktop,
 }));
 const platform = vi.hoisted(() => ({ desktop: false, backendOS: 'windows', controllerName: 'petit_windows' }));
-vi.mock('@/components/OptionEditor', () => ({
+vi.mock('@/components/options/OptionEditor', () => ({
   OptionEditor: ({ optionKey, globalScope }: { optionKey: string; globalScope: boolean }) =>
     globalScope ? createElement('span', { 'data-option': optionKey }) : null,
 }));

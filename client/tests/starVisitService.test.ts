@@ -68,16 +68,16 @@ vi.mock('@/services/taskStopService', () => ({
   stopInstanceTasks: (...args: unknown[]) => mocks.stopInstanceTasks(...args),
 }));
 
-vi.mock('@/utils/controller', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/utils/controller')>();
+vi.mock('@/services/controller', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/services/controller')>();
   return {
     ...actual,
     connectPreferredController: (...args: unknown[]) => mocks.connectPreferredController(...args),
   };
 });
 
-vi.mock('@/components/connection/callbackCache', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/components/connection/callbackCache')>();
+vi.mock('@/services/callbackCache', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/services/callbackCache')>();
   return {
     ...actual,
     startGlobalCallbackListener: () => mocks.startGlobalCallbackListener(),
@@ -421,7 +421,7 @@ describe('startOneClickStarVisit orchestration', () => {
     { kind: 'unknown', content: 'unrecognized future message' },
     { kind: 'success', content: 'done' },
   ])('never uses a non-failure event as the timeout reason: %j', async entry => {
-    const { TaskResultWaitTimeoutError } = await import('../src/components/connection/callbackCache');
+    const { TaskResultWaitTimeoutError } = await import('../src/services/callbackCache');
     mocks.waitTaskBehavior = async taskId => {
       mocks.callbackListener?.('Node.Action.Starting', {
         task_id: taskId, focus: { 'Node.Action.Starting': entry },
@@ -433,7 +433,7 @@ describe('startOneClickStarVisit orchestration', () => {
   });
 
   it('does not treat waiting or foreground progress logs as error reasons on unexpected failure or outer timeout', async () => {
-    const { TaskResultWaitTimeoutError } = await import('../src/components/connection/callbackCache');
+    const { TaskResultWaitTimeoutError } = await import('../src/services/callbackCache');
     const i18n = (await import('@/i18n')).default;
 
     // 1. Waiting log followed by unexpected failure without a failure log -> failedFallback
@@ -491,7 +491,7 @@ describe('startOneClickStarVisit orchestration', () => {
   });
 
   it('supports cancelling an in-flight visit cleanly via stopStarVisit', async () => {
-    const { TaskResultWaitAbortedError } = await import('../src/components/connection/callbackCache');
+    const { TaskResultWaitAbortedError } = await import('../src/services/callbackCache');
     mocks.waitTaskBehavior = (_taskId, options) => new Promise((_resolve, reject) => {
       options?.signal?.addEventListener('abort', () => reject(new TaskResultWaitAbortedError()), { once: true });
     });

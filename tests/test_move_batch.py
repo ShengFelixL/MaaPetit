@@ -156,6 +156,16 @@ def test_a_place_that_others_go_by_passes_the_file_on(repository):
     assert (root / "client/src/catalog/starMap.ts").read_bytes() == b"export {};\n"
 
 
+def test_a_stand_in_and_a_question_about_a_module_go_along(repository):
+    root, _ = repository
+    config, asks = root / "client/vitest.config.ts", root / "client/tests/places.test.ts"
+    config.write_bytes(rb"alias: [{ find: /^@\/utils\/bookCount$/, replacement: 'stub' }]")
+    asks.write_bytes(b"expect(['utils/bookCount', 'utils/bookCounter'].map(where)).toEqual(['utils/bookCount.ts', undefined]);\n")
+    move_batch.main(["The books"])
+    assert config.read_bytes() == rb"alias: [{ find: /^@\/records\/books\/bookNumbers$/, replacement: 'stub' }]"
+    assert asks.read_bytes() == b"expect(['records/books/bookNumbers', 'utils/bookCounter'].map(where)).toEqual(['records/books/bookNumbers.ts', undefined]);\n"
+
+
 def test_an_import_that_goes_past_a_stand_in_still_does(repository):
     """The tests put one there for ``@/services/host``. ``./host`` is the file itself, and must not turn into the other."""
     root, _ = repository

@@ -8,7 +8,7 @@ import clsx from 'clsx';
 import { useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
 import { isWindowsOS } from '@/utils/paths';
-import { SwitchButton } from '@/components/FormControls';
+import { SwitchButton } from '@/components/ui/FormControls';
 import { DesktopOnlyWrapper } from '@/components/ui/DesktopOnlyWrapper';
 import { HelpTip } from '@/components/ui/HelpTip';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';

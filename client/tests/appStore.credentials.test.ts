@@ -31,13 +31,13 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@/services/configService', () => ({
+vi.mock('@/stores/configFile', () => ({
   saveConfig: async (dataPath: string, config: unknown, projectName: string) => {
     h.saved.push({ dataPath, config, projectName });
   },
 }));
 
-vi.mock('@/services/credentialService', () => {
+vi.mock('@/stores/credentials', () => {
   const maybeThrow = (): void => {
     if (h.nextError) {
       const error = h.nextError;

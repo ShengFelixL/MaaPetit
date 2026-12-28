@@ -107,7 +107,7 @@ import {
   saveFishingProfitSettings,
   type FishingProfitSettings,
 } from '@/utils/fishingProfit';
-import { ConfirmDialog } from './ConfirmDialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FishingProfitCard } from './FishingProfitCard';
 import { HarvestOverviewPanel } from './HarvestOverviewPanel';
 import { HarvestReportPanel } from './HarvestReportPanel';

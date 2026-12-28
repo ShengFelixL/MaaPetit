@@ -5,14 +5,14 @@ import {
   connectPreferredController,
   requiresUnlockedWorkstation,
   resolvePreferredController,
-} from '@/utils/controller';
+} from '@/services/controller';
 import { computeResourcePaths } from '@/utils/resourcePath';
-import { generateTaskPipelineOverride } from '@/utils/pipelineOverride';
+import { generateTaskPipelineOverride } from '@/tasks';
 import { buildPiEnvVars } from '@/utils/piEnv';
 import { getInterfaceLangKey } from '@/i18n';
 import { isTauri } from '@/utils/paths';
 import { focusWindow } from '@/utils/windowUtils';
-import { startGlobalCallbackListener, waitForCtrlResult, waitForResResult, waitForTaskResult } from '@/components/connection/callbackCache';
+import { startGlobalCallbackListener, waitForCtrlResult, waitForResResult, waitForTaskResult } from '@/services/callbackCache';
 import { maaService } from '../services/maaService';
 import { syncDisplayProfile } from '../services/displayProfileService';
 import { dailyWindowReserved, reserveDailyWindow } from '../services/explorationService';

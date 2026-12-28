@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ChevronRight, Proportions, RotateCcw, Sparkles, Upload } from 'lucide-react';
-import { NumberInput } from '../FormControls';
+import { NumberInput } from '@/components/ui/FormControls';
 import { ActionMenu } from '../ui/ActionMenu';
 import { Button } from '../ui/Button';
 import { Segmented } from '../ui/Segmented';

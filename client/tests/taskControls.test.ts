@@ -2,13 +2,13 @@ import i18n from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TaskItem } from '@/components/TaskItem';
+import { TaskItem } from '@/features/tasks/task-item/TaskItem';
 import { useAppStore } from '@/stores/appStore';
-import { TextInput } from '@/components/FormControls';
-import { MaskedOptionInput, OptionEditor } from '@/components/OptionEditor';
+import { TextInput } from '@/components/ui/FormControls';
+import { MaskedOptionInput, OptionEditor } from '@/components/options/OptionEditor';
 import { maskUid, maskUidInText } from '@/utils/uid';
 import runtime from '../../options/Runtime.json';
-import { createDefaultOptionValue } from '@/stores/helpers';
+import { createDefaultOptionValue } from '@/tasks/optionValues';
 import type { OptionDefinition, ProjectInterface } from '@/types/interface';
 
 // Render the current fixture instead of Zustand's empty server snapshot.

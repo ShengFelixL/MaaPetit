@@ -91,7 +91,7 @@ vi.mock('@/components/ui/SelectDropdown', () => ({
           : props.onChange(option.value),
       }, option.label))),
 }));
-vi.mock('@/components/ConfirmDialog', () => ({
+vi.mock('@/components/ui/ConfirmDialog', () => ({
   ConfirmDialog: (props: {
     open: boolean;
     title: string;

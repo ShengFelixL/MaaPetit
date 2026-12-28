@@ -10,7 +10,7 @@ import { handleWeixinStartError, confirmWeixin, currentWeixin, restoreWeixinSess
 import { useAppStore } from '@/stores/appStore';
 import { bindingPollMessage } from '@/utils/weixinProtocol';
 import { channelKey } from '@/notifications/delivery';
-import { testWeixinNotification } from '@/utils/sendExternalNotification';
+import { testWeixinNotification } from '@/services/sendExternalNotification';
 
 
 type Step = 'idle' | 'starting' | 'wait' | 'scaned' | 'pin' | 'context' | 'verify';

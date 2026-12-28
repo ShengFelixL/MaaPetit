@@ -4,25 +4,24 @@ import {
   refreshConfiguration,
   resetLockedConfigSecrets as resetLockedConfigSecretsApi,
   saveConfig,
-} from '@/services/configService';
+} from '@/stores/configFile';
 import { remapLegacyChannelIds } from '@/utils/lockedSecrets';
 import {
   deleteCredential,
   getCredentialStatus,
   setCredential,
   type CredentialStatus,
-} from '@/services/credentialService';
+} from '@/stores/credentials';
 import { applyTheme, resolveThemeMode } from '@/themes';
 import type { ExternalNotificationConfig, MirrorChyanSettings, MxuConfig, SavedTask } from '@/types/config';
 import { defaultMirrorChyanSettings, normalizeAutoUpdateInterval } from '@/types/config';
 import type { OptionValue, ProjectInterface } from '@/types/interface';
 import { reconcileLegacyChannelSlots, serializeExternalNotificationSettings } from '@/utils/notificationConfig';
-import { preparePasswordOptionValues } from '@/utils/passwordOptionValues';
+import { preparePasswordOptionValues, cacheTaskEnabledForController } from '@/tasks';
 import { loggers } from '@/utils/logger';
 import { shallow } from 'zustand/shallow';
-import { getBackendAppearance, getBackendLayout } from '@/services/appearanceStorage';
+import { getBackendAppearance, getBackendLayout } from '@/stores/appearanceStorage';
 import { isTauri } from '@/utils/paths';
-import { cacheTaskEnabledForController } from '@/utils/taskControllerCache';
 import type { AppState } from '../types';
 import type { AppStore } from './storeTypes';
 import {

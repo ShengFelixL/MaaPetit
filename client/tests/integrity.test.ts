@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getIntegrityBadgeLabel, getIntegrityWarningText } from '@/components/shell/IntegrityNotice';
-import * as hostClient from '@/services/hostClient';
+import * as hostClient from '@/utils/hostClient';
 import { loggers } from '@/utils/logger';
 import {
   dismissKeyFor,

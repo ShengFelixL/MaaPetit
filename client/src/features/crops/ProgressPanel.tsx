@@ -5,7 +5,7 @@ import { CROP_CATALOG, PLANTING_LEVELS } from '@/catalog/cropPlanting';
 import { localizedItemName } from '@/catalog/gameNames';
 import { countMarked, isMarked } from '@/records/marks';
 import { countText } from '@/utils/uiText';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { handbookSelected } from '@/components/ui/HandbookUI';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { useCropLabels } from './useCropLabels';

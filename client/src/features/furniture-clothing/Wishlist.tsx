@@ -8,7 +8,7 @@ import type { Wishes } from '@/records/wishlist';
 import { COINS, groupWishes, hasTwoWays, MAX_WISH_COUNT, wishMaterials, wishPrices, type WishRow, type WishSection } from '@/records/wishlist';
 import { livingItemName, livingLabel, livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { ShopSearchButton } from '@/components/items/ShopSearchButton';
-import { NumberInput } from '@/components/FormControls';
+import { NumberInput } from '@/components/ui/FormControls';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookSection } from '@/components/ui/HandbookUI';
 import { HandbookLink } from '@/components/items/HandbookItem';

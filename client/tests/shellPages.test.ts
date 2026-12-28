@@ -50,7 +50,7 @@ const { standIn, nothing, mounted, parts } = await vi.hoisted(async () => {
   return { standIn, nothing: () => null, mounted, parts };
 });
 
-vi.mock('@/components/shell/DesktopMainWorkspace', () => ({ DesktopMainWorkspace: standIn('main') }));
+vi.mock('@/features/tasks/TasksPage', () => ({ TasksPage: standIn('main') }));
 vi.mock('@/features/crops/CropWorkbenchModal', () => ({ CropWorkbenchModal: standIn('crop') }));
 vi.mock('@/features/flowers/FlowerWorkbenchModal', () => ({ FlowerWorkbenchModal: standIn('flower') }));
 vi.mock('@/features/cooking/CookingWorkbenchModal', () => ({ CookingWorkbenchModal: standIn('cooking') }));
@@ -76,8 +76,8 @@ vi.mock('@/components/SnowfallOverlay', () => ({ SnowfallOverlay: nothing }));
 vi.mock('@/components/app/ConnectionLostOverlay', () => ({ ConnectionLostOverlay: nothing }));
 vi.mock('@/components/app/WebUIBetaBanner', () => ({ WebUIBetaBanner: nothing }));
 vi.mock('@/components/TitleBar', () => ({ TitleBar: nothing }));
-vi.mock('@/components/Toolbar', () => ({ Toolbar: nothing }));
-vi.mock('@/components/ConnectionPanel', () => ({ ConnectionPanel: nothing }));
+vi.mock('@/features/tasks/toolbar/Toolbar', () => ({ Toolbar: nothing }));
+vi.mock('@/components/connection/ConnectionPanel', () => ({ ConnectionPanel: nothing }));
 vi.mock('@/components/shell/ConnectPopover', () => ({ ConnectPopover: nothing }));
 vi.mock('@/components/shell/IntegrityNotice', () => ({ IntegrityBadge: nothing }));
 vi.mock('@/components/shell/WindowPinControl', () => ({ WindowPinControl: nothing }));

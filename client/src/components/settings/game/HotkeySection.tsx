@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
-import { SwitchButton, buildHotkeyCombo } from '@/components/FormControls';
+import { SwitchButton, buildHotkeyCombo } from '@/components/ui/FormControls';
 import { isWaylandSession, isWindowsOS } from '@/utils/paths';
 import { HelpTip } from '@/components/ui/HelpTip';
 import { KeycapButton } from '@/components/ui/KeycapButton';

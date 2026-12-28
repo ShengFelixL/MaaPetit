@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Archive, Copy, Download, ImagePlus, Images, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { DialogFrame } from '@/components/ui/DialogFrame';
-import { exportDiagnosticLogs } from '@/utils/useExportLogs';
+import { exportDiagnosticLogs } from '@/hooks/useExportLogs';
 import { formatLocalDateTime } from '@/utils/logFormatter';
 import { isTauri } from '@/utils/paths';
 import {

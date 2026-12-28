@@ -16,7 +16,7 @@ import { AUTO_COOK_STARS, NO_STAR_LEVEL, reserveLevels, type AutoCookStars } fro
 import { localizedItemName, matchesHandbookQuery } from '@/catalog/gameNames';
 import { cookingItems } from '@/catalog/handbookCooking';
 import { GROUPS_MAX, GROUP_NAME_MAX, groupRef, listGroups, newGroupId, type GroupInfo } from '@/records/ingredientGroups';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { RecordLine } from '@/components/items/RecordLine';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { SearchInput } from '@/components/ui/SearchInput';

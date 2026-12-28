@@ -2,7 +2,7 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
-import type { CookingSlotIngredientsProps } from '@/features/cooking/CookingSlotIngredients';
+import type { CookingSlotIngredientsProps } from '@/components/items/CookingSlotIngredients';
 import type { CookingRecord } from '@/records/cooking/cookingRecord';
 import { planOptionValue, sanitizePlan, slotCandidates, type AutoCookPlanEntry } from '@/records/cookingPlan/cookingAutoCookPlan';
 import { plannable } from '@/records/cookingPlan/autoCookDishes';
@@ -40,7 +40,7 @@ vi.mock('@/components/ui/SelectDropdown', () => ({
     ),
 }));
 // The slot picker (tested in cookingSlotIngredients.test.ts) likewise: an option is a toggle.
-vi.mock('@/features/cooking/CookingSlotIngredients', () => ({
+vi.mock('@/components/items/CookingSlotIngredients', () => ({
   CookingSlotIngredients: ({ value, options, autoLabel, ariaLabel, onChange, disabled }: CookingSlotIngredientsProps) =>
     React.createElement(
       'div',
@@ -71,8 +71,8 @@ vi.mock('@/records/cooking/cookingRecordStore', () => ({
   }),
 }));
 
-import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from '@/features/cooking/CookingAutoCookPlanEditor';
-import { CookingPlanOptionEditor } from '@/features/cooking/CookingPlanOptionEditor';
+import { AutoCookAddRecipe, AutoCookPlanList, AutoCookReserveList } from '@/components/items/CookingAutoCookPlanEditor';
+import { CookingPlanOptionEditor } from '@/components/options/CookingPlanOptionEditor';
 import { useBackpack } from '@/records/inventory/backpackStore';
 
 const soup = RECIPES.find((recipe) => recipe.name === '时鱼汤')!;
@@ -485,8 +485,8 @@ describe('the plan list as a controlled component', () => {
 });
 
 describe('the task option editor', () => {
-  const props = (value: string, extra: Partial<React.ComponentProps<typeof CookingPlanOptionEditor>> = {}) => ({
-    kind: 'plan' as const, label: 'label', value, error: 'broken', disabled: false, onChange: vi.fn(), params: {}, ...extra,
+  const props = (value: string, { kind = 'plan', params = {}, disabled = false }: { kind?: 'plan' | 'reserve'; params?: Record<string, unknown>; disabled?: boolean } = {}) => ({
+    field: { name: 'value', input_type: `cooking_${kind}` as const }, label: 'label', ariaLabel: 'label', value, error: 'broken', disabled, onChange: vi.fn(), params: () => params,
   });
 
   it('writes the option value as JSON and shows no estimate without a record', async () => {
@@ -588,7 +588,7 @@ describe('the task option editor', () => {
     await open();
     expect(search().value).toBe('');
     expect(find('data-autocook-reserve-option', otherFish)).toBeDefined();
-    await render(React.createElement(CookingPlanOptionEditor, { ...editor, params: {} }));
+    await render(React.createElement(CookingPlanOptionEditor, { ...editor, params: () => ({}) }));
     expect(html()).toContain('cookingPlanOption.reserveEmpty');
   });
 

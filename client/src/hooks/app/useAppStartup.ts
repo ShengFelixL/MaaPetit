@@ -1,9 +1,10 @@
 import { initializeExploration } from '@/services/explorationService';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAppStore, flushSaveConfig } from '@/stores/appStore';
-import type { BadPathType } from '@/components';
-import { autoLoadInterface, loadConfig, maaService } from '@/services';
-import type { ConfigRecoveryNotice } from '@/services';
+import type { BadPathType } from '@/components/BadPathModal';
+import { autoLoadInterface } from '@/services/interfaceLoader';
+import { maaService } from '@/services/maaService';
+import { loadConfig, type ConfigRecoveryNotice } from '@/stores/configFile';
 import { clearIconDataUrlCache } from '@/services/contentResolver';
 import {
   peekUpdateCompleteInfo,
@@ -11,21 +12,22 @@ import {
   setLastSeenAppVersion,
   resolveUpdateCompletion,
   getPendingUpdateInfo,
-  isDebugVersion,
 } from '@/services/updateService';
 import { setAutoTaskLaunchPending, tryAutoInstallUpdate } from '@/services/silentUpdater';
 import { taskStartService, type DesktopStartupQueue } from '@/services/taskStartService';
-import { initTelemetry, isTelemetryBlockedByBuild } from '@/services/telemetryService';
+import { initTelemetry } from '@/services/telemetryService';
+import { isTelemetryBlockedByBuild } from '@/stores/telemetrySwitch';
 import { invoke } from '@tauri-apps/api/core';
 import { logClientDiagnosticContext, loggers } from '@/utils/logger';
-import { collectRuntimeDiagnosticContext } from '@/utils/diagnosticContext';
+import { isDebugVersion } from '@/utils/version';
+import { collectRuntimeDiagnosticContext } from '@/services/runtimeDiagnostics';
 import { getAllLogsFromBackend, type LogEntryDto } from '@/utils/logStdout';
-import { cleanupOrphanCache } from '@/utils/logRetention';
+import { cleanupOrphanCache } from '@/services/logRetention';
 import i18n, { getInterfaceLangKey } from '@/i18n';
 import { applyTheme, resolveThemeMode, registerCustomAccent, clearCustomAccents } from '@/themes';
 import { isWeixinLab, watchWeixinSession } from '@/utils/weixinSession';
 import { toast } from 'sonner';
-import { loadWebUIAppearance, loadWebUILayout } from '@/services/appearanceStorage';
+import { loadWebUIAppearance, loadWebUILayout } from '@/stores/appearanceStorage';
 import {
   STARTUP_FREE_NOTICE_LOG_ID,
   clearPersistedRuntimeLogs,

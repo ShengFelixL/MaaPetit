@@ -50,14 +50,19 @@ MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理�
   - 花系和配方在 `flowerHybrid.ts`，一块花田怎么判定在 `flowerGarden.ts`，怎么种最好由 `flowerLayout/` 去找。花田每色试算数量或自动配比总数上限为 999 株。`flowerSolver.ts` 提供快速排阵和完整基础搜索。`flowerSearch.ts` 在 Web Worker 中共用一次请求的截止时间，复核候选后才回传阶段结果。断点同时绑定输入和已复核的布局。工作台在提交结果前再次检查任务和下限，后台不可用时仅同步快速求解。
   - 固定花田由 `flowerExact.ts` 执行可续算的分支定界。开放、无障碍且不允许受阻的窄田若配对关系为完全二部图，`flowerRowBound.ts` 可合并同侧亲本，逐行计算判定上界。只有放宽条件后仍能排除全部达标布局时才报告不可行。超时或分支过多时回到常规搜索。`flowerRepair.ts` 帮助混种寻找第一个达标阵，最终仍由 `flowerCandidates.ts` 按原约束复核。
 - **其余工作台**：生物、邻居与星海分别由 `CreatureWorkbenchModal.tsx`、`NeighborWorkbenchModal.tsx` 和 `StarseaWorkbenchModal.tsx` 实现，它们和料理、家具、服饰、花朵、农作物工作台、聚合站位于 `client/src/features/`，每个页面一个文件夹。
-- **料理和图鉴的分层**：料理、图鉴、家具服饰、友邻、星海、聚合站、花朵和农作物的文件分六层，只能从上往下用，也不能经过别的模块绕到上层。由 `client/tests/layers.test.ts` 检查，例外都列在那里。一个新文件放哪一层，见[一个新文件放哪](layered-framework.md#一个新文件放哪)。
+- **前端的分层**：文件分七层，只能从上往下用，也不能经过别的模块绕到上层；整个程序用的 `services/`、`stores/` 和 `utils/` 在它们旁边，也只有一个方向。由 `client/tests/layers.test.ts` 检查，例外都列在那里。还在 `components/` 下的页面会一页一页搬过来。一个新文件放哪一层，见[一个新文件放哪](layered-framework.md#一个新文件放哪)。
   - `features/`：每个页面一个文件夹，页面之间不互相引用。
   - `components/items/`：各页共用的物品展示，例如图标、收集标记、小卡和「想要」按钮。
+  - `components/options/`：任务选项的编辑器和专用控件，自动流里和设置里用的是同一个。
   - `flows/`：要用到几个模块、又会改玩家记录的事，一件一个文件，例如扫描背包、扫描喜好、同步万象收藏、自动制作、料理的扫描，和去聚合站查的购物提醒、菜价提醒，由它们更新 `records/`。
   - `runs/`：任务怎么开始、停下、收尾，它的报告怎么读，刷新后怎么接着看，结束后页面显示谁的，哪个任务都一样。它不认识任何一份玩家记录。
-  - `records/`：玩家自己的东西怎么存、怎么读、怎么改，和照着它们算的，例如今天给谁送什么。料理记录、背包、图鉴的收集标记、友邻记录和愿望单由宿主按游戏账号保存，自定义食材组也由宿主保存，但不分账号。它们都经 `utils/hostClient.ts` 读写。`records/` 不用 `services/`：那里是整个程序的服务，和查聚合站这类要上网的。工作台的做菜方案、制作队列、购物清单和它的提醒、目标菜价提醒，聚合站页面自己记的，花朵的手头数量、排阵设置和花田实测，种植等级和果王保底，都只存在本机的 `localStorage`，不分账号。
+  - `tasks/`：自动流里的一个任务是什么样的，哪个任务都一样：它有哪些选项，填的合不合格，旧版存下的怎么换，怎么变成一次运行的参数。队列里有哪些任务、玩家选了什么，在 `stores/`。
+  - `records/`：玩家自己的东西怎么存、怎么读、怎么改，和照着它们算的，例如今天给谁送什么。料理记录、背包、图鉴的收集标记、友邻记录和愿望单由宿主按游戏账号保存，自定义食材组也由宿主保存，但不分账号。它们都经 `utils/hostClient.ts` 读写。工作台的做菜方案、制作队列、购物清单和它的提醒、目标菜价提醒，聚合站页面自己记的，花朵的手头数量、排阵设置和花田实测，种植等级和果王保底，都只存在本机的 `localStorage`，不分账号。
   - `catalog/`：食材、菜谱、家具、服饰、生物和友邻喜好这些资料，以及怎么查，对每个玩家都一样。结果只由参数和界面语言决定。除了提供界面语言的 `i18n/`，它和它加载的模块都不用浏览器存储、React、store 和后端接口。
-- **移动端布局**：`hooks/useIsMobile.ts` 监听视口变化，在宽度小于 768 px 时切换为窄屏布局。导航栏在任何宽度都常驻：低于 1080 px 时自动收起为 56 px 图标栏（图标 + 分组细线），达到 1080 px 及以上时重新展开，展开态始终在当前布局内推开主内容而不使用浮层；手动切换可覆盖当前状态，直到再次跨过断点。收起与展开由 `mp-nav-shell` 上的 `data-nav-collapsed` 驱动一段共享过渡（`maapetit.css` 中的 `.mp-nav-rail` / `.mp-nav-fade` / `.mp-nav-fade-collapsed`）：导轨宽度按同一曲线插值，展开态文字先淡出、图标栏标记后淡入，反之亦然；关闭「界面轻动效」或系统开启减少动态效果时立即切换。收起/展开按钮本身是导轨底部的一条常规行，与设置行共用 `mp-nav-row` 的行高与内边距，因此它直接长在导航栏表面上：不需要独立的底色变量、边框、阴影或显隐动画，也不会在插值期间离开指针或留下残影。窄屏弹层复用 `components/shell/` 下的 `MobileSheet.tsx`。
+  - `services/`：要问主机端、要上网、要动游戏窗口才做得了，或者一直在后台做着的，例如连接、更新、通知和查聚合站。它看得到 `stores/`，不用组件；`records/` 和 `catalog/` 不用它。
+  - `stores/`：程序的设置和它现在的状态，怎么存、怎么读。它在 `services/` 下面，不用服务，要问主机端时直接问。
+  - `utils/`、`types/`、`notifications/`：给它什么就算什么，不看程序现在怎样，所以谁都能用。
+- **移动端布局**：`hooks/useIsMobile.ts` 监听视口变化，在宽度小于 768 px 时切换为窄屏布局。导航栏在任何宽度都常驻：低于 1080 px 时自动收起为 56 px 图标栏（图标 + 分组细线），达到 1080 px 及以上时重新展开，展开态始终在当前布局内推开主内容而不使用浮层；手动切换可覆盖当前状态，直到再次跨过断点。收起与展开由 `mp-nav-shell` 上的 `data-nav-collapsed` 驱动一段共享过渡（`maapetit.css` 中的 `.mp-nav-rail` / `.mp-nav-fade` / `.mp-nav-fade-collapsed`）：导轨宽度按同一曲线插值，展开态文字先淡出、图标栏标记后淡入，反之亦然；关闭「界面轻动效」或系统开启减少动态效果时立即切换。收起/展开按钮本身是导轨底部的一条常规行，与设置行共用 `mp-nav-row` 的行高与内边距，因此它直接长在导航栏表面上：不需要独立的底色变量、边框、阴影或显隐动画，也不会在插值期间离开指针或留下残影。窄屏弹层复用 `components/ui/` 下的 `MobileSheet.tsx`。
 - **主题系统**：`client/src/themes/` 内置 8 套强调色预设（默认 `quece`，以及 `petit`、`starlight`、`sakura`、`terracotta`、`violet`、`twilight`、`crimson`），统一适配亮色与暗色高对比度色板。
 
 ## Rust 宿主与 HDR 色调映射管线（`client/src-tauri/`）
@@ -227,7 +232,7 @@ Python Agent 运行在独立子进程 `./python/python.exe -u -m maapetit.agent 
 
 ## 遥测与隐私边界
 
-MaaPetit 的诊断与遥测设计遵循最小化与默认脱敏原则，代码层面的硬边界分布在 `interface.json`、`client/src/services/telemetryService.ts`、`client/src-tauri/crates/maapetit-telemetry/src/telemetry.rs` 与 `coastal_samples.py` 中：
+MaaPetit 的诊断与遥测设计遵循最小化与默认脱敏原则，代码层面的硬边界分布在 `interface.json`、`client/src/stores/telemetrySwitch.ts`、`client/src/services/telemetryService.ts`、`client/src-tauri/crates/maapetit-telemetry/src/telemetry.rs` 与 `coastal_samples.py` 中：
 
 1. **开发构建强制熔断**：前端 `isTelemetryBlockedByBuild()` 在 `import.meta.env.DEV` 或非正式发行构建下直接禁用遥测通道，本地开发调试不会向线上端点发送杂音数据。
 2. **剔除系统身份信息**：Rust 端初始化 Sentry 时固定设置 `send_default_pii(false)`，仅使用由本机硬件标识单向哈希生成的匿名 `MACHINE_ID`，不采集操作系统登录名、计算机名、IP 或账号信息。

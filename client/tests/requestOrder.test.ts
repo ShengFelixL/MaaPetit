@@ -7,7 +7,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConfigTransfer } from '@/components/settings/system/ConfigTransfer';
 import i18n from '@/i18n';
 import { useAppStore } from '@/stores/appStore';
-import { maaService } from '../src/services/maaService';
 import { makeWorkbenchDom } from './stubs/workbenchDom';
 
 let dom: ReturnType<typeof makeWorkbenchDom>;
@@ -29,7 +28,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 it('saves debug images as the switch says after two quick clicks', async () => {
-  const clicks = [true, false].map((enabled) => maaService.setSaveDraw(enabled));
+  const clicks = [true, false].map((enabled) => useAppStore.getState().setSaveDraw(enabled));
   await settled();
   expect(whatWasAsked()).toEqual(['POST /maa/save-draw {"enabled":true}']);
   await asked[0].answer(true);

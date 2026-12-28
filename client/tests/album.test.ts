@@ -94,13 +94,13 @@ vi.mock('../src/services/maaService', () => ({
 vi.mock('@/stores/appStore', () => ({
   useAppStore: { getState: () => mocks.appState },
 }));
-vi.mock('@/components/connection/callbackCache', () => ({
+vi.mock('@/services/callbackCache', () => ({
   startGlobalCallbackListener: mocks.startGlobalCallbackListener,
   waitForCtrlResult: mocks.waitForCtrlResult,
   waitForResResult: mocks.waitForResResult,
   waitForTaskResult: mocks.waitForTaskResult,
 }));
-vi.mock('@/utils/controller', () => ({
+vi.mock('@/services/controller', () => ({
   connectPreferredController: mocks.connectPreferredController,
   resolvePreferredController: mocks.resolvePreferredController,
   requiresUnlockedWorkstation: mocks.requiresUnlockedWorkstation,
@@ -108,7 +108,7 @@ vi.mock('@/utils/controller', () => ({
 vi.mock('@/utils/resourcePath', () => ({
   computeResourcePaths: mocks.computeResourcePaths,
 }));
-vi.mock('@/utils/pipelineOverride', () => ({
+vi.mock('@/tasks/pipelineOverride', () => ({
   generateTaskPipelineOverride: mocks.generateTaskPipelineOverride,
 }));
 vi.mock('@/utils/piEnv', () => ({

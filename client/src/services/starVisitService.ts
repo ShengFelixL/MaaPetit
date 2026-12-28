@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { normalizeVisitStarCode } from '@/catalog/starCode';
 import i18n, { getInterfaceLangKey } from '@/i18n';
 import { useAppStore } from '@/stores/appStore';
-import { isControllerAllowed } from '@/stores/helpers';
+import { isControllerAllowed, generateTaskPipelineOverride } from '@/tasks';
 import {
   normalizeAgentConfigs,
   type ControllerItem,
@@ -15,9 +15,8 @@ import {
   getDesktopWindowFilters,
   requiresUnlockedWorkstation,
   resolvePreferredController,
-} from '@/utils/controller';
+} from './controller';
 import { computeResourcePaths } from '@/utils/resourcePath';
-import { generateTaskPipelineOverride } from '@/utils/pipelineOverride';
 import { buildPiEnvVars } from '@/utils/piEnv';
 import { isTauri, isWindowsOS } from '@/utils/paths';
 import {
@@ -27,7 +26,7 @@ import {
   waitForCtrlResult,
   waitForResResult,
   waitForTaskResult,
-} from '@/components/connection/callbackCache';
+} from './callbackCache';
 import { maaService, type MaaCallbackDetails } from '@/services/maaService';
 import { dailyWindowReserved, reserveDailyWindow } from '@/services/explorationService';
 import { syncDisplayProfile } from '@/services/displayProfileService';

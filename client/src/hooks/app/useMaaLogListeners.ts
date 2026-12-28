@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
-import { useMaaCallbackLogger, useMaaAgentLogger } from '@/utils/useMaaCallbackLogger';
-import { useStarOrderReminder } from '@/utils/useStarOrderReminder';
-import { startGlobalCallbackListener } from '@/components/connection/callbackCache';
+import { useMaaCallbackLogger, useMaaAgentLogger } from './useMaaCallbackLogger';
+import { useStarOrderReminder } from './useStarOrderReminder';
+import { startGlobalCallbackListener } from '@/services/callbackCache';
 
 export function useMaaLogListeners() {
   // 启用 MAA 回调日志监听

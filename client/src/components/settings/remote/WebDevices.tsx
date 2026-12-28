@@ -24,7 +24,7 @@ import {
   type QrPanelState,
   type WebServerInfo,
 } from '@/utils/pairingUrl';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { WebPairingModal, type PairingAddressOption } from './WebPairingModal';
 

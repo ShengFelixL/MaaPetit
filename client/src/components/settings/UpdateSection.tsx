@@ -1,6 +1,6 @@
 import { useSettingMatch } from '@/components/settings/settingFilter';
 import { DisclosureSummary } from '@/components/ui/Disclosure';
-import { replaceHostProxy } from '@/services/configService';
+import { replaceHostProxy } from '@/stores/configFile';
 import { flushSaveConfigAsync } from '@/stores/appStore';
 import { apiGet, apiPost } from '@/utils/backendApi';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -26,9 +26,9 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   openMirrorChyanWebsite,
   MIRRORCHYAN_ERROR_CODES,
-  isDebugVersion,
   platformHasInstallableUpdate,
 } from '@/services/updateService';
+import { isDebugVersion } from '@/utils/version';
 import { createProxySettings } from '@/services/proxyService';
 import { resolveI18nText } from '@/services/contentResolver';
 import { getInterfaceLangKey } from '@/i18n';
@@ -41,7 +41,7 @@ import {
   checkForUpdateNow,
   updateStatusTranslationKey,
 } from '@/services/silentUpdater';
-import { SwitchButton } from '@/components/FormControls';
+import { SwitchButton } from '@/components/ui/FormControls';
 import { HelpTip } from '@/components/ui/HelpTip';
 import { ChangelogModal } from '../ChangelogModal';
 import { GithubTokenGuideDialog } from './system/GithubTokenGuideDialog';

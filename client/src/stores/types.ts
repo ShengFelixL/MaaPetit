@@ -32,7 +32,7 @@ import type {
   GamescopeInstance,
 } from '@/types/maa';
 import type { AccentColor, CustomAccent } from '@/themes';
-import type { CredentialStatus } from '@/services/credentialService';
+import type { CredentialStatus } from './credentials';
 import type { LockedSecretEntry, SecretLockStatus } from '@/utils/lockedSecrets';
 
 /** 单个任务的运行状态 */

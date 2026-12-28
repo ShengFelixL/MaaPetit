@@ -13,7 +13,7 @@ import { DEFAULT_LIVING_FILTERS, filterLiving } from '@/records/living';
 import { CRAFT_WAY, livingItemName, livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/catalog/neighborGifts';
 import { signed } from '@/utils/signed';
-import { NumberInput } from '@/components/FormControls';
+import { NumberInput } from '@/components/ui/FormControls';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookSection } from '@/components/ui/HandbookUI';
 import { SearchInput } from '@/components/ui/SearchInput';

@@ -1,7 +1,7 @@
 import { act, createElement } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DirectMLDevicePicker } from '@/components/DirectMLDevicePicker';
+import { DirectMLDevicePicker } from '@/components/options/DirectMLDevicePicker';
 import i18n from '@/i18n';
 import { makeWorkbenchDom } from './stubs/workbenchDom';
 

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
 import { feedbackArchive, maxShotBytes, readShot, reportImage, uidMask, wrapReport } from '@/utils/feedbackImages';
 
-vi.mock('@/utils/useExportLogs', () => ({ exportDiagnosticLogs: vi.fn() }));
+vi.mock('@/hooks/useExportLogs', () => ({ exportDiagnosticLogs: vi.fn() }));
 vi.mock('@/utils/paths', () => ({ isTauri: () => false }));
 
 describe('feedback screenshots', () => {

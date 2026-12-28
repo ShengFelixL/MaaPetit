@@ -15,7 +15,7 @@ import {
 } from '@/types/config';
 import { loggers } from '@/utils/logger';
 import { invoke } from '@tauri-apps/api/core';
-import { patchWebUILayout } from '@/services/appearanceStorage';
+import { patchWebUILayout } from '@/stores/appearanceStorage';
 import { isTauri } from '@/utils/paths';
 import type { AppState } from '../types';
 import type { AppStore } from './storeTypes';

@@ -3,7 +3,7 @@ import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useAppStore } from '@/stores/appStore';
 import { isWindowsOS } from '@/utils/paths';
 import { getInterfaceLangKey } from '@/i18n';
-import { OptionEditor } from '../../OptionEditor';
+import { OptionEditor } from '@/components/options/OptionEditor';
 import { HelpTip } from '@/components/ui/HelpTip';
 
 function resolveSettingsText(

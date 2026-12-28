@@ -54,7 +54,7 @@ describe('unified page header contract', () => {
     }
     expect(read('../src/components/ui/StatusBadge.tsx')).toContain('export function ProgressSummary');
     const rootPages = [
-      '../src/components/shell/DesktopMainWorkspace.tsx',
+      '../src/features/tasks/TasksPage.tsx',
       '../src/components/TaskStatsPage.tsx',
       '../src/features/aggregator/AggregatorPage.tsx',
       '../src/components/photoAlbum/PhotoAlbumHeader.tsx',
@@ -68,7 +68,7 @@ describe('unified page header contract', () => {
 
   it('routes every root page either directly through PageHeader or through HandbookModal', () => {
     const rootPages = [
-      '../src/components/shell/DesktopMainWorkspace.tsx',
+      '../src/features/tasks/TasksPage.tsx',
       '../src/components/SettingsPage.tsx',
       '../src/components/TaskStatsPage.tsx',
       '../src/features/aggregator/AggregatorPage.tsx',

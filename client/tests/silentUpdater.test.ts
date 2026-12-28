@@ -59,7 +59,7 @@ vi.mock('sonner', () => ({ toast: { warning: fixture.warning, error: fixture.err
 vi.mock('@/utils/logger', () => ({
   loggers: { app: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
 }));
-vi.mock('@/services/configService', () => ({ backupConfigBeforeUpdate: vi.fn() }));
+vi.mock('@/stores/configFile', () => ({ backupConfigBeforeUpdate: vi.fn() }));
 vi.mock('@/services/proxyService', () => ({ proxySettingsForUpdateDownload: () => undefined }));
 vi.mock('@/services/updateService', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/services/updateService')>();

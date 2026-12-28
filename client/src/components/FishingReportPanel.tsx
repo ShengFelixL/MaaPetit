@@ -103,7 +103,7 @@ import {
   type FishLocationFilter,
 } from '@/utils/fishingSpeciesHabitat';
 import { formatAppVersionTag } from '@/utils/fishingComparison';
-import { ConfirmDialog } from './ConfirmDialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FishingProfitCard } from './FishingProfitCard';
 import { Segmented } from './ui/Segmented';
 import { DisclosureToggleButton } from './ui/Disclosure';

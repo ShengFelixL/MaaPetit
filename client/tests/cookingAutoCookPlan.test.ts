@@ -48,7 +48,7 @@ import {
   usableStock,
 } from '@/records/cookingPlan/cookingPlanStock';
 import { heldForDish } from '@/records/inventory/inventory';
-import { parseCookingCount } from '@/features/cooking/CookingCountInput';
+import { parseCookingCount } from '@/components/items/CookingCountInput';
 import { inventoryOf, itemOfLevels, partlyKnown } from './stubs/inventory';
 
 const values = new Map<string, string>();

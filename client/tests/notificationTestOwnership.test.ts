@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { command } from '@/services/hostClient';
-import { testExternalNotification } from '@/utils/sendExternalNotification';
+import { testExternalNotification } from '@/services/sendExternalNotification';
 
 vi.mock('@/services/hostClient', async original => ({
   ...await original<typeof import('@/services/hostClient')>(),

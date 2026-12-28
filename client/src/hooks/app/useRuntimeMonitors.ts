@@ -9,7 +9,7 @@ import { usePriceAlertChecks } from '@/flows/priceAlerts';
 import { useShoppingReminderChecks } from '@/flows/shoppingReminders';
 import { useAppStore } from '@/stores/appStore';
 import * as wsService from '@/services/wsService';
-import { cleanupExpiredLogs, trimLogBudgets } from '@/utils/logRetention';
+import { cleanupExpiredLogs, trimLogBudgets } from '@/services/logRetention';
 import { isTauri } from '@/utils/windowUtils';
 import type { AppBindings } from './useAppBindings';
 

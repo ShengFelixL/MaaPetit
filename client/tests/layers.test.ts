@@ -6,10 +6,10 @@ import { inLayers, LAYERS } from './layers';
 import { report } from './report';
 
 /**
- * Cooking, the handbooks, furniture and outfits, neighbors, starsea, flowers and crops stand in layers. Each uses itself and those below it:
- * `catalog` (what the game has, the same for everybody who plays) <- `records` (what is the player's own, and what is worked out
- * from it) <- `runs` (how a task in the game is run, whichever it is) <- `flows` (one thing somebody wants done with several of
- * these, a file each) <- `components/items` (how a thing is shown) <- `features` (pages). Pages do not use each other, and no layer
+ * The pages stand in layers. Each uses itself and those below it: `catalog` (what the game has, the same for everybody who plays) <-
+ * `records` (what is the player's own, and what is worked out from it) <- `tasks` (what a task of the queue is, which options it has, and
+ * what a run is given of them) <- `runs` (how a task in the game is run, whichever it is) <- `flows` (one thing somebody wants done with
+ * several of these, a file each) <- `components/items` (how a thing is shown) <- `features` (pages). Pages do not use each other, and no layer
  * gets to a higher one by way of a module outside the layers. The general controls (`components/ui`) use none of them: they do not
  * know what is put into them.
  *
@@ -25,18 +25,21 @@ import { report } from './report';
  * Every task goes through `runs`, so it knows nobody's record. What a task has read is put into one by its flow, or by the host
  * (`maapetit-account/src/scan_reports.rs`). In the end `runs` says for whom it was, and the open pages read their records again by themselves.
  *
- * Where a new file goes is asked in `docs/zh-cn/develop/layered-framework.md`. Of a wrong answer this test sees three things. Two
+ * Where a new file goes is asked in `docs/zh-cn/develop/layered-framework.md`. Of a wrong answer this test sees four things. Three
  * are in a folder that sorts by kind: a file whose name says that it is about these pages and that has to do with their files,
- * and one that uses the layers and is used by them alone. A helper that knows nothing of the game is right there, whoever uses
- * it, and so is a service that asks the network. The third is an answer in `catalog` that takes what a player has, has done or
- * wants. What a page works out for itself from a record, and whether something in `records` is the same for everybody, a reviewer
- * has to see.
+ * one that uses the layers and is used by them alone, and a component right in `components/` that only pages show. A helper that knows
+ * nothing of the game is right there, whoever uses it, and so is a service that asks the network. The fourth is an answer in `catalog`
+ * that takes what a player has, has done or wants. What a page works out for itself from a record, and whether something in `records`
+ * is the same for everybody, a reviewer has to see.
+ *
+ * The other folders of the client go one way with them (`ONE_WAY`): what works from what it is handed (`utils`, `types`, `notifications` and
+ * the like), and beside it `catalog`, `records` and `tasks` <- `stores` (the settings and the state of the program) <- `services` <- what shows something.
  *
  * What is wrong inside the layers is refused: which way files use each other, what is saved or sent past its owner, what nobody can
- * open. A name, or a word that looks like a second answer, may mean something else, so it is only reported (`advise`). So is all
- * that is found in a file outside the layers: there somebody may know nothing of them, or this test may be wrong about his file.
- * To refuse that as well is for the maintainers to decide, once nothing of these pages stands in those folders any more: then
- * `refuse` and `misplaced` expect nothing at all.
+ * open. Outside of them only the one way is. A name, or a word that looks like a second answer, may mean something else, so it is only
+ * reported (`advise`). So is all else that is found in a file outside the layers: there somebody may know nothing of them, or this test may
+ * be wrong about his file. To refuse that as well is for the maintainers to decide, once nothing of these pages stands in those folders
+ * any more: then `refuse` and `misplaced` expect nothing at all.
  *
  * Whatever is refused has two examples in its test: an honest way of writing it differently, which passes, and a mistake that
  * would do harm. A rule for which nobody can write both only advises.
@@ -54,9 +57,7 @@ const OF_ANY_TASK = /^records\/(?:reading|account|device)(?:\/|$)/;
 /** What asks the network, by itself or by way of the host: the site of the aggregator, in the words of its contract, and the download of pictures */
 const ASKS_NETWORK = ['services/aggregatorService', 'services/aggregatorContract', 'services/livingIconService'];
 /** Components outside the layers that the layers may use: general controls */
-const SHARED = ['components/ui/', 'components/ConfirmDialog', 'components/FormControls'];
-/** What `runs` may use instead: how the game window is connected, and how one waits for the end of a task */
-const CONNECTION = ['components/connection/'];
+const SHARED = ['components/ui/'];
 
 /** What may be asked by whoever answers from his arguments */
 const PLAIN = ['catalog/', 'utils/', 'i18n/'];
@@ -134,6 +135,12 @@ const OPEN_PAGES = [PAGES, 'App.tsx'];
 /** What a flow, what shows a thing and a page leave to `records` and `services`: to keep something on this device, be it by a record of their own, and to ask the host */
 const KEEPS_OR_ASKS = /\b(?:localStorage|sessionStorage|indexedDB|createDeviceRecord|createWorkingCopy|saved?Text)\b|\b(?:fetch|invoke|api(?:Get|Put|Post|Delete))[<(]|\/hostClient'/;
 
+/**
+ * The pages that stood elsewhere for long, and came into `features/` as they were. What they keep and ask the host for by themselves is only reported: whoever changes
+ * it next puts it where it belongs. A new page is not in this list, and is held to the rule from its first day.
+ */
+const CAME_LATER = /^features\/(?:tasks)\//;
+
 /** In no page yet, and why */
 const HELD_BACK = { 'features/cooking/DishShopPanel.tsx': 'the maintainers have not opened the dish shop to players yet (#1542)' };
 
@@ -181,7 +188,8 @@ const asksNetwork = (sources: Sources, file: string) => file.startsWith('service
 /** The questions of the guide, in short */
 const WHERE = 'what the game has, the same for everybody, goes to catalog/. A task in the game, and what takes two modules or more and changes what is kept for the '
   + 'player, goes to flows/, however many pages use it. What is the player\'s own, or worked out from it, goes to records/, how a thing is shown to '
-  + 'components/items/, and what is a page\'s own to features/<page>/. How a task is run, whichever it is, goes to runs/, and only what asks the network to services/.';
+  + 'components/items/, and what is a page\'s own to features/<page>/. What a task of the queue is goes to tasks/, how one is run, whichever it is, to runs/, and only what '
+  + 'asks the network to services/.';
 /** What is somebody's own, by the names it has as an argument. With a word behind it it is a key: `wanted` is one of the lists of the aggregator, too. A
  * number of plants belongs to the layout that is handed in */
 const SOMEBODYS = /\b(owned|collected|marked|met|visited|caught|planted(?!\??:\s*number\b)|inventory|stock|wishes|wanted|wants)\??:(?!\s*['"`])/g;
@@ -200,13 +208,14 @@ function misplaced(sources: Sources): string[] {
     const [first, second] = wordsOf(file);
     const named = WORDS.has(first === 'use' ? second : first);
     return OLD_FOLDER.test(file) || (named && (usesLayers(file) || !!users.get(file)?.some(inLayers)))
-      || (usesLayers(file) && !!users.get(file)?.every(inLayers));
+      || (usesLayers(file) && !!users.get(file)?.every(inLayers))
+      || (file.startsWith('components/') && !!users.get(file)?.every((user) => user.startsWith('features/')));
   };
   return [...sources.keys()].filter((file) => OTHER_FOLDER.test(file) && ours(file) && !asksNetwork(sources, file)).map((file) => `${file}: ${WHERE}`);
 }
 
 /** The folders that are one module, beside those in `records/`: `index.ts` is their only opening */
-const ONE_MODULE = ['runs/', 'catalog/flowerLayout/'];
+const ONE_MODULE = ['tasks/', 'runs/', 'catalog/flowerLayout/'];
 /** Who gets into one of them past that. An old name outside the layers, which only passes on what has moved, does not */
 const pastOpening = (sources: Sources): string[] => ONE_MODULE.flatMap((folder) => [...sources]
   .filter(([file, source]) => !file.startsWith(folder) && (inLayers(file) || !movedTo(source)))
@@ -278,18 +287,52 @@ function secondAnswers(sources: Sources): { certain: string[]; likely: string[] 
   const askers = [...questions].map((question) => [question, asked.filter(([, theirs]) => theirs.includes(question)).map(([file]) => file)] as const);
   const names = [...sources.get(PAGES)!.matchAll(/\b(?:title|shortTitle): '([^']+)'/g)].map(([, name]) => name);
   const lists = all.filter(([file, source]) => file !== PAGES && (inLayers(file) || file.startsWith('components/shell/')) && names.filter((name) => keysIn(source).has(name)).length > 2);
+  const surely = [
+    ...themselves.map(([file]) => `${file}: what is kept on this device goes to records/, and what the host is asked for to records/ or services/`),
+    ...again(true),
+    ...askers.filter(([, files]) => files.length > 1).map(([question, files]) => `${files.join(' and ')}: both ask the host for ${question}. One of them does, and is asked by the others`),
+  ];
   return {
-    certain: [
-      ...themselves.map(([file]) => `${file}: what is kept on this device goes to records/, and what the host is asked for to records/ or services/`),
-      ...again(true),
-      ...askers.filter(([, files]) => files.length > 1).map(([question, files]) => `${files.join(' and ')}: both ask the host for ${question}. One of them does, and is asked by the others`),
-    ],
-    likely: [...again(false), ...lists.map(([file]) => `${file}: which pages there are and what they are called is in ${PAGES}`)],
+    certain: surely.filter((problem) => !CAME_LATER.test(problem)),
+    likely: [...surely.filter((problem) => CAME_LATER.test(problem)), ...again(false), ...lists.map(([file]) => `${file}: which pages there are and what they are called is in ${PAGES}`)],
   };
 }
 
-/** Type imports are gone at run time: they cannot bring in state */
-const atRunTime = (source: string) => source.replace(/^(?:import|export) type [^;'"]*\bfrom\s*['"][^'"]+['"]/gm, '');
+/** Type imports are gone at run time, in all three ways of writing them: they cannot bring in state */
+const atRunTime = (source: string) => source.replace(/^(?:import|export) type [^;'"]*\bfrom\s*['"][^'"]+['"]/gm, '')
+  .replace(/^import \{(?:\s*type \w+(?: as \w+)?,?)+\s*\} from\s*['"][^'"]+['"]/gm, '')
+  .replace(/\bimport\((['"])[^'"]+\1\)(?=\.(?!(?:then|catch|finally)\b)\w)/g, '');
+
+/** What shows something, and the hooks it does that with */
+const SHOWS = 'hooks|components|features|windows|modules';
+/**
+ * Which way the whole client goes, and not these pages alone. Whoever takes a small helper gets all that this one uses as well, and once a helper reads the state
+ * of the program, the state can use none of the helpers any more: seven files of `stores` and `services` went round once, and twenty-six with what they
+ * load later. A type is gone at run time, so it may be anybody's.
+ *
+ * Of the 435 commits that changed the client from 2026-12-09 to 2026-12-23 this would have refused 29, and not one of them was right: 11 used what stood in the
+ * wrong folder itself. The other 18 had put something into the wrong folder, or had the store call a service.
+ */
+const ONE_WAY: { which: RegExp; past: RegExp; instead: string }[] = [
+  { which: /^(?:utils|types|i18n|themes|assets|catalog|notifications|records|tasks)\//, past: new RegExp(`^(?:stores|services|runs|flows|${SHOWS})/`),
+    instead: 'what stands here works from what it is handed, so that everybody can use it, the store as well. Have it handed in. What has to look for itself goes '
+      + 'to services/, or as a React hook to hooks/' },
+  { which: /^stores\//, past: new RegExp(`^(?:services|runs|flows|${SHOWS})/`),
+    instead: 'the services read the state of the program, so it cannot use them. It may ask the host itself (utils/hostClient), and a service can watch it (`subscribe`)' },
+  { which: /^services\//, past: new RegExp(`^(?:${SHOWS})/`),
+    instead: 'a service goes on whichever page is open, or none. What it needs of a component belongs into services/ or utils/, and the component asks there' },
+];
+/** What still goes the other way, by file and by what it uses, and what will end it. Only what was there before the rule: a new file has no line here */
+const NOT_YET: Readonly<Record<string, string>> = {
+  'utils/fishingSummary.ts -> stores/accountStateStore.ts': 'fishing has not moved yet',
+};
+
+/** Who goes the wrong way, by what he uses, loaded at once or later */
+const wrongWay = (sources: Sources) => new Map([...sources].flatMap(([file, source]) => {
+  const rule = ONE_WAY.find(({ which }) => which.test(file));
+  const used = rule ? importsOf(file, atRunTime(withoutComments(source))).map((module) => fileOf(sources, module) ?? module).filter((target) => rule.past.test(target)) : [];
+  return used.map((target) => [`${file} -> ${target}`, `${file} uses ${target}: ${rule!.instead}`] as const);
+}));
 
 function problem(file: string, target: string): string | null {
   const own = layerOf(file);
@@ -298,7 +341,7 @@ function problem(file: string, target: string): string | null {
   if (other > own) return `${file} uses ${target} of a higher layer`;
   if (own < layerOf('runs/') && target.startsWith('services/')) return `${file} uses ${target}: looking at a record neither runs the program nor asks the network. The flow or the page does that, and hands on what comes of it`;
   if (LAYERS[own] === 'features') return other === own && pageOf(file) !== pageOf(target) ? `${file} uses ${target} of another page` : null;
-  const shared = LAYERS[own] === 'catalog' ? PLAIN : LAYERS[own] === 'runs' ? CONNECTION : SHARED;
+  const shared = LAYERS[own] === 'catalog' ? PLAIN : ['tasks', 'runs'].includes(LAYERS[own]) ? [] : SHARED;
   const page = other < 0 && target.startsWith('components/') && !shared.some((place) => target.startsWith(place));
   return page ? `${file} uses the page component ${target}` : null;
 }
@@ -384,13 +427,17 @@ function heavyAtTheStart(sources: Sources): string[] {
   const atOnce = (source: string) => atRunTime(source).replace(/\bimport\s*\([^)]*\)/g, '');
   const workspace = [...loadedBy(sources, ['App.tsx'].filter((file) => sources.has(file)), undefined, atOnce).keys()];
   const facts = factsOf(sources);
+  /** The store, and with it what a task of the queue is, the workspace has in any case: they are no reason against whoever uses them as well */
+  const besides = (file: string) => !/^(?:stores|tasks)\//.test(file);
   const large = workspace.flatMap((file) => importsOf(file, atOnce(sources.get(file)!)).flatMap((module) => {
     const target = fileOf(sources, module);
     return target && LARGE.includes(target) ? [`${file} uses ${target}: the workspace loads that before any page is opened, and it is large. Load it when there is something to show or to say (\`await import()\`)`] : [];
   }));
-  return large.concat(workspace.filter((file) => !inLayers(file)).flatMap((file) => [...new Set(importsOf(file, atOnce(sources.get(file)!)))].flatMap((module) => {
+  // A page that is there from the start is looked at like the workspace around it
+  const below = (file: string) => inLayers(file) && !file.startsWith('features/');
+  return large.concat(workspace.filter((file) => !below(file)).flatMap((file) => [...new Set(importsOf(file, atOnce(sources.get(file)!)))].flatMap((module) => {
     const target = fileOf(sources, module);
-    const loaded = target && inLayers(target) ? [...loadedBy(sources, [target], undefined, atOnce).keys()].map(recordOf) : [];
+    const loaded = target && below(target) ? [...loadedBy(sources, [target], besides, atOnce).keys()].map(recordOf) : [];
     const answers = [...new Set(loaded)].filter((name) => name !== undefined && !facts.has(name));
     return answers.length > 1 ? [`${file} uses ${target}: the workspace loads that before any page is opened, and with it records/${answers.join(', records/')}. Put what is needed `
       + 'there into a small module below, as records/cookingOption is below records/cookingPlan, or load it when it is needed (`import()`)'] : [];
@@ -479,8 +526,8 @@ describe('client layers', () => {
     const problems = [...files, ...[...client.keys()].filter(isControl)].flatMap((file) => importsOf(file, client.get(file)!)
       .map((target) => problem(file, now(target))).filter((found) => found !== null));
     refuse(problems);
-    expect(['services/hostClient', 'services/workbenchTask', 'services/configService', 'records/device'].map(now))
-      .toEqual(['utils/hostClient', 'runs/workbenchTask', 'services/configService.ts', 'records/device/index.ts']);
+    expect(['services/hostClient', 'services/workbenchTask', 'stores/configFile', 'records/device'].map(now))
+      .toEqual(['utils/hostClient', 'runs/workbenchTask', 'stores/configFile.ts', 'records/device/index.ts']);
   });
 
   it('are refused what is wrong in them, and in another file it is only reported', () => {
@@ -518,6 +565,9 @@ describe('client layers', () => {
     expect(adding('services/dishPrices.ts', "import type { DishStack } from '@/records/dishShop/dishShopReport';", 'features/cooking/DishShopPanel.tsx')).toHaveLength(1);
     expect(adding('features/cooking/CookingTimer.tsx')).toEqual([]);
     expect(adding('components/FishingTimer.tsx')).toEqual([]);
+    // Beside forty others nobody finds it again when he changes that page. What the shell shows is nobody's page
+    expect(adding('components/QueueSummary.tsx', "import { useAppStore } from '@/stores/appStore';", 'features/tasks/TaskList.tsx')[0]).toContain('features/<page>/');
+    expect(adding('components/ui/QueueSummary.tsx', '', 'features/tasks/TaskList.tsx')).toEqual([]);
     // Of the photo album and the gift codes, not of the handbooks: the name says one of their words, and nothing else does
     expect(adding('components/AlbumLightbox.tsx', "import { photoDate } from '@/utils/photoAlbum';", 'components/PhotoAlbumPage.tsx')).toEqual([]);
     expect(adding('utils/albumExport.ts', '', 'services/photoAlbumService.ts')).toEqual([]);
@@ -612,6 +662,9 @@ describe('client layers', () => {
     ]) expect(adding(file, honest), honest).toEqual([]);
     expect(adding('records/mine/mine.ts', "import { isActive } from '@/records/account';\nexport const mine = ({ accountKey, accounts }) => isActive(accountKey, accounts);")).toEqual([]);
     expect(adding('features/cooking/lastTab.ts', "export const tab = () => localStorage.getItem('tab');")[0]).toContain('goes to records/');
+    // The same is advice in a page that came later
+    const twoPages = secondAnswers(new Map([...tidy, ...['cooking', 'tasks'].map((page) => [`features/${page}/history.ts`, "import { query } from '@/utils/hostClient';"] as const)]));
+    expect([twoPages.certain, twoPages.likely].map((problems) => problems.map((problem) => problem.split(':')[0]))).toEqual([['features/cooking/history.ts'], ['features/tasks/history.ts']]);
     expect(adding('features/cooking/note.ts', '// not localStorage')).toEqual([]);
     // Under a key of its own a flow finds its last run again also where that one has not started, and the next flow does it once more in its own way
     expect(refusing('flows/giveGifts.ts', "import { saveText } from '@/records/device';\nexport const begin = (session) => saveText('maapetit-gifts-session-v1', session);")[0]).toContain('goes to records/');
@@ -622,6 +675,33 @@ describe('client layers', () => {
     expect(adding('runs/lastRun.ts', "export const keep = (session) => localStorage.setItem('last', session);")).toHaveLength(1);
     expect(adding('services/routeNotes.ts', "export const keep = () => localStorage.setItem('x', 'y');")).toEqual([]);
     expect(adding('records/lastTab/lastTab.ts', "import { createDeviceRecord } from '@/records/device';\nexport const tab = createDeviceRecord('tab', { read: String });")).toEqual([]);
+  });
+
+  it('stand in a client that goes one way as a whole', () => {
+    const found = wrongWay(client);
+    expect([...found].filter(([way]) => !(way in NOT_YET)).map(([, says]) => says)).toEqual([]);
+    report(Object.keys(NOT_YET).filter((way) => !found.has(way))
+      .map((way) => ({ file: 'client/tests/layers.test.ts', problem: `${way} is gone: its line in NOT_YET can go, too` })));
+    const adding = (file: string, source: string) => [...wrongWay(new Map([...client, [file, source]])).values()].filter((says) => says.startsWith(`${file} uses `));
+    // The next who needs it below the store finds that he cannot have it, or closes a circle that only shows when the program does not start
+    const reads = "import { useAppStore } from '@/stores/appStore';\nexport const flowName = () => useAppStore.getState().instances[0]?.name;";
+    expect(adding('utils/flowName.ts', reads)).toEqual([expect.stringMatching(/^utils\/flowName\.ts uses stores\/appStore\.ts: .* handed in\. /)]);
+    expect(adding('services/flowName.ts', reads)).toEqual([]);
+    expect(adding('utils/flowName.ts', "import type { Instance } from '@/types/interface';\nexport const flowName = (instances: readonly Instance[]) => instances[0]?.name;")).toEqual([]);
+    // Loaded later it goes round all the same, and a type does not
+    expect(adding('utils/snapshot.ts', "export const collect = async () => (await import('@/stores/appStore')).useAppStore.getState().language;")).toHaveLength(1);
+    for (const type of ["import type { AppState } from '@/stores/types';", "import { type AppState } from '@/stores/types';", "type AppState = import('@/stores/types').AppState;"]) {
+      expect(adding('utils/snapshot.ts', `${type}\nexport const collect = ({ language }: AppState) => language;`), type).toEqual([]);
+    }
+    expect(adding('notifications/retry.ts', "import { sendExternalNotification } from '@/services/sendExternalNotification';")).toHaveLength(1);
+    expect(adding('catalog/seeds.ts', "import { SeedCard } from '@/components/ui/SeedCard';")).toHaveLength(1);
+    // A service reads the store, so with this the store loads itself before it is there
+    expect(adding('stores/app/soundSlice.ts', "import { maaService } from '@/services/maaService';\nexport const setSound = (on: boolean) => maaService.setSound(on);"))
+      .toEqual([expect.stringMatching(/^stores\/app\/soundSlice\.ts uses services\/maaService\.ts: .*utils\/hostClient/)]);
+    expect(adding('stores/app/soundSlice.ts', "import { command } from '@/utils/hostClient';\nexport const setSound = (on: boolean) => command('set_sound', '/sound', { on });")).toEqual([]);
+    // What a scan of the backpack waits for stood in a folder of dialogs once: whoever tidied those up stopped every task
+    expect(adding('services/soundService.ts', "import { waitForSound } from '@/components/connection/soundCache';\nexport const play = () => waitForSound();")).toHaveLength(1);
+    expect(adding('services/soundService.ts', "import { waitForSound } from './soundCache';\nimport { useAppStore } from '@/stores/appStore';\nimport { createReportRun } from '@/runs';")).toEqual([]);
   });
 
   it('have a page to open for everything in them', () => {
@@ -738,15 +818,20 @@ describe('client layers', () => {
   it('leave to the pages what only they need, when the workspace starts', () => {
     refuse(heavyAtTheStart(client));
     const made = (app: string, files: Record<string, string> = {}) => heavyAtTheStart(new Map(Object.entries({
-      'App.tsx': "import { TaskList } from '@/components/TaskList';", 'components/TaskList.tsx': app, 'records/cookingOption/index.ts': '',
+      'App.tsx': "import { TaskList } from '@/features/tasks/TaskList';", 'features/tasks/TaskList.tsx': app, 'records/cookingOption/index.ts': '',
       'records/cookingPlan/index.ts': "import { ingredientsFor } from '@/records/recipeStatus';\nimport { heldForDish } from '@/records/inventory';",
       'records/recipeStatus/index.ts': '', 'records/inventory/index.ts': "export const useBackpack = createAccountRecordStore<Backpack>('backpack', 'message');",
       'records/marks/store.ts': "import { savedText } from '@/records/device';\nexport const useMarks = createAccountRecordStore<Marks>('marks', 'line');", 'records/device/index.ts': '', ...files,
     })));
-    expect(made("import { cookingOptionKind } from '@/records/cookingPlan';")).toEqual([expect.stringMatching(/^components\/TaskList\.tsx uses records\/cookingPlan\/index\.ts: .* records\/cookingPlan, records\/recipeStatus\. /)]);
+    expect(made("import { cookingOptionKind } from '@/records/cookingPlan';")).toEqual([expect.stringMatching(/^features\/tasks\/TaskList\.tsx uses records\/cookingPlan\/index\.ts: .* records\/cookingPlan, records\/recipeStatus\. /)]);
     // The small one, one that only says what is recorded, a type, and what comes with the page that needs it
     expect(made("import { cookingOptionKind } from '@/records/cookingOption';\nimport { marked } from '@/records/marks/store';")).toEqual([]);
     expect(made("import type { AutoCookPlan } from '@/records/cookingPlan';\nconst Editor = lazy(() => import('@/records/cookingPlan'));")).toEqual([]);
+    // What the store brings along is there already, whoever asks it
+    expect(made("import { useBirthdays } from '@/flows/birthdays';", {
+      'flows/birthdays.ts': "import { useAppStore } from '@/stores/appStore';\nimport { useBirthdayDays } from '@/records/birthdays/store';", 'records/birthdays/store.ts': '',
+      'stores/appStore.ts': "import { appliesHere } from '@/tasks';", 'tasks/index.ts': "import { cookingOptionKind } from '@/records/cookingOption';",
+    })).toEqual([]);
     // A reminder that says a name when it goes off, which most players never set: at once every player waits for it, by itself nobody does
     const reminding = (source: string) => made("import { useBirthdays } from '@/flows/birthdays';", { 'flows/birthdays.ts': source, 'catalog/itemNames.ts': '' });
     expect(reminding("import { gameItemName } from '@/catalog/itemNames';\nconst say = (gift) => gameItemName(gift, language);")).toEqual([expect.stringMatching(/^flows\/birthdays\.ts uses catalog\/itemNames\.ts: .* before any page is opened/)]);
@@ -764,12 +849,14 @@ describe('client layers', () => {
   it('ask a folder that is one module by its one opening', () => {
     refuse(pastOpening(client));
     for (const folder of ONE_MODULE) expect(client.has(`${folder}index.ts`), folder).toBe(true);
-    const past = (file: string, source: string) => pastOpening(new Map([['runs/index.ts', "export { createScanRun } from './scanRun';"], ['runs/scanRun.ts', ''], [file, source]]));
+    const past = (file: string, source: string) => pastOpening(new Map([['runs/index.ts', "export { createScanRun } from './scanRun';"], ['runs/scanRun.ts', ''], ['tasks/index.ts', ''], ['tasks/scope.ts', ''], [file, source]]));
     expect(past('flows/crops.ts', "import { createScanRun } from '@/runs';")).toEqual([]);
     expect(past('flows/crops.ts', "import { createScanRun } from '@/runs/scanRun';")).toEqual(['flows/crops.ts uses runs/scanRun.ts: ask runs/ for it, by its index.ts']);
     // Those of others who import it by its old name are not told to change that; whoever works in the layers goes the way of the others there
     const passedOn = "/** Moved */\nexport { createScanRun } from '@/runs/scanRun';";
     expect([past('services/scanRun.ts', passedOn), past('flows/scanRun.ts', passedOn)].map(({ length }) => length)).toEqual([0, 1]);
+    expect(past('stores/app/flows.ts', "import { isTaskCompatible } from '@/tasks/scope';")).toEqual(['stores/app/flows.ts uses tasks/scope.ts: ask tasks/ for it, by its index.ts']);
+    expect(past('stores/app/flows.ts', "import { isTaskCompatible } from '@/tasks';")).toEqual([]);
     // What one of the searches finds is not the answer yet: the others may have a better one, so two pages would show two layouts for the same flowers
     const plant = (source: string) => pastOpening(new Map([['catalog/flowerLayout/index.ts', "export { solveFlowerPlan } from './flowerSolver';"],
       ['catalog/flowerLayout/flowerCanvas.ts', ''], ['features/flowers/Bed.tsx', source]]));
@@ -821,7 +908,7 @@ describe('client layers', () => {
     expect(problem('catalog/a.ts', 'components/ui/Modal')).toBeTruthy();
     expect(problem('components/items/A.tsx', 'features/living/B')).toBeTruthy();
     expect(problem('features/living/A.tsx', 'features/cooking/B')).toBeTruthy();
-    expect(problem('records/a.ts', 'components/TaskList')).toBeTruthy();
+    expect(problem('records/a.ts', 'features/tasks/TaskList')).toBeTruthy();
     expect(problem('records/a.ts', 'runs/index')).toBeTruthy();
     expect(problem('records/a.ts', 'services/aggregatorService')).toBeTruthy();
     expect(problem('records/a.ts', 'utils/hostClient')).toBeNull();
@@ -829,13 +916,19 @@ describe('client layers', () => {
     expect(problem('records/a.ts', 'flows/b')).toBeTruthy();
     expect(problem('runs/a.ts', 'features/cooking/B')).toBeTruthy();
     expect(problem('runs/a.ts', 'components/items/B')).toBeTruthy();
-    expect(problem('runs/a.ts', 'components/TaskList')).toBeTruthy();
+    expect(problem('runs/a.ts', 'features/tasks/TaskList')).toBeTruthy();
     expect(problem('runs/a.ts', 'flows/b')).toBeTruthy();
     expect(problem('runs/a.ts', 'records/b')).toBeNull();
     expect(problem('runs/a.ts', 'services/maaService')).toBeNull();
-    expect(problem('runs/a.ts', 'components/connection/callbackCache')).toBeNull();
+    expect(problem('runs/a.ts', 'services/callbackCache')).toBeNull();
+    expect(problem('runs/a.ts', 'components/ui/Modal')).toBeTruthy();
+    expect(problem('runs/a.ts', 'tasks/index')).toBeNull();
+    expect(problem('records/a.ts', 'tasks/index')).toBeTruthy();
+    expect(problem('tasks/a.ts', 'runs/index')).toBeTruthy();
+    expect(problem('tasks/a.ts', 'components/ui/Modal')).toBeTruthy();
+    expect(problem('tasks/a.ts', 'records/cookingOption/index')).toBeNull();
     expect(problem('flows/a.ts', 'components/items/B')).toBeTruthy();
-    expect(problem('flows/a.ts', 'components/TaskList')).toBeTruthy();
+    expect(problem('flows/a.ts', 'features/tasks/TaskList')).toBeTruthy();
     expect(problem('flows/a.ts', 'runs/index')).toBeNull();
     expect(problem('flows/a.ts', 'services/shopOffersService')).toBeNull();
     expect(problem('flows/a.ts', 'records/b')).toBeNull();
@@ -851,7 +944,7 @@ describe('client layers', () => {
   it('notices a detour, whichever way it is imported', () => {
     const through = (line: string) => detours(new Map([
       ['records/a.ts', "import { b } from '@/utils/b';"], ['utils/b.ts', line], ['components/items/index.ts', ''], ['features/living/C.tsx', ''],
-      ['runs/index.ts', ''], ['flows/album.ts', "import { createScanRun } from '@/runs';"], ['services/configService.ts', ''], ['services/aggregatorService.ts', ''],
+      ['runs/index.ts', ''], ['flows/album.ts', "import { createScanRun } from '@/runs';"], ['stores/configFile.ts', ''], ['services/aggregatorService.ts', ''],
       ['services/routeStudioService.ts', "import { createWorkbenchRun } from '@/runs';"],
     ]));
     expect(through("import { C } from '@/features/living/C';")).toEqual(['records/a.ts -> utils/b.ts -> features/living/C.tsx']);
@@ -859,7 +952,7 @@ describe('client layers', () => {
     expect(through("import { createScanRun } from '@/runs';")).toEqual(['records/a.ts -> utils/b.ts -> runs/index.ts']);
     // By way of a service of the program, too. That one itself is no harm, but the network is
     expect(through("import { runRoute } from '@/services/routeStudioService';")).toEqual(['records/a.ts -> utils/b.ts -> services/routeStudioService.ts -> runs/index.ts']);
-    expect(through("import { loadConfig } from '@/services/configService';")).toEqual([]);
+    expect(through("import { loadConfig } from '@/stores/configFile';")).toEqual([]);
     expect(through("import { aggregatorFetch } from '@/services/aggregatorService';")).toEqual(['records/a.ts -> utils/b.ts -> services/aggregatorService.ts']);
     expect(through("export * from '../features/living/C';")).toHaveLength(1);
     expect(through("const load = () => import('@/features/living/C');")).toHaveLength(1);

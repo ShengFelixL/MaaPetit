@@ -503,3 +503,98 @@ The resident assist
   src/maapetit/agent/harvest_vision.py -> src/maapetit/agent/action/assist/harvest_vision.py
   src/maapetit/agent/resident_harvest.py -> src/maapetit/agent/action/assist/harvest_ledgers.py
   src/maapetit/agent/fertilizer.py -> src/maapetit/agent/action/assist/kinds/fertilizer.py
+
+The state of the program, below the services
+  client/src/services/appearanceStorage.ts -> client/src/stores/appearanceStorage.ts
+  client/src/services/configService.ts -> client/src/stores/configFile.ts
+  client/src/services/credentialService.ts -> client/src/stores/credentials.ts
+  client/src/components/connection/callbackCache.ts -> client/src/services/callbackCache.ts
+  client/src/utils/controller.ts -> client/src/services/controller.ts
+  client/src/utils/preflight.ts -> client/src/services/preflight.ts
+  client/src/utils/logRetention.ts -> client/src/services/logRetention.ts
+  client/src/utils/sendExternalNotification.ts -> client/src/services/sendExternalNotification.ts
+  client/src/utils/qqStatsReport.ts -> client/src/services/qqStatsReport.ts
+  client/src/utils/useExportLogs.ts -> client/src/hooks/useExportLogs.ts
+  client/src/utils/useMaaCallbackLogger.ts -> client/src/hooks/app/useMaaCallbackLogger.ts
+  client/src/utils/useStarOrderReminder.ts -> client/src/hooks/app/useStarOrderReminder.ts
+  client/tests/configService.sanitize.test.ts -> client/tests/configFile.sanitize.test.ts
+  client/tests/configService.saveConcurrency.test.ts -> client/tests/configFile.saveConcurrency.test.ts
+  client/tests/credentialService.test.ts -> client/tests/credentials.test.ts
+
+What a task of the queue is
+  client/src/stores/helpers.ts -> client/src/tasks/optionValues.ts
+  client/src/types/pretasks.ts -> client/src/tasks/pretasks.ts
+  client/src/types/specialTasks.ts -> client/src/tasks/specialTasks.ts
+  client/src/utils/autoCookMigration.ts -> client/src/tasks/autoCookMigration.ts
+  client/src/utils/checkboxOptionValidation.ts -> client/src/tasks/checkboxOptionValidation.ts
+  client/src/utils/developerTasks.ts -> client/src/tasks/developerTasks.ts
+  client/src/utils/inputOptionValidation.ts -> client/src/tasks/inputOptionValidation.ts
+  client/src/utils/movementSteps.ts -> client/src/tasks/movementSteps.ts
+  client/src/utils/nodeParams.ts -> client/src/tasks/nodeParams.ts
+  client/src/utils/optionHelpers.ts -> client/src/tasks/optionHelpers.ts
+  client/src/utils/passwordOptionValues.ts -> client/src/tasks/passwordOptionValues.ts
+  client/src/utils/pipelineOverride.ts -> client/src/tasks/pipelineOverride.ts
+  client/src/utils/spotFishingMigration.ts -> client/src/tasks/spotFishingMigration.ts
+  client/src/utils/startGameTask.ts -> client/src/tasks/startGameTask.ts
+  client/src/utils/taskControllerCache.ts -> client/src/tasks/taskControllerCache.ts
+  client/src/utils/taskRunFilter.ts -> client/src/tasks/taskRunFilter.ts
+
+General controls
+  client/src/components/ColorPickerPopover.tsx -> client/src/components/ui/ColorPickerPopover.tsx
+  client/src/components/ConfirmDialog.tsx -> client/src/components/ui/ConfirmDialog.tsx
+  client/src/components/ContextMenu.tsx -> client/src/components/ui/ContextMenu.tsx
+  client/src/components/FormControls.tsx -> client/src/components/ui/FormControls.tsx
+  client/src/components/HexColorTextInput.tsx -> client/src/components/ui/HexColorTextInput.tsx
+  client/src/components/shell/MobileSheet.tsx -> client/src/components/ui/MobileSheet.tsx
+  client/src/components/shell/popoverPosition.ts -> client/src/components/ui/popoverPosition.ts
+
+The editor of a task's options
+  client/src/components/CastAimResetButton.tsx -> client/src/components/options/CastAimResetButton.tsx
+  client/src/components/DirectMLDevicePicker.tsx -> client/src/components/options/DirectMLDevicePicker.tsx
+  client/src/components/FlickResetButton.tsx -> client/src/components/options/FlickResetButton.tsx
+  client/src/components/GameKeyInput.tsx -> client/src/components/options/GameKeyInput.tsx
+  client/src/components/MovementStepsEditor.tsx -> client/src/components/options/MovementStepsEditor.tsx
+  client/src/components/OptionEditor.tsx -> client/src/components/options/OptionEditor.tsx
+  client/src/components/RichLabel.tsx -> client/src/components/options/RichLabel.tsx
+  client/src/features/cooking/CookingPlanOptionEditor.tsx -> client/src/components/options/CookingPlanOptionEditor.tsx
+  client/src/features/cooking/CookingAutoCookPlanEditor.tsx -> client/src/components/items/CookingAutoCookPlanEditor.tsx
+  client/src/features/cooking/CookingCountInput.tsx -> client/src/components/items/CookingCountInput.tsx
+  client/src/features/cooking/CookingMaterialPicker.tsx -> client/src/components/items/CookingMaterialPicker.tsx
+  client/src/features/cooking/CookingSlotIngredients.tsx -> client/src/components/items/CookingSlotIngredients.tsx
+
+The page of the queue, said in client/src
+  client/src/components/ActionItem.tsx -> client/src/features/tasks/ActionItem.tsx
+  client/src/components/AddTaskPanel.tsx -> client/src/features/tasks/AddTaskPanel.tsx
+  client/src/components/FailureFeedbackButton.tsx -> client/src/features/tasks/FailureFeedbackButton.tsx
+  client/src/components/LogsPanel.tsx -> client/src/features/tasks/LogsPanel.tsx
+  client/src/components/PreflightDialog.tsx -> client/src/features/tasks/PreflightDialog.tsx
+  client/src/components/RecentlyClosedPanel.tsx -> client/src/features/tasks/RecentlyClosedPanel.tsx
+  client/src/components/RedeemCodesPanel.tsx -> client/src/features/tasks/RedeemCodesPanel.tsx
+  client/src/components/RunHistory.tsx -> client/src/features/tasks/RunHistory.tsx
+  client/src/components/SchedulePanel.tsx -> client/src/features/tasks/SchedulePanel.tsx
+  client/src/components/ScheduleReset.tsx -> client/src/features/tasks/ScheduleReset.tsx
+  client/src/components/ScheduleTimeRanges.tsx -> client/src/features/tasks/ScheduleTimeRanges.tsx
+  client/src/components/TaskList.tsx -> client/src/features/tasks/TaskList.tsx
+  client/src/components/listItemShared.tsx -> client/src/features/tasks/listItemShared.tsx
+  client/src/components/shell/DesktopMainWorkspace.tsx -> client/src/features/tasks/TasksPage.tsx
+  client/src/components/shell/flowTabCloseState.ts -> client/src/features/tasks/flowTabCloseState.ts
+  client/src/utils/tabExportImport.ts -> client/src/features/tasks/tabExportImport.ts
+  client/src/components/task-item/DescriptionContent.tsx -> client/src/features/tasks/task-item/DescriptionContent.tsx
+  client/src/components/task-item/OptionListRenderer.tsx -> client/src/features/tasks/task-item/OptionListRenderer.tsx
+  client/src/components/task-item/OptionPreviewTag.tsx -> client/src/features/tasks/task-item/OptionPreviewTag.tsx
+  client/src/components/task-item/TaskDetailPanel.tsx -> client/src/features/tasks/task-item/TaskDetailPanel.tsx
+  client/src/components/task-item/TaskItem.tsx -> client/src/features/tasks/task-item/TaskItem.tsx
+  client/src/components/task-item/TaskMedallion.tsx -> client/src/features/tasks/task-item/TaskMedallion.tsx
+  client/src/components/task-item/taskState.ts -> client/src/features/tasks/task-item/taskState.ts
+  client/src/components/task-item/useTaskRow.ts -> client/src/features/tasks/task-item/useTaskRow.ts
+  client/src/components/toolbar/PermissionModal.tsx -> client/src/features/tasks/toolbar/PermissionModal.tsx
+  client/src/components/toolbar/ScheduleButton.tsx -> client/src/features/tasks/toolbar/ScheduleButton.tsx
+  client/src/components/toolbar/StartStopButton.tsx -> client/src/features/tasks/toolbar/StartStopButton.tsx
+  client/src/components/toolbar/TaskListButtons.tsx -> client/src/features/tasks/toolbar/TaskListButtons.tsx
+  client/src/components/toolbar/Toolbar.tsx -> client/src/features/tasks/toolbar/Toolbar.tsx
+  client/src/components/toolbar/schedule.ts -> client/src/features/tasks/toolbar/schedule.ts
+  client/src/components/toolbar/useToolbarHotkeys.ts -> client/src/features/tasks/toolbar/useToolbarHotkeys.ts
+  client/src/components/toolbar/useToolbarSchedule.tsx -> client/src/features/tasks/toolbar/useToolbarSchedule.tsx
+  client/src/components/toolbar/useToolbarTaskStart.ts -> client/src/features/tasks/toolbar/useToolbarTaskStart.ts
+  client/src/components/settings/system/ExportLogsModal.tsx -> client/src/components/shell/ExportLogsModal.tsx
+  DesktopMainWorkspace -> TasksPage

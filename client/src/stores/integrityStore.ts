@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { apiGet, apiPost, watchJournal } from '@/services/hostClient';
+import { apiGet, apiPost, watchJournal } from '@/utils/hostClient';
 import { loggers } from '@/utils/logger';
 
 export type IntegrityStatus =

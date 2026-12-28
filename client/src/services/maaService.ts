@@ -14,9 +14,8 @@ import type {
   InstanceRuntimeInfo,
   ReleaseControllerOutcome,
 } from '@/types/maa';
-import { MXU_LAUNCH_ENTRY, MXU_NOTIFY_ENTRY, MXU_WEBHOOK_ENTRY } from '@/types/specialTasks';
+import { MXU_LAUNCH_ENTRY, MXU_NOTIFY_ENTRY, MXU_WEBHOOK_ENTRY, redactSecretsInText } from '@/tasks';
 import { loggers } from '@/utils/logger';
-import { redactSecretsInText } from '@/utils/passwordOptionValues';
 import { isTauri } from '@/utils/paths';
 import i18n from '@/i18n';
 import { apiDelete, apiGet, apiPost, apiPut, getApiBase } from '@/utils/backendApi';
@@ -122,9 +121,6 @@ export type ActiveRun = {
   trigger: 'manual' | 'startup' | 'schedule';
   policy: string | null;
 };
-
-/** The last request to save debug images or not. The host keeps what it hears last, so the next one waits for it */
-let savingDraw: Promise<unknown> = Promise.resolve();
 
 export const maaService = {
   async getMacOSPermissions(): Promise<MacOSPermissions> {
@@ -893,24 +889,6 @@ export const maaService = {
       throw new Error('请在运行 MaaPetit 的电脑上以管理员权限重启');
     }
     await invoke('restart_as_admin');
-  },
-
-  /**
-   * 设置保存调试图像
-   * @param enabled 是否启用
-   */
-  async setSaveDraw(enabled: boolean): Promise<boolean> {
-    log.info('设置保存调试图像:', enabled);
-    try {
-      const request = savingDraw.then(() => apiPost<boolean>('/maa/save-draw', { enabled }));
-      savingDraw = request.catch(() => undefined);
-      const result = await request;
-      log.info('设置保存调试图像成功:', enabled);
-      return result;
-    } catch (err) {
-      log.error('设置保存调试图像失败:', err);
-      throw err;
-    }
   },
 
   /**

@@ -10,8 +10,8 @@ import { makeWorkbenchDom, WorkbenchEvent } from './stubs/workbenchDom';
 import { formatMinimapPoseDisplay } from '@/windows/minimapPoseFormat';
 import { DEFAULT_MINIMAP_SETTINGS, type MinimapPose } from '@/windows/minimapTypes';
 import type { ProjectInterface, SelectedTask } from '@/types/interface';
-import { initializeAllOptionValues } from '@/stores/helpers';
-import { generateTaskPipelineOverride } from '@/utils/pipelineOverride';
+import { initializeAllOptionValues } from '@/tasks/optionValues';
+import { generateTaskPipelineOverride } from '@/tasks/pipelineOverride';
 
 const basePose: MinimapPose = {
   x: 128.5,

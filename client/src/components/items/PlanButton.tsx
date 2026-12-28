@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Check, Plus } from 'lucide-react';
 import { getRecipeName, type Recipe } from '@/catalog/recipes';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { AUTO_COOK_MAX_DISHES, hasPortions } from '@/records/cookingPlan';
 import { explorable as canExplore, isUnlearned, plannable } from '@/records/cookingPlan';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/records/cookingPlan/store';

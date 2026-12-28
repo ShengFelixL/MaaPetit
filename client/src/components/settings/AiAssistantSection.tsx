@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { BookOpen, Check, Copy, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore } from '@/stores/appStore';
-import { SwitchButton } from '@/components/FormControls';
+import { SwitchButton } from '@/components/ui/FormControls';
 import { HelpTip } from '@/components/ui/HelpTip';
 import { isTauri } from '@/utils/paths';
 import { openDocsPage } from '@/utils/docsLinks';

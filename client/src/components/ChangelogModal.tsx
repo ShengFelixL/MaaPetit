@@ -9,13 +9,14 @@ import { useAppStore } from '@/stores/appStore';
 import { simpleMarkdownToHtml } from '@/services/contentResolver';
 import {
   findChangelogEntryForVersion,
-  isDebugVersion,
   loadLocalChangelog,
   normalizeChangelogVersion,
   parseChangelogEntries,
   type ChangelogEntry,
 } from '@/services/updateService';
-import { isTauri, loggers } from '@/utils';
+import { isDebugVersion } from '@/utils/version';
+import { loggers } from '@/utils/logger';
+import { isTauri } from '@/utils/paths';
 import { ModalPortal, useModalFocusTrap } from '@/components/ui/Modal';
 import { TabRail } from '@/components/ui/TabRail';
 

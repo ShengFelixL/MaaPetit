@@ -6,7 +6,7 @@ import { useFertilizerTimer } from '@/records/fertilizerTimer/store';
 import { isTauri } from '@/utils/paths';
 import { canObserveFertilizer } from '@/types/exploration';
 import { useAppStore } from '@/stores/appStore';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Button } from '@/components/ui/Button';
 import { Segmented } from '@/components/ui/Segmented';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';

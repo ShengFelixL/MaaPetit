@@ -6,15 +6,15 @@ import { Archive, BookOpen, ExternalLink, RefreshCw } from 'lucide-react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { toast } from 'sonner';
 import { useAppStore } from '@/stores/appStore';
-import { collectRuntimeDiagnosticContext } from '@/utils/diagnosticContext';
+import { collectRuntimeDiagnosticContext } from '@/services/runtimeDiagnostics';
 import { captureFeedback, feedbackUrl, formatFeedback, type FeedbackDraft, type FeedbackNode } from '@/utils/feedbackReport';
 import { apiGet } from '@/utils/backendApi';
 import { archiveRadius, type FailureFeedback } from '@/utils/taskFailureFeedback';
 import { isTauri } from '@/utils/paths';
 import { openDocsPage } from '@/utils/docsLinks';
-import { useExportLogs } from '@/utils/useExportLogs';
+import { useExportLogs } from '@/hooks/useExportLogs';
 import { IntegritySupportNotice } from '@/components/shell/IntegrityNotice';
-import { ExportLogsModal } from './system/ExportLogsModal';
+import { ExportLogsModal } from '@/components/shell/ExportLogsModal';
 import { FeedbackScreenshots } from './FeedbackScreenshots';
 import { SettingsLinkBanner } from './SettingsLinkBanner';
 

@@ -1,4 +1,4 @@
-import { PETIT_DAILY_RESET_HOUR, toServerDate, SERVER_UTC_HOURS, type GameServer } from '@/catalog/gameClock';
+import { PETIT_DAILY_RESET_HOUR, petitServerDayKey, SERVER_UTC_HOURS, toServerDate, type GameServer } from '@/catalog/gameClock';
 import type {
   FishingDayDoc,
   FishingHourlyBucket,
@@ -7,7 +7,6 @@ import type {
   FishingSessionEntry,
   FishingStatsResponse,
 } from '@/components/FishingReportPanel';
-import { petitServerDayKey } from '@/stores/accountStateStore';
 import { creatures } from '@/catalog/handbookCreatures';
 import {
   getFishRarity,

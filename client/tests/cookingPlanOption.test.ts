@@ -16,9 +16,9 @@ import {
   cookingOptionSummary,
   nestedCookingSummaries,
 } from '@/records/cookingOption/cookingOption';
-import { nodeParams } from '@/utils/nodeParams';
+import { nodeParams } from '@/tasks/nodeParams';
 import { RECIPES } from '@/catalog/recipes';
-import { getInputFieldPatternError, validateInstanceInputOptions } from '@/utils/inputOptionValidation';
+import { getInputFieldPatternError, validateInstanceInputOptions } from '@/tasks/inputOptionValidation';
 
 const cooking = JSON.parse(readFileSync(new URL('../../tasks/Cooking.json', import.meta.url), 'utf8')) as {
   task: ProjectInterface['task'];

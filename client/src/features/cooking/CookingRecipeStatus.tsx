@@ -7,6 +7,7 @@ import { MultiChipGroup, type ChipOption } from '@/components/ui/MultiChipGroup'
 import { SelectDropdown, type SelectDropdownOption } from '@/components/ui/SelectDropdown';
 import { HandbookFilterRow } from '@/components/ui/HandbookUI';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
+import { useProficiencyLabel } from '@/components/items/useProficiencyLabel';
 import type { ProficiencyLevel, RecipeStateChange } from '@/records/cooking';
 import { lastRead } from '@/records/account';
 import { useAccountChoice } from '@/records/account/store';
@@ -28,12 +29,6 @@ function changeFor(value: StatusValue): RecipeStateChange | null {
   if (value === 'auto') return null;
   if (value === 'locked' || value === 'unlocked') return { state: value };
   return { state: 'unlocked', proficiency: Number(value.slice(1)) as ProficiencyLevel };
-}
-
-/** 熟练度档位名，和游戏里一致：待掌握 / 入门 / 掌握 / 熟练 / 完美 */
-export function useProficiencyLabel() {
-  const { t } = useTranslation();
-  return (level: ProficiencyLevel) => t(`cookingWorkbench.proficiencyTier${level}`);
 }
 
 /** 「未烹饪」小标记；悬停说明是按待掌握还是按图鉴判断的 */
