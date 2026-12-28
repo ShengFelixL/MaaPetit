@@ -4,7 +4,7 @@ import { CHOICE_CONTROLS, FIELD_CONTROLS } from '@/components/options/specialCon
 import type { OptionDefinition } from '@/types/interface';
 
 /** The options that the tasks and the settings of this program have */
-const options = ['../options', '../tasks'].flatMap((folder) => readdirSync(folder).filter((file) => file.endsWith('.json')).flatMap((file) =>
+const options = ['../options', '../tasks'].flatMap((folder) => (readdirSync(folder) as string[]).filter((file) => file.endsWith('.json')).flatMap((file) =>
   Object.entries((JSON.parse(readFileSync(`${folder}/${file}`, 'utf8')) as { option?: Record<string, OptionDefinition> }).option ?? {})));
 
 const fields = options.flatMap(([key, option]) => (option.type === 'input' && option.inputs.length === 1 ? [false, true].map((global) => ({ key, field: option.inputs[0], global })) : []));

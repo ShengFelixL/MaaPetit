@@ -19,25 +19,23 @@ export function GameEngineSection() {
   const { t } = useTranslation();
   const {
     releaseWindowWhenIdle,
-    setReleaseWindowWhenIdle,
     hdrCaptureMode,
     hdrBrightness,
     setHdrCaptureMode,
     setHdrBrightness,
     backendOS,
     tcpCompatMode,
-    setTcpCompatMode,
+    changeSetting,
   } = useAppStore(
     useShallow((state) => ({
       releaseWindowWhenIdle: state.releaseWindowWhenIdle,
-      setReleaseWindowWhenIdle: state.setReleaseWindowWhenIdle,
       hdrCaptureMode: state.hdrCaptureMode,
       hdrBrightness: state.hdrBrightness,
       setHdrCaptureMode: state.setHdrCaptureMode,
       setHdrBrightness: state.setHdrBrightness,
       backendOS: state.backendOS,
       tcpCompatMode: state.tcpCompatMode,
-      setTcpCompatMode: state.setTcpCompatMode,
+      changeSetting: state.changeSetting,
     })),
   );
   return (
@@ -129,7 +127,7 @@ export function GameEngineSection() {
               <SwitchButton
                 ariaLabel={t('settings.releaseWindowWhenIdle')}
                 value={releaseWindowWhenIdle}
-                onChange={(v) => setReleaseWindowWhenIdle(v)}
+                onChange={(v) => changeSetting('releaseWindowWhenIdle', v)}
               />
             </div>
           </div>
@@ -154,7 +152,7 @@ export function GameEngineSection() {
             </div>
           </div>
           <div className="mp-set-row-right">
-            <SwitchButton ariaLabel={t('debug.tcpCompatMode')} value={tcpCompatMode} onChange={(v) => setTcpCompatMode(v)} />
+            <SwitchButton ariaLabel={t('debug.tcpCompatMode')} value={tcpCompatMode} onChange={(v) => changeSetting('tcpCompatMode', v)} />
           </div>
         </div>
       </div>

@@ -2,13 +2,13 @@
  * WebUI 本地设置存储服务
  *
  * 在 WebUI（浏览器）模式下，外观和布局设置独立于 MxuConfig 存储在 localStorage 中，
- * 避免与 Tauri 桌面端互相覆盖。
+ * 避免与 Tauri 桌面端互相覆盖。哪些设置归浏览器自己存，看下面的 WebUIAppearance 和 WebUILayout；
+ * 加一项时 `settings.ts` 的清单里也写上 `own`，漏了一边类型检查会说。
  */
 
 import { clampBackgroundBlur, DEFAULT_BACKGROUND_BLUR } from '@/utils/wallpaper';
 import type { AccentColor, CustomAccent } from '@/themes/types';
-import type { Theme, Language } from '@/stores/types';
-import type { WindowSize, WindowPosition, ScreenshotFrameRate } from '@/types/config';
+import type { AppSettings, WindowSize, WindowPosition } from '@/types/config';
 import { loggers } from '@/utils/logger';
 
 const log = loggers.config;
@@ -18,9 +18,9 @@ const log = loggers.config;
 const APPEARANCE_KEY = 'mxu-webui-appearance';
 
 export interface WebUIAppearance {
-  theme: Theme;
+  theme: AppSettings['theme'];
   accentColor: AccentColor;
-  language: Language;
+  language: AppSettings['language'];
   backgroundImage?: string;
   backgroundOpacity: number;
   winterSnowEnabled: boolean;
@@ -77,9 +77,7 @@ export interface WebUILayout {
   rightPanelCollapsed: boolean;
   addTaskPanelHeight: number;
   connectionPanelExpanded: boolean;
-  screenshotPanelExpanded: boolean;
   showOptionPreview: boolean;
-  screenshotFrameRate: ScreenshotFrameRate;
 }
 
 const defaultLayout: WebUILayout = {
@@ -88,9 +86,7 @@ const defaultLayout: WebUILayout = {
   rightPanelCollapsed: false,
   addTaskPanelHeight: 192,
   connectionPanelExpanded: true,
-  screenshotPanelExpanded: true,
   showOptionPreview: true,
-  screenshotFrameRate: '1',
 };
 
 export function loadWebUILayout(): WebUILayout | null {
@@ -115,63 +111,4 @@ export function saveWebUILayout(layout: WebUILayout): void {
 export function patchWebUILayout(patch: Partial<WebUILayout>): void {
   const current = loadWebUILayout() || defaultLayout;
   saveWebUILayout({ ...current, ...patch });
-}
-
-// ── 后端缓存 ──────────────────────────────────────────
-
-/**
- * 缓存后端 config 中的外观 & 布局设置。
- * generateConfig 序列化时使用此缓存，避免 WebUI 本地偏好回写覆盖桌面端设置。
- */
-let _backendAppearance: Partial<WebUIAppearance> = {};
-let _backendLayout: Partial<WebUILayout> = {};
-
-export function cacheBackendAppearance(
-  settings: {
-    theme?: Theme;
-    accentColor?: AccentColor;
-    language?: Language;
-    backgroundImage?: string;
-    backgroundOpacity?: number;
-    winterSnowEnabled?: boolean;
-    backgroundBlur?: number;
-  },
-  customAccents?: CustomAccent[],
-): void {
-  _backendAppearance = {
-    theme: settings.theme as Theme,
-    accentColor: settings.accentColor as AccentColor,
-    language: settings.language as Language,
-    backgroundImage: settings.backgroundImage,
-    backgroundOpacity: settings.backgroundOpacity,
-    winterSnowEnabled: settings.winterSnowEnabled,
-    backgroundBlur: settings.backgroundBlur,
-    customAccents: customAccents || [],
-  };
-}
-
-export function getBackendAppearance(): Partial<WebUIAppearance> {
-  return _backendAppearance;
-}
-
-export function cacheBackendLayout(
-  settings: {
-    windowSize?: WindowSize;
-    windowPosition?: WindowPosition;
-    sidePanelExpanded?: boolean;
-    rightPanelWidth?: number;
-    rightPanelCollapsed?: boolean;
-    addTaskPanelHeight?: number;
-    connectionPanelExpanded?: boolean;
-    screenshotPanelExpanded?: boolean;
-    showOptionPreview?: boolean;
-    screenshotFrameRate?: ScreenshotFrameRate;
-  },
-  lastActiveInstanceId?: string,
-): void {
-  _backendLayout = { ...settings, lastActiveInstanceId } as Partial<WebUILayout>;
-}
-
-export function getBackendLayout(): Partial<WebUILayout> {
-  return _backendLayout;
 }

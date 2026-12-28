@@ -13,18 +13,16 @@ export function InteractionCard() {
   const { t } = useTranslation();
   const {
     showOptionPreview,
-    setShowOptionPreview,
     confirmBeforeDelete,
-    setConfirmBeforeDelete,
+    changeSetting,
     setRightPanelWidth,
     setRightPanelCollapsed,
     setAddTaskPanelHeight,
   } = useAppStore(
     useShallow((state) => ({
       showOptionPreview: state.showOptionPreview,
-      setShowOptionPreview: state.setShowOptionPreview,
       confirmBeforeDelete: state.confirmBeforeDelete,
-      setConfirmBeforeDelete: state.setConfirmBeforeDelete,
+      changeSetting: state.changeSetting,
       setRightPanelWidth: state.setRightPanelWidth,
       setRightPanelCollapsed: state.setRightPanelCollapsed,
       setAddTaskPanelHeight: state.setAddTaskPanelHeight,
@@ -64,7 +62,7 @@ export function InteractionCard() {
           </div>
         </div>
         <div className="mp-set-row-right">
-          <SwitchButton ariaLabel={t('settings.showOptionPreview')} value={showOptionPreview} onChange={(v) => setShowOptionPreview(v)} />
+          <SwitchButton ariaLabel={t('settings.showOptionPreview')} value={showOptionPreview} onChange={(v) => changeSetting('showOptionPreview', v)} />
         </div>
       </div>
 
@@ -76,7 +74,7 @@ export function InteractionCard() {
           </div>
         </div>
         <div className="mp-set-row-right">
-          <SwitchButton ariaLabel={t('settings.confirmBeforeDelete')} value={confirmBeforeDelete} onChange={(v) => setConfirmBeforeDelete(v)} />
+          <SwitchButton ariaLabel={t('settings.confirmBeforeDelete')} value={confirmBeforeDelete} onChange={(v) => changeSetting('confirmBeforeDelete', v)} />
         </div>
       </div>
 

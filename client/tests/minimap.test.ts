@@ -1,5 +1,5 @@
 import { resolveMinimapStatus } from '@/windows/minimapStatus';
-import type { MinimapSnapshot } from '@/windows/minimapTypes';
+import type { MinimapSnapshot } from '@/types/minimap';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import type { Root } from 'react-dom/client';
@@ -8,7 +8,7 @@ import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import i18n from '@/i18n';
 import { makeWorkbenchDom, WorkbenchEvent } from './stubs/workbenchDom';
 import { formatMinimapPoseDisplay } from '@/windows/minimapPoseFormat';
-import { DEFAULT_MINIMAP_SETTINGS, type MinimapPose } from '@/windows/minimapTypes';
+import { DEFAULT_MINIMAP_SETTINGS, type MinimapPose } from '@/types/minimap';
 import type { ProjectInterface, SelectedTask } from '@/types/interface';
 import { initializeAllOptionValues } from '@/tasks/optionValues';
 import { generateTaskPipelineOverride } from '@/tasks/pipelineOverride';

@@ -28,6 +28,7 @@ import { applyTheme, resolveThemeMode, registerCustomAccent, clearCustomAccents 
 import { isWeixinLab, watchWeixinSession } from '@/utils/weixinSession';
 import { toast } from 'sonner';
 import { loadWebUIAppearance, loadWebUILayout } from '@/stores/appearanceStorage';
+import { settingsOfThisBrowser } from '@/stores/settings';
 import {
   STARTUP_FREE_NOTICE_LOG_ID,
   clearPersistedRuntimeLogs,
@@ -174,6 +175,7 @@ export function useAppStartup(
         const channel = config.settings.mirrorChyan?.channel ?? 'production';
         void initTelemetry({
           dsn: sentryCfg.dsn,
+          // 问文件，不问 store：没有自动流的文件不读进 store，玩家关掉了的在那里还是一开始的开着
           enabled: config.settings.helpImproveSoftware ?? true,
           routeTelemetryEnabled: false,
           release: `MXU@${mxuVersion}+${appName}@${appVersion}`,
@@ -615,30 +617,9 @@ export function useAppStartup(
       if (localAppearance) {
         clearCustomAccents();
         localAppearance.customAccents?.forEach((a) => registerCustomAccent(a));
-        useAppStore.setState({
-          theme: localAppearance.theme,
-          accentColor: localAppearance.accentColor,
-          language: localAppearance.language,
-          backgroundImage: localAppearance.backgroundImage,
-          backgroundOpacity: localAppearance.backgroundOpacity,
-          winterSnowEnabled: localAppearance.winterSnowEnabled ?? true,
-          backgroundBlur: localAppearance.backgroundBlur,
-          customAccents: localAppearance.customAccents || [],
-        });
+        useAppStore.setState({ customAccents: localAppearance.customAccents || [] });
       }
-      const localLayout = loadWebUILayout();
-      if (localLayout) {
-        useAppStore.setState({
-          sidePanelExpanded: localLayout.sidePanelExpanded,
-          rightPanelWidth: localLayout.rightPanelWidth,
-          rightPanelCollapsed: localLayout.rightPanelCollapsed,
-          addTaskPanelHeight: localLayout.addTaskPanelHeight,
-          connectionPanelExpanded: localLayout.connectionPanelExpanded,
-          showOptionPreview: localLayout.showOptionPreview,
-          ...(localLayout.windowSize && { windowSize: localLayout.windowSize }),
-          ...(localLayout.windowPosition && { windowPosition: localLayout.windowPosition }),
-        });
-      }
+      useAppStore.setState(settingsOfThisBrowser({ appearance: localAppearance, layout: loadWebUILayout() }));
     }
     const { theme: initialTheme, accentColor: initialAccent } = useAppStore.getState();
     const mode = resolveThemeMode(initialTheme);

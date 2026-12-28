@@ -598,3 +598,6 @@ The page of the queue, said in client/src
   client/src/components/toolbar/useToolbarTaskStart.ts -> client/src/features/tasks/toolbar/useToolbarTaskStart.ts
   client/src/components/settings/system/ExportLogsModal.tsx -> client/src/components/shell/ExportLogsModal.tsx
   DesktopMainWorkspace -> TasksPage
+
+What the minimap says and keeps
+  client/src/windows/minimapTypes.ts -> client/src/types/minimap.ts

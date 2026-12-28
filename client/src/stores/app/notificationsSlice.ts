@@ -5,13 +5,11 @@ import {
   finishDelivery,
   reconcileTests,
 } from '@/utils/notificationDeliveryHistory';
-import { defaultExternalNotificationSettings } from '@/types/config';
 import type { AppState } from '../types';
 import type { AppStore } from './storeTypes';
 
 export function createNotificationsSlice(set: AppStore['setState'], get: AppStore['getState']) {
   return {
-    externalNotification: defaultExternalNotificationSettings,
     setExternalNotificationDelivery: (patch) =>
       set((state) => ({
         externalNotification: {

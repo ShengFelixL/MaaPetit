@@ -1,14 +1,15 @@
 """Keep what a release saves. Players have such files from then on, and every later version has to read them.
 
 What is saved today stands in the cases that the languages share: ``stored`` by the host, ``found`` as the agent leaves it
-(``tests/fixtures/records``, ``tests/fixtures/tasks``, and the stories of the inventory), and what the client keeps by itself
-in ``tests/fixtures/saved/today``. Their tests hold them to it. ``publish_release.py`` puts what is new of that into
-``tests/fixtures/saved/<release>``, where a test of each language goes on reading it. New is a part that no release before had,
-or a word in it: a kind, or an id that we gave ourselves. Ids of the game, names and numbers are all alike. A file of a release
-is never changed, and CI refuses that.
+(``tests/fixtures/records``, ``tests/fixtures/tasks``, and the stories of the inventory), and in ``tests/fixtures/saved/today``
+what the client keeps by itself and the settings of the program. Their tests hold them to it. ``publish_release.py`` puts what
+is new of that into ``tests/fixtures/saved/<release>``, where a test of each language goes on reading it. New is a part that no
+release before had, or a word in it: a kind, or an id that we gave ourselves. Ids of the game, names and numbers are all alike.
+A file of a release is never changed, and CI refuses that.
 
 The folder ``renamed-dishes`` is of no release: files like theirs, with dishes that the game has renamed since they were
-saved (``resource/data/cuisine_renamed.json``).
+saved (``resource/data/cuisine_renamed.json``). Nor is ``odd-settings``: what can stand among the settings because somebody
+edited the file, and what the program makes of it (``client/tests/settingsFile.test.ts``).
 
 By hand: python scripts/saved_files.py v1.2.3
 """

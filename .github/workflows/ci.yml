@@ -82,6 +82,7 @@ jobs:
               - 'client/vite.config.*'
               - 'client/vitest.config.*'
               - 'client/src-tauri/examples/**'
+              - 'client/src-tauri/crates/maapetit-config/src/web.rs'
               - 'client/src-tauri/crates/maapetit-web/src/lib.rs'
               - 'client/src-tauri/crates/maapetit-web/src/maa/mod.rs'
               - 'client/src-tauri/crates/maapetit-maa/src/events.rs'

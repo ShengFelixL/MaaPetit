@@ -872,9 +872,6 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
         }),
       })),
 
-    // 前置动作连接延迟（默认 5 秒）
-    preActionConnectDelaySec: 5,
-
     // 最近关闭的实例
     recentlyClosed: [],
 
