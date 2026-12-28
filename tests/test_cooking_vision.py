@@ -1297,15 +1297,15 @@ class TestCookingVision(unittest.TestCase):
         from types import SimpleNamespace
 
         from maapetit.agent.cooking.after_start import SAFE_CONTINUE_CLICK
-        from maapetit.agent.daily.exploration import Exploration
+        from maapetit.agent.action.assist.hands import Hands
         from maapetit.agent.game_view import REFERENCE_VIEWPORT
 
-        exp = Exploration.__new__(Exploration)
-        exp._input_viewport = lambda: REFERENCE_VIEWPORT  # type: ignore[method-assign]
-        exp._assist_pause = lambda s: True  # type: ignore[method-assign]
+        hands = Hands.__new__(Hands)
+        hands._input_viewport = lambda: REFERENCE_VIEWPORT  # type: ignore[method-assign]
+        hands.pause = lambda s: True  # type: ignore[method-assign]
 
         fg_clicks: list[tuple[int, int]] = []
-        exp.controller = SimpleNamespace(
+        hands.controller = SimpleNamespace(
             post_click=lambda x, y: (
                 fg_clicks.append((x, y)) or SimpleNamespace(wait=lambda: SimpleNamespace(succeeded=True))
             )
@@ -1329,12 +1329,13 @@ class TestCookingVision(unittest.TestCase):
         adapter = Win32ForegroundInput.__new__(Win32ForegroundInput)
         adapter.user32 = _FakeUser32()
         adapter.click_window_pos = lambda x, y, pause, seconds, ref_size: (bg_calls.append((x, y)) or True)
+        hands._foreground_input = lambda: adapter  # type: ignore[method-assign]
 
-        self.assertTrue(exp._click_point_restore_cursor(adapter, SAFE_CONTINUE_CLICK, foreground=True))
+        self.assertTrue(hands.click_and_give_back_the_cursor(SAFE_CONTINUE_CLICK, True))
         self.assertEqual(fg_clicks, [SAFE_CONTINUE_CLICK])
         self.assertEqual(restored, [(1142, 668)])
 
-        self.assertTrue(exp._click_point_restore_cursor(adapter, SAFE_CONTINUE_CLICK, foreground=False))
+        self.assertTrue(hands.click_and_give_back_the_cursor(SAFE_CONTINUE_CLICK, False))
         self.assertEqual(bg_calls, [SAFE_CONTINUE_CLICK])
 
     def test_explore_button_arms_stage1_and_stops_stage2_without_stage3_reward(self) -> None:

@@ -524,7 +524,7 @@ class DialogueDetector:
             return None
         if self._has_interact_f_prompt(frame, vertical_scale=v_scale, horizontal_scale=h_scale):
             return None
-        # Return choice pills first so Exploration can click or pause per user setting.
+        # Return choice pills first so whoever asks can click or pause.
         pills = self._find_choice_pills(frame, vertical_scale=v_scale, horizontal_scale=h_scale)
         if pills:
             video_annotations.publish_frame_boxes(frame, pills, label=video_annotations.Label.DIALOGUE)

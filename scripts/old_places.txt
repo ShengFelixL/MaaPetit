@@ -495,3 +495,11 @@ Flowers and crops
   client/src/components/cropWorkbench/ProgressPanel.tsx -> client/src/features/crops/ProgressPanel.tsx
   client/src/components/cropWorkbench/RadiantPanel.tsx -> client/src/features/crops/RadiantPanel.tsx
   client/src/components/cropWorkbench/useCropLabels.ts -> client/src/features/crops/useCropLabels.ts
+
+The resident assist
+  src/maapetit/agent/daily/exploration.py -> src/maapetit/agent/action/assist/loop.py
+  src/maapetit/agent/daily/exploration_detectors.py -> src/maapetit/agent/action/assist/pickup_prompt.py
+  src/maapetit/agent/crafting_vision.py -> src/maapetit/agent/action/assist/crafting_vision.py
+  src/maapetit/agent/harvest_vision.py -> src/maapetit/agent/action/assist/harvest_vision.py
+  src/maapetit/agent/resident_harvest.py -> src/maapetit/agent/action/assist/harvest_ledgers.py
+  src/maapetit/agent/fertilizer.py -> src/maapetit/agent/action/assist/kinds/fertilizer.py

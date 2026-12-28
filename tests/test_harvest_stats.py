@@ -10,6 +10,7 @@ import unittest
 import cv2
 import numpy as np
 
+from maapetit.agent.action.assist.harvest_vision import ResidentHarvestWatcher, extract_creature_dialogue_info
 from maapetit.agent.creature_catalog import (
     ALL_KNOWN_CREATURE_NAMES,
     FISH_CREATURE_NAMES,
@@ -24,10 +25,6 @@ from maapetit.agent.harvest_stats import (
     HarvestSessionTracker,
     harvest_stats_path,
     upsert_harvest_session,
-)
-from maapetit.agent.harvest_vision import (
-    ResidentHarvestWatcher,
-    extract_creature_dialogue_info,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -427,7 +424,7 @@ class ResidentHarvestWatcherTests(unittest.TestCase):
 
     def test_retired_toast_retries_once_even_if_the_dialogue_stays_visible(self) -> None:
         from unittest.mock import patch
-        from maapetit.agent.resident_harvest import ResidentHarvestCoordinator
+        from maapetit.agent.action.assist.harvest_ledgers import ResidentHarvestCoordinator
 
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -499,7 +496,7 @@ class ResidentHarvestWatcherTests(unittest.TestCase):
 
     def test_coop_friend_toast_ignored_by_pixels_and_ocr_while_preserving_host_stack(self) -> None:
         from maapetit.agent.fishing_vision import is_friend_catch_toast
-        from maapetit.agent.harvest_vision import extract_creature_toast_rows
+        from maapetit.agent.action.assist.harvest_vision import extract_creature_toast_rows
 
         # 1. Pixel detector distinguishes friend two-line layout from self layout & upward slide animation.
         self_frame = _make_toast_frame(text_variant=0, upper_row=False)
@@ -568,7 +565,7 @@ class ResidentHarvestWatcherTests(unittest.TestCase):
 
     def test_crop_and_non_creature_toasts_never_emit_creature_observations(self) -> None:
         from maapetit.agent.fishing_vision import extract_catch_info
-        from maapetit.agent.harvest_vision import extract_creature_toast_rows
+        from maapetit.agent.action.assist.harvest_vision import extract_creature_toast_rows
 
         watcher = ResidentHarvestWatcher()
         rt = _FakeOcrRuntime()
@@ -677,7 +674,7 @@ class HarvestLedgerTests(unittest.TestCase):
         from unittest.mock import patch
 
         from maapetit.agent.fishing_stats import FishingSessionTracker, stats_path
-        from maapetit.agent.resident_harvest import ResidentHarvestCoordinator
+        from maapetit.agent.action.assist.harvest_ledgers import ResidentHarvestCoordinator
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -710,7 +707,7 @@ class HarvestLedgerTests(unittest.TestCase):
 
     def test_assist_fishing_progress_is_flushed_without_another_catch(self) -> None:
         from maapetit.agent.fishing_stats import FishingSessionTracker, stats_path
-        from maapetit.agent.resident_harvest import ResidentHarvestCoordinator
+        from maapetit.agent.action.assist.harvest_ledgers import ResidentHarvestCoordinator
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -740,7 +737,7 @@ class HarvestLedgerTests(unittest.TestCase):
         from unittest.mock import patch
 
         from maapetit.agent.fishing_stats import FishingSessionTracker, stats_path
-        from maapetit.agent.resident_harvest import ResidentHarvestCoordinator
+        from maapetit.agent.action.assist.harvest_ledgers import ResidentHarvestCoordinator
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -755,7 +752,7 @@ class HarvestLedgerTests(unittest.TestCase):
 
             coord.record_assist_fishing_reel(used_background=False)
             with (
-                patch("maapetit.agent.resident_harvest.server_day_key", return_value="2099-01-02"),
+                patch("maapetit.agent.action.assist.harvest_ledgers.server_day_key", return_value="2099-01-02"),
                 patch.object(coord, "resolve_account_key", return_value=new_key),
             ):
                 coord.record_assist_fishing_uncaught_reel(
@@ -863,9 +860,6 @@ class HarvestLedgerTests(unittest.TestCase):
             self.assertEqual(statuses["insect-fresh"], "completed")
 
     def test_assist_harvest_stats_option_wired(self) -> None:
-        from maapetit.agent.daily.exploration import Exploration
-        from maapetit.agent.scheduling import PeriodicSchedule
-
         exp_opts = json.loads((ROOT / "tasks" / "Exploration.json").read_text(encoding="utf-8"))
         exp_pipe = json.loads((ROOT / "resource" / "pipeline" / "exploration.json").read_text(encoding="utf-8"))
         self.assertIn("AssistHarvestStats", exp_opts["option"])
@@ -873,15 +867,8 @@ class HarvestLedgerTests(unittest.TestCase):
         self.assertIn("MaaPetit_Assist_HarvestStats", exp_pipe)
         self.assertEqual(exp_pipe["MaaPetit_Assist_HarvestStats"]["custom_action_param"], {"value": True})
 
-        sched = PeriodicSchedule(
-            {"harvest_stats": Exploration.HARVEST_STATS_INTERVAL},
-            {"harvest_stats": Exploration.HARVEST_STATS_COOLDOWN},
-            now=0.0,
-        )
-        self.assertIn("harvest_stats", sched.due(0.0))
-
     def test_try_detect_account_and_coordinator_use_uid_resolver(self) -> None:
-        from maapetit.agent.resident_harvest import ResidentHarvestCoordinator
+        from maapetit.agent.action.assist.harvest_ledgers import ResidentHarvestCoordinator
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -918,7 +905,7 @@ class HarvestLedgerTests(unittest.TestCase):
 
     def test_multi_account_disabled_forces_default_in_harvest_and_coordinator(self) -> None:
         from maapetit.agent.fishing_stats import stats_path as fishing_stats_path
-        from maapetit.agent.resident_harvest import ResidentHarvestCoordinator
+        from maapetit.agent.action.assist.harvest_ledgers import ResidentHarvestCoordinator
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

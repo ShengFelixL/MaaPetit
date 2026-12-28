@@ -34,7 +34,7 @@ from maapetit.agent.task_control import TaskStopped, task_time
 from maapetit.agent.zh_text import normalize_zh_ocr
 
 
-# 覆盖 `daily/exploration.py:40` 与 `beacon_nav.py:50` 下边界（y=60..520）的 1280×720 右侧选项列 ROI。
+# 覆盖 `shared/dialogue.py` 的 `CHOICE_ROI` 与 `beacon_nav.py:50` 下边界（y=60..520）的 1280×720 右侧选项列 ROI。
 CHOICE_ROI = (800, 60, 440, 460)
 # 大世界 `[F] 友邻` 交互胶囊在 1280×720 下的经验位置（仅作 `interact_f.png` 模板漏检时的兜底）。
 INTERACT_PILL_X_MIN, INTERACT_PILL_X_MAX = 840, 930

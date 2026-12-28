@@ -159,7 +159,7 @@
     },
     {
       "title": "日常任务调度",
-      "purpose": "说明 agent/daily/（modules.py、t1_modules.py、catalog.py、runtime.py、clock.py、ui.py、exploration.py）如何编排日常任务、处理时间窗口与任务目录，以及 action/daily_config.py、action/daily_tasks.py 的职责。",
+      "purpose": "说明 agent/daily/（modules.py、t1_modules.py、catalog.py、runtime.py、clock.py、ui.py）如何编排日常任务、处理时间窗口与任务目录，以及 action/daily_config.py、action/daily_tasks.py 的职责。",
       "parent": "Agent 运行时",
       "page_notes": [
         {

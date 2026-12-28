@@ -13,10 +13,7 @@ from dataclasses import dataclass
 import cv2
 
 from maapetit.agent.daily.clock import server_day_key
-from maapetit.agent.daily.exploration import (
-    PICKUP_LABEL_PICK,
-    PickupDetector,
-)
+from maapetit.agent.action.assist.pickup_prompt import PICKUP_LABEL_PICK, PickupDetector
 from maapetit.agent.shared.dialogue import DialogueDetector
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.file_io import write_json

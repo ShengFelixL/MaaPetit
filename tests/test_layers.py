@@ -70,7 +70,7 @@ FRAMEWORK = {"task", "closed_loop", "paging", "cards", "checkpoint", "coverage",
 WORDS = {"cooking": {"cook", "cooking", "cuisine", "dish", "ingredient", "recipe"}, "album": {"album"},
          "backpack": {"backpack", "bag"}, "crafting": {"craft", "crafting"}, "neighbors": {"neighbor", "neighbors"}}
 # These stand outside the packages all the same.
-OUTSIDE = {"crafting_vision": "for the resident assist", "recipe_hint_window": "the overlay window of every task",
+OUTSIDE = {"recipe_hint_window": "the overlay window of every task",
            "action/album_sync": "the stable edition's scan of the album"}
 # Words that the glossary (docs/zh-cn/develop/layered-framework.md) has another one for.
 RETIRED = {"cuisine": "cooking", "bag": "backpack", "unlock": "explore", "tier": "quality or proficiency"}
@@ -865,7 +865,7 @@ from maapetit.agent.shared.l2.phone import Phone
 """
 
 
-@pytest.mark.parametrize("file", ["action/npc_chat.py", "glenn_food.py", "daily/exploration.py"])
+@pytest.mark.parametrize("file", ["action/npc_chat.py", "glenn_food.py", "action/assist/loop.py"])
 def test_what_is_common_is_for_every_task(file):
     tree = EMPTY.adding(EXAMPLE)
     assert mistakes({file: COMMON}, tree) == []

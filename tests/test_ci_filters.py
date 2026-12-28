@@ -18,7 +18,7 @@ import release
 
 ROOT = Path(__file__).resolve().parents[1]
 # Not worth a run of their own: they change all the time, and what is read of them hardly ever does.
-LATER = {"client": {"CHANGELOG.md"}}
+LATER = {"client": {"CHANGELOG.md"}, "python": {"client/src/i18n/locales/**"}}
 
 
 @cache
@@ -84,7 +84,7 @@ def test_a_job_runs_when_a_file_changes_that_its_code_reads(job):
     missed = {}
     for file in (file for file in tracked() if re.fullmatch(SOURCES[job], file) and file not in always.split()):
         for path in sum(named(file, (ROOT / file).read_text(encoding="utf-8")), []):
-            if path not in LATER.get(job, ()) and not any(matches(pattern, path) for pattern in patterns):
+            if not any(matches(pattern, path) for pattern in (*patterns, *LATER.get(job, ()))):
                 missed.setdefault(path, file)
     assert missed == {}, f"add each to the filter ``{job}`` in .github/workflows/ci.yml; after the colon stands a file that reads it"
 

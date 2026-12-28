@@ -11,6 +11,9 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from maapetit.agent.action.album_sync import Reader
+from maapetit.agent.action.assist.harvest_vision import extract_creature_dialogue_info
+from maapetit.agent.action.assist.kinds.dialogue import match_dialogue_choice_blacklist
+from maapetit.agent.action.assist.pickup_prompt import PickupDetector
 from maapetit.agent.action.claim_tasks import _wait_redeem_submit_ready
 from maapetit.agent.action.daily_tasks import InspectUIAction
 from maapetit.agent.action.npc_chat import _compact_text, _is_chat_text, _is_exit_text, _is_submenu_text
@@ -23,7 +26,6 @@ from maapetit.agent.daily.catalog import (
     resident_name_matches_text,
     route_for_daily_mission,
 )
-from maapetit.agent.daily.exploration import PickupDetector, match_dialogue_choice_blacklist
 from maapetit.agent.daily.runtime import OCRHit, Runtime
 from maapetit.agent.daily.t1_modules import _extract_ratio_near_crop
 from maapetit.agent.daily.ui import GameUI
@@ -32,7 +34,6 @@ from maapetit.agent.fishing_vision import (
     extract_catch_info,
     is_radiant_catch_text,
 )
-from maapetit.agent.harvest_vision import extract_creature_dialogue_info
 from maapetit.agent.network_recovery import classify_network_disconnect_hits
 from maapetit.agent.recipe_survey import (
     PICKER_LABEL_ROI,

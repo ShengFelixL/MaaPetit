@@ -1,8 +1,7 @@
-"""Coordinator bridging resident assist (`Exploration.run_assist`) with fishing/harvest ledgers.
+"""The ledgers of what the player catches while the resident assist is on: fish, shells and insects.
 
-Extracted from `daily/exploration.py` so `run_assist` stays concise while sharing a single
-UID-truncation-safe `ResidentAccountResolver` across auto-reel fishing (`AssistFishing`)
-and passive resident harvest tracking (`AssistHarvestStats`).
+More than one kind of help writes into them: fishing its reels, tongs and net where the player is, the statistics what they see
+on the pictures, dialogues what they say. They share one `ResidentAccountResolver`, which knows a UID that was cut off.
 """
 from __future__ import annotations
 
@@ -22,7 +21,7 @@ from maapetit.agent.stats_accounts import (
     is_multi_account_stats_enabled,
 )
 from maapetit.agent.harvest_stats import HarvestSessionTracker, amend_closed_catch
-from maapetit.agent.harvest_vision import CreatureCatchObservation, ResidentHarvestWatcher
+from .harvest_vision import CreatureCatchObservation, ResidentHarvestWatcher
 from maapetit.agent.img_types import Frame, OCRHit
 from maapetit.agent.stats_sessions import run_plan_id
 from maapetit.agent.task_control import TaskStopped
@@ -60,9 +59,9 @@ class ResidentHarvestCoordinator:
         self._log_fn = log_fn
         self._root = root
         self._run_id = run_plan_id()
-        self.watcher: ResidentHarvestWatcher | None = (
-            ResidentHarvestWatcher() if harvest_stats_on else None
-        )
+        self.watcher: ResidentHarvestWatcher | None = None
+        if harvest_stats_on:
+            self.watch()
         self.account_resolver = ResidentAccountResolver(root=root)
         self.fishing_tracker: FishingSessionTracker | None = None
         self.shore_tracker: HarvestSessionTracker | None = None
@@ -80,6 +79,10 @@ class ResidentHarvestCoordinator:
         self._upgrade_retry_at = 0.0
         self._pending_closes: deque[tuple[_Tracker, dict[str, Any]]] = deque(maxlen=16)
         self._close_retry_at = 0.0
+
+    def watch(self) -> None:
+        """Look for what is caught on the pictures as well, and in what a dialogue says."""
+        self.watcher = ResidentHarvestWatcher()
 
     def _current_harvest(self, scene: str) -> HarvestSessionTracker | None:
         tracker = self.shore_tracker if scene == "shore" else self.insect_tracker

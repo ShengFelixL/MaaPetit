@@ -261,12 +261,14 @@ MaaPetit 在 `interface.json` 中声明 1 个 Windows 控制器与 2 个 Linux �
 | `AssistFishing` | 自动提竿 | `switch` | `"No"` | `Yes`, `No` |
 | `AssistAutoEat` | 自动吃食物 | `switch` | `"No"` | `Yes`, `No` |
 | `AssistAutoJump` | 自动跳跃 | `switch` | `"No"` | `Yes`, `No` |
+| `AssistAutoSprint` | 自动疾跑 | `switch` | `"No"` | `Yes`, `No` |
 | `AssistAutoCatch` | 自动赶海 | `switch` | `"No"` | `Yes`, `No` |
 | `AssistAutoBug` | 自动捕虫 | `switch` | `"No"` | `Yes`, `No` |
 | `AssistHarvestStats` | 常驻收获统计 | `switch` | `"Yes"` | `Yes`, `No` |
 | `AssistRhythm` | 自动节奏挑战 | `switch` | `"No"` | `Yes`, `No` |
 | `AssistCooking` | 辅助做菜 | `switch` | `"No"` | `Yes`, `No` |
 | `AssistCrafting` | 辅助制作 | `switch` | `"No"` | `Yes`, `No` |
+| `AssistFertilizerReminder` | 配肥提醒 | `switch` | `"No"` | `Yes`, `No` |
 | `AssistFootprints` | 络米足迹自动领取 | `switch` | `"No"` | `Yes`, `No` |
 | `AssistEncyclopedia` | 万象收藏自动领取 | `switch` | `"No"` | `Yes`, `No` |
 | `AssistPickupAllowPick` | 常规拾取（[F] 拾取） | `switch` | `"Yes"` | `Yes`, `No` |

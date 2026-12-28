@@ -1,4 +1,4 @@
-"""Detect a manual fertilizer start on the resident assist's normalized frames."""
+"""Notes when the player starts a batch in the fertilizer box, for the reminder."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -6,15 +6,21 @@ from queue import SimpleQueue
 import re
 from threading import Event, Thread
 import time
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 
+from maapetit.agent.action.assist.help import Gap, Help, Look
+from maapetit.agent.action.assist.picture import Picture
 from maapetit.agent.client_events import emit_fertilizer_start
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.game_view import GameViewport, scale_bottom_anchored_roi, scale_vertical_roi
 from maapetit.agent.img_types import Frame
 from maapetit.agent.zh_text import normalize_zh_ocr
+
+if TYPE_CHECKING:
+    from maapetit.agent.action.assist.facts import Assist
 
 Box = tuple[int, int, int, int]
 CLOSE_BUTTON = (1193, 17, 56, 47)
@@ -235,3 +241,42 @@ class FertilizerWatcher:
         self.signature = signature if self.batch else None
         if batch:
             self.last_ready_at = captured
+
+
+class Fertilizer(Help):
+    """Notes when the player starts a batch, for the reminder, and does nothing in the game. While the page is open it looks at every
+    picture that anybody has taken: the batch counts that was there when the player clicked."""
+
+    name, switch = "fertilizer", "MaaPetit_Assist_FertilizerReminder"
+    front = cooldown = 0.35
+    hush, sees_all = None, True
+    said = "配肥提醒"
+
+    def __init__(self, assist: Assist) -> None:
+        super().__init__(assist)
+        self.watcher = FertilizerWatcher(self.hands)
+
+    def turn(self) -> None:
+        if not self.assist.view.front:
+            self.every = self.away
+
+    def gap(self, why: Gap) -> None:
+        if why in (Gap.MINIMIZED, Gap.UNFOCUSED, Gap.FAILED):
+            self.watcher.reset()
+        if why is Gap.MISSED:
+            self.every = self.watcher.interval
+
+    def look(self, seen: Picture) -> Look:
+        if seen.front and self.hands.window.foreground():
+            self.watcher.observe(seen.frame, seen.asked_at)
+        else:
+            self.watcher.reset()
+        self.every = self.watcher.interval
+        return Look.NOTHING
+
+    def glance(self, seen: Picture) -> None:
+        if self.watcher.sampler is not None:
+            self.look(seen)
+
+    def close(self) -> None:
+        self.watcher.reset()

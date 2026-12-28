@@ -14,7 +14,7 @@ The lists beside them are read by functions and by an atlas of icons: ``recipe_c
 list, ``ingredient_grid`` and ``ingredients`` for the ingredient lists.
 
 Everything here is given a picture and says what is on it. Nothing looks at the game or registers an action, so the resident
-assist (``daily/exploration.py``), the stable auto-cook (``action/cooking.py``), the layers of this package and offline tests
+assist (``action/assist/kinds/cutscenes.py``), the stable auto-cook (``action/cooking.py``), the layers of this package and offline tests
 can all import it. What looks, waits and clicks is in the ``l2`` of the parts.
 """
 from __future__ import annotations

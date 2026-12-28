@@ -1,7 +1,7 @@
 """Shared zero-OCR pre-screen & claiming helpers for 足迹手册 and 万象收藏.
 
 Kept in a registration-free module so both standalone daily claim tasks
-(`agent/action/claim_tasks.py`) and resident assist (`agent/daily/exploration.py`)
+(`agent/action/claim_tasks.py`) and resident assist (`agent/action/assist/kinds/claims.py`)
 share the exact same calibrated ROIs, cached templates, and safe claiming loops
 without re-running `@agent_action`.
 """

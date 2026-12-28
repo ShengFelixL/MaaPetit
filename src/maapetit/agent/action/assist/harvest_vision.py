@@ -1,6 +1,6 @@
 """Resident passive harvest vision (toast + catch-dialogue OCR) for 《星布谷地》(Petit Planet).
 
-Registration-free module safe to import from `daily/exploration.py` and offline tests.
+Registration-free module safe to import from `harvest_ledgers.py` and offline tests.
 
 Reuses the proven left-side gain toast detector (`score_catch_toast_frame`,
 `classify_catch_toast_rarity`) and bottom cream dialogue OCR crop from

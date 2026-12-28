@@ -1,6 +1,6 @@
 """Shared OpenCV crafting assist vision helpers for 《星布谷地》(Petit Planet).
 
-Kept in a registration-free module so resident assist (`daily/exploration.py`)
+Kept in a registration-free module so resident assist (`action/assist/kinds/cutscenes.py`)
 and offline unit tests can import it cleanly without re-running `@agent_action`.
 
 Detects:

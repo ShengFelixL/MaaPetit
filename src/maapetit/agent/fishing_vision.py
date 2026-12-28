@@ -1,7 +1,7 @@
 """Shared OpenCV fishing vision helpers for 《星布谷地》(Petit Planet).
 
 Kept in a registration-free module so both `action/fishing.py` and
-`daily/exploration.py` can share it without re-importing `@agent_action`.
+`action/assist/kinds/fishing.py` can share it without re-importing `@agent_action`.
 """
 from __future__ import annotations
 
