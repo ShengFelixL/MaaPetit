@@ -13,8 +13,8 @@ vi.mock('@/utils/hostClient', async (original) => {
   return {
     ...real,
     watchJournal: () => () => {},
-    command: async (name: string, path: string, body: { record?: string; accountKey: string; changes: WishChanges }) =>
-      (body.record === 'wishlist' ? mocks.updateWishlist(body.accountKey, body.changes) : real.command(name, path, body)),
+    apiPost: async (path: string, body: { record?: string; accountKey: string; changes: WishChanges }) =>
+      (body.record === 'wishlist' ? mocks.updateWishlist(body.accountKey, body.changes) : real.apiPost(path, body)),
   };
 });
 vi.mock('@/utils/paths', async (original) => ({ ...await original<object>(), isTauri: () => mocks.tauri }));

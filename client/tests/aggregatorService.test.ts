@@ -300,12 +300,18 @@ describe('crop data helpers and production transport', () => {
   });
   it('uses IPC for desktop, API for WebUI, preserving the request DTO', async () => {
     const request = { endpoint: 'shop_items' as const }; bridge.isTauri.mockReturnValue(true); bridge.invoke.mockResolvedValue({ source: 'network_fresh' });
-    await aggregatorFetch(request); await aggregatorCacheStatus(); await aggregatorClearCache('shop_items');
+    await aggregatorFetch(request);
     expect(bridge.invoke).toHaveBeenCalledWith('aggregator_fetch', { request });
-    expect(bridge.invoke).toHaveBeenCalledWith('aggregator_cache_status');
-    expect(bridge.invoke).toHaveBeenCalledWith('aggregator_clear_cache', { endpoint: 'shop_items' });
     bridge.isTauri.mockReturnValue(false); bridge.apiPost.mockResolvedValue({ source: 'memory_cache' });
     await aggregatorFetch(request); expect(bridge.apiPost).toHaveBeenCalledWith('/aggregator/fetch', request);
+  });
+  it.each([true, false])('asks for the cache and clears it at one address, desktop=%s, and hands on why it failed', async desktop => {
+    bridge.isTauri.mockReturnValue(desktop); bridge.apiGet.mockResolvedValue({ memoryEntries: 2 }); bridge.apiPost.mockResolvedValue({ memoryEntries: 1 });
+    expect(await aggregatorCacheStatus()).toEqual({ memoryEntries: 2 }); expect(bridge.apiGet).toHaveBeenCalledWith('/aggregator/status');
+    expect(await aggregatorClearCache('shop_items')).toEqual({ memoryEntries: 1 }); expect(bridge.apiPost).toHaveBeenCalledWith('/aggregator/cache/clear', { endpoint: 'shop_items' });
+    // What the host of the desktop says is no Error, and never leads to the dev proxy
+    bridge.apiPost.mockRejectedValue('Unknown endpoint');
+    await expect(aggregatorClearCache()).rejects.toBe('Unknown endpoint');
   });
   it('does not bypass structured host failures through the dev proxy', async () => {
     bridge.apiPost.mockRejectedValue(new Error('API POST /aggregator/fetch failed (502): {"error":{"code":"UPSTREAM_UNAVAILABLE"}}'));

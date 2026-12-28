@@ -95,6 +95,7 @@ The host records the run outcome independently of delivery. The [notification sy
 
 - **Port and binding** — The default is `127.0.0.1:12701`. The desktop can try the next port when busy and binds `0.0.0.0` only after the user confirms `allowLanHttp` and restarts. The daemon requires an available port and a separate `--allow-lan` flag for LAN access. Both serve unencrypted HTTP.
 - **Endpoints** under `/api` include `/ws` (WebSocket state, log, and frame stream), `/interface`, `/account-state`, `/fishing-stats`, `/logs`, `/heartbeat`, `/maa/state`, `/maa/devices`, `/maa/windows`, and `/maa/instances/:id/*` for instance queue control and live screenshots from phones or LAN browsers.
+- **The pages of the desktop app** ask at the same addresses, in the same process and with no network in between (`inside.rs`, the `api` command), and hear of changes by Tauri events. What only the desktop can do, such as windows, files and programs, has Tauri commands of its own.
 
 ## Python 3.12 Agent Core (`maapetit.agent`)
 

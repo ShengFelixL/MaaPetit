@@ -347,7 +347,7 @@ export function WebDevices(props: Mode) {
     setRevoking(id);
     setActionError(false);
     try {
-      if (id === 'current') {
+      if (!desktop && id === 'current') {
         await apiDelete('/session');
         window.location.reload();
         return;

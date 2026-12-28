@@ -2,11 +2,11 @@
   {
     "asked": [
       [
-        "update_account_record", "POST /account-record",
+        "POST /account-record",
         { "record": "marks", "accountKey": "CN:500000001", "changes": { "ticked": { "creature": { "41002": true, "41006": true } } } }
       ],
-      ["get_account_record", "GET /account-record?record=marks", { "record": "marks", "accountKey": null }],
-      ["get_account_record", "GET /account-record?record=marks&accountKey=CN%3A500000001", { "record": "marks", "accountKey": "CN:500000001" }]
+      ["GET /account-record?record=marks"],
+      ["GET /account-record?record=marks&accountKey=CN%3A500000001"]
     ],
     "answers": {
       "account_key": "CN:500000001",
@@ -19,7 +19,7 @@
   {
     "asked": [
       [
-        "update_account_record", "POST /account-record",
+        "POST /account-record",
         {
           "record": "marks",
           "accountKey": "CN:500000001",
@@ -43,7 +43,7 @@
   {
     "asked": [
       [
-        "update_account_record", "POST /account-record",
+        "POST /account-record",
         { "record": "marks", "accountKey": "CN:500000001", "changes": { "ticked": { "flower": { "daisy:yellow": false } } } }
       ]
     ],
@@ -75,7 +75,7 @@
   {
     "asked": [
       [
-        "update_account_record", "POST /account-record",
+        "POST /account-record",
         { "record": "marks", "accountKey": "CN:500000001", "changes": { "whole": { "creature/fish": false } } }
       ]
     ],
@@ -115,7 +115,7 @@
       }
     ],
     "asked": [
-      ["update_account_record", "POST /account-record", { "record": "marks", "accountKey": "CN:500000001", "changes": { "ticked": { "creature": { "41010": true } } } }]
+      ["POST /account-record", { "record": "marks", "accountKey": "CN:500000001", "changes": { "ticked": { "creature": { "41010": true } } } }]
     ],
     "answers": {
       "account_key": "CN:500000001",

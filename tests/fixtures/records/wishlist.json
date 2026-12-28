@@ -2,10 +2,10 @@
   {
     "asked": [
       [
-        "update_account_record", "POST /account-record",
+        "POST /account-record",
         { "record": "wishlist", "accountKey": "CN:500000001", "changes": { "1142": { "count": 1 }, "1836": { "count": 999, "way": "glenn" } } }
       ],
-      ["get_account_record", "GET /account-record?record=wishlist", { "record": "wishlist", "accountKey": null }]
+      ["GET /account-record?record=wishlist"]
     ],
     "answers": {
       "account_key": "CN:500000001",
@@ -23,7 +23,7 @@
       "config/wishlist/CN/500000001.json",
       { "schema_version": 1, "wishes": { "1142": { "count": 1 }, "1836": { "count": 2, "way": "as a later version calls it" } }, "updated_at": "2026-12-25T00:00:00Z" }
     ],
-    "asked": [["update_account_record", "POST /account-record", { "record": "wishlist", "accountKey": "CN:500000001", "changes": { "1142": null } }]],
+    "asked": [["POST /account-record", { "record": "wishlist", "accountKey": "CN:500000001", "changes": { "1142": null } }]],
     "answers": {
       "account_key": "CN:500000001",
       "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],

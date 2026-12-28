@@ -11,12 +11,13 @@ interface Asked {
 }
 /** A host that answers when the test says so, in any order. */
 const host = vi.hoisted(() => ({ asked: [] as Asked[], watching: [] as { event: string; changed: () => void }[] }));
-vi.mock('@/utils/hostClient', () => {
-  const ask = (how: string) => (_command: string, _path: string, { record, accountKey }: { record: string; accountKey: string | null }) =>
+vi.mock('@/utils/hostClient', async () => {
+  const { askedRecord } = await import('./stubs/accountRecord');
+  const ask = (how: string, { record, accountKey }: { record: string | null; accountKey: string | null }) =>
     new Promise((answer, refuse) => { host.asked.push({ name: `${how} ${record}`, account: accountKey, answer, refuse }); });
   return {
-    query: ask('read'),
-    command: ask('change'),
+    apiGet: (path: string) => ask('read', askedRecord(path)),
+    apiPost: (_path: string, body: { record: string; accountKey: string }) => ask('change', body),
     watchJournal: (event: string, changed: () => void) => {
       host.watching.push({ event, changed });
       return () => {};

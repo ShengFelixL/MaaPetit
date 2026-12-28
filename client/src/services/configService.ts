@@ -512,6 +512,7 @@ export async function refreshConfiguration(apply: (config: MxuConfig, status: Op
 
 /** Browser credentials are write-only. Ordinary config saves cannot overwrite them. */
 export async function replaceHostProxy(url: string | null) {
+  if (isTauri()) throw new Error('仅浏览器端单独保存代理');
   revision = Math.max(revision, await apiPost<number>('/updates/proxy', { revision, url }));
 }
 

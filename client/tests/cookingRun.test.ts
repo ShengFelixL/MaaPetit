@@ -19,7 +19,7 @@ vi.mock('@/utils/paths', async (original) => ({
   isTauri: () => true, isWindowsOS: () => host.windows, getConfigDir: () => 'config', joinPath: (...s: string[]) => s.join('/'),
 }));
 vi.mock('@tauri-apps/plugin-fs', () => ({ readTextFile: host.read }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: async (command: string) => (command === 'read_scan_report' ? structuredClone(host.report) : null) }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: async (_command: string, asked?: { address?: string }) => (asked?.address?.startsWith('/scan-report?') ? structuredClone(host.report) : null) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/records/marks/handbookMarksStore', async (original) => ({ ...await original<object>(), loadMarks: async () => host.marks?.() }));
 vi.mock('@/runs/workbenchTask', () => ({ runWorkbenchTask: host.run }));

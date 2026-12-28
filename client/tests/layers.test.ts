@@ -542,7 +542,7 @@ describe('client layers', () => {
     const { certain, likely } = secondAnswers(client);
     refuse(certain);
     advise(likely);
-    expect(questionsOf(client.get('records/account/accountRecord.ts')!)).toEqual(['get_account_record', '/account-record', 'update_account_record', '/account-record']);
+    expect(questionsOf(client.get('records/account/accountRecord.ts')!)).toEqual(['/account-record', '/account-record']);
     for (const { decides, word, files } of OWNERS) {
       expect(files.filter((file) => !word.test(withoutComments(client.get(file) ?? ''))), `${decides}: not decided there any more`).toEqual([]);
     }
@@ -556,14 +556,14 @@ describe('client layers', () => {
     for (const place of ['runs', 'services']) {
       expect(adding('flows/cropScan.ts', `import { runWorkbenchTask } from '@/${place}/workbenchTask';`)[0]).toContain('decided in runs/workbenchRun.ts');
     }
-    expect(adding('flows/cropScan.ts', "export const read = () => query('read_scan_report', '/scan-report?report=crop-scan');")).toHaveLength(2);
+    expect(adding('flows/cropScan.ts', "export const read = () => apiGet('/scan-report?report=crop-scan');")).toHaveLength(2);
     // As 「自动制作」 did it before: what is done just before a stop is missed, or done again after a reload, if one does not think of it
     expect(adding('flows/giveGifts.ts', "const run = createWorkbenchRun('gifts', show);\nconst read = reportReader('gifts');")[0]).toContain('comes back to it after a reload is decided in runs/');
     expect(adding('flows/giveGifts.ts', "const run = createChecklistRun({ read: reportReader('gifts'), list });")).toEqual([]);
     expect(adding('flows/mail.ts', "export const send = () => apiPost('/mail', {});")[0]).toContain('to records/ or services/');
     expect(adding('flows/mail.ts', "import { useMail } from '@/records/mail/store';\nexport const send = () => useMail.getState().change({ sent: true });")).toEqual([]);
-    expect(adding('records/plans/planSets.ts', 'export const load = (key: string) => query(`get_account_record`, `/account-record?accountKey=${key}`);')[0])
-      .toContain('records/account/accountRecord.ts and records/plans/planSets.ts: both ask the host for get_account_record');
+    expect(adding('records/plans/planSets.ts', 'export const load = (key: string) => apiGet(`/account-record?accountKey=${key}`);')[0])
+      .toContain('records/account/accountRecord.ts and records/plans/planSets.ts: both ask the host for /account-record');
     expect(adding('records/umbrellas/umbrellas.ts', "export const load = () => query('get_umbrellas', '/umbrellas');")).toEqual([]);
     expect(adding('records/umbrellas/umbrellas.ts', "export const buy = (id) => command<View>('update_umbrellas', '/umbrellas', { id });")[0]).toContain('createAccountRecordStore');
     expect(adding('records/dishHints/dishHints.ts', 'export const portions = (id, plan) => (plan.maxQuality ? heldForDish(inventory, id).known : 0);')).toHaveLength(1);
@@ -607,7 +607,7 @@ describe('client layers', () => {
       ['features/redeem/codes.ts', "interface View { accounts: { uid: string; is_active: boolean }[] }"],
       ['features/redeem/label.ts', "export const label = (account) => (account.is_active ? ` · ${t('current')}` : '');"],
       ['features/neighbors/Card.tsx', 'const loved = neighbor.gifts.love ?? [];'],
-      ['services/statsService.ts', "export const clear = () => command<number>('clear_harvest_stats', '/harvest-stats/clear');"],
+      ['services/statsService.ts', "export const clear = () => apiPost<number>('/harvest-stats/clear');"],
       ['records/stats/stats.ts', "export const watch = (refresh) => watchJournal('harvest-stats-changed', refresh);"],
     ]) expect(adding(file, honest), honest).toEqual([]);
     expect(adding('records/mine/mine.ts', "import { isActive } from '@/records/account';\nexport const mine = ({ accountKey, accounts }) => isActive(accountKey, accounts);")).toEqual([]);

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
-import { command } from '@/services/hostClient';
+import { apiPost, command } from '@/services/hostClient';
 import { commitPairedChannel, useAppStore } from '@/stores/appStore';
 import { getApiBase } from '@/utils/backendApi';
 import { isTauri } from '@/utils/paths';
@@ -22,7 +22,7 @@ const cancellations = new Map<string, Promise<void>>();
 function cancelRemote(appId: string, request: Promise<Start>) {
   const release = request.then(async task => {
     if (task?.state === 'connecting') {
-      await command('qq_botkey_cancel', path + 'cancel', { sessionId: task.sessionId });
+      await apiPost(path + 'cancel', { sessionId: task.sessionId });
     }
   }).catch(() => {});
   cancellations.set(appId, release);
@@ -108,7 +108,7 @@ export function createBotKeyBinding(show: (view: View) => void) {
     async function poll() {
       if (dispose !== cleanup) return;
       try {
-        const reply = await command<Reply>('qq_botkey_poll', path + 'poll', { sessionId });
+        const reply = await apiPost<Reply>(path + 'poll', { sessionId });
         if (dispose !== cleanup) return;
         switch (reply.state) {
           case 'connecting':

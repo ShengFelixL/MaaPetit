@@ -188,7 +188,7 @@ class StoredGroupsTest(unittest.TestCase):
         """The host writes the same file for this change (``maapetit-web/src/cases.rs``)."""
         cases = Path(__file__).with_name("fixtures") / "records" / "ingredient_groups.json"
         for case in json.loads(cases.read_text(encoding="utf-8")):
-            (_, _, change), *_ = case["asked"]
+            (_, change), *_ = case["asked"]
             path, content = case["stored"]
             with tempfile.TemporaryDirectory() as folder:
                 self.write(folder, content)

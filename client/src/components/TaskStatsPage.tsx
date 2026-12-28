@@ -6,7 +6,7 @@ import { SearchInput } from '@/components/ui/SearchInput';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
-import { command, query, watchJournal } from '@/services/hostClient';
+import { apiGet, apiPost, query, watchJournal } from '@/services/hostClient';
 import { onConnectionStatus } from '@/services/wsService';
 import { fishingInstance } from '@/hooks/useFishingOverlaySync';
 import { findRunLedger, runSession, sameSnapshot, scheduleSettlement, withReadTimeout } from '@/utils/harvestSnapshot';
@@ -259,16 +259,14 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
   liveRunRef.current = { run: liveRun, taskRun };
 
   const fetchStatsByKey = useCallback(async (accountKey: string | null, candidate = false) => {
-    return withReadTimeout(query<FishingStatsResponse>(
-      candidate ? 'get_fishing_stats_readonly' : 'get_fishing_stats',
-      buildFishingStatsApiPath('/fishing-stats', accountKey), { accountKey },
-    ));
+    const path = buildFishingStatsApiPath('/fishing-stats', accountKey);
+    return withReadTimeout(candidate
+      ? query<FishingStatsResponse>('get_fishing_stats_readonly', path, { accountKey })
+      : apiGet<FishingStatsResponse>(path));
   }, []);
 
   const fetchHarvestStatsByKey = useCallback(async (accountKey: string | null) => {
-    return withReadTimeout(query<HarvestStatsResponse>(
-      'get_harvest_stats', buildHarvestStatsApiPath('/harvest-stats', accountKey), { accountKey },
-    ));
+    return withReadTimeout(apiGet<HarvestStatsResponse>(buildHarvestStatsApiPath('/harvest-stats', accountKey)));
   }, []);
 
   const foregroundLoadSeqRef = useRef(0);
@@ -414,10 +412,10 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
       settling.current = null;
       setRemovingUid(true);
       try {
-        const res = await command<{
+        const res = await apiPost<{
           fishing: FishingStatsResponse;
           harvest: HarvestStatsResponse;
-        }>('delete_stats_account', '/stats-accounts/delete', {
+        }>('/stats-accounts/delete', {
           accountKey: target.key,
         });
         if (seq === requestSeqRef.current) {
@@ -464,11 +462,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
       setClearing(true);
       try {
         if (targetReportKind === 'fish') {
-          const res = await command<FishingStatsResponse>(
-            'clear_fishing_stats',
-            buildFishingStatsApiPath('/fishing-stats/clear', target.key),
-            { accountKey: target.key },
-          );
+          const res = await apiPost<FishingStatsResponse>(buildFishingStatsApiPath('/fishing-stats/clear', target.key));
           if (seq === requestSeqRef.current) {
             selectedAccountKeyRef.current = res.selected_key;
             setSelectedAccountKey(res.selected_key);
@@ -481,10 +475,8 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               : t('stats.page.toast.cleared.fish'),
           );
         } else {
-          const res = await command<HarvestStatsResponse>(
-            'clear_harvest_stats',
+          const res = await apiPost<HarvestStatsResponse>(
             buildHarvestStatsApiPath('/harvest-stats/clear', target.key, targetReportKind),
-            { accountKey: target.key, kind: targetReportKind },
           );
           if (seq === requestSeqRef.current) {
             setHarvestData(res);

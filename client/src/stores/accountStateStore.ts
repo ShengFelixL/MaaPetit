@@ -1,6 +1,4 @@
 import { create } from 'zustand';
-import { invoke } from '@tauri-apps/api/core';
-import { isTauri } from '@/utils/paths';
 import { apiGet } from '@/utils/backendApi';
 import i18n from '@/i18n';
 import { gameDay, nextCropPrices, nextGameDay, partOfDay, petitServerDayKey, type GameServer } from '@/catalog/gameClock';
@@ -201,7 +199,7 @@ export const useAccountStateStore = create<{
   refresh: () => {
     if (pending) return pending;
     set({ loading: true });
-    pending = (isTauri() ? invoke<AccountView>('get_account_state') : apiGet<AccountView>('/account-state'))
+    pending = apiGet<AccountView>('/account-state')
       .then((data) => { set({ data, error: null }); return data; })
       .catch((error: unknown) => { set({ error: String(error), data: null }); throw error; })
       .finally(() => { pending = null; set({ loading: false }); });

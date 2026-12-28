@@ -13,14 +13,17 @@ const disk = vi.hoisted(() => ({ wishes: {} as Record<string, Wish>, fail: false
 vi.mock('@/utils/hostClient', async (original) => {
   const real = await original<typeof import('@/utils/hostClient')>();
   const { withMarks } = await import('./stubs/marksHost');
+  const { askedRecord } = await import('./stubs/accountRecord');
   const view = (key: string) => ({ account_key: key, accounts: [], wishes: structuredClone(disk.wishes) });
   return withMarks({
     ...real,
     watchJournal: () => () => {},
-    query: async (name: string, path: string, args?: { record?: string; accountKey?: string | null }) =>
-      (args?.record === 'wishlist' ? disk.reading.then(() => view(args.accountKey ?? 'CN:1')) : real.query(name, path, args)),
-    command: async (name: string, path: string, body: { record?: string; accountKey: string; changes: WishChanges }) => {
-      if (body.record !== 'wishlist') return real.command(name, path, body);
+    apiGet: async (path: string) => {
+      const { record, accountKey } = askedRecord(path);
+      return record === 'wishlist' ? disk.reading.then(() => view(accountKey ?? 'CN:1')) : real.apiGet(path);
+    },
+    apiPost: async (path: string, body: { record?: string; accountKey: string; changes: WishChanges }) => {
+      if (body.record !== 'wishlist') return real.apiPost(path, body);
       if (disk.fail) throw new Error('磁盘已满');
       disk.writes.push([body.accountKey, body.changes]);
       for (const [id, change] of Object.entries(body.changes)) {

@@ -12,7 +12,7 @@
     "known_counts": { "fish": { "owned": 1, "total": 139 }, "land": { "owned": 0, "total": 96 }, "star": { "owned": 0, "total": 82 } }
   },
   "file": "album-sync.json",
-  "read": ["read_scan_report", "GET /scan-report?report=album-sync&session=0123456789abcdef0123456789abcdef", { "report": "album-sync", "session": "0123456789abcdef0123456789abcdef" }],
+  "read": ["GET /scan-report?report=album-sync&session=0123456789abcdef0123456789abcdef"],
   "runs": [
     {
       "report": {
@@ -55,8 +55,8 @@
             { "schema_version": 1, "marks": { "creature": { "41003": "2026-12-24T00:00:00Z" } }, "whole": { "creature": true }, "updated_at": "2026-12-24T00:00:00Z" }
           ],
           "asked": [
-            ["get_account_record", "GET /account-record?record=marks", { "record": "marks", "accountKey": null }],
-            ["get_account_record", "GET /account-record?record=marks&accountKey=CN%3A500000001", { "record": "marks", "accountKey": "CN:500000001" }]
+            ["GET /account-record?record=marks"],
+            ["GET /account-record?record=marks&accountKey=CN%3A500000001"]
           ],
           "answers": {
             "account_key": "CN:500000001",
@@ -66,7 +66,7 @@
           }
         },
         {
-          "asked": [["get_account_record", "GET /account-record?record=cooking&accountKey=CN%3A500000001", { "record": "cooking", "accountKey": "CN:500000001" }]],
+          "asked": [["GET /account-record?record=cooking&accountKey=CN%3A500000001"]],
           "answers": {
             "account_key": "CN:500000001",
             "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
@@ -76,7 +76,7 @@
         {
           "asked": [
             [
-              "update_account_record", "POST /account-record",
+              "POST /account-record",
               {
                 "record": "marks",
                 "accountKey": "CN:500000001",
@@ -119,7 +119,7 @@
             "config/marks/CN/500000001.json",
             { "schema_version": 1, "marks": { "creature": { "41003": "2026-12-24T00:00:00Z" } }, "whole": { "creature": true }, "updated_at": "2026-12-24T00:00:00Z" }
           ],
-          "asked": [["get_account_record", "GET /account-record?record=marks", { "record": "marks", "accountKey": null }]],
+          "asked": [["GET /account-record?record=marks"]],
           "answers": {
             "account_key": "CN:500000001",
             "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],

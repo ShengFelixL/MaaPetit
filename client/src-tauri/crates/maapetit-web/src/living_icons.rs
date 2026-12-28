@@ -1,6 +1,6 @@
 //! 「扫描背包」认物品用的图标，用户点了才下载：GitHub 上的资源包，或者 BWIKI 上的原图。
 //! 桌面端和网页端共用，同时只有一个下载；下到哪里看磁盘上的文件，不另外计数。
-use super::*;
+use super::{inside::withheld, *};
 use maapetit_update::LivingIconPack;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -145,12 +145,12 @@ fn answer<T: Serialize>(result: Result<T, String>) -> axum::response::Response {
         Ok(value) => Json(value).into_response(),
         Err(error) => {
             log::warn!("[图标下载] {error}");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            withheld(StatusCode::INTERNAL_SERVER_ERROR)(error).into_response()
         }
     }
 }
 
-pub(super) async fn get_status(State(state): State<WebState>) -> axum::response::Response {
+pub(super) async fn get_status(State(state): State<Host>) -> axum::response::Response {
     answer(status(&state.aggregator).await)
 }
 
@@ -161,7 +161,7 @@ pub(super) struct Request {
 }
 
 pub(super) async fn start(
-    State(state): State<WebState>,
+    State(state): State<Host>,
     Json(request): Json<Request>,
 ) -> axum::response::Response {
     answer(download(&state.aggregator, &state.app_config, request.source))

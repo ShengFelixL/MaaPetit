@@ -1,8 +1,8 @@
 [
   {
     "asked": [
-      ["update_account_record", "POST /account-record", { "record": "backpack", "accountKey": "CN:500000001", "changes": { "30104": [120] } }],
-      ["get_account_record", "GET /account-record?record=backpack", { "record": "backpack", "accountKey": null }]
+      ["POST /account-record", { "record": "backpack", "accountKey": "CN:500000001", "changes": { "30104": [120] } }],
+      ["GET /account-record?record=backpack"]
     ],
     "answers": {
       "account_key": "CN:500000001",
@@ -24,7 +24,7 @@
     "tells": ["account-record-changed"]
   },
   {
-    "asked": [["update_account_record", "POST /account-record", { "record": "backpack", "accountKey": "CN:500000001", "changes": { "41001": [12, null, 4] } }]],
+    "asked": [["POST /account-record", { "record": "backpack", "accountKey": "CN:500000001", "changes": { "41001": [12, null, 4] } }]],
     "answers": {
       "account_key": "CN:500000001",
       "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
@@ -83,7 +83,7 @@
         "updated_at": "2026-12-25T00:00:00Z"
       }
     ],
-    "asked": [["get_account_record", "GET /account-record?record=backpack&accountKey=CN%3A500000001", { "record": "backpack", "accountKey": "CN:500000001" }]],
+    "asked": [["GET /account-record?record=backpack&accountKey=CN%3A500000001"]],
     "answers": {
       "account_key": "CN:500000001",
       "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],

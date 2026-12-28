@@ -315,7 +315,6 @@ export async function aggregatorFetch<T = unknown>(request: AggregatorFetchReque
   }
 }
 export async function aggregatorCacheStatus(): Promise<AggregatorCacheStatus> {
-  if (isTauri()) return invoke('aggregator_cache_status');
   if (import.meta.env.DEV && devFallback) return devClient.status();
   try { return await apiGet('/aggregator/status'); }
   catch (error) {
@@ -324,7 +323,6 @@ export async function aggregatorCacheStatus(): Promise<AggregatorCacheStatus> {
   }
 }
 export async function aggregatorClearCache(endpoint?: AggregatorEndpoint): Promise<AggregatorCacheStatus> {
-  if (isTauri()) return invoke('aggregator_clear_cache', { endpoint: endpoint ?? null });
   if (import.meta.env.DEV && devFallback) return devClient.clear(endpoint);
   try { return await apiPost('/aggregator/cache/clear', { endpoint }); }
   catch (error) {

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw } from 'lucide-react';
-import { query } from '@/services/hostClient';
+import { apiGet } from '@/services/hostClient';
 import { useAppStore } from '@/stores/appStore';
 import { isWindowsOS } from '@/utils/paths';
 import { SelectDropdown, type SelectDropdownOption } from './ui/SelectDropdown';
@@ -32,7 +32,7 @@ export function DirectMLDevicePicker({ label, ariaLabel, value, disabled, onChan
     let cancelled = false;
     setFailed(false);
     setDevices(null);
-    query<Adapter[]>('directml_adapters', '/system/directml-adapters')
+    apiGet<Adapter[]>('/system/directml-adapters')
       .then(result => { if (!cancelled) setDevices(result); })
       .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };

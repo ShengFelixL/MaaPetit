@@ -9,7 +9,6 @@ import { useAppStore } from '@/stores/appStore';
 import { collectRuntimeDiagnosticContext } from '@/utils/diagnosticContext';
 import { captureFeedback, feedbackUrl, formatFeedback, type FeedbackDraft, type FeedbackNode } from '@/utils/feedbackReport';
 import { apiGet } from '@/utils/backendApi';
-import { invoke } from '@tauri-apps/api/core';
 import { archiveRadius, type FailureFeedback } from '@/utils/taskFailureFeedback';
 import { isTauri } from '@/utils/paths';
 import { openDocsPage } from '@/utils/docsLinks';
@@ -26,7 +25,6 @@ async function readFailureNodes(failure?: FailureFeedback): Promise<FeedbackNode
     taskId: failure.taskId, node: failure.phase.node,
     startedAt: failure.startedAt.getTime(), failedAt: failure.failedAt.getTime(),
   };
-  if (isTauri()) return invoke('feedback_nodes', { query });
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) params.set(key, String(value));
   return apiGet('/feedback-nodes?' + params);

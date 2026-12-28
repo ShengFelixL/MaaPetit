@@ -19,13 +19,13 @@
 
 ### QQ BotKey 配对
 
-下表的 Web 入口均为已授权的 POST 请求，路径前缀为 `/api/notifications/qq/botkey/`。桌面命令和 Web 请求使用相同的 JSON 参数。
+地址前缀为 `/api/notifications/qq/botkey/`，均为 POST。Web 请求需要授权。开始配对时桌面端用自己的命令 `qq_botkey_start`，参数相同；其余两个桌面端的页面也按地址问。
 
-| 桌面命令 | Web 后缀 | 参数和响应 |
+| 桌面端 | 地址后缀 | 参数和响应 |
 | --- | --- | --- |
 | `qq_botkey_start` | `start` | 提交 `credentials` 对象，含 `appId`、`appSecret`。`state=connecting` 时返回随机 `sessionId` 和 8 位字符串 `code`，其他状态为 `invalid`、`conflict`、`busy` |
-| `qq_botkey_poll` | `poll` | 提交 `sessionId`。`connecting` 等待连接，`waiting` 带 `remainingMs`，此时显示配对码。`bound` 仅附带一次性领取的 `userOpenid`。失败状态为 `auth`、`network`、`conflict`、`expired` |
-| `qq_botkey_cancel` | `cancel` | 提交 `sessionId`，幂等返回 `cancelled`，撤销对应连接和未领取结果 |
+| 同一地址 | `poll` | 提交 `sessionId`。`connecting` 等待连接，`waiting` 带 `remainingMs`，此时显示配对码。`bound` 仅附带一次性领取的 `userOpenid`。失败状态为 `auth`、`network`、`conflict`、`expired` |
+| 同一地址 | `cancel` | 提交 `sessionId`，幂等返回 `cancelled`，撤销对应连接和未领取结果 |
 
 连接限时 40 秒，网关就绪后配对码有效 5 分钟，终态最多保留 30 秒。未知或已领取的会话返回 `expired`。
 

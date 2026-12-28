@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { History } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
-import { query } from '@/services/hostClient';
+import { apiGet } from '@/services/hostClient';
 import { DialogFrame } from './ui/DialogFrame';
 
 interface RunRecord {
@@ -30,7 +30,7 @@ export function RunHistory({ instance }: { instance?: string | null }) {
         setLoading(true);
         setError(false);
         try {
-          const records = await query<RunRecord[]>('run_history', '/runs');
+          const records = await apiGet<RunRecord[]>('/runs');
           setRows(records.filter(row => !instance || row.instance === instance));
         } catch {
           setError(true);

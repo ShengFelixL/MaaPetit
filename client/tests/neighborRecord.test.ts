@@ -15,7 +15,7 @@ const ACCOUNT = 'CN:100000001';
 const OTHER = 'CN:100000002';
 /** The records of the host by account, the account of the game, and what tells the page of a change. */
 const host = vi.hoisted(() => ({
-  records: {} as Record<string, Found>, account: 'CN:100000001', broken: false, unreadable: '', watching: [] as (() => void)[], query: vi.fn(),
+  records: {} as Record<string, Found>, account: 'CN:100000001', broken: false, unreadable: '', watching: [] as (() => void)[], asked: vi.fn(),
 }));
 const changed = () => host.watching.forEach((refresh) => refresh());
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
@@ -30,6 +30,7 @@ vi.mock('@/components/ui/SelectDropdown', async (original) => ({
 vi.mock('@/utils/hostClient', async (original) => {
   const real = await original<typeof import('@/utils/hostClient')>();
   const { withMarks } = await import('./stubs/marksHost');
+  const { askedRecord } = await import('./stubs/accountRecord');
   const view = (key: string) => ({
     account_key: key,
     accounts: Object.keys(host.records).map((account) => ({ key: account, uid: account.slice(3), is_active: account === host.account })),
@@ -39,14 +40,15 @@ vi.mock('@/utils/hostClient', async (original) => {
   });
   return withMarks({
     ...real,
-    query: async (name: string, path: string, args?: { record?: string; accountKey?: string | null }) => {
-      if (args?.record !== 'neighbors') return real.query(name, path, args);
-      host.query(name, path, args);
+    apiGet: async (path: string) => {
+      const { record, accountKey } = askedRecord(path);
+      if (record !== 'neighbors') return real.apiGet(path);
+      host.asked(path);
       if (host.unreadable) throw new Error(host.unreadable);
-      return view(args.accountKey ?? host.account);
+      return view(accountKey ?? host.account);
     },
-    command: async (name: string, path: string, body: { record?: string; accountKey: string; changes: NeighborChanges }) => {
-      if (body.record !== 'neighbors') return real.command(name, path, body);
+    apiPost: async (path: string, body: { record?: string; accountKey: string; changes: NeighborChanges }) => {
+      if (body.record !== 'neighbors') return real.apiPost(path, body);
       if (host.broken) throw new Error('refused');
       const found = (host.records[body.accountKey] ??= {});
       const some = <T>(entries: Record<string, T>, keep: (value: T) => boolean) => Object.fromEntries(Object.entries(entries).filter(([, value]) => keep(value)));
@@ -316,15 +318,12 @@ describe('whose record the page shows', () => {
     expect(elements().find((element) => element.localName === 'header')!.elements().includes(marked('data-selected')!)).toBe(true);
   });
 
-  it('is asked for by its key, on the desktop and on the web page', async () => {
-    host.query.mockClear();
+  it('is asked for by its key', async () => {
+    host.asked.mockClear();
     showAccount(OTHER);
     await useNeighborRecord.getState().load();
     showAccount(null);
-    expect(host.query.mock.calls).toEqual([
-      ['get_account_record', '/account-record?record=neighbors&accountKey=CN%3A100000002', { record: 'neighbors', accountKey: OTHER }],
-      ['get_account_record', '/account-record?record=neighbors', { record: 'neighbors', accountKey: null }],
-    ]);
+    expect(host.asked.mock.calls).toEqual([['/account-record?record=neighbors&accountKey=CN%3A100000002'], ['/account-record?record=neighbors']]);
   });
 
   it('stays the same while the page is open, whoever signs in to the game', async () => {

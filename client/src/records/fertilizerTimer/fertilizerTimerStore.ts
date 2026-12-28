@@ -4,7 +4,7 @@
  */
 import { create } from 'zustand';
 import { createHostRecord } from '@/records/account/store';
-import { command, query } from '@/utils/hostClient';
+import { apiGet, apiPost } from '@/utils/hostClient';
 
 export interface FertilizerTimer {
   readonly id: string;
@@ -29,7 +29,7 @@ interface FertilizerTimerStore {
   clear: (id: string) => Promise<void>;
 }
 
-const read = () => query<FertilizerTimer | null>('get_fertilizer_timer', '/fertilizer-timer');
+const read = () => apiGet<FertilizerTimer | null>('/fertilizer-timer');
 
 export const useFertilizerTimer = create<FertilizerTimerStore>((set) => {
   const host = createHostRecord<FertilizerTimer | null>({
@@ -47,7 +47,7 @@ export const useFertilizerTimer = create<FertilizerTimerStore>((set) => {
     clear: async (id) => {
       try {
         await host.save(async () => {
-          await command('clear_fertilizer_timer', '/fertilizer-timer/clear', { id });
+          await apiPost('/fertilizer-timer/clear', { id });
           return read();
         });
       } catch {

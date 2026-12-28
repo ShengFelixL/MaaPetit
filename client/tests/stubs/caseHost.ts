@@ -1,12 +1,13 @@
 /**
  * The host as the cases of `tests/fixtures/{tasks,records}` have it: what it is asked, and what it answers then. It stands
  * where the client ends, at Tauri's `invoke` on the desktop and at `fetch` in a browser, so a test with it does not depend
- * on which module of the client asks. The real host is held to the same cases (`maapetit-web/src/cases.rs`).
+ * on which module of the client asks. Both are asked at the same address. The real host is held to the same cases
+ * (`maapetit-web/src/cases.rs`).
  */
 import { expect, vi } from 'vitest';
 
-/** For the desktop the command and its arguments, for a browser the request; a POST has the same arguments for its body */
-export type Question = [command: string, request: string, args: Record<string, unknown>];
+/** The method and the address, and for a POST what is sent along */
+export type Question = [request: string, body?: Record<string, unknown>];
 
 /** `found` and `stored`, the files the agent leaves for the host and the host for the agent, are for the tests of those two */
 export interface Exchange {
@@ -35,16 +36,13 @@ const sorted = (questions: unknown[][]) => [...questions].sort((one, other) => (
 
 /** Plays the host until `vi.unstubAllGlobals()`. What the case does not mention at all cannot be reached. */
 export function playHost(exchanges: Exchange[], desktop: boolean) {
-  const known = exchanges.flatMap(({ asked, answers }) => asked.map(([command, request, args]) => ({
-    question: desktop ? [command, args] : request.startsWith('POST') ? [request, args] : [request],
-    answers,
-  })));
+  const known = exchanges.flatMap(({ asked, answers }) => asked.map((question) => ({ question, answers })));
   const asked = new Map<string, unknown[]>();
   const listened = new Set<string>();
-  /** The command or the path, and for a record of an account which one: they are all asked for in one way */
-  const about = ([name, args]: unknown[]): string => {
-    const [path, query] = String(name).split('?');
-    return `${path} ${new URLSearchParams(query).get('record') ?? (isTable(args) ? String(args.record) : '')}`;
+  /** The address, and for a record of an account which one: they are all asked for in one way */
+  const about = ([request, body]: unknown[]): string => {
+    const [path, query] = String(request).split('?');
+    return `${path} ${new URLSearchParams(query).get('record') ?? (isTable(body) ? String(body.record) : '')}`;
   };
 
   const answer = (...question: unknown[]): unknown => {
@@ -67,9 +65,10 @@ export function playHost(exchanges: Exchange[], desktop: boolean) {
       __TAURI__: {},
       __TAURI_INTERNALS__: {
         transformCallback: () => 0,
-        invoke: async (command: string, args: { event?: string }) => {
-          if (command !== 'plugin:event|listen') return answer(command, args);
-          listened.add(args.event!);
+        invoke: async (command: string, { event, method, address, body }: Record<string, string>) => {
+          if (command === 'api') return answer(`${method} ${address}`, ...(body ? [body] : []));
+          if (command !== 'plugin:event|listen') throw new Error(`the case has no command, and this is ${command}`);
+          listened.add(event);
           return 0;
         },
       },

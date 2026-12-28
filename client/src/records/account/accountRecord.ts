@@ -8,7 +8,7 @@
  * read and write the same file. What only this device has is in `deviceRecord.ts`.
  */
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
-import { command, query, watchJournal } from '@/utils/hostClient';
+import { apiGet, apiPost, watchJournal } from '@/utils/hostClient';
 import { loggers } from '@/utils/logger';
 import { notifyToast } from '@/utils/notifyToast';
 import { createHostRecord } from './hostRecord';
@@ -26,11 +26,11 @@ type Told<Row> = Row & { account_key: string; accounts: RecordAccount[]; left_ou
 /** Without `accountKey` it is the record of the account in use. */
 function ask<Row>(record: string, accountKey: string | null): Promise<Told<Row>> {
   const account = accountKey === null ? '' : `&accountKey=${encodeURIComponent(accountKey)}`;
-  return query<Told<Row>>('get_account_record', `/account-record?record=${record}${account}`, { record, accountKey });
+  return apiGet<Told<Row>>(`/account-record?record=${record}${account}`);
 }
 
 function send<Row>(record: string, accountKey: string, changes: object): Promise<Told<Row>> {
-  return command<Told<Row>>('update_account_record', '/account-record', { record, accountKey, changes });
+  return apiPost<Told<Row>>('/account-record', { record, accountKey, changes });
 }
 
 /** The record of an account, once it was read */

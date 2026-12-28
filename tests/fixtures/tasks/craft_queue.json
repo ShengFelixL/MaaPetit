@@ -14,7 +14,7 @@
     ]
   },
   "file": "craft-queue.json",
-  "read": ["read_scan_report", "GET /scan-report?report=craft-queue&session=0123456789abcdef0123456789abcdef", { "report": "craft-queue", "session": "0123456789abcdef0123456789abcdef" }],
+  "read": ["GET /scan-report?report=craft-queue&session=0123456789abcdef0123456789abcdef"],
   "runs": [
     {
       "report": {
@@ -36,7 +36,7 @@
       },
       "host": [
         {
-          "asked": [["get_account_record", "GET /account-record?record=marks&accountKey=CN%3A500000001", { "record": "marks", "accountKey": "CN:500000001" }]],
+          "asked": [["GET /account-record?record=marks&accountKey=CN%3A500000001"]],
           "answers": {
             "account_key": "CN:500000001",
             "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
@@ -47,7 +47,7 @@
         {
           "asked": [
             [
-              "update_account_record", "POST /account-record",
+              "POST /account-record",
               {
                 "record": "marks",
                 "accountKey": "CN:500000001",

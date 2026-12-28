@@ -407,9 +407,9 @@ describe('crop workbench navigation', () => {
       startedAt: hostNow - 47_940_000, dueAt: hostNow + 60_000,
     };
     const timer = [batch, { ...batch, hostNow: batch.dueAt }, { ...batch, hostNow: batch.dueAt, handled: true }];
-    const { query: ask } = hostClient;
-    const query = vi.spyOn(hostClient, 'query')
-      .mockImplementation((name, path, args) => (name === 'get_fertilizer_timer' ? Promise.resolve(timer.shift() as never) : ask(name, path, args)));
+    const { apiGet: ask } = hostClient;
+    const get = vi.spyOn(hostClient, 'apiGet')
+      .mockImplementation((path) => (path === '/fertilizer-timer' ? Promise.resolve(timer.shift() as never) : ask(path)));
     try {
       await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'fertilizer' }));
       expect(dom.document.body.textContent).toContain('00:01:00');
@@ -419,7 +419,7 @@ describe('crop workbench navigation', () => {
       await React.act(async () => { window.dispatchEvent(new Event('focus')); });
       expect(button('清除记录')).toBeDefined();
     } finally {
-      query.mockRestore();
+      get.mockRestore();
     }
   });
 

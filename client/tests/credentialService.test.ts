@@ -59,12 +59,10 @@ describe('credentialService Tauri command wrappers', () => {
     expect(invokeMock).toHaveBeenCalledWith('delete_credential', { kind: 'githubPat' });
   });
 
-  it('getCredentialStatus invokes credential_status without arguments', async () => {
+  it('getCredentialStatus asks at the same address as a browser', async () => {
     await getCredentialStatus();
     expect(invokeMock).toHaveBeenCalledTimes(1);
-    // The wrapper calls invoke() without an args object; the real
-    // @tauri-apps/api/core defaults that to {} before hitting the IPC layer.
-    expect(invokeMock).toHaveBeenCalledWith('credential_status');
+    expect(invokeMock).toHaveBeenCalledWith('api', { method: 'GET', address: '/credentials' });
   });
 
   it('uses the authenticated API in a browser', async () => {

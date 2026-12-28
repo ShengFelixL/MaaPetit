@@ -23,6 +23,12 @@ export const accountsOf = (keys: readonly string[], active: string | null): Reco
 export const toldRecord = <Row extends object>(accountKey: string, row: Row, more: { accounts?: RecordAccount[]; left_out?: number } = {}) =>
   ({ account_key: accountKey, accounts: [], ...more, ...row });
 
+/** Which record of which account an address asks for, null for the one in use */
+export function askedRecord(path: string): { record: string | null; accountKey: string | null } {
+  const asked = new URLSearchParams(path.split('?')[1]);
+  return { record: asked.get('record'), accountKey: asked.get('accountKey') };
+}
+
 interface RecordsHost {
   /** What it tells of the record of an account, or with null of the one in use */
   read: (record: string, account: string | null) => unknown;
@@ -38,8 +44,11 @@ interface RecordsHost {
  */
 export const withRecords = ({ read, change, watch }: RecordsHost, real: object = {}) => ({
   ...real,
-  query: async (_command: string, _path: string, { record, accountKey }: { record: string; accountKey: string | null }) => read(record, accountKey),
-  command: async (_command: string, _path: string, { record, accountKey, changes }: { record: string; accountKey: string; changes: object }) => {
+  apiGet: async (path: string) => {
+    const { record, accountKey } = askedRecord(path);
+    return read(record!, accountKey);
+  },
+  apiPost: async (_path: string, { record, accountKey, changes }: { record: string; accountKey: string; changes: object }) => {
     if (!change) throw new Error(`nobody was to change the ${record} record`);
     return change(record, accountKey, changes as never);
   },

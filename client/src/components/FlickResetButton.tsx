@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
-import { command } from '@/services/hostClient';
+import { apiPost } from '@/services/hostClient';
 import { useAppStore } from '@/stores/appStore';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -21,7 +21,7 @@ export function FlickResetButton({ mode, adaptive, disabled }: {
     if (blocked) return;
     setPending(true);
     try {
-      const count = await command<number>('reset_flick_calibration', '/fishing/flick-calibration/reset', {
+      const count = await apiPost<number>('/fishing/flick-calibration/reset', {
         mode: adaptive ? `adaptive_${mode}` : mode, confirmed: true,
       });
       if (count > 0) toast.success(t('optionEditor.flickResetDone'));

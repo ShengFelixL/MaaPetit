@@ -71,7 +71,7 @@ export function createConfigPersistence(getState: AppStore['getState']) {
     legacyCredentialFields = {};
     if (!saved) return { ...defaultMirrorChyanSettings };
     // 迁移失败时旧配置里可能仍残留明/密文字段；绝不把它们放进 Zustand，
-    // 只保留非敏感元数据，具体状态通过 credential_status 命令查询。
+    // 只保留非敏感元数据，具体状态向 `/credentials` 查询。
     const savedRaw = saved as unknown as Record<string, unknown>;
     const safe: Record<string, unknown> = { ...savedRaw };
     for (const key of LEGACY_CREDENTIAL_KEYS) {
@@ -123,6 +123,8 @@ export function createConfigPersistence(getState: AppStore['getState']) {
   let saveTimeout: ReturnType<typeof setTimeout> | null = null;
   /** 当前在途的串行配置落盘 Promise，供并发保存合并与重启/凭据修改等待 */
   let _activeConfigSave: Promise<boolean> | null = null;
+  /** 正在读的凭据状态。改凭据要等它读完，否则它带回来的旧状态会盖掉刚改的 */
+  let readingCredentials: Promise<unknown> = Promise.resolve();
   /** 是否有立即刷盘请求等待在途保存结束后接续落盘最新快照 */
   let _queuedImmediateFlush = false;
   // A fast off/on during another write must still revoke the host's previous grant.
@@ -242,7 +244,9 @@ export function createConfigPersistence(getState: AppStore['getState']) {
       credentialStatus: null,
       refreshCredentialStatus: async () => {
         try {
-          const status = await getCredentialStatus();
+          const reading = getCredentialStatus();
+          readingCredentials = reading.catch(() => undefined);
+          const status = await reading;
           set((state) => ({
             credentialStatus: status,
             mirrorChyanSettings: {
@@ -848,6 +852,7 @@ export function createConfigPersistence(getState: AppStore['getState']) {
    * 避免 Rust 侧基于旧内存快照写回配置时覆盖刚刚修改的其他设置。
    */
   async function flushPendingConfigBeforeCredentialChange(): Promise<void> {
+    await readingCredentials;
     if (!saveTimeout && _activeConfigSave === null) return;
     if (saveTimeout) {
       clearTimeout(saveTimeout);

@@ -10,7 +10,7 @@
     ],
     "asked": [
       [
-        "update_account_record", "POST /account-record",
+        "POST /account-record",
         {
           "record": "neighbors",
           "accountKey": "CN:500000001",
@@ -21,7 +21,7 @@
           }
         }
       ],
-      ["get_account_record", "GET /account-record?record=neighbors", { "record": "neighbors", "accountKey": null }]
+      ["GET /account-record?record=neighbors"]
     ],
     "answers": {
       "account_key": "CN:500000001",
@@ -37,7 +37,7 @@
   {
     "asked": [
       [
-        "update_account_record", "POST /account-record",
+        "POST /account-record",
         {
           "record": "neighbors",
           "accountKey": "CN:500000001",

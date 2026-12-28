@@ -500,6 +500,12 @@ pub fn run() {
                 qq_start,
                 qq_stats,
             ));
+            app.manage(maapetit_web::Inside::new(maapetit_web::Host {
+                aggregator: aggregator.clone(),
+                app_config: app_config.clone(),
+                maa_state: maa_state.clone(),
+                events: events.clone(),
+            }));
             app.manage(maa_state);
             if let Err(err) = app
                 .state::<commands::task_video::VideoHub>()

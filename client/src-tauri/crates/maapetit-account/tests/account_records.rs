@@ -122,7 +122,7 @@ fn change_as_a_page(record: AccountRecord, key: &str) -> Reply {
     let case = fs::read_to_string(format!("{folder}/{}.json", record.name())).unwrap();
     let case: Vec<Value> = serde_json::from_str(&case).unwrap();
     let asked = case.iter().flat_map(|exchange| exchange["asked"].as_array().unwrap());
-    let changes = asked.map(|question| &question[2]["changes"]).find(|changes| changes.is_object());
+    let changes = asked.map(|question| &question[1]["changes"]).find(|changes| changes.is_object());
     change(record, key, changes.unwrap().clone())
 }
 

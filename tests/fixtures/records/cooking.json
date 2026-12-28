@@ -21,7 +21,7 @@
         "updated_at": "2026-12-25T00:00:00Z"
       }
     ],
-    "asked": [["get_account_record", "GET /account-record?record=cooking", { "record": "cooking", "accountKey": null }]],
+    "asked": [["GET /account-record?record=cooking"]],
     "answers": {
       "account_key": "CN:500000001",
       "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
@@ -39,7 +39,7 @@
     }
   },
   {
-    "asked": [["update_account_record", "POST /account-record", { "record": "cooking", "accountKey": "CN:500000001", "changes": { "cooking_level": 13 } }]],
+    "asked": [["POST /account-record", { "record": "cooking", "accountKey": "CN:500000001", "changes": { "cooking_level": 13 } }]],
     "answers": {
       "account_key": "CN:500000001",
       "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
@@ -52,7 +52,7 @@
   {
     "asked": [
       [
-        "update_account_record", "POST /account-record",
+        "POST /account-record",
         { "record": "cooking", "accountKey": "CN:500000001", "changes": { "recipes": { "绵绵麦奶": { "state": "unlocked", "proficiency": 3 } } } }
       ]
     ],
@@ -67,7 +67,7 @@
     "tells": ["account-record-changed"]
   },
   {
-    "asked": [["update_account_record", "POST /account-record", { "record": "cooking", "accountKey": "CN:500000001", "changes": { "recipes": { "天然沙拉": null } } }]],
+    "asked": [["POST /account-record", { "record": "cooking", "accountKey": "CN:500000001", "changes": { "recipes": { "天然沙拉": null } } }]],
     "answers": {
       "account_key": "CN:500000001",
       "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
@@ -79,7 +79,7 @@
   },
   {
     "asked": [
-      ["update_account_record", "POST /account-record", { "record": "cooking", "accountKey": "CN:500000001", "changes": { "collected_recipes": { "时鱼汤": true, "菌菇汤": true } } }]
+      ["POST /account-record", { "record": "cooking", "accountKey": "CN:500000001", "changes": { "collected_recipes": { "时鱼汤": true, "菌菇汤": true } } }]
     ],
     "answers": {
       "account_key": "CN:500000001",
@@ -133,7 +133,7 @@
         "updated_at": "2026-12-25T00:00:00Z"
       }
     ],
-    "asked": [["get_account_record", "GET /account-record?record=cooking&accountKey=CN%3A500000001", { "record": "cooking", "accountKey": "CN:500000001" }]],
+    "asked": [["GET /account-record?record=cooking&accountKey=CN%3A500000001"]],
     "answers": {
       "account_key": "CN:500000001",
       "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
@@ -160,7 +160,7 @@
       }
     ],
     "asked": [
-      ["update_account_record", "POST /account-record", { "record": "cooking", "accountKey": "CN:500000001", "changes": { "collected_recipes": { "烤米布丁": true } } }]
+      ["POST /account-record", { "record": "cooking", "accountKey": "CN:500000001", "changes": { "collected_recipes": { "烤米布丁": true } } }]
     ],
     "answers": {
       "account_key": "CN:500000001",

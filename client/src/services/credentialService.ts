@@ -5,7 +5,7 @@
 // 前端只接收“是否已配置”“末四位”等非敏感元数据，不接收、不持久化明文。
 
 import { acceptCredential } from './configService';
-import { command, query } from './hostClient';
+import { apiGet, command } from './hostClient';
 
 /** 与 Rust `CredentialKind` 的反序列化别名保持一致 */
 export type CredentialKind = 'cdk' | 'githubPat';
@@ -45,5 +45,5 @@ export async function deleteCredential(kind: CredentialKind): Promise<Credential
 
 /** 查询凭据配置状态；不会返回完整凭据 */
 export async function getCredentialStatus(): Promise<CredentialStatus> {
-  return query<CredentialStatus>('credential_status', '/credentials');
+  return apiGet<CredentialStatus>('/credentials');
 }

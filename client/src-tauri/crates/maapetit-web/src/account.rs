@@ -40,7 +40,7 @@ pub(super) async fn get_redeem_codes_state(
 }
 
 pub(super) async fn set_redeem_code_status(
-    State(state): State<WebState>,
+    State(state): State<Host>,
     Json(payload): Json<RedeemCodeStatusPayload>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     maapetit_account::set_redeem_code_status(
@@ -83,7 +83,7 @@ pub(super) struct AccountRecordChanges {
 }
 
 pub(super) async fn update_account_record(
-    State(state): State<WebState>,
+    State(state): State<Host>,
     Json(payload): Json<AccountRecordChanges>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     maapetit_account::update_account_record(
@@ -108,7 +108,7 @@ pub(super) struct FishingStatsQuery {
 }
 
 pub(super) async fn get_fertilizer_timer(
-    State(state): State<WebState>,
+    State(state): State<Host>,
 ) -> Result<Json<Option<maapetit_app::fertilizer::TimerView>>, (StatusCode, String)> {
     maapetit_app::fertilizer::get(&state.app_config)
         .map(Json)
@@ -121,7 +121,7 @@ pub(super) struct ClearTimer {
 }
 
 pub(super) async fn clear_fertilizer_timer(
-    State(state): State<WebState>,
+    State(state): State<Host>,
     Json(request): Json<ClearTimer>,
 ) -> Result<Json<()>, (StatusCode, String)> {
     maapetit_app::fertilizer::clear(&state.app_config, &state.events, &request.id)
@@ -145,7 +145,7 @@ pub(super) struct FlickReset {
 }
 
 pub(super) async fn reset_flick_calibration(
-    State(state): State<WebState>,
+    State(state): State<Host>,
     Json(request): Json<FlickReset>,
 ) -> Result<Json<usize>, (StatusCode, String)> {
     maapetit_maa::reset_flick_calibration(&state.maa_state, &request.mode, request.confirmed)
@@ -154,7 +154,7 @@ pub(super) async fn reset_flick_calibration(
 }
 
 pub(super) async fn reset_cast_aim_calibration(
-    State(state): State<WebState>,
+    State(state): State<Host>,
     Json(request): Json<FlickReset>,
 ) -> Result<Json<usize>, (StatusCode, String)> {
     maapetit_maa::reset_cast_aim_calibration(&state.maa_state, &request.mode, request.confirmed)
@@ -163,7 +163,7 @@ pub(super) async fn reset_cast_aim_calibration(
 }
 
 pub(super) async fn clear_fishing_stats(
-    State(state): State<WebState>,
+    State(state): State<Host>,
     Query(query): Query<FishingStatsQuery>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     maapetit_account::clear_fishing_stats(
@@ -240,7 +240,7 @@ pub(super) async fn read_bag_scan(Query(query): Query<ScanSessionQuery>) -> Scan
 }
 
 pub(super) async fn clear_harvest_stats(
-    State(state): State<WebState>,
+    State(state): State<Host>,
     Query(query): Query<HarvestStatsQuery>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     maapetit_account::clear_harvest_stats(
@@ -264,7 +264,7 @@ pub(super) struct DeleteStatsAccountPayload {
 }
 
 pub(super) async fn delete_stats_account(
-    State(state): State<WebState>,
+    State(state): State<Host>,
     Json(payload): Json<DeleteStatsAccountPayload>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     maapetit_account::delete_stats_account(

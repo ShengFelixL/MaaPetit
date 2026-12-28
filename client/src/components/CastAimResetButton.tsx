@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
-import { command } from '@/services/hostClient';
+import { apiPost } from '@/services/hostClient';
 import { useAppStore } from '@/stores/appStore';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -17,7 +17,7 @@ export function CastAimResetButton({ mode, disabled }: { mode: 'coastal' | 'pond
     if (blocked) return;
     setPending(true);
     try {
-      const count = await command<number>('reset_cast_aim_calibration', '/fishing/cast-aim-calibration/reset', {
+      const count = await apiPost<number>('/fishing/cast-aim-calibration/reset', {
         mode, confirmed: true,
       });
       if (count > 0) toast.success(t('optionEditor.castAimResetDone'));

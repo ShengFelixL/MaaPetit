@@ -12,14 +12,14 @@ import {
 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
-import { command, query } from '@/services/hostClient';
+import { apiGet, apiPost } from '@/services/hostClient';
 import { backupLabel, importConfiguration } from '@/services/configService';
 import { flushSaveConfigAsync } from '@/stores/appStore';
 
-const catalog = () => query<string[]>('config_backups', '/config/backups');
-const backup = () => command<string>('config_backup', '/config/backups');
+const catalog = () => apiGet<string[]>('/config/backups');
+const backup = () => apiPost<string>('/config/backups');
 const snapshot = (backup: string | null) =>
-  command<unknown>('config_export', '/config/export', { backup });
+  apiPost<unknown>('/config/export', { backup });
 
 type Source = { kind: 'restore'; name: string } | { kind: 'import'; file: File };
 
@@ -53,10 +53,12 @@ export function ConfigTransfer() {
   const [source, setSource] = useState<Source | null>(null);
   const [status, setStatus] = useState<'idle' | 'busy' | 'done' | { error: string }>('idle');
   const busy = status === 'busy';
+  /** The first look at the backups. What is done here waits for it, for it ends with a newer one */
+  const opened = useRef<Promise<void>>(undefined);
 
   useEffect(() => {
     let active = true;
-    catalog().then(
+    opened.current = catalog().then(
       (names) => {
         if (active) setCopies(names);
       },
@@ -78,6 +80,7 @@ export function ConfigTransfer() {
   async function perform(action: () => Promise<unknown>) {
     setStatus('busy');
     try {
+      await opened.current;
       await flushSaveConfigAsync();
       await action();
       setCopies(await catalog());

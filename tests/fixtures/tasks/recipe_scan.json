@@ -2,7 +2,7 @@
   "entry": "MaaPetit_CookingRecipeScanNext",
   "params": { "session": "0123456789abcdef0123456789abcdef" },
   "file": "recipe-scan.json",
-  "read": ["read_scan_report", "GET /scan-report?report=recipe-scan&session=0123456789abcdef0123456789abcdef", { "report": "recipe-scan", "session": "0123456789abcdef0123456789abcdef" }],
+  "read": ["GET /scan-report?report=recipe-scan&session=0123456789abcdef0123456789abcdef"],
   "runs": [
     {
       "report": {
@@ -20,7 +20,7 @@
       "kept": { "outcome": "saved", "account": "CN:500000001", "in_use": true, "unsaved": [] },
       "host": [
         {
-          "asked": [["get_account_record", "GET /account-record?record=cooking", { "record": "cooking", "accountKey": null }]],
+          "asked": [["GET /account-record?record=cooking"]],
           "answers": {
             "account_key": "CN:500000001",
             "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],

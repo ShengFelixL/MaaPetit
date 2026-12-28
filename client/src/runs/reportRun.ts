@@ -5,14 +5,12 @@
  *
  * The agent keeps the reports under `cache/` (layers/l4/task_report.py); the session tells the runs apart.
  */
-import { invoke } from '@tauri-apps/api/core';
 import i18n from '@/i18n';
 import { taskEnded } from '@/records/account/store';
 import { savedText, saveText } from '@/records/device';
 import type { Saved, Whose } from '@/records/reading';
 import { apiGet } from '@/utils/backendApi';
 import { notifyToast } from '@/utils/notifyToast';
-import { isTauri } from '@/utils/paths';
 import { randomUUID } from '@/utils/randomUUID';
 import { createWorkbenchRun, type WorkbenchRunner } from './workbenchRun';
 
@@ -71,9 +69,7 @@ export const newSession = (): string => randomUUID().replace(/-/g, '');
 
 /** Reads one kind of report, by the name the host knows it by (`ScanReport` in maapetit-account); null when the session has none. */
 export function reportReader<R extends TaskReport>(report: string): ReadReport<R> {
-  return (session) => (isTauri()
-    ? invoke<R | null>('read_scan_report', { report, session })
-    : apiGet<R | null>(`/scan-report?report=${report}&session=${encodeURIComponent(session)}`));
+  return (session) => apiGet<R | null>(`/scan-report?report=${report}&session=${encodeURIComponent(session)}`);
 }
 
 /** Several things in one line */

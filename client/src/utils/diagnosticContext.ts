@@ -11,6 +11,7 @@ import exportPrivacy from './exportPrivacy.json';
 import type { LogEntry } from '@/stores/types';
 import type { ExternalNotificationSettings } from '@/types/config';
 import type { ProjectInterface } from '@/types/interface';
+import { apiGet } from './backendApi';
 import type { FileLoggerStatus } from './fileLogWriter';
 import { isTauri } from './paths';
 
@@ -328,7 +329,7 @@ export async function collectRuntimeDiagnosticContext(): Promise<ClientConfigDia
   const [systemInfo, elevated, webview2, autostartEnabled, launchedByAutostart, quitAfterRun] =
     await Promise.all([
       safeInvoke<SystemInfoDto>('get_system_info'),
-      safeInvoke<boolean>('is_elevated'),
+      isTauri() ? apiGet<{ elevated: boolean }>('/system/is-elevated').then((told) => told.elevated, () => undefined) : undefined,
       safeInvoke<WebView2DirDto>('get_webview2_dir'),
       safeInvoke<boolean>('autostart_is_enabled', autostartArgs),
       safeInvoke<boolean>('is_autostart'),
