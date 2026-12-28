@@ -6,7 +6,7 @@ import type { ConfigEvent } from '@/types/configEvent';
 import { needsConfigRefresh, refreshConfiguration, configChange } from '@/stores/configFile';
 import * as wsService from '@/services/wsService';
 import { loggers } from '@/utils/logger';
-import { getApiBase } from '@/utils/backendApi';
+import { getApiBase } from '@/utils/hostClient';
 import { subscribeBackendEvent } from '@/utils/backendEvent';
 import { toast } from 'sonner';
 import { flushPersistedRuntimeLogs } from '@/utils/runtimeLogPersistence';

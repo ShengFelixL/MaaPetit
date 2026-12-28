@@ -1,6 +1,7 @@
 /**
  * The way to the host: ask it something (`apiGet`), have it do something (`apiPost`, `apiPut`, `apiDelete`), and hear that something
- * was changed (`watchJournal`). It is asked at the same address wherever the page is open.
+ * was changed (`watchJournal`). It is asked at the same address wherever the page is open. `getApiBase` is where its pictures are, for a
+ * browser. What carries all this lies in `backendApi`, which nobody else uses.
  *
  * `query` and `command` are left for what the desktop has a command of its own for: it may do more there, or needs it in another form.
  */
@@ -10,7 +11,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '@/utils/paths';
 import { apiGet, apiPost, apiPut } from '@/utils/backendApi';
 
-export { apiDelete, apiGet, apiPost, apiPut } from '@/utils/backendApi';
+export * from '@/utils/backendApi';
 
 export function query<T>(command: string, path: string, args?: Record<string,unknown>): Promise<T> {
   return isTauri() ? (args ? invoke<T>(command, args) : invoke<T>(command)) : apiGet<T>(path);

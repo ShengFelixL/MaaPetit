@@ -13,7 +13,7 @@ import {
   normalizeChangelogVersion,
   parseChangelogEntries,
 } from '../src/services/updateService';
-import { resolveChangelogSelection } from '../src/components/ChangelogModal';
+import { resolveChangelogSelection } from '../src/features/settings/ChangelogModal';
 
 afterEach(() => {
   invokeMock.mockReset();
@@ -159,11 +159,11 @@ describe('loadLocalChangelog transport (#253)', () => {
 describe('persistent entry points wiring (#253)', () => {
   it('exposes persistent changelog buttons in both UpdateSection and AboutSection', () => {
     const updateSection = readFileSync(
-      new URL('../src/components/settings/UpdateSection.tsx', import.meta.url),
+      new URL('../src/features/settings/UpdateSection.tsx', import.meta.url),
       'utf8',
     );
     const aboutSection = readFileSync(
-      new URL('../src/components/settings/AboutSection.tsx', import.meta.url),
+      new URL('../src/features/settings/AboutSection.tsx', import.meta.url),
       'utf8',
     );
 

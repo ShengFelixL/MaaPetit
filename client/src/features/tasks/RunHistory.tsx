@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { History } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
-import { apiGet } from '@/services/hostClient';
+import { apiGet } from '@/utils/hostClient';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 
 interface RunRecord {

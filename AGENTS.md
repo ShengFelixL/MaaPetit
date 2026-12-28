@@ -93,7 +93,7 @@ grep -n "^| 一个页面 |" docs/zh-cn/develop/layered-framework.md
 
 只能从左往右用，反过来测试不过：
 
-`features/` → `components/items/` → `flows/` → `runs/` → `tasks/` → `records/` → `catalog/`
+`features/` → `components/options/` → `components/items/` → `flows/` → `runs/` → `tasks/` → `records/` → `catalog/`
 
 - 一个页面不引用另一个页面。两个页面都要的东西，照上面的表往下放。
 - `records/` 里一个文件夹是一个模块。别处只用它的 `index.ts`（给它值，它给答案）和 `store.ts`（读和存）。`tasks/`、`runs/` 只用 `index.ts`。

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { apiGet } from '@/services/hostClient';
+import { apiGet } from '@/utils/hostClient';
 import { buildHarvestStatsApiPath, type HarvestStatsResponse } from '@/utils/harvestStats';
 import { getSelectedFishingAccountKey } from '@/utils/fishingAccounts';
 import { withReadTimeout } from '@/utils/harvestSnapshot';

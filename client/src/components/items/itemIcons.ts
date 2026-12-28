@@ -4,7 +4,7 @@
  * browser asks the wiki itself when the host has none.
  */
 import iconPaths from '@/data/aggregatorWikiIcons.json';
-import { getApiBase } from '@/utils/backendApi';
+import { getApiBase } from '@/utils/hostClient';
 import { isTauri } from '@/utils/paths';
 import { convertFileSrc } from '@tauri-apps/api/core';
 

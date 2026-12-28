@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { apiGet, apiPost } from '@/utils/backendApi';
+import { apiGet, apiPost } from '@/utils/hostClient';
 import { maskUidInText } from '@/utils/uid';
 
 export type RedeemCodeStatus = 'available' | 'redeemed' | 'invalid' | 'expired';

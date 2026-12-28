@@ -117,13 +117,13 @@ vi.mock('@/components/FishingProfitCard', () => ({
   FishingProfitCard: (props: { title: string; emptyHint: string }) =>
     React.createElement('section', { title: props.emptyHint }, props.title),
 }));
-vi.mock('@/components/HarvestOverviewPanel', () => ({
+vi.mock('@/features/statistics/HarvestOverviewPanel', () => ({
   HarvestOverviewPanel: ({ speciesQuery }: { speciesQuery: string }) =>
     React.createElement('output', { 'data-query': speciesQuery }),
 }));
-vi.mock('@/components/HarvestReportPanel', () => ({ HarvestReportPanel: () => null }));
-const { TaskStatsPage } = await import('@/components/TaskStatsPage');
-const { BeachcombingTaskSummary } = await import('@/components/BeachcombingSummary');
+vi.mock('@/features/statistics/HarvestReportPanel', () => ({ HarvestReportPanel: () => null }));
+const { TaskStatsPage } = await import('@/features/statistics/TaskStatsPage');
+const { BeachcombingTaskSummary } = await import('@/components/items/BeachcombingSummary');
 
 const CJK = /[一-鿿]/;
 const KNOWN_FISH = '虹鳟';

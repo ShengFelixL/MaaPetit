@@ -30,7 +30,7 @@ import { canEditTaskOptions } from './taskState';
 import { TaskMedallion } from './TaskMedallion';
 import { DescriptionContent } from './DescriptionContent';
 import { OptionListRenderer } from './OptionListRenderer';
-import { BeachcombingTaskSummary } from '@/components/BeachcombingSummary';
+import { BeachcombingTaskSummary } from '@/components/items/BeachcombingSummary';
 
 /**
  * 桌面端右侧内联任务详情面板（与 TaskItem 共用 OptionListRenderer / DescriptionContent，

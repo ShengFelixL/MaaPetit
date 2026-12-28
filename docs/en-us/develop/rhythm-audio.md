@@ -28,7 +28,7 @@ Auto-Rhythm Challenge reads the host's demonstration from the game audio by defa
 | `resource/audio/rhythm/` | `a.npy`, `w.npy`, `d.npy`, `whoosh.npy`, `countdown_beep.npy`, the song card's sound `song_card.npy`, and the 24 pre-encoded charts in `charts.json` |
 | `resource/image/rhythm/song_card_header.png` | Template of the song card's "本场曲目" header |
 | `tests/rhythm_audio_debug/` | Recording-based debug UI: aligns the pre-encoded chart library to a recording, checks each round's key choice and edits the charts |
-| `client/src/components/ResidentAssistModal.tsx` | The Audio recognition switch in the Auto-Rhythm Challenge card |
+| `client/src/features/assist/ResidentAssistModal.tsx` | The Audio recognition switch in the Auto-Rhythm Challenge card |
 
 ## Runtime Pipeline
 

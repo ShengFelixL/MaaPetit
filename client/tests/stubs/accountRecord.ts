@@ -1,4 +1,5 @@
 import type { StoreApi } from 'zustand';
+import * as backendApi from '@/utils/backendApi';
 import type { AccountRecord } from '../../src/records/account/accountRecord';
 import { useAccounts, type RecordAccount } from '../../src/records/account/shownAccount';
 
@@ -37,18 +38,29 @@ interface RecordsHost {
   watch?: (event: string, refresh: () => void) => void;
 }
 
+interface Changed {
+  record: string;
+  accountKey: string;
+  changes: object;
+}
+
 /**
  * `@/utils/hostClient` of a test that plays the host for the records of accounts:
  *
  *     vi.mock('@/utils/hostClient', async () => (await import('./stubs/accountRecord')).withRecords({ read: () => ... }));
+ *
+ * All else goes on to `@/utils/backendApi`, which the test may play as well.
  */
 export const withRecords = ({ read, change, watch }: RecordsHost, real: object = {}) => ({
+  ...backendApi,
   ...real,
   apiGet: async (path: string) => {
     const { record, accountKey } = askedRecord(path);
-    return read(record!, accountKey);
+    return record === null ? backendApi.apiGet(path) : read(record, accountKey);
   },
-  apiPost: async (_path: string, { record, accountKey, changes }: { record: string; accountKey: string; changes: object }) => {
+  apiPost: async (path: string, body?: unknown) => {
+    if (path !== '/account-record') return backendApi.apiPost(path, body);
+    const { record, accountKey, changes } = body as Changed;
     if (!change) throw new Error(`nobody was to change the ${record} record`);
     return change(record, accountKey, changes as never);
   },

@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pickDrawing, readDrop, saveDrawing } from '@/utils/tileArtDesktop';
-import { Beads } from '@/components/tileArt/engine';
-import { importDesign, TextureError, exportName } from '@/components/tileArt/files';
-import { Drawing } from '@/components/tileArt/render';
-import { tiles } from '@/components/tileArt/tiles';
+import { Beads } from '@/features/tile-art/engine';
+import { importDesign, TextureError, exportName } from '@/features/tile-art/files';
+import { Drawing } from '@/features/tile-art/render';
+import { tiles } from '@/features/tile-art/tiles';
 import { PAGES } from '@/components/shell/pages';
 import { GAME_ICONS } from '@/assets/gameIcons';
-import { defaults, selectedLayer, toggleMaterial } from '@/components/tileArt/design';
+import { defaults, selectedLayer, toggleMaterial } from '@/features/tile-art/design';
 
 describe('native tile art workbench', () => {
   afterEach(() => vi.unstubAllGlobals());

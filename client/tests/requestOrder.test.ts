@@ -4,7 +4,7 @@
  */
 import { act, createElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ConfigTransfer } from '@/components/settings/system/ConfigTransfer';
+import { ConfigTransfer } from '@/features/settings/system/ConfigTransfer';
 import i18n from '@/i18n';
 import { useAppStore } from '@/stores/appStore';
 import { makeWorkbenchDom } from './stubs/workbenchDom';

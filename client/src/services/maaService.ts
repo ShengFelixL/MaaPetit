@@ -18,7 +18,7 @@ import { MXU_LAUNCH_ENTRY, MXU_NOTIFY_ENTRY, MXU_WEBHOOK_ENTRY, redactSecretsInT
 import { loggers } from '@/utils/logger';
 import { isTauri } from '@/utils/paths';
 import i18n from '@/i18n';
-import { apiDelete, apiGet, apiPost, apiPut, getApiBase } from '@/utils/backendApi';
+import { apiDelete, apiGet, apiPost, apiPut, getApiBase } from '@/utils/hostClient';
 import * as wsService from '@/services/wsService';
 import { useAppStore } from '@/stores/appStore';
 

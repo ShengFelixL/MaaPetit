@@ -5,7 +5,7 @@
  */
 
 import { isTauri } from '@/utils/paths';
-import { apiDelete, apiGet, apiPost } from '@/utils/backendApi';
+import { apiDelete, apiGet, apiPost } from '@/utils/hostClient';
 
 type InvokeFn = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 

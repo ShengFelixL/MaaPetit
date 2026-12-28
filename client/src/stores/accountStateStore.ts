@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { apiGet } from '@/utils/backendApi';
+import { apiGet } from '@/utils/hostClient';
 import i18n from '@/i18n';
 import { gameDay, nextCropPrices, nextGameDay, partOfDay, petitServerDayKey, type GameServer } from '@/catalog/gameClock';
 /** Which day it is in the game says the catalog. It is passed on here to those who import it by this name */

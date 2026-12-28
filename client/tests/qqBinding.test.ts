@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createQqBinding } from '@/components/settings/notification/qqBinding';
-import { createBotKeyBinding } from '@/components/settings/notification/qqBotKey/useQqBotKeyBinding';
-import { combinedCredentials, credentials } from '@/components/settings/notification/qqBotKey/credentials';
+import { createQqBinding } from '@/features/settings/notification/qqBinding';
+import { createBotKeyBinding } from '@/features/settings/notification/qqBotKey/useQqBotKeyBinding';
+import { combinedCredentials, credentials } from '@/features/settings/notification/qqBotKey/credentials';
 
 const mock = vi.hoisted(() => ({
   desktop: false, invoke: vi.fn(), post: vi.fn(), update: vi.fn(), save: vi.fn(),

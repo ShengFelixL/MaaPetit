@@ -4,7 +4,6 @@ import { sessionStrategies } from '@/utils/fishingStrategy';
 import { FishingLayout } from './fishing/FishingLayout';
 import { useStatsTab } from '@/hooks/useStatsTab';
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -36,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { petitServerDayKey } from '@/stores/accountStateStore';
+import { CreatureDialog } from '@/components/shell/dialogs';
 import {
   countFishMapByRarity,
   FISH_RARITY_META,
@@ -128,11 +128,6 @@ export {
 /** 鱼种标签单击后等待双击的窗口（毫秒），用于区分「单击看详情」与「双击筛选」。
  * Web 无法读取系统双击间隔，这是同一控件兼顾单击/双击的固定折中窗口。 */
 const SPECIES_DOUBLE_CLICK_WINDOW = 300;
-
-const CreatureWorkbenchModal = lazy(async () => {
-  const module = await import('@/features/creatures/CreatureWorkbenchModal');
-  return { default: module.CreatureWorkbenchModal };
-});
 
 export function FishRarityBadge({
   rarity,
@@ -1970,7 +1965,7 @@ export function FishingReportPanel({
       {/* 鱼种标签单击预览：直接复用生物手册的鱼类详情弹窗 */}
       {previewCreatureId && (
         <Suspense fallback={null}>
-          <CreatureWorkbenchModal
+          <CreatureDialog
             key={previewCreatureId}
             open
             variant="modal"

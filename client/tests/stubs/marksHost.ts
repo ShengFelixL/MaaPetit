@@ -6,6 +6,7 @@
  *     vi.mock('@/utils/hostClient', async (original) => (await import('./stubs/marksHost')).withMarks(await original()));
  */
 import { withChanges, type MarksChanges, type MarksRecord } from '@/records/marks/handbookMarks';
+import * as backendApi from '@/utils/backendApi';
 import { accountsOf, askedRecord, toldRecord } from './accountRecord';
 
 /** Since when what a test marks beforehand is there, unless it says something else */
@@ -77,17 +78,16 @@ interface HostClient {
   watchJournal: (event: string, refresh: () => void) => unknown;
 }
 
-/** The way to the host, with this one behind it for the marks. What is not given nobody may ask for */
+/** The way to the host, with this one behind it for the marks. What is not given goes on to `@/utils/backendApi`, which the test may play as well */
 export function withMarks<T extends object>(real: T): T {
-  const other = real as Partial<HostClient>;
-  const refuse = (name: string) => { throw new Error(`this test has no host for ${name}`); };
+  const other: Partial<HostClient> = { ...backendApi, ...real };
   return {
-    ...real,
+    ...other,
     apiGet: (path) => {
       const { record, accountKey } = askedRecord(path);
-      return record === 'marks' ? marksHost.read(accountKey) : (other.apiGet ?? refuse)(path);
+      return record === 'marks' ? marksHost.read(accountKey) : other.apiGet!(path);
     },
-    apiPost: (path, body) => (body?.record === 'marks' ? marksHost.change(body.accountKey, body.changes) : (other.apiPost ?? refuse)(path, body)),
+    apiPost: (path, body) => (body?.record === 'marks' ? marksHost.change(body.accountKey, body.changes) : other.apiPost!(path, body)),
     watchJournal: (event, refresh) => {
       marksHost.watchers.set(event, (marksHost.watchers.get(event) ?? new Set()).add(refresh));
       return (other.watchJournal ?? (() => () => undefined))(event, refresh);

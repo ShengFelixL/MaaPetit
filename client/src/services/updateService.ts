@@ -5,7 +5,7 @@ import type { DownloadProgress, UpdateInfo } from '@/stores/appStore';
 import type { FullUpdatePackage, GitHubFetchError } from '@/stores/types';
 import { useAppStore } from '@/stores/appStore';
 import type { ProxySettings, UpdateChannel } from '@/types/config';
-import { getApiBase } from '@/utils/backendApi';
+import { getApiBase } from '@/utils/hostClient';
 import { flushFileLogs, loggers } from '@/utils/logger';
 import { detectPlatform, getCacheDir, isTauri, joinPath } from '@/utils/paths';
 import { compareVersions, isDebugVersion } from '@/utils/version';

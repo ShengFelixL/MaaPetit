@@ -49,11 +49,11 @@ MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理�
 - **纯前端离线规划工作台**包括农作物与堆肥（`cropPlantingData.ts`，17 种作物、153 种果实条目、5 档保底表、12 级路线）、花朵杂交（`flowerHybrid.ts`，常驻 7、星海 6、赛季限定 1 个花系）和料理食谱（`recipes.ts`，165 道料理、4 类厨具、8 类 Buff）。它们全部在前端本地解算，无需连接游戏即可独立使用。
   - 花系和配方在 `flowerHybrid.ts`，一块花田怎么判定在 `flowerGarden.ts`，怎么种最好由 `flowerLayout/` 去找。花田每色试算数量或自动配比总数上限为 999 株。`flowerSolver.ts` 提供快速排阵和完整基础搜索。`flowerSearch.ts` 在 Web Worker 中共用一次请求的截止时间，复核候选后才回传阶段结果。断点同时绑定输入和已复核的布局。工作台在提交结果前再次检查任务和下限，后台不可用时仅同步快速求解。
   - 固定花田由 `flowerExact.ts` 执行可续算的分支定界。开放、无障碍且不允许受阻的窄田若配对关系为完全二部图，`flowerRowBound.ts` 可合并同侧亲本，逐行计算判定上界。只有放宽条件后仍能排除全部达标布局时才报告不可行。超时或分支过多时回到常规搜索。`flowerRepair.ts` 帮助混种寻找第一个达标阵，最终仍由 `flowerCandidates.ts` 按原约束复核。
-- **其余工作台**：生物、邻居与星海分别由 `CreatureWorkbenchModal.tsx`、`NeighborWorkbenchModal.tsx` 和 `StarseaWorkbenchModal.tsx` 实现，它们和料理、家具、服饰、花朵、农作物工作台、聚合站位于 `client/src/features/`，每个页面一个文件夹。
-- **前端的分层**：文件分七层，只能从上往下用，也不能经过别的模块绕到上层；整个程序用的 `services/`、`stores/` 和 `utils/` 在它们旁边，也只有一个方向。由 `client/tests/layers.test.ts` 检查，例外都列在那里。还在 `components/` 下的页面会一页一页搬过来。一个新文件放哪一层，见[一个新文件放哪](layered-framework.md#一个新文件放哪)。
+- **其余工作台**：生物、邻居与星海分别由 `CreatureWorkbenchModal.tsx`、`NeighborWorkbenchModal.tsx` 和 `StarseaWorkbenchModal.tsx` 实现。哪个页面都在 `client/src/features/`，每个页面一个文件夹。
+- **前端的分层**：文件分几层，只能从上往下用，也不能经过别的模块绕到上层；整个程序用的 `services/`、`stores/` 和 `utils/` 在它们旁边，也只有一个方向。由 `client/tests/layers.test.ts` 检查，例外都列在那里。一个新文件放哪一层，见[一个新文件放哪](layered-framework.md#一个新文件放哪)。
   - `features/`：每个页面一个文件夹，页面之间不互相引用。
-  - `components/items/`：各页共用的物品展示，例如图标、收集标记、小卡和「想要」按钮。
   - `components/options/`：任务选项的编辑器和专用控件，自动流里和设置里用的是同一个。
+  - `components/items/`：各页共用的物品展示，例如图标、收集标记、小卡和「想要」按钮。
   - `flows/`：要用到几个模块、又会改玩家记录的事，一件一个文件，例如扫描背包、扫描喜好、同步万象收藏、自动制作、料理的扫描，和去聚合站查的购物提醒、菜价提醒，由它们更新 `records/`。
   - `runs/`：任务怎么开始、停下、收尾，它的报告怎么读，刷新后怎么接着看，结束后页面显示谁的，哪个任务都一样。它不认识任何一份玩家记录。
   - `tasks/`：自动流里的一个任务是什么样的，哪个任务都一样：它有哪些选项，填的合不合格，旧版存下的怎么换，怎么变成一次运行的参数。队列里有哪些任务、玩家选了什么，在 `stores/`。

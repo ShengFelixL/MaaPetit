@@ -1,2 +1,2 @@
-/** Now `utils/hostClient.ts`. Here it is only passed on to those who import it by this name; once nobody does, this file can go */
+/** Now `utils/hostClient.ts`. It is passed on here for pull requests that still import it by this name; once none of them is open, this file can go */
 export * from '@/utils/hostClient';

@@ -1,7 +1,7 @@
 import i18n from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { FeedbackScreenshots } from '@/components/settings/FeedbackScreenshots';
+import { FeedbackScreenshots } from '@/features/settings/FeedbackScreenshots';
 import { describe, expect, it, vi } from 'vitest';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
 import { feedbackArchive, maxShotBytes, readShot, reportImage, uidMask, wrapReport } from '@/utils/feedbackImages';

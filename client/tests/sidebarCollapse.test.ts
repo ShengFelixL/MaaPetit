@@ -46,8 +46,8 @@ describe('Galactic Bazaar navigation', () => {
     const index = pages.indexOf('assist');
     expect(pages.slice(index, index + 3)).toEqual(['assist', 'minigames', 'album']);
     expect(PAGES.minigames.icon).toBe(GAME_ICONS.minigames);
-    expect(readFileSync(join(SRC_DIR, 'components/ResidentAssistModal.tsx'), 'utf8')).not.toContain('StoryAuctionPanel');
-    expect(readFileSync(join(SRC_DIR, 'components/MiniGamesPage.tsx'), 'utf8')).toContain('<StoryAuctionPanel />');
+    expect(readFileSync(join(SRC_DIR, 'features/assist/ResidentAssistModal.tsx'), 'utf8')).not.toContain('StoryAuctionPanel');
+    expect(readFileSync(join(SRC_DIR, 'features/mini-games/MiniGamesPage.tsx'), 'utf8')).toContain('<StoryAuctionPanel />');
   });
 });
 

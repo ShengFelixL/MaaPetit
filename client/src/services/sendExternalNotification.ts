@@ -1,5 +1,5 @@
 import { reportLanguage } from '@/services/reportPreview';
-import { command } from '@/services/hostClient';
+import { command } from '@/utils/hostClient';
 import { currentWeixin, trackWeixinDelivery } from '@/utils/weixinSession';
 import { useAppStore } from '@/stores/appStore';
 import type { ExternalNotificationConfig } from '@/types/config';

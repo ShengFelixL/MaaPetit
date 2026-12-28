@@ -9,7 +9,7 @@ import i18n from '@/i18n';
 import { taskEnded } from '@/records/account/store';
 import { savedText, saveText } from '@/records/device';
 import type { Saved, Whose } from '@/records/reading';
-import { apiGet } from '@/utils/backendApi';
+import { apiGet } from '@/utils/hostClient';
 import { notifyToast } from '@/utils/notifyToast';
 import { randomUUID } from '@/utils/randomUUID';
 import { createWorkbenchRun, type WorkbenchRunner } from './workbenchRun';

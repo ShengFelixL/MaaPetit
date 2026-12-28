@@ -1,7 +1,7 @@
 import { act, createElement, Fragment, useState, type MouseEvent, type ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ResidentAssistModal } from '@/components/ResidentAssistModal';
+import { ResidentAssistModal } from '@/features/assist/ResidentAssistModal';
 import i18n from '@/i18n';
 import { animateDialog } from '@/utils/dialogMotion';
 import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';

@@ -1,5 +1,5 @@
 /** 「扫描背包」用的图标：GitHub 上的资源包，或者 BWIKI 上的原图；用户点了才下载，在宿主后台进行 */
-import { apiGet, apiPost } from '@/utils/backendApi';
+import { apiGet, apiPost } from '@/utils/hostClient';
 
 export type LivingIconSource = 'repository' | 'wiki';
 

@@ -173,7 +173,7 @@ def everywhere() -> Places:
         json.loads((ROOT / "resource/pipeline/exploration.json").read_text(encoding="utf-8")),
         json.loads((ROOT / "tasks/Exploration.json").read_text(encoding="utf-8"))["option"],
         {file.name: file.read_text(encoding="utf-8")
-         for file in (ROOT / "client/src/types/exploration.ts", ROOT / "client/src/components/ResidentAssistModal.tsx")},
+         for file in (ROOT / "client/src/types/exploration.ts", ROOT / "client/src/features/assist/ResidentAssistModal.tsx")},
         {"SAID in tests/test_assist_stories.py": set(SAID), "PACE in tests/test_assist_stories.py": set(PACE),
          "SWITCHES in tests/assist_stories/chance.py": set(SWITCHES)},
         {language: _client_locale_values(language) for language in LANGUAGES},

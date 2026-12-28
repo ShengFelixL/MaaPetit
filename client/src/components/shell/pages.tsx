@@ -37,7 +37,8 @@ export interface MenuPage extends Page {
 
 /**
  * The pages of the side bar, in its order. A new page is an entry here, a folder of its own, `features/<page>/`, and its texts,
- * `i18n/locales/<page>/`. The side bar, what is shown, "back to …" and what a browser returns to after a reload follow from the entry.
+ * `i18n/locales/<page>/`, which the six languages find by themselves. The side bar, what is shown, "back to …" and what a browser
+ * returns to after a reload follow from the entry.
  * A page opens another one with `openPage` of `useShell`. What it can be opened at itself, it says in its props: `PageProps<…>`.
  */
 const MENU = {
@@ -114,7 +115,7 @@ const MENU = {
     group: 'communityAndTools',
     worksIn: 'desktop',
     startsAnew: true,
-    component: lazy(() => import('@/components/AssistPage')),
+    component: lazy(() => import('@/features/assist/AssistPage')),
   },
   minigames: {
     title: 'redesign.nav.minigames',
@@ -122,21 +123,21 @@ const MENU = {
     group: 'communityAndTools',
     worksIn: 'windows',
     startsAnew: true,
-    component: lazy(() => import('@/components/MiniGamesPage').then((m) => ({ default: m.MiniGamesPage }))),
+    component: lazy(() => import('@/features/mini-games/MiniGamesPage').then((m) => ({ default: m.MiniGamesPage }))),
   },
   album: {
     title: 'redesign.nav.album',
     icon: GAME_ICONS.album,
     group: 'communityAndTools',
     worksIn: 'desktop',
-    component: lazy(() => import('@/components/PhotoAlbumPage').then((m) => ({ default: m.PhotoAlbumPage }))),
+    component: lazy(() => import('@/features/photo-album/PhotoAlbumPage').then((m) => ({ default: m.PhotoAlbumPage }))),
   },
   tileArt: {
     title: 'tileArt.title',
     icon: GAME_ICONS.tileArt,
     group: 'communityAndTools',
     worksIn: 'everywhere',
-    component: lazy(() => import('@/components/TileArtPage')),
+    component: lazy(() => import('@/features/tile-art/TileArtPage')),
   },
   statistics: {
     title: 'redesign.nav.statistics',
@@ -144,7 +145,7 @@ const MENU = {
     group: 'communityAndTools',
     worksIn: 'everywhere',
     startsAnew: true,
-    component: lazy(() => import('@/components/TaskStatsPage').then((m) => ({ default: m.TaskStatsPage }))),
+    component: lazy(() => import('@/features/statistics/TaskStatsPage').then((m) => ({ default: m.TaskStatsPage }))),
   },
 } satisfies Record<string, MenuPage>;
 
@@ -161,7 +162,7 @@ export const PAGES = {
     title: 'settings.title',
     worksIn: 'everywhere',
     startsAnew: true,
-    component: lazy(() => import('@/components/SettingsPage').then((m) => ({ default: m.SettingsPage }))),
+    component: lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))),
   },
 } satisfies Record<string, Page>;
 

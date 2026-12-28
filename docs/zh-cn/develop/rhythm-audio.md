@@ -28,7 +28,7 @@
 | `resource/audio/rhythm/` | `a.npy`、`w.npy`、`d.npy`、`whoosh.npy`、`countdown_beep.npy`、曲目卡音效 `song_card.npy`，以及 24 张预编码谱面 `charts.json` |
 | `resource/image/rhythm/song_card_header.png` | 曲目卡标题「本场曲目」的模板 |
 | `tests/rhythm_audio_debug/` | 录屏调试 UI：把预编码谱库对齐到录屏，核对逐轮选键并编辑谱面 |
-| `client/src/components/ResidentAssistModal.tsx` | 「自动节奏挑战」卡片里的「音频识别」开关 |
+| `client/src/features/assist/ResidentAssistModal.tsx` | 「自动节奏挑战」卡片里的「音频识别」开关 |
 
 ## 运行链路
 

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw } from 'lucide-react';
-import { apiGet } from '@/services/hostClient';
+import { apiGet } from '@/utils/hostClient';
 import { useAppStore } from '@/stores/appStore';
 import { isWindowsOS } from '@/utils/paths';
 import { SelectDropdown, type SelectDropdownOption } from '@/components/ui/SelectDropdown';

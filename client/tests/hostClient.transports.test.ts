@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@/stores/configFile';
-import { commitConfig, importHostConfig, query } from '@/services/hostClient';
+import { commitConfig, importHostConfig, query } from '@/utils/hostClient';
 import { getCredentialStatus, setCredential, deleteCredential } from '@/stores/credentials';
 import { ApiGetError, apiDelete, apiGet, apiPost, apiPut } from '@/utils/backendApi';
 

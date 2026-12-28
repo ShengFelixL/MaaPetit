@@ -108,7 +108,7 @@ import {
 } from '../src/components/TopBarUpdateIndicator';
 import { UpdatePanel } from '../src/components/UpdatePanel';
 import { InstallErrorAlert } from '../src/components/UpdateInfoCard';
-import { UpdateSection } from '../src/components/settings/UpdateSection';
+import { UpdateSection } from '../src/features/settings/UpdateSection';
 import type { UpdateInfo } from '../src/stores/types';
 import zhCN from '../src/i18n/locales/zh-CN';
 import zhTW from '../src/i18n/locales/zh-TW';
@@ -841,7 +841,7 @@ describe('persistent installation recovery state', () => {
   it('shows the shared install alert from both recovery surfaces', async () => {
     const fs = await import('node:fs');
     const root = new URL('../src/', import.meta.url);
-    const settings = fs.readFileSync(new URL('components/settings/UpdateSection.tsx', root), 'utf8');
+    const settings = fs.readFileSync(new URL('features/settings/UpdateSection.tsx', root), 'utf8');
 
     expect(settings).toMatch(/installStatus === 'failed' && installError && \([\s\S]*?<InstallErrorAlert\s+error=\{installError\}\s+fallbackDir=\{installFallbackDir\}/);
   });

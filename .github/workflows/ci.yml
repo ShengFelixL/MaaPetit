@@ -56,7 +56,7 @@ jobs:
               - 'uv.lock'
               - 'client/src/catalog/recipes.ts'
               - 'client/src/catalog/recipesEn.ts'
-              - 'client/src/components/ResidentAssistModal.tsx'
+              - 'client/src/features/assist/ResidentAssistModal.tsx'
               - 'client/src/data/**'
               - 'client/src/types/exploration.ts'
               - 'client/src/catalog/cropPlantingData.ts'

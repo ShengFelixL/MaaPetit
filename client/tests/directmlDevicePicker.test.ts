@@ -6,7 +6,7 @@ import i18n from '@/i18n';
 import { makeWorkbenchDom } from './stubs/workbenchDom';
 
 const host = vi.hoisted(() => ({ backendOS: 'windows', apiGet: vi.fn() }));
-vi.mock('@/services/hostClient', () => ({ apiGet: host.apiGet }));
+vi.mock('@/utils/hostClient', () => ({ apiGet: host.apiGet }));
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (select: (state: { backendOS: string }) => unknown) => select(host),
 }));

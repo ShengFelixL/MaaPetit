@@ -3,7 +3,7 @@ import { aggregatorWindowKey, filterAggregatorWindowItems, isValidCropPrice, typ
 import { isValidStarCode, normalizeStarCode } from '@/catalog/starCode';
 import { getAggregatorClientToken } from './publicationStore';
 import { invoke } from '@tauri-apps/api/core';
-import { apiGet, apiPost } from '@/utils/backendApi';
+import { apiGet, apiPost } from '@/utils/hostClient';
 import { isTauri } from '@/utils/paths';
 import { matchesPinyinQuery } from '@/utils/pinyinSearch';
 import { isValidGameUid } from '@/utils/uid';

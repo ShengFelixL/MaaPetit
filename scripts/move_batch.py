@@ -351,6 +351,8 @@ class Client:
                 self.look.append(f"{here}: it loads {name} as a whole. Which names does it need?")
             new, end = self.moves.get(found[0], found[0]), found[1]
             said = new[: len(new) - len(end)] if end else new
+            if end.startswith("/index") and said == posixpath.dirname(here):  # a page that has moved in beside its parts
+                said += "/index"
             if here.startswith(CLIENT) and not (name.startswith(".") and new in self.stand_ins):
                 said = f"./{posixpath.basename(said)}" if posixpath.dirname(new) == posixpath.dirname(here) else "@/" + said.removeprefix(CLIENT)
             else:  # the tests stand outside, and most of them go by "../src/"

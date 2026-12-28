@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { apiPost } from '@/utils/backendApi';
+import { apiPost } from '@/utils/hostClient';
 import i18n from '@/i18n';
 import { useAppStore } from '@/stores/appStore';
 import type { Instance } from '@/types/interface';

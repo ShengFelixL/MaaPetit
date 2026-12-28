@@ -3,7 +3,7 @@
  * 快照里允许有哪些字段、写成什么样，在 `utils/diagnosticContext.ts`。
  */
 
-import { apiGet } from '@/utils/backendApi';
+import { apiGet } from '@/utils/hostClient';
 import type { FileLoggerStatus } from '@/utils/fileLogWriter';
 import { buildClientConfigSnapshot, type ClientConfigDiagnosticSnapshot } from '@/utils/diagnosticContext';
 import { isTauri } from '@/utils/paths';

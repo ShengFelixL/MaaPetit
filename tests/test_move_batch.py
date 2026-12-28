@@ -117,6 +117,21 @@ def test_the_client(repository, capsys):
     assert "3 files moved" in capsys.readouterr().out
 
 
+def test_a_page_that_moves_in_beside_its_parts_still_finds_them(repository):
+    root, _ = repository
+    places = {"components/ShelfPage.tsx": "import { Board } from './boards';\n", "components/boards/index.ts": "export { Board } from './Board';\n",
+              "components/boards/Board.tsx": "export const Board = 1;\n", "App.tsx": "import { Board } from '@/components/boards';\n"}
+    for path, text in places.items():
+        (file := root / "client/src" / path).parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8", newline="\n")
+    moves = {"ShelfPage.tsx": "ShelfPage.tsx", "boards/index.ts": "index.ts", "boards/Board.tsx": "Board.tsx"}
+    with (root / move_batch.TABLE).open("a", encoding="utf-8", newline="\n") as table:
+        table.write("\nThe shelf\n" + "".join(f"  client/src/components/{old} -> client/src/features/shelf/{new}\n" for old, new in moves.items()))
+    move_batch.main(["The shelf"])
+    read = lambda path: (root / "client/src" / path).read_text(encoding="utf-8")
+    assert (read("features/shelf/ShelfPage.tsx"), read("App.tsx")) == ("import { Board } from './index';\n", "import { Board } from '@/features/shelf';\n")
+
+
 def test_what_is_loaded_as_a_whole_is_for_a_person_to_look_at(repository, capsys):
     root, _ = repository
     page = root / "client/src/components/Page.tsx"

@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { apiPost } from '@/utils/backendApi';
+import { apiPost } from '@/utils/hostClient';
 import { isTauri } from '@/utils/paths';
 import { aggregatorWindowKey } from '@/catalog/listing';
 

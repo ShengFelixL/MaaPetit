@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiPost } from '@/services/hostClient';
+import { apiPost } from '@/utils/hostClient';
 import { useAppStore } from '@/stores/appStore';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { castWater } from './castWater';
