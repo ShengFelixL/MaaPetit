@@ -1894,7 +1894,7 @@ export default {
     limit: "Thêm tối đa 3 ảnh chụp",
     invalidImage: "Hãy chọn ảnh PNG, JPEG hoặc WebP tối đa 10 MB và 32 megapixel.",
     mask: "Xem trước và che thông tin",
-    maskHint: "Vùng UID thường gặp ở góc dưới bên phải đã được che. Mở từng ảnh để kiểm tra các thông tin riêng tư khác.",
+    maskHint: "Các vùng UID thường gặp đã được che: góc dưới bên phải và phần đầu điện thoại trong game. Mở từng ảnh để kiểm tra các thông tin riêng tư khác.",
     draw: "Kéo để che thông tin riêng tư. Hoàn tác chỉ xóa vùng che thủ công.",
     copyImage: "Sao chép dạng ảnh",
     saveImage: "Lưu dạng ảnh",

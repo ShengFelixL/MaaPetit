@@ -2019,7 +2019,7 @@ export default {
     limit: 'Add up to 3 screenshots',
     invalidImage: 'Choose a PNG, JPEG or WebP up to 10 MB and 32 megapixels.',
     mask: 'Preview and redact',
-    maskHint: 'The usual UID area at the bottom right is hidden. Open each screenshot to check for other private details.',
+    maskHint: 'The usual UID areas are hidden: the bottom right and the title of the in-game phone. Open each screenshot to check for other private details.',
     draw: 'Drag to hide private details. Undo removes manual marks only.',
     copyImage: 'Copy as image',
     saveImage: 'Save as image',

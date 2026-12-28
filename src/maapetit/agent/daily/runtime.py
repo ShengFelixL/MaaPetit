@@ -123,7 +123,7 @@ def _extract_ocr_hits(detail: RecognitionDetail | None, *, unfiltered: bool = Fa
 
 
 def capture_original_frame(controller: Controller | None, reference: Frame) -> Frame | None:
-    """Return unscaled game content without letterbox bars, or None for normal capture."""
+    """Return unscaled game content without the bars around it, or None for normal capture."""
     if controller is None:
         return None
     session = active_session()
@@ -151,9 +151,11 @@ def capture_original_frame(controller: Controller | None, reference: Frame) -> F
 
     if raw is None or raw.shape != (height, width, 3):
         return None
-    if width * 10 == height * 16:
+    if width * 9 != height * 16:
         # Both UID masking and toast detection use coordinates relative to the game content.
-        viewport, _ = parse_game_frame(raw, DisplayProfile.FULLSCREEN)
+        viewport, _ = parse_game_frame(raw)
+        if width * 9 > height * 16:
+            return raw[:, viewport.left:viewport.left + viewport.content_size[0]]
         return raw[viewport.top:viewport.top + viewport.height]
     return raw
 

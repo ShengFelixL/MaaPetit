@@ -133,8 +133,8 @@ def test_timeout_writes_redacted_image_and_metadata(session, tmp_path, monkeypat
         assert record["details"]["sent"] == 0
         path = tmp_path / "debug" / record["image"]
         image = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
-        x, y, w, h = diagnostics.image_policy()["uid_roi"]
-        assert image[y + h // 2, x + w // 2].max() < 10
+        for x, y, w, h in diagnostics.uid_boxes(1280, 720):
+            assert image[y + h // 2, x + w // 2].max() < 10
         assert image[0, 0].min() > 245
     assert rt.frame.min() == 255
 

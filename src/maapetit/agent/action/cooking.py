@@ -333,7 +333,7 @@ class _MiracleFeastScreenshot:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         path = self.directory / f"{stamp}-{uuid4().hex[:8]}.png"
         try:
-            save_image(path, screenshot, full_frame=self.mask_uid)
+            save_image(path, screenshot, full_frame=self.mask_uid, phone_closed=True)
         except TaskStopped:
             raise
         except Exception as exc:

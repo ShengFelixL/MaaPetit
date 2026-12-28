@@ -3657,9 +3657,9 @@ def test_exit_frame_uses_last_good_capture_without_recapturing_or_leaking_uid(ru
     assert data["screenshot"] in run.rt.log.call_args.args[0]
     assert data["rechase_confidence_percent"] == 18
     saved = cv2.imdecode(np.fromfile(tmp_path / data["screenshot"], dtype=np.uint8), cv2.IMREAD_COLOR)
-    _, (x, y, w, h) = diagnostic_image(last, full_frame=True)
+    _, boxes = diagnostic_image(last, full_frame=True)
     assert saved[0, 0].mean() == pytest.approx(210, abs=2)
-    assert saved[y + h // 2, x + w // 2].max() < 4
+    assert boxes and all(saved[y + h // 2, x + w // 2].max() < 4 for x, y, w, h in boxes)
     assert last.min() == 210 and len(list(tmp_path.glob("*.jpg"))) == 1
 
 
