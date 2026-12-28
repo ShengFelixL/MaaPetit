@@ -5,6 +5,7 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { loadBackpack } from '@/flows/backpackScan';
+import { marksKeyOf } from '@/records/marks';
 import { useHandbookMarks } from '@/records/marks/store';
 import { livingItemName, livingLabel } from '@/catalog/livingCatalog';
 import type { LivingEntry } from '@/catalog/livingLookup';
@@ -29,7 +30,7 @@ export function LivingPeekCard({ entry, ...props }: Props) {
 function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift = false }: Props & { entry: LivingEntry }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const { owned, saveFailed, toggle } = useHandbookMarks(catalog.progressKey, catalog.ids, true);
+  const { owned, saveFailed, toggle } = useHandbookMarks(marksKeyOf(catalog.id), catalog.ids, true);
   const id = String(item.id);
   const name = livingItemName(item, language);
   const text = (value: string) => livingLabel(value, language);

@@ -5,6 +5,7 @@ import i18n, { setLanguage } from '@/i18n';
 import type { AggregatorFetchResponse, AggregatorItem, AggregatorListData } from '@/market/contract';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
+import { marksKeyOf } from '@/records/marks/handbookMarks';
 import { AggregatorShopFilterBar } from '../src/components/aggregator/AggregatorShopFilterBar';
 import { collectAggregatorShopFacets, EMPTY_SHOP_FILTERS } from '../src/components/aggregator/aggregatorShopFilters';
 import { buildAggregatorPageView } from '../src/components/aggregator/aggregatorUtils';
@@ -32,7 +33,7 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 const mark = (catalog: typeof furnitureCatalog, ...ids: string[]) =>
-  localStorage.setItem(catalog.progressKey, JSON.stringify(ids));
+  localStorage.setItem(marksKeyOf(catalog.id), JSON.stringify(ids));
 
 describe('readShopCollection', () => {
   it('leaves only the names that are not marked as collected in either handbook', () => {

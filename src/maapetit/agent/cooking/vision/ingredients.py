@@ -1,10 +1,9 @@
-"""Ingredient cells of the cooking lists: icons, quality colours, stars, counts and list tabs.
+"""Ingredient cells of the cooking lists: icons, quality colours, stars and counts.
 
 This package's own copy of what it used to borrow from the stable edition (854ebd5e):
 ``recipe_vision`` (``color_mask``, ``IngredientAtlas``, ``minus_centers``, ``stack_stars``,
-``quantity_has_digit``) and ``recipe_inventory`` (``INVENTORY_TABS``, ``category_index``,
-``stack_count``), so those modules can be deleted without touching this package. The atlas is the one change: it is
-handed its pictures (``shared.item_lists``) instead of opening the file.
+``quantity_has_digit``) and ``recipe_inventory`` (``category_index``, ``stack_count``), so those modules can be deleted without touching this package. The atlas is the one change: it is
+handed its pictures (``cooking.ingredient_pictures``) instead of opening the file.
 Everything here works on a picture or on text; nothing sends an input.
 """
 
@@ -14,23 +13,13 @@ import cv2
 import numpy as np
 
 from maapetit.agent import video_annotations
+from maapetit.agent.cooking.catalog import INVENTORY_TABS
 
 # Slot background colours by quality rank: white, blue, purple, gold.
 SWATCHES = [(198,203,203), (187,181,132), (165,133,159), (60,166,207)]
 _Y, _X = np.ogrid[-28:29, -28:29]
 RING = (_X**2 + _Y**2 >= 24**2) & (_X**2 + _Y**2 <= 27**2)
 
-# The ingredient list's tabs from left to right: header label, and the game tags listed under it.
-INVENTORY_TABS = (
-    ("全部", set()),
-    ("水果类", set("any_fruit apple avocado blue_fruit blueberry cactus_fruit dragon_fruit green_fruit mango melon passion_fruit pineapple plum red_fruit strawberry yellow_fruit".split())),
-    ("鲜花", {"flower"}),
-    ("水生生物", {"any_fish", "freshwater_fish", "sea_fish"}),
-    ("海岸生物", {"any_seafood", "crab", "lobster", "sea_urchin", "shellfish", "shrimp"}),
-    ("谷物", {"any_grain", "corn", "rice", "wheat"}),
-    ("蔬菜类", set("any_veg bamboo_shoot cabbage carrot chili cucumber eggplant garlic green_veg mushroom potato red_veg tomato yellow_veg".split())),
-    ("其他", {"egg", "meat", "milk"}),
-)
 TAB_ALIASES = {
     "水果": 1, "鲜花类": 2, "花卉": 2, "鱼类": 3,
     "赶海生物": 4, "海鲜": 4, "拾潮生物": 4,
@@ -43,7 +32,7 @@ def color_mask(image, low, high):
 
 
 class IngredientAtlas:
-    """Names an ingredient by its icon. ``shared.item_lists`` reads the pictures and builds it:
+    """Names an ingredient by its icon. ``cooking.ingredient_pictures`` reads the pictures and builds it:
     ``icons`` (RGBA) in the order of ``names``, and the quality rank of every crop by name."""
 
     def __init__(self, names, icons, crops):

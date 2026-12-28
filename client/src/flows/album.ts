@@ -7,7 +7,6 @@ import {
   CREATURE_TABS,
   livingSectionOf,
   loadLivingNames,
-  readCreatureCounts,
   resolveAlbumItemId,
   type CreatureTab,
   planAlbumSync,
@@ -22,13 +21,14 @@ import {
   type AlbumTab,
   type MarksAtStart,
 } from '@/records/album';
-import { recallChoices, rememberChoices, askableMarks, keepMarks, takeMarks } from '@/records/album/store';
+import { recallChoices, rememberChoices, askableMarks, keepMarks, readCreatureCounts, takeMarks } from '@/records/album/store';
 import { apiGet } from '@/utils/backendApi';
 import i18n from '@/i18n';
 import { loggers } from '@/utils/logger';
 import { isTauri } from '@/utils/paths';
 import { syncCollectedIngredients } from './collectedIngredients';
 import { cuisineDishProgressStorage } from '@/records/cooking/store';
+import { nameList } from '@/utils/uiText';
 
 // 菜品收集写进扫描时登录的账号的料理记录，和料理食谱工作台里的勾选是同一份
 setDishProgressStorage(cuisineDishProgressStorage);
@@ -309,7 +309,7 @@ export async function applyAlbumChoices(
 export const staleCount = (stale: readonly AlbumStale[]) => stale.reduce((sum, { ids }) => sum + ids.length, 0);
 
 export const staleNames = (stale: readonly AlbumStale[]) =>
-  stale.flatMap(({ names }) => names).join(i18n.t('handbook.living.shops.separator'));
+  nameList(stale.flatMap(({ names }) => names));
 
 const pageName = (tabs: readonly AlbumTab[]) => i18n.t(tabs.length === 1 ? `album.${tabs[0]}`
   : livingSectionOf(tabs[0]) === 'furniture' ? 'album.sectionFurniture' : 'album.sectionClothing');

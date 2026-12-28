@@ -3613,7 +3613,6 @@ export default {
     autoCookReserveLevelCount: "{{name}} の {{level}} を残す数",
     autoCookReserveNoStars: "星なし",
     autoCookReserveHave: "在庫 {{count}}",
-    autoCookAllFish: "すべての魚",
     autoCookFollowPrevious: "前の選択と同じ（{{material}}）",
     autoCookReserveCountHint: "0 はすべて使用可。-1 か inf は ∞ で、すべて残します。",
     autoCookReserveOverlap: "同じ魚に確保数が 2 つあるときは多い方を使います。",

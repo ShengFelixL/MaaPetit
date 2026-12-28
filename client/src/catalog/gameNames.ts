@@ -171,20 +171,6 @@ export function matchesHandbookQuery(query: string, ...values: (string | undefin
   return matchesPinyinQuery(query, ...candidates);
 }
 
-export function matchesProgress(mode: 'all' | 'missing' | 'owned', owned: boolean): boolean {
-  return mode === 'all' || (mode === 'owned' ? owned : !owned);
-}
-
-export function readKnownProgress<T extends string | number>(key: string, ids: ReadonlySet<T>): Set<T> {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
-    if (Array.isArray(stored)) return new Set(stored.filter((id): id is T => ids.has(id)));
-  } catch {
-    // The in-memory catalog remains usable with unavailable or malformed storage.
-  }
-  return new Set();
-}
-
 export function daysUntilBirthday(month: number, day: number, today = new Date()): number {
   const year = today.getFullYear();
   const currentDay = Date.UTC(year, today.getMonth(), today.getDate());

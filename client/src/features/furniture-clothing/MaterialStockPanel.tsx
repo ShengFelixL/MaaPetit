@@ -4,11 +4,13 @@ import { PackageOpen, Pencil } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { setMaterialCount, useBackpackScan } from '@/flows/backpackScan';
 import type { EnteredCounts } from '@/records/cooking';
-import { CRAFT_MATERIAL_CATEGORIES, CRAFT_MATERIAL_TABS, craftMaterials, craftStock } from '@/catalog/craftMaterials';
+import { craftStock } from '@/records/inventory';
+import { CRAFT_MATERIAL_CATEGORIES, CRAFT_MATERIAL_TABS, craftMaterials } from '@/catalog/craftMaterials';
 import { livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { matchesPinyinQuery } from '@/utils/pinyinSearch';
 import { compareStock, isStocked, StockGroup, stockRow, StockToolbar, type StockSort } from '@/components/items/StockCards';
-import { BackpackControls, timeText, SECTION_LABELS } from '@/components/items/BackpackControls';
+import { BackpackControls, SECTION_LABELS } from '@/components/items/BackpackControls';
+import { timeText } from '@/utils/uiText';
 
 export function MaterialStockPanel({ catalog }: { catalog: LivingCatalog }) {
   const { t, i18n } = useTranslation();
@@ -28,7 +30,7 @@ export function MaterialStockPanel({ catalog }: { catalog: LivingCatalog }) {
       return {
         ...stockRow({
           id, zhName: name, name: livingMaterialName(name, language), quality, levels,
-          carriedAt: carriedAt === null ? '-' : timeText(carriedAt, language),
+          carriedAt: timeText(carriedAt),
         }),
         category,
       };
@@ -89,7 +91,7 @@ export function MaterialStockPanel({ catalog }: { catalog: LivingCatalog }) {
         <span className="text-xs text-text-secondary">
           {tabs.map(({ key, name, shelf }) => (
             <span key={key} className="mr-3 inline-block" data-material-tab={key}>
-              {`${name} · ${shelf ? t('bag.scannedAt', { time: timeText(shelf.at, language) }) : t('materialStock.notScanned')}`}
+              {`${name} · ${shelf ? t('bag.scannedAt', { time: timeText(shelf.at) }) : t('materialStock.notScanned')}`}
             </span>
           ))}
         </span>

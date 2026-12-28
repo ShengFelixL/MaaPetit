@@ -17,6 +17,7 @@ import { CookingMaterialPicker } from './CookingMaterialPicker';
 import { CookingSlotIngredients } from './CookingSlotIngredients';
 import { useProficiencyLabel } from './CookingRecipeStatus';
 import type { Inventory } from '@/records/cooking';
+import { kindLabel } from '@/catalog/ingredientKinds';
 import {
   AUTO_COOK_CATEGORIES,
   AUTO_COOK_MAX_DISHES,
@@ -605,7 +606,7 @@ function ReserveRow({
   const itemName = useItemName();
   const levelLabel = useLevelLabel();
   const group = id === ALL_FISH;
-  const name = group ? t('cookingWorkbench.autoCookAllFish') : itemName(id);
+  const name = group ? kindLabel(id) : itemName(id);
   const levels = reserveLevels(id);
   const legacy = isLegacyReserve(value) ? value : null;
   const own = !isLegacyReserve(value) && Boolean(value.stars?.length);
@@ -765,7 +766,7 @@ export function AutoCookReserveList({
     return emptyText ? <p className="text-xs text-text-secondary" data-autocook-reserve="empty">{emptyText}</p> : null;
   }
   const options = candidates.map((id) => {
-    if (id === ALL_FISH) return { value: id, label: t('cookingWorkbench.autoCookAllFish') };
+    if (id === ALL_FISH) return { value: id, label: kindLabel(id) };
     const name = itemName(id);
     const count = totalStock(inventory, id);
     const label = count > 0 || hasStockReading(inventory, id)

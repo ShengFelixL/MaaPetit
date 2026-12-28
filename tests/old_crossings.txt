@@ -35,8 +35,7 @@ Whose game a task reads (certain_account_key, knows_other_accounts): nobody's al
   crafting/l4/craft_queue.py -> cooking/record.py
   layers/l4/task_report.py -> cooking/record.py
 
-The number and the stars on a cell, and the icons of the ingredients (shown_count, star_mask, IngredientAtlas): the same in every list of the game, so shared/
-  shared/item_lists.py -> cooking/vision/ingredients.py
+The number and the stars on a cell (shown_count, star_mask): the same in every list of the game, so shared/
   shared/l2/backpack_panel.py -> cooking/vision/ingredients.py
 
 The page 获得物品 (CookingVision), which comes up in many places, so shared/; and the folder of its templates

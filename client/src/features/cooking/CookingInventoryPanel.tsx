@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { Loader2, PackageOpen, ScanLine, Square } from 'lucide-react';
 import { AddStockItem } from '@/components/items/StockEdit';
-import { timeText } from '@/components/items/BackpackControls';
+import { timeText } from '@/utils/uiText';
 import { compareStock, isStocked, StockGroup, stockQualityClass, stockRow, StockToolbar, type StockRow, type StockSort } from '@/components/items/StockCards';
 import type { Inventory, UnreadStack } from '@/records/cooking';
 import { cookingRunAvailable, startInventoryScan, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
@@ -26,10 +26,6 @@ interface UnresolvedGroup {
   key: string;
   stack: UnreadStack;
   cells: number;
-}
-
-function formatTime(value: string | null | undefined, language: string): string {
-  return value ? timeText(Date.parse(value), language) : '-';
 }
 
 /** 扫描库存：交给智能体在自由烹饪里逐屏读取，扫描中可以停止 */
@@ -105,7 +101,7 @@ export function CookingInventoryPanel({ inventory }: { inventory: Inventory | nu
   const [editing, setEditing] = useState(false);
 
   const groups = useMemo(() => {
-    const carriedAt = formatTime(inventory?.carried_at, language);
+    const carriedAt = timeText(inventory?.carried_at);
     const rows: CookingStockRow[] = [...stockLevels(inventory)].map(([id, levels]) => {
       const material = getMaterialById(Number(id));
       const item = cookingItems[id];
@@ -165,7 +161,7 @@ export function CookingInventoryPanel({ inventory }: { inventory: Inventory | nu
 
   const materialCount = Object.values(inventory.items).filter((counts) => counts.some((count) => count > 0)).length;
   const partial = isPartial(inventory);
-  const carriedAt = formatTime(inventory.carried_at, language);
+  const carriedAt = timeText(inventory.carried_at);
   const unresolvedCount = unresolvedStacks(inventory).length;
 
   return (
@@ -177,7 +173,7 @@ export function CookingInventoryPanel({ inventory }: { inventory: Inventory | nu
         </h3>
         <span className="text-xs text-text-secondary">
           {t(inventory.source === 'scan' ? 'cookingWorkbench.inventorySourceScan' : 'cookingWorkbench.inventorySourceManual', {
-            time: formatTime(inventory.updated_at, language),
+            time: timeText(inventory.updated_at),
           })}
         </span>
         <StockToolbar

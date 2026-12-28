@@ -1,5 +1,5 @@
 /**
- * 家具图鉴和服饰图鉴共用的资料读取、名字翻译和筛选。
+ * 家具图鉴和服饰图鉴共用的资料读取和名字翻译。列出哪些、怎么排在 `records/living/livingFilters.ts`。
  *
  * 资料由 scripts/sync_living_catalog.py 生成（furniture.json、clothing.json），里面的分类、颜色、套组、
  * 来源都是中文，其他语言的说法在 locales/living.json。两边各自的入口见 furnitureCatalog.ts、
@@ -7,13 +7,8 @@
  */
 import { livingLabel } from '@/i18n/catalogLabels';
 import { marketItemName } from '@/components/aggregator/aggregatorLocale';
-import { craftProfit } from './craftProfit';
-import { localizedPackName, matchesHandbookQuery, matchesProgress } from './gameNames';
-import { hasGiftTag, isGiftable } from './handbookGiftTags';
-import { neighborById } from './handbookNeighbors';
+import { localizedPackName } from './gameNames';
 import { getMaterialById } from './materialPrices';
-import { neighborVersionId } from './neighborVersion';
-import { GIFT_REACTIONS, matchesGiftFilter, type GiftReaction, type NeighborGiftFilter } from './neighborGifts';
 
 export type LivingCatalogId = 'furniture' | 'clothing';
 
@@ -62,6 +57,7 @@ export interface LivingGroup {
 }
 
 export interface LivingCatalog {
+  /** 收集标记的记录里也这样叫（`records/marks/handbookMarks.ts`） */
   id: LivingCatalogId;
   items: readonly LivingItem[];
   byId: ReadonlyMap<string, LivingItem>;
@@ -72,8 +68,6 @@ export interface LivingCatalog {
   sets: ReadonlyMap<string, readonly LivingItem[]>;
   /** 材料在游戏里的中文名（材料价格表里的），那里没有的用资料里的 */
   materialName: (material: string) => string;
-  /** 本机存收集状态用的键 */
-  progressKey: string;
 }
 
 /** 怎么获得：自己做、格连商店，其余是资料里的来源原文；都没有时是「来源未知」 */
@@ -108,7 +102,6 @@ export function createLivingCatalog(id: LivingCatalogId, data: LivingCatalogData
     kindName: (kind) => data.kinds[kind]?.name ?? kind,
     sets,
     materialName: (material) => getMaterialById(Number(material))?.name ?? data.materials?.[material] ?? material,
-    progressKey: `maapetit-${id}-owned-v1`,
   };
 }
 
@@ -122,99 +115,6 @@ export function livingItemName(item: Pick<LivingItem, 'name'>, language: string)
 
 export function livingMaterialName(name: string, language: string): string {
   return localizedPackName(name, language) ?? marketItemName(name, language);
-}
-
-export type LivingSort = 'default' | 'missingFirst' | 'qualityDesc' | 'priceAsc' | 'profitDesc';
-
-/** 这份图鉴能用的排序：都不能自己做的（服饰）没有制作收益 */
-export function livingSorts(catalog: LivingCatalog): LivingSort[] {
-  const profit = catalog.items.some((item) => item.craft) ? ['profitDesc' as const] : [];
-  return ['default', 'missingFirst', 'qualityDesc', 'priceAsc', ...profit];
-}
-
-export interface LivingFilters {
-  query: string;
-  group: string;
-  kind: string;
-  set: string;
-  way: string;
-  color: string;
-  style: string;
-  quality: string;
-  /** 「bag」是背包里有 */
-  progress: 'all' | 'missing' | 'owned' | 'bag';
-  /** 只看有友邻版的服饰 */
-  neighborOnly: boolean;
-  sortBy: LivingSort;
-}
-
-export const ANY = 'any';
-
-export const DEFAULT_LIVING_FILTERS: LivingFilters = {
-  query: '', group: ANY, kind: ANY, set: ANY, way: ANY, color: ANY, style: ANY, quality: ANY, progress: 'all', neighborOnly: false, sortBy: 'default',
-};
-
-/** 这位友邻收到这件物品的反应：有对方的礼物标签，或者直接点了名。没有友邻版、或者没有对方型号的服饰不能送，没有反应 */
-export function livingGiftReactions(catalog: LivingCatalog, item: LivingItem, neighborId: string): GiftReaction[] {
-  const entry = { catalog, item };
-  if (!isGiftable(entry, neighborId)) return [];
-  const gifts = neighborById.get(neighborId)?.gifts;
-  return GIFT_REACTIONS.filter((reaction) => gifts?.[reaction].some(({ kind, name }) =>
-    (kind === 'tag' ? hasGiftTag(entry, name.replace(/^#/, ''), neighborId) : name === item.name)));
-}
-
-/** 正在挑送友邻的服饰：选了「友邻服饰」或某位友邻。这时价格、按钮都是友邻版的，不是普通款的 */
-export const showsNeighborVersion = (catalog: LivingCatalog, filters: Pick<LivingFilters, 'neighborOnly'>, gifts: NeighborGiftFilter): boolean =>
-  catalog.id === 'clothing' && (filters.neighborOnly || gifts.neighbor !== null);
-
-/** 做一件多得多少碎钱；算不出的放最后 */
-function profit(item: LivingItem): number {
-  const crafted = craftProfit(item);
-  return crafted ? crafted.sell - crafted.materials : Number.NEGATIVE_INFINITY;
-}
-
-export function filterLiving(
-  catalog: LivingCatalog,
-  filters: LivingFilters,
-  owned: ReadonlySet<string>,
-  language: string,
-  gifts: NeighborGiftFilter,
-  bag: Readonly<Record<string, unknown>> = {},
-): LivingItem[] {
-  const kinds = filters.group === ANY ? null : new Set(catalog.groups.find((group) => group.id === filters.group)?.kinds);
-  const query = filters.query.trim();
-  const neighborVersion = showsNeighborVersion(catalog, filters, gifts);
-  const inBag = ({ id }: LivingItem) => (neighborVersion ? neighborVersionId(id) : String(id)) in bag;
-  const found = catalog.items.filter((item) =>
-    (!kinds || kinds.has(item.kind))
-    && (filters.kind === ANY || item.kind === filters.kind)
-    && (filters.set === ANY || item.set === filters.set)
-    && (filters.way === ANY || livingWays(item).includes(filters.way))
-    && (filters.color === ANY || (item.colors?.includes(filters.color) ?? false))
-    && (filters.style === ANY || (item.styles?.includes(filters.style) ?? false))
-    && (filters.quality === ANY || item.quality === Number(filters.quality))
-    && (filters.progress === 'bag' ? inBag(item) : matchesProgress(filters.progress, owned.has(String(item.id))))
-    && (!filters.neighborOnly || item.neighbor)
-    && matchesGiftFilter(gifts, (neighborId) => livingGiftReactions(catalog, item, neighborId))
-    && (!query || matchesHandbookQuery(
-      query, item.name, livingItemName(item, language), item.set, item.set && livingLabel(item.set, language), item.sub,
-      item.sub && livingLabel(item.sub, language),
-    )));
-  // 各处的货币不一样，比不了；只按格连商店的价格排，不在那里卖的放最后
-  const price = neighborVersion ? 'neighborPrice' : 'glenn';
-  const coins = (item: LivingItem) => item[price] ?? Number.POSITIVE_INFINITY;
-  switch (filters.sortBy) {
-    case 'missingFirst':
-      return found.sort((a, b) => Number(owned.has(String(a.id))) - Number(owned.has(String(b.id))));
-    case 'qualityDesc':
-      return found.sort((a, b) => b.quality - a.quality);
-    case 'priceAsc':
-      return found.sort((a, b) => (coins(a) === coins(b) ? 0 : coins(a) - coins(b)));
-    case 'profitDesc':
-      return found.sort((a, b) => (profit(a) === profit(b) ? 0 : profit(b) - profit(a)));
-    default:
-      return found;
-  }
 }
 
 /** 下拉框里的选项：这一批物品里出现过的值和件数，按件数从多到少 */

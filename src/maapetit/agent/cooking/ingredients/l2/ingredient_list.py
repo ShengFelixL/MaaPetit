@@ -31,11 +31,12 @@ from maapetit.agent.diagnostics import diagnostic_image
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.img_types import Frame
 
+from maapetit.agent.cooking.catalog import INVENTORY_TABS
+from maapetit.agent.cooking.ingredient_pictures import IngredientPictures
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation
 from maapetit.agent.layers.l1.ops import text_key
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.cooking.vision.ingredients import (
-    INVENTORY_TABS,
     SWATCHES,
     IngredientAtlas,
     category_index,
@@ -45,7 +46,6 @@ from maapetit.agent.cooking.vision.ingredients import (
     stack_count,
     stack_stars,
 )
-from maapetit.agent.shared.item_lists import IngredientPictures
 
 # Free cooking: the list area, its scroll track and the category strip (720p panel coordinates).
 LIST_AREA = (79, 136, 377, 658)  # left, top, right, bottom
@@ -221,9 +221,6 @@ class StaleBudget:
                                   "没有按旧画面继续操作。请保持游戏在前台后重试。")
         self._left -= 1
         return self._ops.observe()
-
-
-RANK_COLOURS = ("白", "蓝", "紫", "金")
 
 
 @dataclass(frozen=True)
@@ -662,7 +659,7 @@ class DigitReader:
 
 class IngredientListVision:
     """L2 for the cooking screens' ingredient list. Holds an L1 ``BasicOps`` and the shared,
-    read-only ingredient pictures (``shared.item_lists.ingredient_pictures``)."""
+    read-only ingredient pictures (``cooking.ingredient_pictures``)."""
 
     def __init__(self, ops: BasicOps, pictures: IngredientPictures):
         self._ops = ops

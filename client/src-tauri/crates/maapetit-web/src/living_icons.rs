@@ -13,7 +13,7 @@ const WIKI_NAMES: &[(&str, &str)] = &[("三角眉", "三角簇眉")];
 
 /// 图标在 BWIKI 上的名字：所有家具和服饰，以及程序里没有图片的其他物品；几件没有图标的不算。
 static ICONS: LazyLock<Vec<String>> = LazyLock::new(|| {
-    let items: BTreeMap<String, Vec<(String, u8)>> =
+    let items: BTreeMap<String, Vec<(u64, String, u8)>> =
         serde_json::from_str(include_str!("../../../../../resource/data/living_items.json"))
             .expect("invalid list of furniture and clothing");
     let goods: BTreeMap<String, String> =
@@ -22,7 +22,7 @@ static ICONS: LazyLock<Vec<String>> = LazyLock::new(|| {
     items
         .into_values()
         .flatten()
-        .map(|(name, _)| {
+        .map(|(_, name, _)| {
             let renamed = WIKI_NAMES.iter().find(|(ours, _)| *ours == name);
             renamed.map_or(name, |(_, theirs)| (*theirs).to_string())
         })

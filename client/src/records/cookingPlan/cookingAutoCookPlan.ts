@@ -10,7 +10,7 @@ import { cookingDetails, cookingItems } from '@/catalog/handbookCooking';
 import { RECIPES, type Recipe, type DishCategoryId } from '@/catalog/recipes';
 import type { RecipeStatusInfo } from '@/records/recipeStatus';
 import { isPartial, mayBe, starSlots } from '@/records/inventory';
-import { getMaterialById } from '@/catalog/materialPrices';
+import { kindMembers } from '@/catalog/ingredientKinds';
 import { readPlanOption, readReserveOption } from '@/records/cookingOption';
 import { isGroupRef, type GroupMembers } from '@/records/ingredientGroups';
 
@@ -97,11 +97,7 @@ export const ALL_FISH = 'all_fish';
 export const UNLIMITED = -1;
 export const KEEP_ALL = UNLIMITED;
 
-export function isFish(id: string): boolean {
-  return getMaterialById(Number(id))?.cookingTags?.some(
-    (tag) => tag === 'any_fish' || tag === 'freshwater_fish' || tag === 'sea_fish',
-  ) ?? false;
-}
+export const isFish = (id: string): boolean => kindMembers(ALL_FISH).has(id);
 /** 没有星级的材料（库存记录里只有一个数）在保留数量里用的星级键 */
 export const NO_STAR_LEVEL = 0;
 /**

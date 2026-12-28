@@ -27,7 +27,7 @@ from maapetit.agent.cooking.recipes.l3.recipe_list import RecipeListMacros, TabR
 from maapetit.agent.cooking.recipes.l4.recipe_scan import load_categories, recipe_changes
 from maapetit.agent.cooking.record import CookingRecordError, apply_recipe_scan, read_record, record_path
 from maapetit.agent.layers.l1 import STALE, BasicOps, Command, Observation, Sent
-from maapetit.agent.shared.item_lists import DISH_ATLAS
+from maapetit.agent.shared.item_icons import DISH_ATLAS
 
 CENTER = (200, 200)
 KEY = "CN:12345"

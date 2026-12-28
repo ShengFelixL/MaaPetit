@@ -5,27 +5,23 @@ import furnitureData from '@/data/handbook/furniture.json';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { craftProfit } from '@/catalog/craftProfit';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
+import { livingGiftReactions } from '@/catalog/giftReactions';
 import { resolveHandbookIcon } from '@/components/items/handbookIcons';
 import { neighborById, neighbors } from '@/catalog/handbookNeighbors';
 import { giftTagItems } from '@/catalog/handbookGiftTags';
 import { loadLivingEntries } from '@/catalog/livingLookup';
 import { EMPTY_NEIGHBOR_GIFT_FILTER, GIFT_REACTIONS } from '@/catalog/neighborGifts';
 import {
-  ANY,
   CRAFT_WAY,
-  DEFAULT_LIVING_FILTERS,
-  filterLiving,
   GLENN_WAY,
-  livingGiftReactions,
   livingItemName,
   livingLabel,
   livingMaterialName,
-  livingSorts,
   livingWays,
   UNKNOWN_WAY,
   type LivingCatalog,
-  type LivingFilters,
 } from '@/catalog/livingCatalog';
+import { ANY, DEFAULT_LIVING_FILTERS, filterLiving, livingSorts, type LivingFilters } from '@/records/living/livingFilters';
 
 const byName = (catalog: LivingCatalog, name: string) => catalog.items.find((item) => item.name === name)!;
 const find = (catalog: LivingCatalog, filters: Partial<LivingFilters>, owned: string[] = [], language = 'zh-CN') =>
@@ -55,8 +51,8 @@ describe.each([['furniture', furnitureCatalog, 1000], ['clothing', clothingCatal
     }
   });
 
-  it('keeps its own progress', () => {
-    expect(catalog.progressKey).toBe(`maapetit-${id}-owned-v1`);
+  it('has marks of its own, under a name that stays', () => {
+    expect(catalog.id).toBe(id);
   });
 });
 

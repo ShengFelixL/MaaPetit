@@ -3571,7 +3571,6 @@ export default {
     autoCookReserveLevelCount: "{{name}} {{level}} 保留的個數",
     autoCookReserveNoStars: "不分星級",
     autoCookReserveHave: "庫存 {{count}}",
-    autoCookAllFish: "所有魚類",
     autoCookFollowPrevious: "與前一個選項一致（{{material}}）",
     autoCookReserveCountHint: "0 全部可用；填 -1 或 inf 是 ∞，全部保留。",
     autoCookReserveOverlap: "同一種魚兩處都設了保留時，取較大的。",

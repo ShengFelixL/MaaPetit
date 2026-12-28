@@ -23,12 +23,12 @@ from maapetit.agent.layers.l1 import Command, Sent
 from maapetit.agent.layers.l1.ops import NOT_SENT, STALE
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
 from maapetit.agent.layers.l4 import task_report
+from maapetit.agent.neighbors.gifts import GIFT_LIST, REACTIONS, Gifts, NeighborGifts, gift_icons, neighbor_gifts
 from maapetit.agent.neighbors.l2 import neighbors as page
 from maapetit.agent.neighbors.l2.neighbors import Mark, NeighborVision
 from maapetit.agent.neighbors.l3.neighbors import NeighborMacros, found_out
 from maapetit.agent.neighbors.l4 import neighbor_scan
 from maapetit.agent.neighbors.l4.neighbor_scan import neighbor_scan_task
-from maapetit.agent.shared.item_lists import REACTIONS, GIFT_LIST, Gifts, NeighborGifts, gift_icons, neighbor_gifts
 from maapetit.agent.stats_accounts import compute_uid_ocr_roi
 from maapetit.agent.task_control import TaskStopped
 

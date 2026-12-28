@@ -34,12 +34,18 @@ MaaPetit 是《星布谷地》的小助手。它看游戏画面、模拟键鼠�
 
 一件事只在一个地方决定，别处都来问它。改错了地方，玩家在别的页面上看到的就对不上；再写一份，下一个改的人就会漏掉一处。
 
-先在代码里搜一遍这件事已经在哪里做，有就去用它、去改它，不另写一份。同一件事用哪个词，见 `docs/zh-cn/develop/layered-framework.md` 的「词汇」。
+答案都在 `docs/zh-cn/develop/layered-framework.md`，一件事一行。按关键词搜，读那一行就行，不用读完整页。一行很长，先找到行号，再把那一行读完整。
+
+| 你要做的 | 在那一页搜 | 那一行告诉你 |
+| --- | --- | --- |
+| 改一件已有的事 | 「要改这件事，去哪里」下面的几张表 | 在哪个文件、哪个函数；改错了谁会报 |
+| 起名字 | 「词汇」 | 同一件事用哪个词 |
 
 例如：
 
 | 要改的 | 归谁 |
 | --- | --- |
+| 「所有鱼类」包括哪些 | `resource/data/ingredient_kinds.json`，智能体和客户端都读它 |
 | 一次任务算做完、失败还是停止，日志里怎么说 | `src/maapetit/agent/layers/l4/task_report.py` 的 `run_task` |
 | 「库存可做」算错了 | `client/src/records/recipeStatus/`，页面只显示它的答案 |
 | 今天给哪位友邻送什么 | `client/src/records/giftPlan/` |

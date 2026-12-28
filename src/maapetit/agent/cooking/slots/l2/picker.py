@@ -25,6 +25,8 @@ import unicodedata
 import cv2
 import numpy as np
 
+from maapetit.agent.cooking.catalog import INVENTORY_TABS
+from maapetit.agent.cooking.ingredient_pictures import IngredientPictures
 from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     DETAIL_NAME_AREA,
     FREE_LIST,
@@ -41,12 +43,11 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     thumb_step,
 )
 from maapetit.agent.cooking.stove.l2.stove import VK_ESCAPE
-from maapetit.agent.cooking.vision.ingredients import INVENTORY_TABS, SWATCHES, stack_stars, star_mask
+from maapetit.agent.cooking.vision.ingredients import SWATCHES, stack_stars, star_mask
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import NOT_SENT, REPEAT_INTERVAL, STALE, BasicOps, Command, Observation
 from maapetit.agent.layers.l1.ops import text_key
-from maapetit.agent.shared.item_lists import IngredientPictures
 
 TITLE_ROI = (100, 26, 260, 40)  # 需放入<类>, top left
 # A slot that takes one ingredient opens a list titled 当前菜谱需要<名> instead (realtest 2026-12-20).
@@ -264,7 +265,7 @@ def aim(ops: BasicOps, observation: Observation, locate: Callable[[Observation],
 
 class IngredientPicker:
     """L2 for one slot's picker. Holds only an L1 ``BasicOps`` and the ingredient pictures, which
-    are shared read-only across callbacks (``shared.item_lists.ingredient_pictures``)."""
+    are shared read-only across callbacks (``cooking.ingredient_pictures``)."""
 
     def __init__(self, ops: BasicOps, inventory: IngredientListVision, pictures: IngredientPictures):
         self._ops = ops

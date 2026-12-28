@@ -24,6 +24,7 @@ import { wishSection, DAILY_PURCHASES, planShopStops, type ShopStop } from '@/re
 import { StarCode } from '@/components/aggregator/StarVisitButton';
 import { NumberInput } from '@/components/FormControls';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
+import { nameList } from '@/utils/uiText';
 
 const DAY_MS = 86_400_000;
 
@@ -52,7 +53,7 @@ export function WishShops() {
   // 国际服的数据源结构不同，还没有做
   if (source !== 'cn') return null;
 
-  const names = (ids: readonly string[]) => ids.map((id) => livingItemName(today!.items.get(id)!, language)).join(t('handbook.living.shops.separator'));
+  const names = (ids: readonly string[]) => nameList(ids.map((id) => livingItemName(today!.items.get(id)!, language)));
   const sold = new Set([...today?.offers.values() ?? []].flatMap((ids) => [...ids]));
   const failed = (today?.failed ?? []).filter((id) => wants.has(id));
   const unsold = [...wants.keys()].filter((id) => !sold.has(id) && !failed.includes(id));

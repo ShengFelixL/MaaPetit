@@ -1659,7 +1659,7 @@ class ReplayTest(unittest.TestCase):
     def test_recorded_pages_name_most_cells(self):
         import cv2
 
-        from maapetit.agent.shared.item_lists import ingredient_pictures
+        from maapetit.agent.cooking.ingredient_pictures import ingredient_pictures
 
         atlas = ingredient_pictures().atlas
         vision = IngredientListVision(FakeOps([np.zeros((720, 1280, 3), np.uint8)]), atlas)  # type: ignore[arg-type]

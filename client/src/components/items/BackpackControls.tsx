@@ -4,7 +4,9 @@ import type { TFunction } from 'i18next';
 import clsx from 'clsx';
 import { Backpack } from 'lucide-react';
 import { presetBackpackSection, startBackpackScan, stopBackpackScan, toggleBackpackSection, useBackpackScan } from '@/flows/backpackScan';
-import { BACKPACK_SECTIONS, findInBag, type Entry, type BackpackSectionId, type BagShelf, type BagShelves } from '@/records/inventory';
+import { BACKPACK_SECTIONS, INGREDIENT_SECTIONS, type BackpackSectionId } from '@/catalog/backpackTabs';
+import { findInBag, type Entry, type BagShelf, type BagShelves } from '@/records/inventory';
+import { timeText } from '@/utils/uiText';
 import { ScanControls } from './ScanControls';
 import { LivingIconDownloads } from './LivingIconDownloads';
 
@@ -21,12 +23,10 @@ export const SECTION_LABELS: Readonly<Record<keyof BagShelves, string>> = {
 
 /** 背包里有就在图鉴标为已收集的页签 */
 const COLLECTED_SECTIONS: readonly BackpackSectionId[] = ['creatures', 'clothing', 'furniture'];
-/** 有食材的页签 */
-const INGREDIENT_SECTIONS: readonly BackpackSectionId[] = ['planting', 'creatures'];
 
 /** 一个页签上次扫描的结果，写成一行 */
 function LastScan({ section, shelf }: { section: keyof BagShelves; shelf: BagShelf }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const counts = Object.values(shelf.counts);
   const unread = counts.filter((count) => count === null).length;
   const carried = Object.keys(shelf.carried?.counts ?? {}).length;
@@ -36,7 +36,7 @@ function LastScan({ section, shelf }: { section: keyof BagShelves; shelf: BagShe
       {shelf.unknown > 0 && <span className="text-warning">{t('bag.unknown', { count: shelf.unknown })}</span>}
       {unread > 0 && <span className="text-text-secondary">{t('bag.unread', { count: unread })}</span>}
       {carried > 0 && <span className="text-text-secondary" data-mp-tooltip={t('bag.carriedNote')}>{t('bag.carried', { count: carried })}</span>}
-      <span className="ml-auto tabular-nums text-text-muted">{timeText(shelf.at, i18n.language)}</span>
+      <span className="ml-auto tabular-nums text-text-muted">{timeText(shelf.at)}</span>
     </div>
   );
 }
@@ -104,18 +104,14 @@ export function BackpackControls({ section }: { section: BackpackSectionId | rea
   );
 }
 
-export function timeText(at: number, language: string): string {
-  return new Date(at).toLocaleString(language, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
-}
-
 /** 「背包 ×2」；没看清数量时只说在背包里，沿用的旧数后面标明 */
 function bagCountText({ count, old }: Entry, t: TFunction): string {
   if (count === null) return t(old ? 'bag.inBagOld' : 'bag.inBag');
   return t(old ? 'bag.countOld' : 'bag.count', { count });
 }
 
-function readAt({ at, edited }: Entry, language: string, t: TFunction): string {
-  return t(edited ? 'bag.editedAt' : 'bag.scannedAt', { time: timeText(at, language) });
+function readAt({ at, edited }: Entry, t: TFunction): string {
+  return t(edited ? 'bag.editedAt' : 'bag.scannedAt', { time: timeText(at) });
 }
 
 /** 卡片上的件数；不在背包里什么都不显示。`compact` 用在窄的清单里，只写「×2」，整句放在提示里 */
@@ -136,14 +132,14 @@ export function BackpackCount({ entry, compact = false }: { entry: Entry | null;
 
 /** 图标右下角标上背包里的件数；没看清数量写「×?」，沿用的旧数用虚线框。不在背包里只显示图标 */
 export function BackpackBadge({ entry, children }: { entry: Entry | null; children: ReactNode }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   return (
     <span className="relative inline-flex shrink-0">
       {children}
       {entry && (
         <span
           data-bag-count={entry.count ?? ''}
-          data-mp-tooltip={`${bagCountText(entry, t)} · ${readAt(entry, i18n.resolvedLanguage ?? i18n.language, t)}`}
+          data-mp-tooltip={`${bagCountText(entry, t)} · ${readAt(entry, t)}`}
           className={clsx('mp-icon-count z-20', entry.old && 'border-dashed text-text-muted')}
         >
           {`×${entry.count ?? '?'}`}
@@ -155,11 +151,11 @@ export function BackpackBadge({ entry, children }: { entry: Entry | null; childr
 
 /** 详情里的一行：角标上的件数是什么时候读到的，沿用旧数时说明原因 */
 export function BackpackLine({ entry }: { entry: Entry | null }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   if (!entry) return null;
   return (
     <p className="text-xs text-text-secondary" data-living-bag>
-      {`${t(entry.count === null ? 'bag.unreadLine' : 'bag.countLine')} · ${readAt(entry, i18n.resolvedLanguage ?? i18n.language, t)}`}
+      {`${t(entry.count === null ? 'bag.unreadLine' : 'bag.countLine')} · ${readAt(entry, t)}`}
       {entry.old && <span className="block">{t('bag.oldNote')}</span>}
     </p>
   );

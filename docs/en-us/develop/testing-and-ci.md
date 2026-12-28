@@ -63,7 +63,7 @@ cargo test --locked
 Pop-Location
 ```
 
-`pnpm test` runs tests matching `tests/**/*.test.ts` as configured in `client/vitest.config.ts`. CI runs tests and builds in `client-checks`, and runs `uv run --frozen ty check` and pytest in `python-checks`. For docs changes, `preflight` also runs `test_docs_and_mcp.py` to check navigation, links and heading anchors in both languages.
+`pnpm test` runs tests matching `tests/**/*.test.ts` as configured in `client/vitest.config.ts`. CI runs tests and builds in `client-checks`, and runs `uv run --frozen ty check` and pytest in `python-checks`. On every change `preflight` runs `test_ci_filters.py` and `test_framework_docs.py`: when a file changes that the code or the tests of a language read, its checks have to run, and the names in the framework docs have to be in the code. For docs changes, `preflight` also runs `test_docs_and_mcp.py` to check navigation, links and heading anchors in both languages.
 
 ### Island timeline and Windows baseline
 

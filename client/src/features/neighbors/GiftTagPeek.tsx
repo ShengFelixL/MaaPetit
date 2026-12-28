@@ -15,7 +15,7 @@ import { findInBag, type Entry } from '@/records/inventory';
 import { giftTagCount, giftTagItems } from '@/catalog/handbookGiftTags';
 import type { LivingEntries } from '@/catalog/livingLookup';
 import type { FoundState } from '@/records/neighbors';
-import { neighborVersionId } from '@/catalog/neighborVersion';
+import { givenId } from '@/catalog/neighborVersion';
 import { BackpackCount } from '@/components/items/BackpackControls';
 import { ModalPortal, useModalFocusTrap } from '@/components/ui/Modal';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
@@ -64,7 +64,7 @@ export function GiftTagPeek({ tag, neighborId, label, onClose, living, opener, m
     const id = ids?.get(name);
     if (id === undefined) continue;
     // 服饰能送的是友邻版，和背包里自己穿的分开数
-    const entry = findInBag(shelves, living.get(name)?.catalog.id === 'clothing' ? neighborVersionId(id) : id);
+    const entry = findInBag(shelves, givenId(id, living.get(name)));
     if (entry) inBag.set(name, entry);
   }
   // 格连商店有售的家具和服饰，点开后能去聚合站搜；服饰买到的是普通款，不能直接送，小卡里写明

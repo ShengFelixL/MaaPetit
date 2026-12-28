@@ -3,10 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
 import { CollectIcon, CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
+import { matchesProgress } from '@/records/marks';
 import { useHandbookMarks } from '@/records/marks/store';
 import { daysUntilBirthday, handbookName, hasNeighborText, neighborBondUnlock, neighborText } from '@/catalog/gameNames';
 import { recipeByName } from '@/catalog/handbookCooking';
-import { filterNeighbors, neighborById, neighbors, type Gift } from '@/catalog/handbookNeighbors';
+import { filterNeighbors, neighborById, neighborHandbook, neighbors, type Gift } from '@/catalog/handbookNeighbors';
 import { isletById } from '@/catalog/handbookStarsea';
 import { AccountPicker } from '@/components/ui/AccountPicker';
 import { DialogFrame } from '@/components/ui/DialogFrame';
@@ -18,13 +19,13 @@ import { GiftTagPeek } from './GiftTagPeek';
 import { GiftPlanPanel } from './GiftPlanPanel';
 import { NeighborGifts } from './NeighborGifts';
 import { NeighborScanControls } from './NeighborScanControls';
+import { useLivingEntries } from './useLivingEntries';
 import { BackpackControls } from '@/components/items/BackpackControls';
 import { LivingPeekCard } from '@/components/items/LivingPeekCard';
 import { marketItemName } from '@/components/aggregator/aggregatorLocale';
 import type { SearchMarket } from '@/components/items/ShopSearchButton';
 import { giftItem } from '@/catalog/handbookGiftItems';
-import { useLivingEntries } from '@/catalog/livingLookup';
-import { BACKPACK_SECTIONS } from '@/records/inventory';
+import { BACKPACK_SECTIONS } from '@/catalog/backpackTabs';
 import type { GiftReaction } from '@/catalog/neighborGifts';
 import { foundCount, foundState, giftKey, metByRecord, NEXT_FOUND, type NeighborsFound } from '@/records/neighbors';
 import { useNeighborRecord } from '@/records/neighbors/store';
@@ -43,7 +44,6 @@ import {
   type ProgressFilter,
 } from '@/components/ui/HandbookUI';
 
-const neighborIds = new Set(neighborById.keys());
 const TABS = ['browse', 'gifts'] as const;
 
 type NeighborItem = (typeof neighbors)[number];
@@ -290,7 +290,7 @@ export function NeighborWorkbenchModal({
   const [peekItem, setPeekItem] = useState<string | null>(null);
   const { owned: marked, saveFailed, toggle, mark } = useHandbookMarks(
     'maapetit-neighbor-met-v1',
-    neighborIds,
+    neighborHandbook.ids,
     open,
     (neighborId) => {
       const neighbor = neighborById.get(neighborId);
@@ -310,7 +310,7 @@ export function NeighborWorkbenchModal({
     if (open) void loadRecord();
   }, [open, loadRecord]);
   // 解锁过喜好的、入住了的肯定已经结识。手动标的几个账号共用，这个账号的记录不写进去，只在显示时合起来
-  const certain = useMemo(() => new Set(metByRecord(found, settled).filter((known) => neighborIds.has(known))), [found, settled]);
+  const certain = useMemo(() => new Set(metByRecord(found, settled).filter((known) => neighborHandbook.ids.has(known))), [found, settled]);
   const owned = useMemo(() => new Set([...marked, ...certain]), [marked, certain]);
 
   const lastAppliedJumpSeqRef = useRef<number>(0);
@@ -342,7 +342,7 @@ export function NeighborWorkbenchModal({
     void changeRecord({ found: { [neighbor.id]: { [reaction]: { [giftKey(gift)]: next } } } });
   };
   const outfit = neighbor?.bestieOutfit?.names['zh-CN'];
-  const visible = filterNeighbors(query, mode, owned);
+  const visible = filterNeighbors(query).filter(({ id: known }) => matchesProgress(mode, owned.has(known)));
   const name = neighbor && handbookName(neighbor.names, language);
   const nt = (text: string) => neighborText(text, language);
   /** 物品的名字：友邻资料的译名只覆盖一部分，没有的用聚合站的物品译名 */

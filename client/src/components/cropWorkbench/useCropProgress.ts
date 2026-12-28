@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
-import { readKnownProgress } from '@/catalog/gameNames';
+import { marksKeyOf } from '@/records/marks';
+import { readKnownProgress } from '@/records/marks/store';
+import { cropHandbook } from '@/catalog/handbookCrops';
 import { CROP_CATALOG } from '@/utils/cropPlanting';
 
-const CROP_OWNED_KEY = 'maapetit-crop-owned-v1';
+const CROP_OWNED_KEY = marksKeyOf(cropHandbook.id);
 const CROP_META_KEY = 'maapetit-crop-meta-v1';
 
 interface StoredCropMeta {
@@ -11,10 +13,8 @@ interface StoredCropMeta {
   pityCount: number;
 }
 
-const KNOWN_FRUIT_IDS = new Set(CROP_CATALOG.flatMap((crop) => crop.fruits.map((fruit) => fruit.id)));
-
 function loadOwnedFruits(): Set<number> {
-  return readKnownProgress(CROP_OWNED_KEY, KNOWN_FRUIT_IDS);
+  return readKnownProgress(CROP_OWNED_KEY, cropHandbook.ids);
 }
 
 function loadCropMeta(): StoredCropMeta {
@@ -80,7 +80,7 @@ export function useCropProgress(open: boolean) {
     codexPanel,
     togglePanel: (id: 'forms' | 'levels') => setCodexPanel(panel => panel === id ? null : id),
     ownedFruits,
-    totalFruitsCount: KNOWN_FRUIT_IDS.size,
+    totalFruitsCount: cropHandbook.ids.size,
     plantingLevel: meta.plantingLevel,
     pityCount: meta.pityCount,
     saveFailed: saveFailed || metaSaveFailed,

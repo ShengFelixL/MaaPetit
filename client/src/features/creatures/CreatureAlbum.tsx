@@ -1,6 +1,7 @@
 import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useTranslation } from 'react-i18next';
-import { albumKindLabel, filterCreatureAlbum } from '@/catalog/creatureAlbum';
+import { albumKindLabel } from '@/catalog/creatureAlbum';
+import { filterCreatureAlbum } from '@/records/creaturePlan';
 import { handbookName } from '@/catalog/gameNames';
 import type { Creature } from '@/catalog/handbookCreatures';
 import { CreatureCard } from './CreatureCard';

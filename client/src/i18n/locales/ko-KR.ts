@@ -3601,7 +3601,6 @@ export default {
     autoCookReserveLevelCount: "{{name}} {{level}} 남길 수량",
     autoCookReserveNoStars: "별 없음",
     autoCookReserveHave: "재고 {{count}}",
-    autoCookAllFish: "모든 물고기",
     autoCookFollowPrevious: "이전 선택과 동일 ({{material}})",
     autoCookReserveCountHint: "0은 모두 사용합니다. -1 또는 inf는 ∞이며 모두 남깁니다.",
     autoCookReserveOverlap: "같은 물고기에 보관 수량이 두 개면 큰 쪽을 따릅니다.",

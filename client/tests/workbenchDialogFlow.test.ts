@@ -4,7 +4,8 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountStatusActions } from '@/components/AccountStatusActions';
-import { cookingDetails, recipeByName } from '@/catalog/handbookCooking';
+import { giftReactions } from '@/catalog/giftReactions';
+import { recipeByName } from '@/catalog/handbookCooking';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
 
@@ -37,10 +38,7 @@ vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => 
 
 const neighborFlow = neighbors.flatMap((source) => {
   const recipe = recipeByName.get(source.recipe.names['zh-CN']);
-  const giftReactions = recipe ? cookingDetails[recipe.name]?.giftReactions : undefined;
-  const targetId = giftReactions?.flatMap(({ neighborId }) => neighborId)
-    .find((id) => id !== source.id && neighbors.some((neighbor) => neighbor.id === id));
-  const target = neighbors.find((neighbor) => neighbor.id === targetId);
+  const target = recipe && neighbors.find(({ id }) => id !== source.id && giftReactions(recipe, id).length > 0);
   return recipe && target ? [{ source, recipe, target }] : [];
 })[0];
 

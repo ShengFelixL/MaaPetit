@@ -74,7 +74,7 @@ from pathlib import Path
 import re
 from typing import Any, NamedTuple, Protocol
 
-from maapetit.agent.cooking.catalog import CookingCatalog, load_catalog
+from maapetit.agent.cooking.catalog import INVENTORY_TABS, CookingCatalog, load_catalog, load_kinds
 from maapetit.agent.cooking.free.l3.free import FreeCookMacros, FreeDish, FreeSlot, StackKey
 from maapetit.agent.cooking.free.l4.cooker import STOP_REASONS as FREE_STOP_TEXT, FreeCooker
 from maapetit.agent.cooking.groups import IngredientGroup, IngredientGroupError
@@ -93,7 +93,6 @@ from maapetit.agent.cooking.stock import (
 from maapetit.agent.cooking.stove.l3.stove import QUALITY_DESC, QUALITY_STOPS, CookRun, StoveMacros, Used
 from maapetit.agent.cooking.stove.l4.rotation import Rotation, listed
 from maapetit.agent.cooking.text import CookingText
-from maapetit.agent.cooking.vision.ingredients import INVENTORY_TABS
 from maapetit.agent.cooking.vision.recipe_cards import recipe_key
 from maapetit.agent.task_control import TaskStopped
 from maapetit.paths import app_root
@@ -215,7 +214,7 @@ class Recipes:
                    quality)
 
     def is_fish(self, name: str) -> bool:
-        return not {"any_fish", "freshwater_fish", "sea_fish"}.isdisjoint(self.tags.get(name, ()))
+        return not load_kinds()["all_fish"].tags.isdisjoint(self.tags.get(name, ()))
 
     def tab(self, name: str) -> int:
         """The slot list's tab (``INVENTORY_TABS`` index) an ingredient sits under; 0 (全部)

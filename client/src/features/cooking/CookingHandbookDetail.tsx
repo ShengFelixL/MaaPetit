@@ -13,9 +13,11 @@ import {
   getSlotLabel,
   type Recipe,
 } from '@/catalog/recipes';
-import { handbookName, handbookRecipeDescription } from '@/catalog/gameNames';
+import { matchingGifts } from '@/catalog/giftReactions';
+import { handbookName, handbookRecipeDescription, neighborText } from '@/catalog/gameNames';
 import { cookingDetails, cookingItems, relatedRecipes } from '@/catalog/handbookCooking';
-import { neighborById, neighbors } from '@/catalog/handbookNeighbors';
+import { neighbors } from '@/catalog/handbookNeighbors';
+import { GIFT_REACTIONS } from '@/catalog/neighborGifts';
 import { CookingSale } from './CookingSale';
 import { HandbookHero, HandbookLink, HandbookSection, handbookControl } from '@/components/ui/HandbookUI';
 
@@ -49,6 +51,10 @@ export function CookingHandbookDetail({
   const [expanded, setExpanded] = useState<number[]>([]);
   const detail = cookingDetails[recipe.name];
   const similar = useMemo(() => relatedRecipes(recipe), [recipe]);
+  const reactions = useMemo(() => GIFT_REACTIONS.map((reaction) => ({
+    reaction,
+    matches: neighbors.map((neighbor) => ({ neighbor, gifts: matchingGifts(recipe, neighbor.id, reaction) })).filter(({ gifts }) => gifts.length),
+  })).filter(({ matches }) => matches.length), [recipe]);
   const learned = owned.has(recipe.id);
   const category = getCategoryLabel(recipe.category);
   const quality = getQualityLabel(recipe.quality);
@@ -174,44 +180,30 @@ export function CookingHandbookDetail({
         )}
       </HandbookSection>
 
-      {detail && (
+      {(detail || reactions.length > 0) && (
         <HandbookSection title={t('handbook.gifts')}>
-          {detail.favor != null && (
+          {detail?.favor != null && (
             <p className="text-sm">{t('handbook.favor', { value: detail.favor })}</p>
           )}
-          {(
-            [
-              ['喜爱', 'love'],
-              ['好感', 'like'],
-              ['反感', 'dislike'],
-            ] as const
-          ).map(([response, key]) => {
-            const matches = detail.giftReactions.flatMap(({ neighborId, rules }) => {
-              const neighbor = neighborById.get(neighborId);
-              const applicable = rules.filter((rule) => rule.response === response);
-              return neighbor && applicable.length ? [{ neighbor, applicable }] : [];
-            });
-            if (!matches.length) return null;
-            return (
-              <div key={key} className="space-y-2">
-                <h4 className="text-xs font-semibold text-text-secondary">
-                  {t(`handbook.${key}`)}
-                </h4>
-                <div className="flex flex-wrap gap-2">
-                  {matches.map(({ neighbor, applicable }) => (
-                    <HandbookLink
-                      key={neighbor.id}
-                      icon={neighbor.names['zh-CN']}
-                      onClick={onNeighbor && (() => onNeighbor(neighbor.id))}
-                    >
-                      {handbookName(neighbor.names, language)} ·{' '}
-                      {applicable.map((rule) => handbookName(rule.names, language)).join(' · ')}
-                    </HandbookLink>
-                  ))}
-                </div>
+          {reactions.map(({ reaction, matches }) => (
+            <div key={reaction} className="space-y-2">
+              <h4 className="text-xs font-semibold text-text-secondary">
+                {t(`handbook.${reaction}`)}
+              </h4>
+              <div className="flex flex-wrap gap-2">
+                {matches.map(({ neighbor, gifts }) => (
+                  <HandbookLink
+                    key={neighbor.id}
+                    icon={neighbor.names['zh-CN']}
+                    onClick={onNeighbor && (() => onNeighbor(neighbor.id))}
+                  >
+                    {handbookName(neighbor.names, language)} ·{' '}
+                    {gifts.map(({ name: gift }) => neighborText(gift, language)).join(' · ')}
+                  </HandbookLink>
+                ))}
               </div>
-            );
-          })}
+            </div>
+          ))}
         </HandbookSection>
       )}
 

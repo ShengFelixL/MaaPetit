@@ -15,16 +15,10 @@ from maapetit.agent.cooking.record import certain_account_key
 from maapetit.agent.file_io import write_json
 from maapetit.agent.message_log import write_message
 from maapetit.agent.navigation.models import GameWindowClosed
-from maapetit.agent.runtime_paths import data_directory
 from maapetit.agent.task_control import TaskStopped
-from maapetit.paths import app_root
 
 MAX_LINES = 120
 UID_LOOKS = 5
-
-
-def cache_path(*parts: str) -> Path:
-    return data_directory(app_root()).joinpath("cache", *parts)
 
 
 class TaskReport:

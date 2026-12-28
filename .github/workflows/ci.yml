@@ -55,7 +55,13 @@ jobs:
               - 'uv.lock'
               - 'client/src/catalog/recipes.ts'
               - 'client/src/catalog/recipesEn.ts'
+              - 'client/src/data/**'
+              - 'client/src/utils/cropPlantingData.ts'
+              - 'client/src/utils/fishRarity.ts'
+              - 'client/tests/**/*.json'
               - 'client/package.json'
+              - 'client/src-tauri/crates/maapetit-maa/src/commands/uid_mask.rs'
+              - 'client/src-tauri/crates/maapetit-account/src/**'
               - 'client/src-tauri/Cargo.toml'
               - 'client/src-tauri/crates/**/Cargo.toml'
               - 'client/src-tauri/Cargo.lock'
@@ -64,6 +70,7 @@ jobs:
             client:
               - 'client/src/**'
               - 'client/tests/**'
+              - 'tests/fixtures/**'
               - 'client/public/**'
               - 'client/index.html'
               - 'client/package.json'
@@ -71,24 +78,37 @@ jobs:
               - 'client/tsconfig*.json'
               - 'client/vite.config.*'
               - 'client/vitest.config.*'
+              - 'client/src-tauri/examples/**'
+              - 'interface.json'
+              - 'options/**'
+              - 'tasks/**'
+              - 'resource/data/**'
+              - 'resource/i18n/**'
               - '.node-version'
               - '.github/workflows/ci.yml'
             rust:
               - 'client/package.json'
               - 'client/src-tauri/**'
+              - 'interface.json'
+              - 'options/**'
               - 'tasks/**'
               - 'resource/i18n/zh_cn.json'
               - 'resource/i18n/en_us.json'
               - 'rust-toolchain.toml'
               - 'build/update-mirrors.json'
               - 'build/resource-packs/living-icons.json'
+              - 'resource/data/bag_items.json'
+              - 'resource/data/cuisine_recipes.json'
+              - 'resource/data/cuisine_renamed.json'
               - 'resource/data/diagnostic_images.json'
+              - 'resource/data/ingredient_kinds.json'
+              - 'resource/data/item_places.json'
               - 'resource/data/living_items.json'
+              - 'resource/data/material_prices.json'
               - 'src/maapetit/agent/no_catch_minutes.json'
-              - 'tests/fixtures/account_choice.json'
-              - 'client/src/data/aggregatorWikiIcons.json'
-              - 'client/src/data/bagWikiIcons.json'
-              - 'client/src/data/handbook/neighbors.json'
+              - 'tests/fixtures/**'
+              - 'client/src/**/*.json'
+              - 'client/tests/**/*.json'
               - '.github/workflows/ci.yml'
             docs:
               - 'docs/**'
@@ -119,6 +139,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Verify source manifests & model hashes
         run: uv run --no-project python scripts/release.py check
+      - name: Check what the languages read of each other, and the names in the framework docs
+        run: PYTHONPATH=src uv run --no-project --with pytest pytest tests/test_ci_filters.py tests/test_i18n_integrity.py tests/test_framework_docs.py
       - name: Validate .github YAML files
         if: needs.changes.outputs.github_yaml == 'true'
         run: |

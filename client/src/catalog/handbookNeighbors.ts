@@ -1,5 +1,5 @@
 import data from '@/data/handbook/neighbors.json';
-import { matchesHandbookQuery, matchesProgress, type HandbookNames } from './gameNames';
+import { matchesHandbookQuery, type HandbookNames } from './gameNames';
 
 /** 一位友邻喜好里的一条：一样东西，或者一个标签 */
 export interface Gift {
@@ -35,12 +35,12 @@ interface Neighbor {
 
 export const neighbors: readonly Neighbor[] = data;
 export const neighborById = new Map(neighbors.map((neighbor) => [neighbor.id, neighbor]));
+/** Who can be marked as met, and what the record of the marks calls it (`records/marks/handbookMarks.ts`) */
+export const neighborHandbook = { id: 'neighbor', ids: new Set(neighborById.keys()) };
 
-export function filterNeighbors(query: string, mode: 'all' | 'missing' | 'owned', met: ReadonlySet<string>) {
-  return neighbors.filter((neighbor) =>
-    matchesProgress(mode, met.has(neighbor.id)) &&
-    matchesHandbookQuery(query, ...Object.values(neighbor.names), neighbor.nickname, ...neighbor.hobbies),
-  );
+/** By name, nickname and hobby */
+export function filterNeighbors(query: string) {
+  return neighbors.filter(({ names, nickname, hobbies }) => matchesHandbookQuery(query, ...Object.values(names), nickname, ...hobbies));
 }
 
 const activityHobbies: Readonly<Record<string, string>> = {

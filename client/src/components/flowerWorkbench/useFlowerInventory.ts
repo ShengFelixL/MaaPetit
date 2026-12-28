@@ -1,18 +1,21 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
 import {
-  FLOWER_INVENTORY_KEY, KNOWN_FLOWER_KEYS, collectFlowers, getParentStockUpdate, readInventory, updateFlowerStock,
+  FLOWER_INVENTORY_KEY, collectFlowers, getParentStockUpdate, readInventory, updateFlowerStock,
   type FlowerInventory,
 } from '@/utils/flowerBoard';
 import {
   flowerKey, getAllBaseFlowerKeys, getFamilyColorTiers, type FlowerColorId, type FlowerFamilyId,
 } from '@/utils/flowerHybrid';
 import { availableStock, LEDGER_KEY, loadLedger, reconcileStockNotes, type Ledger } from '@/utils/flowerJournal';
-import { isShopFlower, withShopFlowers } from '@/catalog/handbookFlowers';
+import { flowerHandbook, isShopFlower } from '@/catalog/handbookFlowers';
+import { withShopFlowers } from '@/records/inventory';
+import { marksKeyOf } from '@/records/marks';
 
-const OWNED_STORAGE_KEY = 'maapetit-flower-owned-v1';
+const OWNED_STORAGE_KEY = marksKeyOf(flowerHandbook.id);
+const RENAMED: Readonly<Record<string, string>> = flowerHandbook.renamed;
 
-function loadOwnedSet(): Set<string> {
+function loadOwnedSet(): ReadonlySet<string> {
   try {
     const raw = localStorage.getItem(OWNED_STORAGE_KEY);
     if (raw) {
@@ -21,15 +24,15 @@ function loadOwnedSet(): Set<string> {
         return new Set(
           parsed
             .filter((item): item is string => typeof item === 'string')
-            .map((item) => (item === 'daisy:champagne' ? 'daisy:pastel_pink' : item))
-            .filter((item) => KNOWN_FLOWER_KEYS.has(item)),
+            .map((item) => RENAMED[item] ?? item)
+            .filter((item) => flowerHandbook.ids.has(item)),
         );
       }
     }
   } catch {
     // 忽略损坏的本地存储
   }
-  return new Set(getAllBaseFlowerKeys());
+  return new Set(flowerHandbook.assumed);
 }
 
 // 扫描与试算统一按商店花无限计算，扫描数量变化不会冲掉手填的试算值。
@@ -51,7 +54,7 @@ export function previewParentCounts(
 
 export function useFlowerInventory(open: boolean) {
   // 收集进度（本地持久化）
-  const [owned, setOwned] = useState<Set<string>>(() => loadOwnedSet());
+  const [owned, setOwned] = useState(loadOwnedSet);
 
   const [inventory, setInventory] = useState(readInventory);
   const [ledger, setLedger] = useState(loadLedger);

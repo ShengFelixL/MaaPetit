@@ -10,6 +10,9 @@ import {
   creatureAreaFilters,
   creatureById,
   creatures,
+  creatureSeasons,
+  creatureTimes,
+  creatureWeathers,
   type Creature,
   type CreatureAreaFilter,
 } from '@/catalog/handbookCreatures';
@@ -34,9 +37,9 @@ interface Props {
   onJumpToStarsea?: (isletId: string, highlightCreatureId?: string) => void;
 }
 
-const SEASON_OPTIONS = ['any', 'spring', 'summer', 'autumn', 'winter'] as const;
-const TIME_OPTIONS = ['any', 'day', 'night'] as const;
-const WEATHER_OPTIONS = ['any', 'clear', 'rain', 'snow'] as const;
+const SEASON_OPTIONS = ['any', ...creatureSeasons] as const;
+const TIME_OPTIONS = ['any', ...creatureTimes] as const;
+const WEATHER_OPTIONS = ['any', ...creatureWeathers] as const;
 const SCOPE_OPTIONS: readonly CompanionScope[] = ['same-habitat', 'all-kinds'];
 const PLAN_SORT_OPTIONS: readonly PlanSortMode[] = ['coverage', 'missing', 'focused', 'rare'];
 const DEFAULT_COMPANION_PREVIEW = 10;

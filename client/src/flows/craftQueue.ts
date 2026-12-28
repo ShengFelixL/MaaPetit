@@ -6,7 +6,8 @@ import i18n from '@/i18n';
 import { useCraftQueueStore } from '@/records/craftQueue/store';
 import { apiGet } from '@/utils/backendApi';
 import { craftLines, craftSeen, type CraftLine } from '@/records/craftQueue';
-import { readKnownProgress } from '@/catalog/gameNames';
+import { marksKeyOf } from '@/records/marks';
+import { readKnownProgress } from '@/records/marks/store';
 import type { LivingCatalog } from '@/catalog/livingCatalog';
 import { isTauri } from '@/utils/paths';
 import { randomUUID } from '@/utils/randomUUID';
@@ -64,15 +65,16 @@ export function dismissCraftRun(): void {
 
 /** 做过、背包里有的家具一定收集过：图鉴里还没勾的补上，不取消任何勾选。返回补了几种 */
 function collectSeen(catalog: LivingCatalog, seen: ReadonlySet<string>): number {
-  const owned = readKnownProgress(catalog.progressKey, catalog.ids);
+  const key = marksKeyOf(catalog.id);
+  const owned = readKnownProgress(key, catalog.ids);
   const added = [...seen].filter((id) => !owned.has(id));
   if (!added.length) return 0;
   try {
-    localStorage.setItem(catalog.progressKey, JSON.stringify([...owned, ...added]));
+    localStorage.setItem(key, JSON.stringify([...owned, ...added]));
   } catch {
     return 0;
   }
-  dispatchWorkbenchProgressReload(catalog.progressKey);
+  dispatchWorkbenchProgressReload(key);
   return added.length;
 }
 

@@ -3662,7 +3662,6 @@ export default {
     autoCookReserveLevelCount: "Số {{name}} {{level}} cần giữ",
     autoCookReserveNoStars: "Không sao",
     autoCookReserveHave: "Kho {{count}}",
-    autoCookAllFish: "Tất cả các loài cá",
     autoCookFollowPrevious: "Giống lựa chọn trước ({{material}})",
     autoCookReserveCountHint: "0 là dùng hết được; -1 hoặc inf là ∞, giữ lại tất cả.",
     autoCookReserveOverlap: "Nếu một loài cá có hai mức giữ lại thì dùng mức lớn hơn.",

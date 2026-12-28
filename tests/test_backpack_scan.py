@@ -34,7 +34,8 @@ from maapetit.agent.shared import (
     item_pictures,
 )
 from maapetit.agent.shared.backpack_grid import BagList
-from maapetit.agent.shared.item_lists import ListedItems, backpack_goods
+from maapetit.agent.shared.item_icons import DISH_ATLAS, INGREDIENT_ATLAS, icon_atlas
+from maapetit.agent.shared.item_lists import NEIGHBOR_VERSION, ListedItems, backpack_goods
 from maapetit.agent.shared.item_matching import ItemMatcher, Look
 from maapetit.agent.shared.item_pictures import (
     DISC_COLOURS,
@@ -143,7 +144,12 @@ def living(seeds) -> ListedItems:
     """The items of a small game, in the backpack's default order."""
     seeds = list(seeds)
     return ListedItems(tuple(name(seed) for seed in seeds), np.array([quality_of(seed) for seed in seeds], np.uint8),
-                       tuple(cv2.imencode(".png", icon(seed))[1].tobytes() for seed in seeds))
+                       tuple(cv2.imencode(".png", icon(seed))[1].tobytes() for seed in seeds), ids=tuple(map(number, seeds)))
+
+
+def number(seed: int, version: bool = False) -> int:
+    """The id of the item, or of its version for neighbors."""
+    return 1000 + seed + (NEIGHBOR_VERSION if version else 0)
 
 
 ITEMS = {"furniture": living(range(100)), "clothing": living(range(100, 120))}
@@ -330,7 +336,7 @@ def test_names_and_counts_every_cell_on_every_screen(kept, view):
     results = report["results"]
     assert {tab: (result["cells"], result["unknown"]) for tab, result in results.items()} == {
         "furniture": (70, 0), "clothing": (5, 0)}
-    assert results["clothing"]["items"] == [{"name": name(seed), "count": 1} for seed, _ in clothing]
+    assert results["clothing"]["items"] == [{"name": name(seed), "count": 1, "id": number(seed)} for seed, _ in clothing]
     items = results["furniture"]["items"]
     assert [item["name"] for item in items] == [name(seed) for seed, _ in furniture]
     # The artwork behind a number can leave it open, never wrong. This one is much wilder than the game's.
@@ -659,8 +665,8 @@ def test_the_version_of_an_outfit_for_neighbors_is_reported_apart(kept):
     game = Bag({"服装": order})
     assert scan(game, ["clothing"], items) is True
     result = kept.report()["results"]["clothing"]
-    assert [(item["name"], item.get("neighbor", False)) for item in result["items"]] == [
-        (name(pair[0]), len(pair) > 2) for pair in order]
+    assert [(item["name"], item.get("neighbor", False), item["id"]) for item in result["items"]] == [
+        (name(pair[0]), len(pair) > 2, number(pair[0], len(pair) > 2)) for pair in order]
     assert result["unknown"] == 0 and game.opened == []
 
 
@@ -1225,7 +1231,7 @@ def test_the_goods_with_an_icon_in_the_pack_are_those_the_program_has_no_picture
     load = lambda file: json.loads((ROOT / "client/src/data" / file).read_text(encoding="utf-8"))
     goods_icons, all_icons = load("bagWikiIcons.json"), load("aggregatorWikiIcons.json")
     listed = {name for _, name, _, _ in item_lists._listed_items(item_lists.BAG_LIST)}
-    drawn = set(item_lists.dish_icons()) | set(item_lists.ingredient_pictures().by_name)
+    drawn = {*icon_atlas(DISH_ATLAS).names, *icon_atlas(INGREDIENT_ATLAS).names}
     assert set(goods_icons) <= listed - drawn
     assert all(all_icons.get(name, path) == path for name, path in goods_icons.items())
 
@@ -1632,6 +1638,7 @@ def test_the_programs_items_are_those_of_the_handbook_in_the_backpacks_order(tmp
         last = {"wall", "flooring"}
         handbook.sort(key=lambda item: (item["kind"] in last, -item["quality"], item["id"]))
         assert items.names == tuple(item["name"] for item in handbook)
+        assert items.ids == tuple(item["id"] for item in handbook)
         assert items.quality.tolist() == [item["quality"] for item in handbook]
         with pytest.raises(ValueError):
             items.quality[0] = 0
@@ -1682,7 +1689,7 @@ def test_icons_are_looked_for_where_the_client_keeps_its_data(tmp_path, monkeypa
 
 def test_all_icons_one_by_one_are_as_good_as_the_pack(tmp_path):
     listed, icons = tmp_path / "items.json", tmp_path / "icons"
-    listed.write_text(json.dumps({"furniture": [["花箱", 3], ["围栏", 1]], "clothing": [["三角眉", 2]]}), encoding="utf-8")
+    listed.write_text(json.dumps({"furniture": [[1, "花箱", 3], [2, "围栏", 1]], "clothing": [[3, "三角眉", 2]]}), encoding="utf-8")
     alike = tmp_path / "alike.json"
     alike.write_text(json.dumps({"furniture": [], "clothing": []}), encoding="utf-8")
     icons.mkdir()

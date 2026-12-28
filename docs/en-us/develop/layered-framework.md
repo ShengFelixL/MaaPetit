@@ -95,6 +95,20 @@ A new package of the agent takes no line in any test: it is one because it has a
 
 The folders and packages in the tables may only be used from the top down. In the client that is `features/`, `components/items/`, `flows/`, `runs/`, `records/`, `catalog/`. Every task goes through `runs/`, so it knows nobody's record: which record to show in the end is handed in by the file in `flows/` that runs the task. Else the next task would bring its own, and whoever changes one would have to know them all. `services/` is none of these layers. It has the services of the whole program, and what asks the network. `runs/` and the layers above it may use it, `records/` and `catalog/` may not: looking at a record neither takes over the game window nor asks the network. The calls to the host in `utils/hostClient.ts` lie at the very bottom, and `records/` makes them there. When a file has moved that others still import by its old name, one line `export … from '@/…'` stays in its old place and passes it on, until nobody uses it any more; today these are `services/hostClient.ts` and `services/workbenchTask.ts`. Other features of the client only may not import a layer. The agent's other tasks may use `layers/` and `shared/`, but not the layers of a place.
 
+## Where to change what
+
+Each thing is decided in one place. These are about the game itself. Look here before you write something new. What does not say "client" is the agent's. The last column says who notices when a thing is decided again somewhere else, or changed on one side only. Where it says the reviewer, nothing else does: hold the change against this table.
+
+| Thing | Place | Guarded by |
+| --- | --- | --- |
+| The icons that come with the program | `agent/shared/item_icons.py` | `tests/test_layers.py`: no module of a layer may open a picture file |
+| Which items the game has, with their numbers, qualities and icons | `ListedItems` in `agent/shared/item_lists.py` | The reviewer |
+| Which tabs the backpack has, and which place shows all of which kinds of things | `resource/data/item_places.json`, read by the agent and the client: the list at the stove comes first, then the tabs of the backpack from the top. An empty one is a tab whose things our lists do not have all of. What the game calls a tab and where its icon is: `BACKPACK_TABS` in `agent/shared/l2/backpack_panel.py` | One that the pages have no name for: the type check |
+| Which pieces of furniture and which outfits a tab of the backpack shows all of | Client: `homeTab` in `catalog/backpackTabs.ts`. It reads `livingTabs.json`, which `scripts/sync_living_catalog.py` writes from the two catalogs. Hairstyles, eyes and the like are clothing in the handbook, and no tab shows them | `tests/test_living_catalog.py`: a list that was not written again after new data, and a new kind of which nobody has said whether the backpack shows it |
+| Which ingredients a whole kind has, and what it is called | `resource/data/ingredient_kinds.json`, read by the agent and the client | Both read the one file, so nothing can differ. A second list only the reviewer can see |
+| Whether a neighbor likes something: yes, no, both, or nobody knows | Client: `opinionOf` in `catalog/giftReactions.ts`. Whether to suggest it as a gift is another matter: `records/giftPlan/giftPlan.ts` | The reviewer. The gift suggestions (`records/giftPlan/giftSupply.ts`) still go through the lists themselves |
+| Saying when something was; names one after the other | Client: `timeText` in `utils/uiText.ts`; `nameList` there | The reviewer |
+
 ## What does not hold yet, and the move
 
 These folders were made in one move, and the code in them was left as it was. So some files still borrow from each other. That is listed in `client/tests/old-crossings.txt` and `tests/old_crossings.txt`, a block for each thing that belongs elsewhere. Whoever gives it its place turns the imports that use it and takes the block out. Lines only leave the two lists, and nothing new goes onto them.

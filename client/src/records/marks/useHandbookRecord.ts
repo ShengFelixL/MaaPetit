@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { readKnownProgress } from '@/catalog/gameNames';
 import { WORKBENCH_PROGRESS_RELOAD_EVENT } from '@/hooks/useSaveWorkbenchProgress';
+import { readKnownProgress } from './handbookMarksStore';
 
 /**
  * 只读另一本图鉴的收集记录，比如星海页读生物的收集记录。别的页面改了、或者同步万象收藏写进来，

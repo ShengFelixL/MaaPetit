@@ -10,6 +10,7 @@
 
 import { uiLanguage } from '@/i18n';
 import recipeData from '@resource-data/cuisine_recipes.json';
+import renamedDishes from '@resource-data/cuisine_renamed.json';
 import { isVietnameseLanguage, localizedPackName, matchesHandbookQuery, vietnameseName } from './gameNames';
 import { EXTRA_COOKING_LOCALES, resolveExtraCookingLocale, type CookingLocaleTables } from './recipesLocales';
 import { JUICER_BANNED_TAGS } from './materialPrices';
@@ -166,18 +167,11 @@ export interface RecipeFilterOptions {
   zeroRareOnly?: boolean;
 }
 
-/** 旧版本曾使用的菜名 ID 到公测正式名称的迁移映射，防止已有本地收集记录丢失 */
-export const LEGACY_RECIPE_ID_MAP: Readonly<Record<string, string>> = {
-  '恬恬莓米酿': '恬恬米果酿',
-  '绵密麦奶': '绵绵麦奶',
-  '菠香烤鱼串': '菠香煨鱼串',
-  '甜瓜花茶': '甜瓜珍色花茶',
-  '梦幻双色升鱼宴': '梦幻双色升鱼筵',
-  '田园蔬烩披萨': '田园蔬荟披萨',
-  '水果烤虾拼盘': '梦幻水果烤虾拼盘',
-  '梦幻仙凤龙虾锅': '鲜风龙虾锅',
-  '方便露营烤鱼': '露营方便烤鱼',
-};
+/**
+ * 游戏改过名的菜：以前的名字 → 现在的名字，也就是现在的 id。存下的料理记录、方案和收集标记都按名字认菜，
+ * 读的时候换成现在的。主机端和智能体读的是同一张表
+ */
+export const LEGACY_RECIPE_ID_MAP: Readonly<Record<string, string>> = renamedDishes;
 
 export const COOKING_APPLIANCES: ReadonlyArray<{ id: CookingApplianceId; label: string }> = [
   { id: 'pot', label: '煮锅' },

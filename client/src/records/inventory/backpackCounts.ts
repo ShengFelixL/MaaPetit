@@ -7,17 +7,15 @@
 import type { Inventory } from '@/records/cooking';
 import type { BackpackScan, BackpackScans, BackpackSections, ScannedIngredients } from './backpackStore';
 import { livingIdResolver, type BagCollection } from '@/records/album';
-import { knownCounts, stockLevels, starSlots, unresolvedStacks } from './inventory';
+import { knownCounts, noStock, stockLevels, starSlots, unresolvedStacks, type StockLevels } from './inventory';
+import { BACKPACK_SECTIONS, type BackpackSectionId } from '@/catalog/backpackTabs';
+import type { CraftMaterial } from '@/catalog/craftMaterials';
 import { getMaterialById, MATERIAL_PRICES } from '@/catalog/materialPrices';
 import { neighborVersionId } from '@/catalog/neighborVersion';
 
-/** 游戏背包的六个页签，按游戏里的顺序；名字和 agent 的 shared/l2/backpack_panel.py 一致 */
-export const BACKPACK_SECTIONS = ['consumables', 'planting', 'creatures', 'clothing', 'furniture', 'others'] as const;
-export type BackpackSectionId = (typeof BACKPACK_SECTIONS)[number];
-
 /**
  * agent 报告里的一个页签（cache/bag-scan.json，backpack/l4/backpack_scan.py）；`count` 为 null：认出了物品，没看清数量。
- * 家具和服装只有图鉴名，其他页签带游戏的物品 `id`；没有 `id` 的是说明上读到了名字、但我们的名单里没有的物品。
+ * `id` 是游戏里的编号；没有的是说明上读到了名字、但我们的名单里没有的物品。家具和服装照名字在图鉴里找。
  * 生物另有星级 `stars`，0 是没看清；服装里 `neighbor` 是友邻版，没有这一项的是玩家自己穿的。
  */
 export interface BagTabResult {
@@ -266,3 +264,24 @@ export function heldCount(shelves: BagShelves, id: string): HeldCount {
 
 /** 准数，肯定没有是 0；说不准时是 null */
 export const certainCount = ({ known, possible }: HeldCount): number | null => (known === possible ? known : null);
+
+export interface CraftStock {
+  levels: StockLevels;
+  /** 沿用的旧数量是什么时候读到的，毫秒 */
+  carriedAt: number | null;
+}
+
+/** 做家具的每种材料有多少。能做菜的和料理「库存」是同一个数，按星级分开；其余是背包里的件数。确定没有才是 0 */
+export function craftStock(materials: readonly CraftMaterial[], shelves: BagShelves, ingredients: Inventory | null): Map<string, CraftStock> {
+  const stove = stockLevels(ingredients);
+  const carriedAt = shelves.ingredients?.carried?.at ?? null;
+  return new Map(materials.map(({ id }): [string, CraftStock] => {
+    const unread = certainCount(heldCount(shelves, id)) === null;
+    if (materialShelf(id) === 'ingredients') return [id, { levels: stove.get(id) ?? noStock(starSlots(id), unread), carriedAt }];
+    const entry = findInBag(shelves, id);
+    const levels = noStock(1, !entry && unread);
+    if (entry?.count === null) levels.unknown[0] = true;
+    else if (entry) (entry.old ? levels.carried : levels.counts)[0] = entry.count;
+    return [id, { levels, carriedAt: entry?.old ? entry.at : null }];
+  }));
+}

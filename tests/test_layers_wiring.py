@@ -19,6 +19,7 @@ import numpy as np
 
 from maapetit.agent.album.wiring import album_scan
 from maapetit.agent.backpack.wiring import backpack_scan as bag_scan
+from maapetit.agent.cooking import ingredient_pictures
 from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision, DetectionFailed
 from maapetit.agent.cooking.recipes.l2.recipe_list import RecipeCard, RecipePage, RecipeListVision
 from maapetit.agent.cooking.stove.l3.stove import PREPARE_REQUIRES
@@ -33,7 +34,7 @@ from maapetit.agent.layers.l1 import runtime_adapter
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
 from maapetit.agent.layers.l3.checkpoint import Requirement, checkpoint
 from maapetit.agent.neighbors.wiring import neighbor_scan
-from maapetit.agent.shared import item_lists
+from maapetit.agent.shared import item_icons
 from maapetit.agent.task_control import TaskStopped
 
 FRAME = np.zeros((720, 1280, 3), np.uint8)
@@ -468,8 +469,8 @@ class SharedResourceTest(unittest.TestCase):
     """Two callbacks share the read-only pictures and nothing that changes during a run."""
 
     def setUp(self):
-        item_lists._ingredient_pictures.cache_clear()
-        item_lists._dish_icons.cache_clear()
+        ingredient_pictures._ingredient_pictures.cache_clear()
+        item_icons._icon_atlas.cache_clear()
 
     def build(self):
         macros = cooking_inventory_scan.assemble(object())
@@ -502,15 +503,15 @@ class SharedResourceTest(unittest.TestCase):
         self.assertIsNot(catalog2._catalog._dishes, catalog._catalog._dishes)
 
     def test_shared_pictures_cannot_be_changed(self):
-        pictures = item_lists.ingredient_pictures()
-        dishes = item_lists.dish_icons()
-        arrays = [pictures.icons, next(iter(pictures.by_name.values())), pictures.atlas.templates[0],
-                  next(iter(pictures.atlas.backgrounds.values())), next(iter(dishes.values()))]
+        ingredients = ingredient_pictures.ingredient_pictures()
+        dishes = item_icons.icon_atlas(item_icons.DISH_ATLAS).by_name
+        arrays = [ingredients.icons, next(iter(ingredients.by_name.values())), ingredients.atlas.templates[0],
+                  next(iter(ingredients.atlas.backgrounds.values())), next(iter(dishes.values()))]
         for array in arrays:
             with self.subTest(shape=array.shape), self.assertRaises(ValueError):
                 array[0] = 0
         with self.assertRaises(TypeError):
-            dishes["新菜"] = pictures.icons[0]  # type: ignore[index]
+            dishes["新菜"] = ingredients.icons[0]  # type: ignore[index]
 
 
 class CheckpointTest(unittest.TestCase):

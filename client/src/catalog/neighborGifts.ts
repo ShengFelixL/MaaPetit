@@ -1,6 +1,6 @@
 /**
  * 图鉴按友邻喜好筛选的公用部分（料理、花、生物）。这里只管「哪位友邻、哪种反应」，
- * 每件物品有什么反应由各图鉴的资料给出：料理见 cookingNeighborGifts，花和生物见 handbookNeighborGifts。
+ * 每件物品有什么反应见 giftReactions。
  */
 export type GiftReaction = 'love' | 'like' | 'dislike';
 

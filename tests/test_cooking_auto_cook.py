@@ -2856,7 +2856,7 @@ class PickerDetectorsTest(unittest.TestCase):
 
     def picker(self, text=""):
         from maapetit.agent.cooking.slots.l2.picker import IngredientPicker
-        from maapetit.agent.shared.item_lists import ingredient_pictures
+        from maapetit.agent.cooking.ingredient_pictures import ingredient_pictures
         return IngredientPicker(self.Ops(text), None, ingredient_pictures(self.ICONS))  # type: ignore[arg-type]
 
     def test_delayed_picker_return_does_not_send_an_extra_escape(self):

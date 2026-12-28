@@ -5,7 +5,7 @@
  * 桌面端和局域网 Web 读写同一份。食材不在这几份里，只记在同一个文件的食材库存（料理「库存」，
  * 平时通过 `records/cooking` 读写），一种食材只有一个数量。
  */
-import type { BackpackSectionId } from './backpackCounts';
+import type { BackpackSectionId } from '@/catalog/backpackTabs';
 import type { Inventory, EnteredCounts, UnreadStack } from '@/records/cooking';
 import { command, query } from '@/utils/hostClient';
 

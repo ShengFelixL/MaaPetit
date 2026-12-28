@@ -4,7 +4,8 @@ import { CROP_CATALOG } from '@/utils/cropPlanting';
 import { RECIPES, filterRecipes } from '@/catalog/recipes';
 import { FLOWER_FAMILIES, getFamilyColorTiers, getFlowerIconName } from '@/utils/flowerHybrid';
 import { matchesHandbookQuery } from '@/catalog/gameNames';
-import { creatures, filterCreatures, type CreatureFilters } from '@/catalog/handbookCreatures';
+import { creatures } from '@/catalog/handbookCreatures';
+import { filterCreatures, type CreatureFilters } from '@/records/creaturePlan/creatureFilters';
 import { filterNeighbors, neighbors } from '@/catalog/handbookNeighbors';
 import { filterIslets, islets, starItems } from '@/catalog/handbookStarsea';
 import { MATERIAL_PRICES } from '@/catalog/materialPrices';
@@ -149,9 +150,9 @@ describe('pinyin search integration across handbooks and query surfaces', () => 
   });
 
   it('filters neighbors, starsea islets, flowers, crops, materials, and aggregator items by pinyin initials', () => {
-    expect(filterNeighbors('yg', 'all', new Set()).map((n) => n.id)).toEqual(['yunguo']); // 仅云果，不误匹配萨飞里的「钓鱼高手」
-    expect(filterNeighbors('qk', 'all', new Set()).length).toBeGreaterThan(0); // 敲矿
-    expect(filterNeighbors('dy', 'all', new Set()).length).toBeGreaterThan(0); // 钓鱼
+    expect(filterNeighbors('yg').map((n) => n.id)).toEqual(['yunguo']); // 仅云果，不误匹配萨飞里的「钓鱼高手」
+    expect(filterNeighbors('qk').length).toBeGreaterThan(0); // 敲矿
+    expect(filterNeighbors('dy').length).toBeGreaterThan(0); // 钓鱼
     expect(filterIslets('hexia-h83', 'hky').map((i) => i.id)).toContain('ashen-ore'); // 灰矿屿
     expect(filterIslets('encounter', 'bk').map((i) => i.id)).toContain('duskshore'); // 贝壳
     expect(matchesHandbookQuery('hryj', '黑绒月季')).toBe(true);

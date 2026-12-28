@@ -15,10 +15,10 @@ import {
 } from '@/records/cookingPlan/cookingAutoCookPlan';
 import {
   COOKING_OPTION_MAX_COUNT,
-  nodeParams,
   cookingOptionSummary,
   nestedCookingSummaries,
 } from '@/records/cookingOption/cookingOption';
+import { nodeParams } from '@/utils/nodeParams';
 import { RECIPES } from '@/catalog/recipes';
 import { getInputFieldPatternError, validateInstanceInputOptions } from '@/utils/inputOptionValidation';
 

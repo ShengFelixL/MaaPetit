@@ -95,6 +95,20 @@
 
 只能从上往下用，管的是上面表里的文件夹和包。在客户端，从上往下是 `features/`、`components/items/`、`flows/`、`runs/`、`records/`、`catalog/`。每个任务都要经过 `runs/`，所以它不认识任何一份玩家记录：做完以后显示哪一份，由跑这个任务的 `flows/` 交进来。不然下一个任务也把自己的记录带进来，改一处就得懂全部。`services/` 不在这几层里，它是整个程序的服务，和上网查的。`runs/` 和它上面的几层都能用它，`records/` 和 `catalog/` 不能：看一份记录，不会占用游戏窗口，也不会上网。和主机端说话的 `utils/hostClient.ts` 在最底下，`records/` 用的就是它。文件挪了位置，而别人还在用原来的名字，就在原处留一行 `export … from '@/…'` 转过去，没有人用了再删，现在有 `services/hostClient.ts` 和 `services/workbenchTask.ts`。客户端别的功能只要求不导入任何一层；智能体别的任务能用 `layers/` 和 `shared/`，不能用一处自己的层。
 
+## 要改这件事，去哪里
+
+一件事只在一个地方决定。下面这几件说的是游戏里的东西，新写之前先在这里找。没写「客户端」的是智能体。最后一列说的是：别处又判断一遍，或者只改了一边，谁会说；写「评审人」的没有东西看着，评审时拿这张表对。
+
+| 事 | 位置 | 谁看着 |
+| --- | --- | --- |
+| 随程序带的图标 | `agent/shared/item_icons.py` | `tests/test_layers.py`：层里的模块打开图片文件会报 |
+| 游戏里有哪些物品，编号、品质和图标 | `agent/shared/item_lists.py` 的 `ListedItems` | 评审人 |
+| 背包有哪几个页签，哪里能看全哪几类东西 | `resource/data/item_places.json`，智能体和客户端都读它：灶台的列表在最前，后面从上到下是背包的页签；空着的，是那里的东西我们的名单里没有全。一个页签在游戏里叫什么、图标在哪，在智能体 `agent/shared/l2/backpack_panel.py` 的 `BACKPACK_TABS` | 页面少了它的名字：类型检查 |
+| 哪几件家具和服饰，背包的哪个页签看得全 | 客户端 `catalog/backpackTabs.ts` 的 `homeTab`，读 `scripts/sync_living_catalog.py` 从两份资料写出来的 `livingTabs.json`。发型、眼睛这些图鉴里算服饰，哪个页签都不列 | `tests/test_living_catalog.py`：资料更新了没有重写会报，多了一类没说在不在背包里也会报 |
+| 一整类食材有哪些、叫什么 | `resource/data/ingredient_kinds.json`，智能体和客户端都读它 | 两边读的是同一份，没有第二份可错。另写一份，评审人才看得出 |
+| 友邻喜不喜欢一样东西：喜欢、不喜欢、两边都对得上、不知道 | 客户端 `catalog/giftReactions.ts` 的 `opinionOf`。推不推荐送是另一件事：`records/giftPlan/giftPlan.ts` | 评审人。礼物推荐（`records/giftPlan/giftSupply.ts`）自己翻名单，还没问这里 |
+| 写出是什么时候；写一串名字 | 客户端 `utils/uiText.ts` 的 `timeText`；`nameList` | 评审人 |
+
 ## 还没做到的，和那次搬家
 
 这些文件夹是一次搬出来的，里面的代码原样没动。所以有些地方还在互相借用，列在 `client/tests/old-crossings.txt` 和 `tests/old_crossings.txt`，一段说一样本该在别处的东西。谁把它归了位，就把用它的几处改过来，删掉那一段。两份清单只减不增，新写的不往里加。

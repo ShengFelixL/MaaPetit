@@ -1,15 +1,18 @@
 import i18n, { uiLanguage } from '@/i18n';
 import { dispatchWorkbenchProgressReload } from '@/hooks/useSaveWorkbenchProgress';
-import { creatureById, creatures, findFishCreatureId } from '@/catalog/handbookCreatures';
+import { creatureById, creatureHandbook, creatures, findFishCreatureId } from '@/catalog/handbookCreatures';
+import { cropHandbook } from '@/catalog/handbookCrops';
 import { FISH_TRAD_TO_SIMP } from '@/utils/fishRarity';
 import { CROP_CATALOG } from '@/utils/cropPlantingData';
 import { RECIPES, getRecipeName, LEGACY_RECIPE_ID_MAP } from '@/catalog/recipes';
-import { flowerTargets } from '@/catalog/handbookFlowers';
-import { flowerKey, getAllBaseFlowerKeys, getFlowerIconName } from '@/utils/flowerHybrid';
+import { flowerHandbook, flowerTargets } from '@/catalog/handbookFlowers';
+import { flowerKey, getFlowerIconName } from '@/utils/flowerHybrid';
 import { getFlowerDisplayName } from '@/utils/flowerLabels';
-import { handbookName, localizedItemName, readKnownProgress } from '@/catalog/gameNames';
+import { handbookName, localizedItemName } from '@/catalog/gameNames';
 import { getMaterialByName } from '@/catalog/materialPrices';
-import type { LivingCatalog, LivingCatalogId } from '@/catalog/livingCatalog';
+import type { LivingCatalogId } from '@/catalog/livingCatalog';
+import { livingCatalog, loadedItemName, loadLivingCatalogs } from '@/catalog/livingCatalogs';
+import { marksKeyOf } from '@/records/marks';
 
 export const CREATURE_TABS = ['fish', 'land', 'star'] as const;
 export type CreatureTab = (typeof CREATURE_TABS)[number];
@@ -52,24 +55,9 @@ export function livingSectionOf(tab: AlbumTab): LivingCatalogId | null {
   return tab.startsWith('clothing-') ? 'clothing' : null;
 }
 
-// 两份物品表和它们的译名比较大，同步到它们时才加载（loadLivingNames）
-const livingCatalogs = new Map<LivingCatalogId, LivingCatalog>();
-let livingItemName: typeof import('@/catalog/livingCatalog').livingItemName | null = null;
-
 /** 按扫描结果加载要用的物品表；规划同步和核对名字之前调用 */
 export async function loadLivingNames(results: AlbumResults | null | undefined): Promise<void> {
   await loadLivingCatalogs((Object.keys(results ?? {}) as AlbumTab[]).map(livingSectionOf));
-}
-
-export async function loadLivingCatalogs(sections: readonly (LivingCatalogId | null)[]): Promise<void> {
-  const needed = new Set(sections);
-  if (needed.has('furniture') || needed.has('clothing')) livingItemName ??= (await import('@/catalog/livingCatalog')).livingItemName;
-  if (needed.has('furniture') && !livingCatalogs.has('furniture')) {
-    livingCatalogs.set('furniture', (await import('@/catalog/furnitureCatalog')).furnitureCatalog);
-  }
-  if (needed.has('clothing') && !livingCatalogs.has('clothing')) {
-    livingCatalogs.set('clothing', (await import('@/catalog/clothingCatalog')).clothingCatalog);
-  }
 }
 
 type Id = number | string;
@@ -136,8 +124,8 @@ export async function readDishMarks(): Promise<ReadonlyMap<string, string | null
 /** 收集标记分成的几组。菜品（cuisine）每个账号各记各的，其余的存在这台设备上，几个账号共用 */
 export type AlbumGroup = 'creature' | 'crop' | 'flower' | 'cuisine' | LivingCatalogId;
 
-/** 可以拿来问要不要取消的标记（`records/album/albumMarksStore.ts`）。没有给的组只补充 */
-export type AlbumMarks = ReadonlyMap<AlbumGroup, ReadonlySet<Id>>;
+/** 一组里可以拿来问要不要取消的标记（`records/album/albumMarksStore.ts`）；一件也没有的组只补充 */
+export type AlbumMarks = (group: AlbumGroup) => ReadonlySet<Id>;
 
 export interface AlbumChange {
   group: AlbumGroup;
@@ -408,12 +396,8 @@ function resolveTab(
   };
 }
 
-export const progressKeyOf = (group: AlbumGroup) => `maapetit-${group}-owned-v1`;
-
-const KNOWN_CREATURE_IDS = new Set(creatures.map((c) => c.id));
-
-export function readCreatureCounts() {
-  const owned = readKnownProgress('maapetit-creature-owned-v1', KNOWN_CREATURE_IDS);
+/** 生物图鉴各页收集了几种、一共几种 */
+export function creatureCounts(owned: ReadonlySet<string>) {
   const counts = {} as Record<CreatureTab, { owned: number; total: number }>;
   for (const tab of CREATURE_TABS) {
     const items = creatures.filter((c) => c.kind === CREATURE_KINDS[tab]);
@@ -422,31 +406,24 @@ export function readCreatureCounts() {
   return counts;
 }
 
-const KNOWN_CROP_IDS = new Set<Id>(CROP_CATALOG.flatMap((c) => c.fruits.map((f) => f.id)));
-const KNOWN_FLOWER_IDS = new Set<Id>(
-  Array.from(flowerTargets.values(), ({ family, color }) => flowerKey(family, color)),
-);
-const KNOWN_CUISINE_IDS = new Set<Id>(RECIPES.map((r) => r.id));
-
-function knownIdsOf(group: AlbumGroup): ReadonlySet<Id> {
-  switch (group) {
-    case 'creature': return KNOWN_CREATURE_IDS;
-    case 'crop': return KNOWN_CROP_IDS;
-    case 'flower': return KNOWN_FLOWER_IDS;
-    case 'cuisine': return KNOWN_CUISINE_IDS;
-    default: return livingCatalogs.get(group)?.ids ?? new Set();
-  }
+interface Things {
+  ids: ReadonlySet<Id>;
+  /** 没有人标过时照样算有的 */
+  assumed?: readonly Id[];
+  /** 以前存的 id → 现在的 */
+  renamed?: Readonly<Record<string, Id>>;
 }
+const DISHES: Things = { ids: new Set(RECIPES.map((r) => r.id)), renamed: LEGACY_RECIPE_ID_MAP };
 
-function defaultOwnedIds(
-  group: AlbumGroup,
-  knownIds: ReadonlySet<Id>,
-): Set<Id> {
-  if (group === 'flower') {
-    // Match FlowerWorkbenchModal.loadOwnedSet(), which defaults unset/corrupt storage to base flowers.
-    return new Set<Id>(getAllBaseFlowerKeys().filter((id) => knownIds.has(id)));
+/** 一组里能标的东西。家具和服饰先调用 `loadLivingCatalogs` */
+function thingsOf(group: AlbumGroup): Things {
+  switch (group) {
+    case 'creature': return creatureHandbook;
+    case 'crop': return cropHandbook;
+    case 'flower': return flowerHandbook;
+    case 'cuisine': return DISHES;
+    default: return livingCatalog(group);
   }
-  return new Set<Id>();
 }
 
 /** Read and normalize existing workbench progress, matching legacy ID migration and corrupt-JSON tolerance. */
@@ -454,16 +431,16 @@ function readStoredOwnedIds(
   group: AlbumGroup,
   raw: string | null,
 ): { ids: Set<Id>; validStorage: boolean } {
-  const knownIds = knownIdsOf(group);
-  if (raw === null) return { ids: defaultOwnedIds(group, knownIds), validStorage: true };
+  const { ids: knownIds, assumed, renamed } = thingsOf(group);
+  if (raw === null) return { ids: new Set(assumed), validStorage: true };
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return { ids: defaultOwnedIds(group, knownIds), validStorage: false };
+    return { ids: new Set(assumed), validStorage: false };
   }
   if (!Array.isArray(parsed)) {
-    return { ids: defaultOwnedIds(group, knownIds), validStorage: false };
+    return { ids: new Set(assumed), validStorage: false };
   }
 
   const normalized = new Set<Id>();
@@ -475,12 +452,7 @@ function readStoredOwnedIds(
       continue;
     }
     if (typeof item !== 'string') continue;
-    let id = item;
-    if (group === 'flower' && id === 'daisy:champagne') {
-      id = 'daisy:pastel_pink';
-    } else if (group === 'cuisine') {
-      id = LEGACY_RECIPE_ID_MAP[id] ?? id;
-    }
+    const id = renamed?.[item] ?? item;
     if (knownIds.has(id)) {
       normalized.add(id);
     }
@@ -498,9 +470,7 @@ function catalogEntriesForTab(tab: AlbumTab): [string, Id][] {
   const living = livingSectionOf(tab);
   if (living) {
     // 游戏的页签和图鉴的分类不是一一对应，而每边的名字都不重复，所以在整份图鉴里找
-    const catalog = livingCatalogs.get(living);
-    if (!catalog) throw new Error(`the ${living} catalog is not loaded`);
-    return catalog.items.map((item) => [item.name, String(item.id)]);
+    return livingCatalog(living).items.map((item) => [item.name, String(item.id)]);
   }
   if (tab === 'fish' || tab === 'land' || tab === 'star') {
     const kind = CREATURE_KINDS[tab];
@@ -525,7 +495,7 @@ function catalogEntriesForTab(tab: AlbumTab): [string, Id][] {
 
 /** 图鉴里应该在这几页上的物品。肤色没有页签，游戏里看不到收没收集 */
 function itemsOnTabs(tabs: readonly AlbumTab[]): Id[] {
-  const clothes = livingSectionOf(tabs[0]) === 'clothing' ? livingCatalogs.get('clothing') : undefined;
+  const clothes = livingSectionOf(tabs[0]) === 'clothing' ? livingCatalog('clothing') : undefined;
   if (clothes) return clothes.items.filter(({ kind }) => kind !== 'skin-tone').map(({ id }) => String(id));
   return [...new Set(catalogEntriesForTab(tabs[0]).map(([, id]) => id))];
 }
@@ -543,7 +513,7 @@ function itemName(group: AlbumGroup, id: Id): string {
     return getFlowerDisplayName(family, color);
   }
   if (group === 'cuisine') return getRecipeName(RECIPES.find((recipe) => recipe.id === id)!);
-  return livingItemName!(livingCatalogs.get(group)!.byId.get(String(id))!, language);
+  return loadedItemName(group, String(id), language);
 }
 
 /** 把扫描读到的物品名换成家具图鉴或服饰图鉴里的 id，和同步万象收藏用同一套规则；找不到时为 null。先调用 `loadLivingCatalogs` */
@@ -568,7 +538,7 @@ export function collectedIngredients(): { items: string[]; categories: Collected
   const names = new Set<string>();
   const categories: CollectedCategory[] = [];
   const stored = (group: 'creature' | 'crop' | 'flower') => {
-    const raw = localStorage.getItem(`maapetit-${group}-owned-v1`);
+    const raw = localStorage.getItem(marksKeyOf(group));
     if (raw === null) return null;
     const { ids, validStorage } = readStoredOwnedIds(group, raw);
     return validStorage ? ids : null;
@@ -627,7 +597,7 @@ export function resolveAlbumItemId(tab: AlbumTab, label: string): Id | null {
  * have no place there, and nothing says which. The tabs of furniture and clothing do not correspond to the
  * handbook's own kinds, so there it takes all of them.
  */
-export function planAlbumSync(results: AlbumResults, marks: AlbumMarks = new Map()): AlbumSyncPlan {
+export function planAlbumSync(results: AlbumResults, marks: AlbumMarks = () => new Set()): AlbumSyncPlan {
   const completedTabs = ALBUM_TABS.filter((tab) => results[tab] !== undefined);
   if (!completedTabs.length) throw new Error(i18n.t('album.empty'));
 
@@ -660,7 +630,7 @@ export function planAlbumSync(results: AlbumResults, marks: AlbumMarks = new Map
       const total = tabs.reduce((sum, tab) => sum + resolved[tab]!.total, 0);
       return { tabs, ids, total, covered: total >= ids.length };
     });
-    const key = progressKeyOf(group);
+    const key = marksKeyOf(group);
     const before = readAlbumProgress(key);
     const stored = readStoredOwnedIds(group, before);
     // 没标过的花默认算有基础花色，那不是玩家标的：读全了就以读到的为准
@@ -671,9 +641,10 @@ export function planAlbumSync(results: AlbumResults, marks: AlbumMarks = new Map
     if (next.size > old.size || !stored.validStorage || (before === null && old !== stored.ids && stored.ids.size > 0)) {
       changes.push({ group, key, before, next: [...next], added: next.size - old.size });
     }
+    const askable = marks(group);
     const gone: Id[] = [];
     for (const { tabs, ids, total, covered } of whole) {
-      const absent = ids.filter((id) => old.has(id) && marks.get(group)?.has(id) && !read.has(id));
+      const absent = ids.filter((id) => old.has(id) && askable.has(id) && !read.has(id));
       if (covered) gone.push(...absent);
       else if (absent.length) uncovered.push({ group, tabs, total, known: ids.length });
     }
@@ -747,9 +718,8 @@ export type BagCollection = 'creature' | LivingCatalogId;
  * 家具和服饰先调用 `loadLivingCatalogs`
  */
 export function markCollected(group: BagCollection, ids: Iterable<string>): number {
-  const known = group === 'creature' ? KNOWN_CREATURE_IDS : livingCatalogs.get(group)?.ids;
-  if (!known) throw new Error(`the ${group} catalog is not loaded`);
-  const key = `maapetit-${group}-owned-v1`;
+  const { ids: known } = thingsOf(group);
+  const key = marksKeyOf(group);
   const before = readAlbumProgress(key);
   const { ids: owned, validStorage } = readStoredOwnedIds(group, before);
   const added = new Set([...ids].filter((id) => known.has(id) && !owned.has(id)));
@@ -763,7 +733,7 @@ export function markCollected(group: BagCollection, ids: Iterable<string>): numb
 /** 取消这些标记。按现在存着的取消，确认之前手动改过的其他标记不受影响 */
 export async function unmarkStale(stale: readonly AlbumStale[]): Promise<void> {
   await commitChanges(stale.flatMap(({ group, ids }) => {
-    const key = progressKeyOf(group);
+    const key = marksKeyOf(group);
     const before = readAlbumProgress(key);
     if (group === 'cuisine' && before === null) throw new Error(i18n.t('album.dishRecordUnavailable'));
     const owned = readStoredOwnedIds(group, before).ids;

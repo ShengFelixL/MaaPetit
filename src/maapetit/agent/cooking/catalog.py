@@ -1,16 +1,18 @@
-"""Read-only cooking catalog: materials, recipes, slot candidates and unlocks by id.
+"""Read-only cooking catalog: recipes, slot candidates and unlocks, with the materials they take (``shared.materials``).
 
 Built from the bundled data files under ``resource/data``. It never touches the
 game window, input or account data, so any task can read it. New cooking code
 reads the data through here instead of opening the files itself.
 
-- ``material_prices.json``: materials by id (name, category, quality, prices, tags)
 - ``cuisine_recipes.json``: recipes and their slot definitions
 - ``cuisine_slot_items.json``: the materials each slot accepts, by name
 - ``cuisine_unlocks.json``: how each recipe is unlocked
+- ``cuisine_renamed.json``: what recipes were called before the game renamed them
+- ``ingredient_kinds.json``: whole kinds of ingredients, which 单独保留 takes in one row
 
 Recipes have no numeric id in the data yet, so they are keyed by name; the name
-is also the recipe's id in ``cuisine_recipes.json`` and in the account record.
+is also the recipe's id in ``cuisine_recipes.json`` and in the account record. A
+record or a plan may still have the name from before the game changed it.
 """
 from __future__ import annotations
 
@@ -23,7 +25,21 @@ import re
 from types import MappingProxyType
 from typing import Any, Literal
 
+from maapetit.agent.shared.materials import Material, parse_materials
 from maapetit.paths import app_root
+
+RANK_COLOURS = ("白", "蓝", "紫", "金")  # the qualities, as the background of a stack shows them
+# The tabs of the ingredient list at the stove, from the first: their label, and the cooking tags of what is under each.
+INVENTORY_TABS = (
+    ("全部", set()),
+    ("水果类", set("any_fruit apple avocado blue_fruit blueberry cactus_fruit dragon_fruit green_fruit mango melon passion_fruit pineapple plum red_fruit strawberry yellow_fruit".split())),
+    ("鲜花", {"flower"}),
+    ("水生生物", {"any_fish", "freshwater_fish", "sea_fish"}),
+    ("海岸生物", {"any_seafood", "crab", "lobster", "sea_urchin", "shellfish", "shrimp"}),
+    ("谷物", {"any_grain", "corn", "rice", "wheat"}),
+    ("蔬菜类", set("any_veg bamboo_shoot cabbage carrot chili cucumber eggplant garlic green_veg mushroom potato red_veg tomato yellow_veg".split())),
+    ("其他", {"egg", "meat", "milk"}),
+)
 
 type SlotQuality = Literal["normal", "purple", "gold"]
 type UnlockKind = Literal["level", "free_cooking", "neighbor_or_quest"]
@@ -35,17 +51,6 @@ _NEIGHBOR_OR_QUEST = "邻友或任务食谱"
 _JUICER_BANNED_TAGS = frozenset({
     "any_fish", "freshwater_fish", "sea_fish", "any_seafood", "crab", "shrimp", "lobster", "sea_urchin", "meat",
 })
-
-
-@dataclass(frozen=True, slots=True)
-class Material:
-    id: int
-    name: str
-    category: str
-    quality: int
-    sell_prices: tuple[int, ...]
-    cooking_tags: tuple[str, ...]
-    buy_price: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +85,14 @@ class Recipe:
     tags: tuple[str, ...]
     slots: tuple[Slot, ...]
     unlock: Unlock | None
+
+
+@dataclass(frozen=True, slots=True)
+class IngredientKind:
+    """A whole kind of ingredients, such as 所有鱼类. The client reads the same table (``catalog/ingredientKinds.ts``)."""
+
+    name: str  # as the log and the Chinese page call it
+    tags: frozenset[str]  # an ingredient with one of these cooking tags belongs to it
 
 
 class CookingCatalog:
@@ -122,18 +135,6 @@ def parse_unlock(text: str) -> Unlock:
     raise ValueError(f"Unknown recipe unlock text: {text!r}")
 
 
-def _material(item: Mapping[str, Any]) -> Material:
-    return Material(
-        id=int(item["id"]),
-        name=str(item["name"]),
-        category=str(item["category"]),
-        quality=int(item["quality"]),
-        sell_prices=tuple(int(price) for price in item["sellPrices"]),
-        cooking_tags=tuple(item.get("cookingTags") or ()),
-        buy_price=item.get("buyPrice"),
-    )
-
-
 def is_material_allowed_for_appliance(material: Material, appliance: str) -> bool:
     """A juicer takes no fish, meat or seafood other than shellfish; other tools take everything."""
     if appliance == "juicer":
@@ -160,13 +161,9 @@ def parse_catalog(
     unlocks: Mapping[str, str],
 ) -> CookingCatalog:
     """Build the catalog from the decoded data files. Raises ValueError on bad data."""
-    materials: dict[int, Material] = {}
+    materials = parse_materials(material_prices)
     by_name: dict[str, list[Material]] = {}
-    for item in material_prices["items"]:
-        material = _material(item)
-        if material.id in materials:
-            raise ValueError(f"Duplicate material id: {material.id}")
-        materials[material.id] = material
+    for material in materials.values():
         by_name.setdefault(material.name, []).append(material)
 
     built: dict[str, Recipe] = {}
@@ -247,3 +244,17 @@ def _load(data_dir: Path) -> CookingCatalog:
 def load_catalog(data_dir: Path | None = None) -> CookingCatalog:
     """The bundled catalog, read once per directory."""
     return _load((data_dir or app_root() / "resource" / "data").resolve())
+
+
+@cache
+def load_renamed() -> Mapping[str, str]:
+    """The names that recipes had before, each with the one of today. The host and the pages read the same table."""
+    return MappingProxyType(json.loads((app_root() / "resource" / "data" / "cuisine_renamed.json").read_text(encoding="utf-8-sig")))
+
+
+@cache
+def load_kinds() -> Mapping[str, IngredientKind]:
+    """The bundled kinds of ingredients by id. A table that does not read is an error: a reserve for a whole kind would
+    be taken for an ingredient nobody knows, and its food used up."""
+    rows = json.loads((app_root() / "resource" / "data" / "ingredient_kinds.json").read_text(encoding="utf-8-sig"))
+    return MappingProxyType({kind: IngredientKind(row["label"]["zh-CN"], frozenset(row["tags"])) for kind, row in rows.items()})

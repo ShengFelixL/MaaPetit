@@ -2,24 +2,22 @@ import {
   creatureById,
   creatureInArea,
   creatures,
-  filterCreatures,
+  creatureSeasons,
+  creatureTimes,
+  creatureWeathers,
   matchesCreatureSeason,
   matchesCreatureTime,
   matchesCreatureWeather,
   type Creature,
   type CreatureAreaFilter,
-  type CreatureFilters,
   type CreatureKind,
 } from '@/catalog/handbookCreatures';
 import { getIsletCreatureIds, isletById, islets } from '@/catalog/handbookStarsea';
+import { filterCreatures, type CreatureFilters } from './creatureFilters';
 
 export type PlanSourceKind = 'home' | 'starsea-islet' | 'custom-filter';
 export type PlanSortMode = 'coverage' | 'missing' | 'focused' | 'rare';
 export type CompanionScope = 'same-habitat' | 'all-kinds';
-
-export const creatureSeasons = ['spring', 'summer', 'autumn', 'winter'] as const;
-export const creatureTimes = ['day', 'night'] as const;
-export const creatureWeathers = ['clear', 'rain', 'snow'] as const;
 
 export interface FarmingPlan {
   id: string;

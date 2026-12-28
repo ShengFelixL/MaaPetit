@@ -1,4 +1,4 @@
-import { creatureSets, creatures, type Creature, type CreatureKind } from './handbookCreatures';
+import { creatureSets, type Creature, type CreatureKind } from './handbookCreatures';
 
 // Snowfall, grouped / default / ascending. Set IDs do not follow the in-game order.
 const setOrder: Record<CreatureKind, readonly string[]> = {
@@ -32,16 +32,4 @@ export function indexCreatureAlbum(catalog: readonly Creature[]) {
       slots: members.sort(compareAlbumSlots).map((item, index) => ({ item, number: index + 1 })),
     }));
   });
-}
-
-const album = indexCreatureAlbum(creatures);
-
-export function filterCreatureAlbum(visible: readonly Creature[], owned: ReadonlySet<string>) {
-  const ids = new Set(visible.map((item) => item.id));
-  return album.map((group) => ({
-    ...group,
-    total: group.slots.length,
-    collected: group.slots.filter(({ item }) => owned.has(item.id)).length,
-    slots: group.slots.filter(({ item }) => ids.has(item.id)),
-  })).filter((group) => group.slots.length > 0);
 }

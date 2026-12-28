@@ -23,8 +23,9 @@ from maapetit.agent.album.l3.album import ALBUM_SECTIONS
 from maapetit.agent.album.l4.album_scan import album_file
 from maapetit.agent.backpack.l3.backpack import BACKPACK_TABS, BackpackItem, BackpackMacros, BackpackReading, BackpackTab
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
-from maapetit.agent.layers.l4.task_report import TaskReport, cache_path, run_task, scan_account
+from maapetit.agent.layers.l4.task_report import TaskReport, run_task, scan_account
 from maapetit.agent.message_log import write_message
+from maapetit.agent.runtime_paths import cache_path
 from maapetit.agent.shared.kept_pictures import load_pictures, newest, save_pictures
 
 LABEL = "背包扫描"
@@ -63,8 +64,8 @@ def cards_file(tab: str) -> Path:
 class BackpackReport(TaskReport):
     """What the backpack scan reports: the ``account`` it belongs to, and per tab how many cells, how
     many not recognised, and the items in the order of the list. ``count`` is null when the number
-    was not certain. Goods also have the game's ``id``, creatures their ``stars``, and outfits ``neighbor``
-    when it is the version neighbors wear."""
+    was not certain. Each has the game's ``id``, unless none of our lists has it; creatures also have their
+    ``stars``, and outfits ``neighbor`` when it is the version neighbors wear."""
 
     def __init__(self, plan: BackpackPlan, path: Path | None = None):
         super().__init__(LABEL, plan.session, path or report_path())

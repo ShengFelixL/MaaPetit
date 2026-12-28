@@ -39,6 +39,9 @@ export const chestIsletIds: ReadonlySet<string> = new Set(
 );
 
 export const isletById = new Map(islets.map((islet) => [islet.id, islet]));
+/** The islets that were visited, and those whose chest was opened, and what the record of the marks calls them (`records/marks/handbookMarks.ts`) */
+export const isletHandbook = { id: 'islet', ids: new Set(isletById.keys()) };
+export const chestHandbook = { id: 'chest', ids: chestIsletIds };
 export const regions = data.regions;
 export const galaxies = data.galaxies;
 export const starMaps = data.maps.regions as unknown as Readonly<Record<string, StarMap>>;

@@ -12,7 +12,8 @@ import {
 } from '@/utils/flowerHybrid';
 import { parentNeeds } from '@/utils/flowerJournal';
 import { getFamilyName, getFlowerCategoryLabel, getFlowerDisplayName } from '@/utils/flowerLabels';
-import { matchesHandbookQuery, matchesProgress } from '@/catalog/gameNames';
+import { matchesHandbookQuery } from '@/catalog/gameNames';
+import { matchesProgress } from '@/records/marks';
 import { flowerIsletName, flowerPinyin, getFlowerDetails, localizeFlowerText, SHOP_FLOWER_KEYS } from '@/catalog/handbookFlowers';
 import { flowerGiftReactions } from '@/catalog/giftReactions';
 import { neighbors } from '@/catalog/handbookNeighbors';

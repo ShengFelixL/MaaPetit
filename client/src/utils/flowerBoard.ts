@@ -73,7 +73,7 @@ export function mergeFlowerScan(inventory: FlowerInventory, counts: Record<strin
 }
 
 /** 手头有的花一定收集过：把这些花加进已收集。没有新增时原样返回，不触发保存。 */
-export function collectFlowers(owned: Set<string>, keys: readonly string[]): Set<string> {
+export function collectFlowers(owned: ReadonlySet<string>, keys: readonly string[]): ReadonlySet<string> {
   return keys.every(key => owned.has(key)) ? owned : new Set([...owned, ...keys]);
 }
 

@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
+import { livingGiftReactions } from '@/catalog/giftReactions';
 import {
-  livingGiftReactions,
   livingItemName,
   livingLabel,
   type LivingCatalog,

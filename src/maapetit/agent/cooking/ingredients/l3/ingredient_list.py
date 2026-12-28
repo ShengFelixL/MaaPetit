@@ -13,10 +13,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from statistics import median
 
+from maapetit.agent.cooking.catalog import RANK_COLOURS
 from maapetit.agent.cooking.ingredients.l2.ingredient_list import (
     COLUMN_X,
     FIRST_ROW_Y,
-    RANK_COLOURS,
     ROW_PITCH,
     Cell,
     IngredientListVision,

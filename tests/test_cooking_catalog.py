@@ -158,17 +158,18 @@ class ParseTests(unittest.TestCase):
         self.assertEqual([r.name for r in catalog.recipes_using(3)], ["梦幻什锦饮", "梦幻什锦砂锅"])
 
     def test_module_stays_pure(self):
-        """目录是领域库：不碰画面、输入和账号记录，也不导入任何智能体模块。"""
-        tree = ast.parse((ROOT / "src/maapetit/agent/cooking/catalog.py").read_text(encoding="utf-8"))
-        imported: set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name for alias in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                self.assertEqual(node.level, 0)
-                imported.add(node.module or "")
-        self.assertTrue({name.split(".")[0] for name in imported}.isdisjoint({"cv2", "numpy", "maa"}))
-        self.assertFalse({name for name in imported if name.startswith("maapetit.agent")})
+        """目录是领域库：不碰画面、输入和账号记录，也不导入任何智能体模块。它用的材料表也一样。"""
+        for module, uses in (("cooking/catalog", {"maapetit.agent.shared.materials"}), ("shared/materials", set())):
+            tree = ast.parse((ROOT / f"src/maapetit/agent/{module}.py").read_text(encoding="utf-8"))
+            imported: set[str] = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    imported.update(alias.name for alias in node.names)
+                elif isinstance(node, ast.ImportFrom):
+                    self.assertEqual(node.level, 0)
+                    imported.add(node.module or "")
+            self.assertTrue({name.split(".")[0] for name in imported}.isdisjoint({"cv2", "numpy", "maa"}))
+            self.assertEqual({name for name in imported if name.startswith("maapetit.agent")}, uses)
 
 
 class BundledDataTests(unittest.TestCase):

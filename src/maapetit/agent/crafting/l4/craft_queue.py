@@ -25,7 +25,8 @@ from typing import Any
 
 from maapetit.agent.cooking.record import certain_account_key
 from maapetit.agent.crafting.l3.crafting import Crafted, CraftMacros
-from maapetit.agent.layers.l4.task_report import TaskReport, cache_path, run_task
+from maapetit.agent.layers.l4.task_report import TaskReport, run_task
+from maapetit.agent.runtime_paths import cache_path
 
 LABEL = "家具制作"
 MAX_ORDERS = 100

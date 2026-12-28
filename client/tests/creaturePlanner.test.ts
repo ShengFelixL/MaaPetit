@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  creatureById,
-  creatures,
-  createDefaultCreatureFilters,
-  filterCreatures,
-  getHabitatsForKind,
-} from '@/catalog/handbookCreatures';
+import { creatureById, creatures, getHabitatsForKind } from '@/catalog/handbookCreatures';
+import { createDefaultCreatureFilters, filterCreatures } from '@/records/creaturePlan/creatureFilters';
 import {
   buildPlanFromFilters,
   buildTargetPlans,

@@ -25,7 +25,7 @@ from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFaile
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation, TextHit
 from maapetit.agent.layers.l1.ops import text_key
-from maapetit.agent.shared.item_lists import REACTIONS
+from maapetit.agent.neighbors.gifts import REACTIONS
 from maapetit.agent.shared.item_matching import REACH, likeness
 from maapetit.agent.shared.item_pictures import CELL, ICON_SIZE, icon_picture
 from maapetit.agent.task_control import TaskStopped

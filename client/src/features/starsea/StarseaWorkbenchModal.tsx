@@ -6,9 +6,10 @@ import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkBut
 import { CollectIcon, CollectIconHint } from '@/components/items/CollectIcon';
 import { IsletChestBadge, IsletChestFilter, IsletChestRow, type ChestMark } from './IsletChest';
 import clsx from 'clsx';
+import { marksKeyOf } from '@/records/marks';
 import { useHandbookMarks, useHandbookRecord } from '@/records/marks/store';
 import { handbookName, isVietnameseLanguage, localizedItemName, neighborText } from '@/catalog/gameNames';
-import { creatureById, creatures } from '@/catalog/handbookCreatures';
+import { creatureById, creatureHandbook } from '@/catalog/handbookCreatures';
 import { AlbumControls } from '@/components/items/AlbumControls';
 import { getCompanions, neighborById } from '@/catalog/handbookNeighbors';
 import { flowerTargets } from '@/catalog/handbookFlowers';
@@ -23,6 +24,7 @@ import {
   getIsletTiers,
   getSimilarIslets,
   isletById,
+  isletHandbook,
   isletsForCreature,
   regions,
   starItems,
@@ -153,7 +155,6 @@ function starItemLabel(item: { 'zh-CN': string; 'zh-TW': string; en: string }, l
   return handbookName(item, locale);
 }
 
-const IDS = new Set(isletById.keys());
 type StarView = 'map' | 'grid' | 'list';
 
 /** 地图、网格、列表切换：和别的图鉴一样只显示图标，地图放在最前面 */
@@ -176,16 +177,12 @@ function StarViewToggle({ value, withMap, onChange }: {
   );
 }
 
-/** 生物图鉴的收集记录：星海页只读它（万象收藏同步也写这一份），标星屿去过不会改它 */
-const CREATURE_RECORD_KEY = 'maapetit-creature-owned-v1';
-const CREATURE_IDS: ReadonlySet<string> = new Set(creatures.map((creature) => creature.id));
-
 /**
  * 岛上的生物收集了几种：只算生物图鉴里有的（同一种只算一次）。星海表里还有图鉴登记不了的条目
  * （如蓝洞屿、邂逅·黄昏海滨之屿的贝壳 42016、42015），算进去就永远收不全。
  */
 export function caughtProgress(ids: readonly string[], caught: ReadonlySet<string>): { caught: number; count: number } {
-  const known = [...new Set(ids)].filter((id) => CREATURE_IDS.has(id));
+  const known = [...new Set(ids)].filter((id) => creatureHandbook.ids.has(id));
   return { caught: known.filter((id) => caught.has(id)).length, count: known.length };
 }
 
@@ -770,14 +767,15 @@ export function StarseaWorkbenchModal({
   // 只记星屿去没去过；批量标记也只改这一份，不会把岛上的生物记成已收集
   const { owned, saveFailed, toggle, mark } = useHandbookMarks(
     'maapetit-starsea-visited-v1',
-    IDS,
+    isletHandbook.ids,
     open,
     (isletId) => {
       const islet = isletById.get(isletId);
       return islet ? handbookName(islet.names, locale) : undefined;
     },
   );
-  const caught = useHandbookRecord(CREATURE_RECORD_KEY, CREATURE_IDS, open);
+  // 生物图鉴的收集记录：星海页只读它（万象收藏同步也写这一份），标星屿去过不会改它
+  const caught = useHandbookRecord(marksKeyOf(creatureHandbook.id), creatureHandbook.ids, open);
   const chests = useHandbookMarks('maapetit-starsea-chest-v1', chestIsletIds, open);
   const [unopenedOnly, setUnopenedOnly] = useState(false);
   const chestOf = (id: string): ChestMark | undefined =>
@@ -925,7 +923,7 @@ export function StarseaWorkbenchModal({
           <HandbookProgressPill
             label={t('handbook.isletVisitPill', '星屿探访')}
             current={owned.size}
-            total={IDS.size}
+            total={isletHandbook.ids.size}
           />
         }
         actions={<AlbumControls />}

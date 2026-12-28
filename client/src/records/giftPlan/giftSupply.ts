@@ -17,7 +17,7 @@ import type { LivingItem } from '@/catalog/livingCatalog';
 import type { LivingEntries } from '@/catalog/livingLookup';
 import { getMaterialById, getMaterialSellPrice } from '@/catalog/materialPrices';
 import type { GiftReaction } from '@/catalog/neighborGifts';
-import { neighborVersionId } from '@/catalog/neighborVersion';
+import { givenId } from '@/catalog/neighborVersion';
 import { recipeValue } from '@/catalog/recipeValue';
 
 type Neighbor = (typeof neighbors)[number];
@@ -106,7 +106,7 @@ export interface GiftStock {
 }
 
 export function giftSupply({ living, ids: plainIds, shelves, record, purchases, giveLast, collected }: GiftStock): GiftSupply {
-  const ids = new Map([...plainIds].map(([name, id]) => [name, living.get(name)?.catalog.id === 'clothing' ? neighborVersionId(id) : id]));
+  const ids = new Map([...plainIds].map(([name, id]) => [name, givenId(id, living.get(name))]));
   const bag = new Map<string, HeldGift>();
   for (const [name, id] of ids) {
     const entry = living.get(name);

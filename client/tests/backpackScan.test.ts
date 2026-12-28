@@ -27,13 +27,15 @@ import type { BackpackScans, BackpackSections, ScannedIngredients } from '@/reco
 import type { Inventory } from '@/records/cooking/cookingRecord';
 import { loadBackpack, presetBackpackSection, startBackpackScan, stopBackpackScan, toggleBackpackSection, useBackpackScan } from '@/flows/backpackScan';
 import { WORKBENCH_PROGRESS_RELOAD_EVENT } from '@/hooks/useSaveWorkbenchProgress';
-import { collectedIngredients, commitAlbumSync, loadLivingCatalogs, markCollected, planAlbumSync } from '@/records/album/albumSync';
+import { collectedIngredients, commitAlbumSync, markCollected, planAlbumSync } from '@/records/album/albumSync';
 import { entryOf, bagShelves, collectedInBag, countBag, findInBag, type BagTabResult } from '@/records/inventory/backpackCounts';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { knownTotal, possibleTotal } from '@/records/inventory/inventory';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { creatures } from '@/catalog/handbookCreatures';
-import { DEFAULT_LIVING_FILTERS, filterLiving, type LivingCatalog } from '@/catalog/livingCatalog';
+import type { LivingCatalog } from '@/catalog/livingCatalog';
+import { loadLivingCatalogs } from '@/catalog/livingCatalogs';
+import { DEFAULT_LIVING_FILTERS, filterLiving } from '@/records/living/livingFilters';
 import { getMaterialByName } from '@/catalog/materialPrices';
 import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/catalog/neighborGifts';
 import { neighborVersionId } from '@/catalog/neighborVersion';
@@ -97,7 +99,7 @@ describe('what a scan leaves', () => {
     expect(owned('clothing')).toEqual([]);
 
     const inBag = (neighborOnly: boolean) => filterLiving(clothingCatalog, { ...DEFAULT_LIVING_FILTERS, progress: 'bag', neighborOnly },
-      new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER, gift.sections.clothing!.items);
+      new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER, (id) => id in gift.sections.clothing!.items);
     expect(inBag(true)).toEqual([hat]);
     expect(inBag(false)).toEqual([]);
   });
@@ -134,9 +136,9 @@ describe('what a scan leaves', () => {
 
   it('filters the handbook by what is in the backpack', () => {
     const filters = { ...DEFAULT_LIVING_FILTERS, progress: 'bag' as const };
-    const names = (bag?: Record<string, number | null>) =>
-      filterLiving(furnitureCatalog, filters, new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER, bag).map(({ name }) => name);
-    expect(names({ [stool]: 28, [chair]: null }).sort()).toEqual(['布艺小方凳', '灿烂月亮椅']);
+    const names = (inBag?: (id: string) => boolean) =>
+      filterLiving(furnitureCatalog, filters, new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER, inBag).map(({ name }) => name);
+    expect(names((id) => id === stool || id === chair).sort()).toEqual(['布艺小方凳', '灿烂月亮椅']);
     expect(names()).toEqual([]);
   });
 });

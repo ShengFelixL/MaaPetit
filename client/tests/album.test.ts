@@ -136,17 +136,19 @@ import {
   useAlbum,
 } from '@/flows/album';
 import { clearCorrections, correctionCount, recallChoices } from '@/records/album/albumCorrectionsStore';
-import { askableMarks, takeMarks } from '@/records/album/albumMarksStore';
+import { askableMarks, readCreatureCounts, takeMarks } from '@/records/album/albumMarksStore';
 import {
   CLOTHING_TABS,
   FURNITURE_TABS,
   planAlbumSync,
-  readCreatureCounts,
   setDishProgressStorage,
   type DishProgressStorage,
 } from '@/records/album/albumSync';
+import { marksKeyOf } from '@/records/marks/handbookMarks';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { creatures } from '@/catalog/handbookCreatures';
+
+const FURNITURE = marksKeyOf(furnitureCatalog.id);
 
 class MemoryStorage implements Storage {
   private readonly store = new Map<string, string>();
@@ -279,21 +281,21 @@ describe('albumService lifecycle', () => {
 
   it('saves furniture from a scan and from its replay', async () => {
     const [first, second] = furnitureCatalog.items;
-    storage.setItem(furnitureCatalog.progressKey, JSON.stringify([String(second.id)]));
+    storage.setItem(FURNITURE, JSON.stringify([String(second.id)]));
     useAlbum.setState({ sections: ['furniture'] });
     mocks.waitForTaskResult.mockResolvedValueOnce('succeeded');
     mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: [], results: { 'furniture-other': { count: 1, names: [first.name] } } });
     for (const run of [startAlbum, retryAlbum]) {
       await run();
-      expect(JSON.parse(storage.getItem(furnitureCatalog.progressKey)!)).toEqual([String(second.id), String(first.id)]);
+      expect(JSON.parse(storage.getItem(FURNITURE)!)).toEqual([String(second.id), String(first.id)]);
     }
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
   it('asks about the marks the game does not have, once a correction completes the section', async () => {
     const id = (name: string) => String(furnitureCatalog.items.find((item) => item.name === name)!.id);
-    const saved = () => JSON.parse(storage.getItem(furnitureCatalog.progressKey)!);
-    storage.setItem(furnitureCatalog.progressKey, JSON.stringify([id('灿烂月亮椅'), id('布艺小方凳')]));
+    const saved = () => JSON.parse(storage.getItem(FURNITURE)!);
+    storage.setItem(FURNITURE, JSON.stringify([id('灿烂月亮椅'), id('布艺小方凳')]));
     useAlbum.setState({ sections: ['furniture'] });
     mocks.waitForTaskResult.mockResolvedValue('succeeded');
     mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: [], ...MINE, results: {

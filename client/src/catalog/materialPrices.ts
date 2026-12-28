@@ -32,7 +32,7 @@ export interface MaterialPriceEntry {
   readonly sellPrices: readonly [number] | readonly [number, number, number];
   /** 商店购买价（碎钱），仅肉/蛋/奶等商店直售材料有值 */
   readonly buyPrice?: number;
-  /** 可匹配的料理槽位标签 ID（与 catalog/recipes.ts 的 CookingTag 对齐） */
+  /** 可匹配的料理槽位标签 ID（与 recipes.ts 的 CookingTag 对齐） */
   readonly cookingTags?: readonly CookingTag[];
   /** 中文名无声调全拼（小写，用于搜索） */
   readonly pinyin: string;

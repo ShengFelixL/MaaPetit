@@ -14,7 +14,7 @@ from pathlib import Path
 
 import cv2
 
-from maapetit.agent.cooking.ingredients.l3 import RANK_COLOURS
+from maapetit.agent.cooking.catalog import RANK_COLOURS
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import (
     LIST_COLUMNS,
     Cell,

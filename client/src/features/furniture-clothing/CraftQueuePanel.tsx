@@ -20,7 +20,8 @@ import {
   type CraftState,
 } from '@/records/craftQueue';
 import { entryOf } from '@/records/inventory';
-import { CRAFT_WAY, DEFAULT_LIVING_FILTERS, filterLiving, livingItemName, livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
+import { DEFAULT_LIVING_FILTERS, filterLiving } from '@/records/living';
+import { CRAFT_WAY, livingItemName, livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/catalog/neighborGifts';
 import { signed } from '@/utils/signed';
 import { NumberInput } from '@/components/FormControls';
@@ -28,7 +29,8 @@ import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookSection } from '@/components/ui/HandbookUI';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { undoToast } from '@/components/ui/undoToast';
-import { BackpackCount, timeText } from '@/components/items/BackpackControls';
+import { BackpackCount } from '@/components/items/BackpackControls';
+import { timeText } from '@/utils/uiText';
 
 const STEP_CLASS =
   'rounded p-1 text-text-secondary hover:bg-bg-hover disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent';
@@ -174,7 +176,7 @@ export function CraftQueuePanel({ catalog, onOpen }: {
             {entries.map(row)}
           </ul>
           <p className="flex flex-wrap gap-x-2 text-caption text-text-secondary" data-craft-notes>
-            {scanned && <span>{t('craftQueue.scanned', { time: timeText(scanned.at, language) })}</span>}
+            {scanned && <span>{t('craftQueue.scanned', { time: timeText(scanned.at) })}</span>}
             {!known && <span>{t('craftQueue.notScanned')}</span>}
             {earnings.unpriced > 0 && <span>{t('craftQueue.earningsUnpriced', { count: earnings.unpriced })}</span>}
           </p>

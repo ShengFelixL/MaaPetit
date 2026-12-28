@@ -17,7 +17,7 @@ import { cookingDetails } from '@/catalog/handbookCooking';
 import { cropDetails } from '@/catalog/handbookCrops';
 import { RecipePeekCard } from '@/components/items/RecipePeekCard';
 import { CropHandbookDetail } from '@/components/cropWorkbench/CropHandbookDetail';
-import { giftReactions } from '@/catalog/cookingNeighborGifts';
+import { giftReactions } from '@/catalog/giftReactions';
 import { creatureById, creatures } from '@/catalog/handbookCreatures';
 import { CROP_CATALOG } from '@/utils/cropPlantingData';
 import i18n, { setLanguage } from '@/i18n';

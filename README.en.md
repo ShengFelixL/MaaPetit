@@ -156,6 +156,7 @@ Agent: src/maapetit/agent/
 | Add furniture, recipes or crops after a game update | The data is in `client/src/data/`, `client/src/catalog/` and `resource/data/`. Much of it is written by scripts: if `scripts/` has a matching `sync_...` or `build_...`, run that again instead of editing by hand |
 | Fix a screen that is not recognized | The stove, the backpack and the like have packages of their own; Resident Assist and other tasks are in `src/maapetit/agent/action/` |
 | Know where a new file goes | [Ask from the top down; the first yes decides](docs/en-us/develop/layered-framework.md#where-a-new-file-goes) |
+| Find where something is decided | [Where to change what](docs/en-us/develop/layered-framework.md#where-to-change-what) |
 
 ### Your first pull request
 

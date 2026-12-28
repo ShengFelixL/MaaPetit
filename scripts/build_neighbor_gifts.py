@@ -20,7 +20,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from maapetit.agent.shared.item_lists import GIFT_ATLAS, REACTIONS, GIFT_LIST, backpack_goods, living_items, living_pack
+from maapetit.agent.neighbors.gifts import GIFT_ATLAS, GIFT_LIST, REACTIONS
+from maapetit.agent.shared.item_lists import backpack_goods, living_items, living_pack
 from maapetit.agent.shared.item_pictures import ICON_SIZE
 
 ROOT = Path(__file__).resolve().parents[1]

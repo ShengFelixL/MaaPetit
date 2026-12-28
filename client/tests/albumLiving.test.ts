@@ -10,6 +10,7 @@ import {
   type AlbumResults,
 } from '@/records/album/albumSync';
 import { askableMarks, takeMarks } from '@/records/album/albumMarksStore';
+import { marksKeyOf } from '@/records/marks/handbookMarks';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import type { LivingCatalog } from '@/catalog/livingCatalog';
@@ -17,13 +18,13 @@ import type { LivingCatalog } from '@/catalog/livingCatalog';
 const store = new Map<string, string>();
 const idOf = (catalog: LivingCatalog, name: string) => String(catalog.items.find((item) => item.name === name)!.id);
 const save = (catalog: LivingCatalog, names: string[]) =>
-  store.set(catalog.progressKey, JSON.stringify(names.map((name) => idOf(catalog, name))));
+  store.set(marksKeyOf(catalog.id), JSON.stringify(names.map((name) => idOf(catalog, name))));
 /** A page read to its end. The total is as large as any list of the handbook. */
 const page = (...names: string[]) => ({ count: names.length, total: 2000, names });
 /** The plan of a scan that started with the marks there are now. */
 const planNow = async (results: AlbumResults) => planAlbumSync(results, askableMarks(await takeMarks(), null));
 const next = (results: AlbumResults, catalog: LivingCatalog) =>
-  planAlbumSync(results).changes.find(({ key }) => key === catalog.progressKey)?.next;
+  planAlbumSync(results).changes.find(({ key }) => key === marksKeyOf(catalog.id))?.next;
 
 beforeAll(async () => {
   await expect(async () => planAlbumSync({ 'clothing-tops': { count: 0, names: [] } })).rejects.toThrow('not loaded');

@@ -12,9 +12,11 @@ import i18n, { setLanguage, type SupportedLanguage } from '@/i18n';
 import { RECIPES, filterRecipes, getApplianceLabel, getBuffFamilyLabel, getCategoryLabel, getQualityLabel, getRecipeBuffLabel, getRecipeDetailNote, getRecipeName, getRecipeNote, getRecipeTagLabel, getSlotLabel } from '@/catalog/recipes';
 import { FLOWER_FAMILIES, FLOWER_RECIPES, getFamilyColorTiers, getFamilyRecipes, getFlowerIconName } from '@/utils/flowerHybrid';
 import { getColorName, getFamilyName, getFlowerDisplayName } from '@/utils/flowerLabels';
-import { daysUntilBirthday, handbookCreatureDescription, handbookName, handbookRecipeDescription, localizedItemName, matchesHandbookQuery, neighborBondUnlock, neighborText, readKnownProgress, vietnameseName } from '@/catalog/gameNames';
+import { daysUntilBirthday, handbookCreatureDescription, handbookName, handbookRecipeDescription, localizedItemName, matchesHandbookQuery, neighborBondUnlock, neighborText, vietnameseName } from '@/catalog/gameNames';
+import { readKnownProgress } from '@/records/marks/handbookMarksStore';
 import { cookingDetails, cookingItems, recipeByName, recipeUsesItem } from '@/catalog/handbookCooking';
-import { creatures, creatureSets, filterCreatures, type CreatureFilters } from '@/catalog/handbookCreatures';
+import { creatures, creatureSets } from '@/catalog/handbookCreatures';
+import { filterCreatures, type CreatureFilters } from '@/records/creaturePlan/creatureFilters';
 import { cropDetails, recipesForCrop } from '@/catalog/handbookCrops';
 import { flowerIsletName, flowerTargets, localizeFlowerText } from '@/catalog/handbookFlowers';
 import { resolveHandbookIcon } from '@/components/items/handbookIcons';
@@ -124,8 +126,8 @@ describe('handbook catalog integration', () => {
 
   it('keeps all ten neighbors and resolves their recipes and encounters', () => {
     expect(neighbors).toHaveLength(10);
-    expect(filterNeighbors('manna', 'all', new Set()).map(({ id }) => id)).toEqual(['manna']);
-    expect(filterNeighbors('', 'owned', new Set(['manna', 'unknown'])).map(({ id }) => id)).toEqual(['manna']);
+    expect(filterNeighbors('manna').map(({ id }) => id)).toEqual(['manna']);
+    expect(filterNeighbors('')).toEqual(neighbors);
     for (const neighbor of neighbors) {
       expect(recipeByName.has(neighbor.recipe.names['zh-CN'])).toBe(true);
       expect(neighbor.encounterIsletIds.every((id) => isletById.get(id)?.neighbors.includes(neighbor.id))).toBe(true);
@@ -226,7 +228,7 @@ describe('Vietnamese handbook names', () => {
     const previous = i18n.language;
     (i18n as { language: string }).language = 'vi-VN';
     try {
-      expect(filterNeighbors('dap quang', 'all', new Set()).map((n) => n.id)).toContain('manna');
+      expect(filterNeighbors('dap quang').map((n) => n.id)).toContain('manna');
     } finally {
       (i18n as { language: string }).language = previous;
     }

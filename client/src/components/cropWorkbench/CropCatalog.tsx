@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { CROP_CATALOG } from '@/utils/cropPlanting';
 import { cropDetails } from '@/catalog/handbookCrops';
-import { matchesHandbookQuery, matchesProgress } from '@/catalog/gameNames';
+import { matchesHandbookQuery } from '@/catalog/gameNames';
+import { matchesProgress } from '@/records/marks';
 import { CollectIcon, CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import {

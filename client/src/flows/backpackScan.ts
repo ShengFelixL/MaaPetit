@@ -1,9 +1,10 @@
 /** 「扫描背包」：读游戏背包的各个页签，把件数存进当前账号的背包，在图鉴里显示并标成已收集；其中的食材更新料理「库存」 */
 import { create } from 'zustand';
 import i18n from '@/i18n';
-import { loadLivingCatalogs, markCollected } from '@/records/album';
+import { BACKPACK_SECTIONS, type BackpackSectionId } from '@/catalog/backpackTabs';
+import { loadLivingCatalogs } from '@/catalog/livingCatalogs';
+import { markCollected } from '@/records/album';
 import {
-  BACKPACK_SECTIONS,
   entryOf,
   bagShelves,
   collectedInBag,
@@ -11,7 +12,6 @@ import {
   heldCount,
   materialShelf,
   type BagResults,
-  type BackpackSectionId,
   type BagShelves,
   starSlots,
   type BackpackView,

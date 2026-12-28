@@ -20,7 +20,6 @@ interface RecipeDetails {
   favor: number | null;
   notes: string[];
   slotItems: string[][];
-  giftReactions: { neighborId: string; rules: { response: string; matchType: string; names: HandbookNames }[] }[];
 }
 
 export const cookingDetails: Readonly<Record<string, RecipeDetails>> = details.recipes;

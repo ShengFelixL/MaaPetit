@@ -5,6 +5,8 @@ Builds, from the pages and data chunks the site serves to every visitor:
 - ``client/src/data/handbook/furniture.json``: every piece of furniture with its category, size,
   colours, materials, set, prices, crafting cost and where it comes from.
 - ``client/src/data/handbook/clothing.json``: the same for clothing, hair and makeup.
+- ``client/src/data/handbook/livingTabs.json``: the ids of what the backpack shows of them, tab by tab, for a page
+  that only asks whether there is one.
 - ``client/src/data/handbook/locales/living.json``: the labels those two files use (categories,
   sets, colours, sources) in the other interface languages.
 
@@ -40,6 +42,9 @@ GLENN = "格连商店"
 # The version a neighbor can wear, an item of its own with the same name: only this one can be given as a gift.
 # Its id is this much higher. A few pages do not mention it, and one item has no such id in the name list.
 NEIGHBOR_VERSION, NEIGHBOR_ID = "友邻版本", 1_100_000
+# The album has these among the clothing, but no tab of the backpack shows them: of what is not seen there nobody can say
+# that the player has none.
+IN_NO_TAB = {"hairstyle", "eyes", "brows", "skin-tone", "tools"}
 # The clothing list calls some places differently from the furniture list and the game: one name for each.
 RENAMED = {
     "电视购": "络米电视购",
@@ -415,6 +420,17 @@ def build_clothing(chunks: dict[str, str], colors: set[str], names: dict[str, st
     }
 
 
+def living_tabs(furniture: dict[str, Json], clothing: dict[str, Json]) -> dict[str, list[int]]:
+    """What each tab of the backpack shows all there is of, by id. The version of an outfit for neighbors is an item of its own there."""
+    worn = [item for item in rows(clothing["items"]) if text(item["kind"]) not in IN_NO_TAB]
+    versions = [_item_id(item) + NEIGHBOR_ID for item in worn if item.get("neighbor")]
+    return {"furniture": [_item_id(item) for item in rows(furniture["items"])], "clothing": [*map(_item_id, worn), *versions]}
+
+
+def write_living_tabs(tabs: dict[str, list[int]]) -> None:
+    (HANDBOOK / "livingTabs.json").write_text(json.dumps(tabs, indent=1) + "\n", encoding="utf-8", newline="\n")
+
+
 def _names(value: Json, key: str = "name") -> list[str]:
     return [text(entry[key]) for entry in rows(value)]
 
@@ -506,6 +522,7 @@ def main() -> None:
     clothing = build_clothing(chunks, colors, names)
     write_catalog(HANDBOOK / "furniture.json", furniture)
     write_catalog(HANDBOOK / "clothing.json", clothing)
+    write_living_tabs(living_tabs(furniture, clothing))
     print(f"furniture {len(rows(furniture['items']))}, clothing {len(rows(clothing['items']))}")
     if ids.missing:
         print(f"no item id for {'、'.join(sorted(ids.missing))}: such furniture is left out, such materials keep their name")

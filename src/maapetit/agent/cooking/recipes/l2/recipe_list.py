@@ -42,7 +42,7 @@ from maapetit.agent.game_view import hud_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation
 from maapetit.agent.layers.l1.ops import text_key
-from maapetit.agent.shared.item_lists import DISH_ATLAS, dish_icons
+from maapetit.agent.shared.item_icons import DISH_ATLAS, icon_atlas
 from maapetit.agent.task_control import TaskStopped
 
 # (label, record category, x to click while the previous tab is open, header label x while open)
@@ -147,7 +147,7 @@ class DishAtlas:
     card's art. A card shows the same picture whatever the language, so this works for every
     client; the proficiency row under it is left out, and the 待掌握 cards' faded art still matches.
 
-    The pictures are shared read-only by the process (``shared.item_lists.dish_icons``); the
+    The pictures are shared read-only by the process (``shared.item_icons``); the
     templates scaled to one window are kept per instance, one instance per callback."""
 
     def __init__(self, icons: Mapping[str, Frame]):
@@ -158,7 +158,7 @@ class DishAtlas:
     def load(cls, path: Path = DISH_ATLAS) -> "DishAtlas | None":
         """Over the shared pictures at ``path``, or None when they cannot be read."""
         try:
-            return cls(dish_icons(path))
+            return cls(icon_atlas(path).by_name)
         except (OSError, ValueError, KeyError):
             return None
 

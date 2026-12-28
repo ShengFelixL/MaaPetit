@@ -8,27 +8,25 @@ import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from '
 import clsx from 'clsx';
 import { RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { marksKeyOf } from '@/records/marks';
 import { useHandbookMarks } from '@/records/marks/store';
 import { loadBackpack, useBackpackScan } from '@/flows/backpackScan';
 import { useWishlistStore } from '@/records/wishlist/store';
-import type { BackpackSectionId, BagShelf } from '@/records/inventory';
+import type { BackpackSectionId } from '@/catalog/backpackTabs';
+import { entryOf, type BagShelf } from '@/records/inventory';
+import { livingGiftReactions } from '@/catalog/giftReactions';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { countGifts, EMPTY_NEIGHBOR_GIFT_FILTER, type NeighborGiftFilter } from '@/catalog/neighborGifts';
+import { countLiving, livingItemName, livingLabel, livingWays, type LivingCatalog } from '@/catalog/livingCatalog';
 import {
   ANY,
-  countLiving,
   DEFAULT_LIVING_FILTERS,
   filterLiving,
-  livingGiftReactions,
-  livingItemName,
-  livingLabel,
   livingSorts,
-  livingWays,
   showsNeighborVersion,
-  type LivingCatalog,
   type LivingFilters,
   type LivingSort,
-} from '@/catalog/livingCatalog';
+} from '@/records/living';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
@@ -103,7 +101,7 @@ export function LivingHandbook({
 }) {
   const { t } = useTranslation();
   const isPage = variant === 'page';
-  const { owned, saveFailed, toggle, mark } = useHandbookMarks(catalog.progressKey, catalog.ids, open);
+  const { owned, saveFailed, toggle, mark } = useHandbookMarks(marksKeyOf(catalog.id), catalog.ids, open);
   const bag = useBackpackScan(({ shelves }) => shelves[catalog.id]);
   useEffect(() => {
     if (open) void loadBackpack();
@@ -239,7 +237,7 @@ function LivingBrowser({ catalog, view, onView, owned, bag, onToggle, onMark, on
   // 换到没扫描过背包的账号时，「背包里有」没有意义，当作不筛选
   const progress = filters.progress === 'bag' && !bag ? 'all' : filters.progress;
   const visible = useMemo(
-    () => filterLiving(catalog, { ...filters, progress, query }, owned, language, gifts, { ...bag?.carried?.counts, ...bag?.counts }),
+    () => filterLiving(catalog, { ...filters, progress, query }, owned, language, gifts, (id) => entryOf(bag, id) !== null),
     [catalog, filters, progress, query, owned, language, gifts, bag],
   );
   const options = useMemo(() => {

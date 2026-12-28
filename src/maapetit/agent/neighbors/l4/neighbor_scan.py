@@ -16,8 +16,9 @@ import re
 from typing import Any
 
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
-from maapetit.agent.layers.l4.task_report import TaskReport, cache_path, run_task, scan_account
+from maapetit.agent.layers.l4.task_report import TaskReport, run_task, scan_account
 from maapetit.agent.neighbors.l3.neighbors import NeighborMacros, NeighborReading
+from maapetit.agent.runtime_paths import cache_path
 
 LABEL = "友邻喜好扫描"
 

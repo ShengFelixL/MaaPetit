@@ -3,7 +3,7 @@
 The task modules (``inventory_scan``, ``recipe_scan``, ``auto_cook``)
 call these per callback. Every component built for one callback shares the adapter passed
 in, so an input sent through any of them makes the others' observations stale. The read-only
-pictures come from ``shared.item_lists``, loaded once per process and shared by every
+pictures come from ``cooking.ingredient_pictures``, loaded once per process and shared by every
 callback; what changes during a run is built anew for each.
 """
 
@@ -13,6 +13,7 @@ from pathlib import Path
 
 from maapetit.agent.cooking.free.l2.free import FreeCookingVision
 from maapetit.agent.cooking.free.l3.free import FreeCookMacros
+from maapetit.agent.cooking.ingredient_pictures import ingredient_pictures
 from maapetit.agent.cooking.ingredients.l2.ingredient_list import IngredientListVision
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import IngredientListMacros
 from maapetit.agent.cooking.recipes.l2.recipe_list import RecipeListVision, DishAtlas
@@ -22,7 +23,7 @@ from maapetit.agent.cooking.slots.l3.slots import SlotMacros
 from maapetit.agent.cooking.stove.l2.stove import CookingStoveVision
 from maapetit.agent.cooking.stove.l3.stove import StoveMacros
 from maapetit.agent.layers.l1 import BasicOps
-from maapetit.agent.shared.item_lists import INGREDIENT_ATLAS, ingredient_pictures
+from maapetit.agent.shared.item_icons import INGREDIENT_ATLAS
 
 ATLAS = INGREDIENT_ATLAS
 

@@ -50,6 +50,7 @@ import { setLanguage } from '@/i18n';
 import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
 import { applyAlbumChoices, confirmStale, keepStale, startAlbum, useAlbum, type AlbumSyncReport } from '@/flows/album';
 import { CLOTHING_TABS, FURNITURE_TABS, resolveAlbumItemId, type AlbumResults } from '@/records/album/albumSync';
+import { marksKeyOf } from '@/records/marks/handbookMarks';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { RECIPES } from '@/catalog/recipes';
 import { getAllBaseFlowerKeys } from '@/utils/flowerHybrid';
@@ -223,11 +224,11 @@ describe('what the album cannot settle', () => {
     const skins = clothingCatalog.items.filter(({ kind }) => kind === 'skin-tone').map(({ id }) => String(id));
     expect(skins).toHaveLength(7);
     const [shovel, rod] = ['缀绿铲子', '缀绿钓竿'].map((name) => idOf(clothingCatalog, name));
-    mark(clothingCatalog.progressKey, [...skins, shovel, rod]);
+    mark(marksKeyOf(clothingCatalog.id), [...skins, shovel, rod]);
     await sync(report({ ...Object.fromEntries(CLOTHING_TABS.map((tab) => [tab, page()])), 'clothing-tools': page('缀绿铲子') }));
     expect(asked()).toEqual(['缀绿钓竿']);
     await confirmStale();
-    expect(marked(clothingCatalog.progressKey)).toEqual([...skins, shovel]);
+    expect(marked(marksKeyOf(clothingCatalog.id))).toEqual([...skins, shovel]);
   });
 
   it('asks nothing about a page with fewer things than the handbook lists for it', async () => {
@@ -286,7 +287,7 @@ describe('the names', () => {
     mark(CREATURES, [carp.id, eel.id]);
     mark('maapetit-crop-owned-v1', [30215]);
     mark(FLOWERS, ['daisy:white']);
-    mark(furnitureCatalog.progressKey, [idOf(furnitureCatalog, '灿烂月亮椅')]);
+    mark(marksKeyOf(furnitureCatalog.id), [idOf(furnitureCatalog, '灿烂月亮椅')]);
     await sync(report({
       fish: page(fishName(carp)), crop: page(), flower: page(), dishes: page(soup.name),
       ...Object.fromEntries(FURNITURE_TABS.map((tab) => [tab, page()])),

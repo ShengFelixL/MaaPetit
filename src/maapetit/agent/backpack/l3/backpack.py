@@ -12,7 +12,7 @@ from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l2 import Observation
 from maapetit.agent.shared.backpack_grid import BagList, BackpackRow, Move, same_place
-from maapetit.agent.shared.item_lists import ListedItems
+from maapetit.agent.shared.item_lists import NEIGHBOR_VERSION, ListedItems
 from maapetit.agent.shared.item_pictures import ItemPicture
 from maapetit.agent.shared.l2.backpack_panel import BACKPACK_TABS, BackpackTab, BackpackPanel
 
@@ -31,7 +31,7 @@ class BackpackItem:
     name: str
     count: int | None  # None when the number was not certain
     stars: int = 0     # of a creature; 0 when the tab shows none
-    id: int | None = None  # the game's; None for furniture, clothing and goods no table here lists
+    id: int | None = None  # the game's; None for goods no table here lists
     neighbor: bool = False  # the version of an outfit for neighbors, not the player's own
 
 
@@ -108,9 +108,10 @@ class BackpackMacros:
             if count is None:
                 uncounted[place] = names[place]
             stars = bag.stars(cell, listed.views(place)) if tab.stars else 0
-            reading.items.append(BackpackItem(names[place], count, stars,
-                                         items.number(names[place], bag.quality(cell)),
-                                         tab.versions and bag.for_neighbor(cell)))
+            number, neighbor = items.number(names[place], bag.quality(cell)), tab.versions and bag.for_neighbor(cell)
+            if number is not None and neighbor:
+                number += NEIGHBOR_VERSION
+            reading.items.append(BackpackItem(names[place], count, stars, number, neighbor))
         bag.check()
         unnamed = {place: guesses[place] for place in cells if place not in names}
         reading.unknown = len(unnamed)

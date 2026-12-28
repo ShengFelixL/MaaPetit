@@ -1,9 +1,8 @@
 import data from '@/data/handbook/flowerDetails.json';
-import { FLOWER_FAMILIES, flowerKey, getFamilyColorTiers, getFlowerIconName, type FlowerColorId, type FlowerFamilyId } from '@/utils/flowerHybrid';
+import { FLOWER_FAMILIES, flowerKey, getAllBaseFlowerKeys, getFamilyColorTiers, getFlowerIconName, type FlowerColorId, type FlowerFamilyId } from '@/utils/flowerHybrid';
 import { uiLanguage } from '@/i18n';
 import { handbookName } from './gameNames';
 import { isletById } from './handbookStarsea';
-import type { FlowerInventory } from '@/utils/flowerBoard';
 
 interface FlowerDetails {
   family: FlowerFamilyId;
@@ -31,6 +30,14 @@ export const flowerTargets = new Map(FLOWER_FAMILIES.flatMap(({ id: family }) =>
   }),
 ));
 
+/** What can be marked as collected, and what the record of the marks calls it (`records/marks/handbookMarks.ts`) */
+export const flowerHandbook = {
+  id: 'flower',
+  ids: new Set([...flowerTargets.values()].map(({ family, color }) => flowerKey(family, color))),
+  assumed: getAllBaseFlowerKeys(),
+  renamed: { 'daisy:champagne': 'daisy:pastel_pink' },
+};
+
 /** The Chinese name flowerDetails.json is keyed by (the handbook drops 「大花」 from 大花马齿苋). */
 function flowerDetailsName(family: FlowerFamilyId, color: FlowerColorId) {
   const name = getFlowerIconName(family, color);
@@ -57,13 +64,6 @@ export function isShopFlower(family: FlowerFamilyId, color: FlowerColorId): bool
 /** The seed's item name in the 格连商店, searched in the aggregator's shop channel. */
 export function shopSeedName(family: FlowerFamilyId, color: FlowerColorId): string | null {
   return isShopFlower(family, color) ? `${flowerDetailsName(family, color)}种子` : null;
-}
-
-/** Stock with every shop flower unlimited, for everything that asks whether there are enough flowers. */
-export function withShopFlowers(stock: FlowerInventory): FlowerInventory {
-  const result = { ...stock };
-  for (const key of SHOP_FLOWER_KEYS) result[key] = Infinity;
-  return result;
 }
 
 /** Chinese-only strings in flowerDetails.json that have a `flowerWorkbench.*` translation. */

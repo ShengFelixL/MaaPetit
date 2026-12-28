@@ -4,7 +4,8 @@ import {
   FLOWER_INVENTORY_KEY, getInventoryLayoutInputs, getParentStockUpdate, readInventory,
   syncParentDraft, updateFlowerStock,
 } from '@/utils/flowerBoard';
-import { SHOP_FLOWER_KEYS, withShopFlowers } from '@/catalog/handbookFlowers';
+import { SHOP_FLOWER_KEYS } from '@/catalog/handbookFlowers';
+import { withShopFlowers } from '@/records/inventory/flowerStock';
 import {
   estimateYieldDistribution,
   evaluateGarden,

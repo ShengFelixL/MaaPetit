@@ -22,7 +22,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: mocks.t }) }));
 vi.mock('../src/hooks/useSaveWorkbenchProgress', () => ({
   useSaveWorkbenchProgress: () => false,
 }));
-vi.mock('../src/catalog/gameNames', () => ({
+vi.mock('../src/records/marks/handbookMarksStore', () => ({
   readKnownProgress: () => new Set<string>(mocks.initialOwned),
 }));
 

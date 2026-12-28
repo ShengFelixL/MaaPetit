@@ -6,6 +6,7 @@ import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import clsx from 'clsx';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { BookOpen, Pin, RotateCcw, Target } from 'lucide-react';
+import { marksKeyOf } from '@/records/marks';
 import { useHandbookMarks } from '@/records/marks/store';
 import { creatureCardInfo } from '@/components/items/creatureCardInfo';
 import { CreatureThumb, CreatureWhen } from '@/components/items/CreatureThumb';
@@ -22,24 +23,32 @@ import {
   creatureAreaFilters,
   creatureAreas,
   creatureById,
+  creatureHandbook,
   creatureInArea,
   creatureKinds,
   creatures,
+  creatureSeasons,
   creatureSets,
   creatureStarseaScopes,
-  createDefaultCreatureFilters,
-  filterCreatures,
+  creatureTimes,
+  creatureWeathers,
   getHabitatsForKind,
   type CreatureAreaFilter,
-  type CreatureFilters,
   type CreatureMatchMode,
-  type CreatureSortMode,
 } from '@/catalog/handbookCreatures';
 import { creatureGiftReactions, usesWikiCreatures } from '@/catalog/giftReactions';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { countGifts, EMPTY_NEIGHBOR_GIFT_FILTER, matchesGiftFilter } from '@/catalog/neighborGifts';
 import { getIsletCreatureIds, isletById, islets, isletsForCreature } from '@/catalog/handbookStarsea';
-import { buildPlanFromFilters, summarizeCreaturePool, type FarmingPlan } from '@/records/creaturePlan';
+import {
+  buildPlanFromFilters,
+  createDefaultCreatureFilters,
+  filterCreatures,
+  summarizeCreaturePool,
+  type CreatureFilters,
+  type CreatureSortMode,
+  type FarmingPlan,
+} from '@/records/creaturePlan';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { CreaturePlannerPanel } from './CreaturePlannerPanel';
 import { NeighborGiftSelect } from '@/components/items/NeighborGiftSelect';
@@ -60,7 +69,6 @@ import {
   type HandbookLayout,
 } from '@/components/ui/HandbookUI';
 
-const IDS = new Set(creatureById.keys());
 const PAGE_SIZE = 36;
 const MAX_COMPARE_PLANS = 3;
 
@@ -121,9 +129,9 @@ const SOURCE_LABEL_KEYS: Record<string, string> = {
 
 const FILTER_OPTIONS = {
   progress: ['all', 'missing', 'owned'],
-  season: ['any', 'spring', 'summer', 'autumn', 'winter'],
-  time: ['any', 'day', 'night'],
-  weather: ['any', 'clear', 'rain', 'snow'],
+  season: ['any', ...creatureSeasons],
+  time: ['any', ...creatureTimes],
+  weather: ['any', ...creatureWeathers],
   rank: ['any', '1', '2', '3'],
 } as const;
 
@@ -175,8 +183,8 @@ export function CreatureWorkbenchModal({
   const [targetIds, setTargetIds] = useState<string[]>([]);
   const [pinnedPlans, setPinnedPlans] = useState<FarmingPlan[]>([]);
   const { owned, toggle, mark, saveFailed } = useHandbookMarks(
-    'maapetit-creature-owned-v1',
-    IDS,
+    marksKeyOf(creatureHandbook.id),
+    creatureHandbook.ids,
     open,
     (creatureId) => {
       const creature = creatureById.get(creatureId);

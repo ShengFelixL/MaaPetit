@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 
 from maapetit.agent.cooking.ingredients.l2.ingredient_list import DetectionFailed
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
+from maapetit.agent.neighbors.gifts import Gifts, NeighborGifts
 from maapetit.agent.neighbors.l2.neighbors import Mark, NeighborVision, Profile
-from maapetit.agent.shared.item_lists import Gifts, NeighborGifts
 
 
 @dataclass(frozen=True)

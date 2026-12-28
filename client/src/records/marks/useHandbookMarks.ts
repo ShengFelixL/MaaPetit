@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { readKnownProgress } from '@/catalog/gameNames';
 import { toast } from 'sonner';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
+import { readKnownProgress } from './handbookMarksStore';
 
 export function useHandbookMarks(
   key: string,

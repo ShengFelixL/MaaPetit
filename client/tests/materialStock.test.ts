@@ -27,8 +27,8 @@ import { MaterialStockPanel } from '@/features/furniture-clothing/MaterialStockP
 import type { BackpackSection } from '@/records/inventory/backpackStore';
 import type { Inventory } from '@/records/cooking/cookingRecord';
 import { loadBackpack, setMaterialCount, useBackpackScan } from '@/flows/backpackScan';
-import { entryOf, bagShelves, certainCount, findInBag, heldCount, type BagShelves } from '@/records/inventory/backpackCounts';
-import { craftMaterials, craftStock } from '@/catalog/craftMaterials';
+import { entryOf, bagShelves, certainCount, craftStock, findInBag, heldCount, type BagShelves } from '@/records/inventory/backpackCounts';
+import { craftMaterials } from '@/catalog/craftMaterials';
 import { knownCounts } from '@/records/inventory/inventory';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { getMaterialByName } from '@/catalog/materialPrices';

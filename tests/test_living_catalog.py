@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 
-from sync_living_catalog import Ids, Labels, _drop_empty, catalog_labels, neighbor_price, parse_chunk, parse_furniture_page
+from sync_living_catalog import Ids, Labels, _drop_empty, catalog_labels, living_tabs, neighbor_price, parse_chunk, parse_furniture_page
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "client" / "src" / "data"
@@ -147,6 +147,18 @@ class DataTest(unittest.TestCase):
                  for gifts in neighbor["gifts"].values() for gift in gifts if gift["kind"] != "tag"}
         names = {item["name"] for item in clothing["items"]}
         self.assertLessEqual(named & names, {item["name"] for item in sold})
+
+    def test_the_tabs_of_the_backpack_have_all_that_can_be_seen_there(self):
+        tabs = _load(HANDBOOK / "livingTabs.json")
+        self.assertEqual(tabs, living_tabs(self.furniture, self.clothing), "run sync_living_catalog.py again")
+        kinds = {item["id"]: item["kind"] for item in self.clothing["items"]}
+        # What a scan of the clothing tab has shown so far. A kind that is new here belongs into one of the two: see which in the game
+        self.assertEqual({kinds[number] for number in tabs["clothing"] if number in kinds}, {
+            "tops", "bottoms", "one-pieces", "footwear", "socks", "headwear", "face-accessories", "ear-accessories", "hand-accessories",
+            "back-accessories", "handhelds"})
+        # No other goods of the backpack are among them
+        goods = {number for number, *_ in _load(ROOT / "resource" / "data" / "bag_items.json")}
+        self.assertEqual(goods & {number for numbers in tabs.values() for number in numbers}, set())
 
     def test_every_label_has_a_translation(self):
         used = catalog_labels(self.names, self.furniture, self.clothing)

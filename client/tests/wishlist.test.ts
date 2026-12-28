@@ -47,6 +47,7 @@ import { FurnitureWorkbenchModal } from '@/features/furniture-clothing/Furniture
 import { removeWishes, useWishlistStore } from '@/records/wishlist/wishlistStore';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
+import { marksKeyOf } from '@/records/marks/handbookMarks';
 import { groupWishes, wishMaterials, wishPrices } from '@/records/wishlist/wishlist';
 
 const byName = (name: string) => furnitureCatalog.items.find((item) => item.name === name)!;
@@ -208,7 +209,7 @@ describe('the furniture and clothing pages', () => {
 
   it('removes what is already collected in one go', async () => {
     vi.stubGlobal('localStorage', {
-      getItem: (key: string) => (key === furnitureCatalog.progressKey ? JSON.stringify([id(BENCH)]) : null),
+      getItem: (key: string) => (key === marksKeyOf(furnitureCatalog.id) ? JSON.stringify([id(BENCH)]) : null),
       setItem: () => {}, removeItem: () => {},
     });
     disk.wishes = { [id(BENCH)]: { count: 2 }, [id(POST)]: { count: 1 } };

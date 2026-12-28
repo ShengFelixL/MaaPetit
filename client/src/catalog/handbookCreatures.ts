@@ -1,13 +1,12 @@
 import { uiLanguage } from '@/i18n';
 import data from '@/data/handbook/creatures.json';
-import { handbookName, matchesHandbookQuery, matchesProgress, type HandbookNames } from './gameNames';
+import { handbookName, type HandbookNames } from './gameNames';
 import { normalizeFishLookupName } from '@/utils/fishRarity';
 
 export type CreatureKind = 'fish' | 'shore' | 'insect';
 export type CreatureArea = 'hexia' | 'tafa' | 'starsea';
 export type CreatureAreaFilter = 'all' | CreatureArea;
 export type CreatureMatchMode = 'pool' | 'exclusive';
-export type CreatureSortMode = 'default' | 'missingFirst' | 'rankDesc' | 'priceDesc';
 export type CreatureStarseaScope = 'any' | 'starsea-hexia' | 'starsea-tafa' | 'starsea-snow' | 'starsea';
 
 export interface Creature {
@@ -31,6 +30,8 @@ export interface Creature {
 
 export const creatures: readonly Creature[] = data.creatures as readonly Creature[];
 export const creatureById = new Map(creatures.map((item) => [item.id, item]));
+/** What can be marked as collected, and what the record of the marks calls it (`records/marks/handbookMarks.ts`) */
+export const creatureHandbook = { id: 'creature', ids: new Set(creatureById.keys()) };
 const creatureByZhName = new Map(creatures.map((item) => [item.names['zh-CN'], item]));
 
 /**
@@ -44,6 +45,10 @@ export function localizedCreatureName(zhName: string, language: string): string 
   const creature = creatureByZhName.get(zhName.trim()) ?? creatureByZhName.get(normalizeFishLookupName(zhName));
   return creature ? handbookName(creature.names, lang) : zhName;
 }
+/** What the game has of each. A creature with `time` or `weather` 'all', or without a season, does not mind */
+export const creatureSeasons = ['spring', 'summer', 'autumn', 'winter'] as const;
+export const creatureTimes = ['day', 'night'] as const;
+export const creatureWeathers = ['clear', 'rain', 'snow'] as const;
 export const creatureSets = new Map(data.sets.map((set) => [set.id, set]));
 export const creatureKinds: readonly CreatureKind[] = ['fish', 'shore', 'insect'];
 export const creatureAreas: readonly CreatureArea[] = ['hexia', 'tafa', 'starsea'];
@@ -159,92 +164,4 @@ export function matchesCreatureWeather(
   if (weather === 'clear') return creature.weather === 'all';
   if (matchMode === 'exclusive') return creature.weather === weather;
   return creature.weather === 'all' || creature.weather === weather;
-}
-
-export interface CreatureFilters {
-  area: CreatureAreaFilter;
-  kind: 'all' | CreatureKind;
-  query: string;
-  progress: 'all' | 'missing' | 'owned';
-  season: string;
-  time: string;
-  weather: string;
-  rank: string;
-  habitat?: string;
-  starseaScope?: string;
-  matchMode?: CreatureMatchMode;
-  sortBy?: CreatureSortMode;
-}
-
-export function createDefaultCreatureFilters(area: CreatureAreaFilter = 'all'): CreatureFilters {
-  return {
-    area,
-    kind: 'all',
-    query: '',
-    progress: 'all',
-    season: 'any',
-    time: 'any',
-    weather: 'any',
-    rank: 'any',
-    habitat: 'any',
-    starseaScope: 'any',
-    matchMode: 'pool',
-    sortBy: 'default',
-  };
-}
-
-export function sortCreatures(
-  list: readonly Creature[],
-  sortBy: CreatureSortMode,
-  owned: ReadonlySet<string>,
-): Creature[] {
-  if (sortBy === 'default') return [...list];
-  const copy = [...list];
-  copy.sort((a, b) => {
-    if (sortBy === 'missingFirst') {
-      const aOwned = owned.has(a.id) ? 1 : 0;
-      const bOwned = owned.has(b.id) ? 1 : 0;
-      if (aOwned !== bOwned) return aOwned - bOwned;
-      if (b.rank !== a.rank) return b.rank - a.rank;
-      return (b.price ?? -1) - (a.price ?? -1);
-    }
-    if (sortBy === 'rankDesc') {
-      if (b.rank !== a.rank) return b.rank - a.rank;
-      if ((b.price ?? -1) !== (a.price ?? -1)) return (b.price ?? -1) - (a.price ?? -1);
-      const aOwned = owned.has(a.id) ? 1 : 0;
-      const bOwned = owned.has(b.id) ? 1 : 0;
-      return aOwned - bOwned;
-    }
-    const priceDiff = (b.price ?? -1) - (a.price ?? -1);
-    if (priceDiff !== 0) return priceDiff;
-    return b.rank - a.rank;
-  });
-  return copy;
-}
-
-export function filterCreatures(
-  filters: CreatureFilters,
-  owned: ReadonlySet<string>,
-  allowedIds?: ReadonlySet<string>,
-): Creature[] {
-  const habitat = filters.habitat ?? 'any';
-  const matchMode = filters.matchMode ?? 'pool';
-  const sortBy = filters.sortBy ?? 'default';
-
-  const matched = creatures.filter((creature) => {
-    if (allowedIds && !allowedIds.has(creature.id)) return false;
-    const setName = creature.set ? creatureSets.get(creature.set)?.names : undefined;
-    return creatureInArea(creature, filters.area) &&
-      (filters.area !== 'starsea' || matchesCreatureStarseaScope(creature, filters.starseaScope)) &&
-      (filters.kind === 'all' || creature.kind === filters.kind) &&
-      (habitat === 'any' || creature.habitat === habitat) &&
-      matchesProgress(filters.progress, owned.has(creature.id)) &&
-      matchesCreatureSeason(creature, filters.season, matchMode) &&
-      matchesCreatureTime(creature, filters.time, matchMode) &&
-      matchesCreatureWeather(creature, filters.weather, matchMode) &&
-      (filters.rank === 'any' || String(creature.rank) === filters.rank) &&
-      matchesHandbookQuery(filters.query, ...Object.values(creature.names), ...Object.values(setName ?? {}));
-  });
-
-  return sortCreatures(matched, sortBy, owned);
 }

@@ -6,7 +6,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { WORKBENCH_PROGRESS_RELOAD_EVENT } from '@/hooks/useSaveWorkbenchProgress';
 import type { AggregatorItem } from '@/market/contract';
-import { readKnownProgress } from '@/catalog/gameNames';
+import { marksKeyOf } from '@/records/marks';
+import { readKnownProgress } from '@/records/marks/store';
 import type { LivingCatalog, LivingCatalogId } from '@/catalog/livingCatalog';
 
 export interface ShopCollection {
@@ -16,13 +17,13 @@ export interface ShopCollection {
   unmarked: readonly LivingCatalogId[];
 }
 
-type Catalog = Pick<LivingCatalog, 'id' | 'items' | 'ids' | 'progressKey'>;
+type Catalog = Pick<LivingCatalog, 'id' | 'items' | 'ids'>;
 
 export function readShopCollection(catalogs: readonly Catalog[]): ShopCollection {
   const missing = new Set<string>();
   const unmarked: LivingCatalogId[] = [];
-  for (const { id, items, ids, progressKey } of catalogs) {
-    const owned = readKnownProgress(progressKey, ids);
+  for (const { id, items, ids } of catalogs) {
+    const owned = readKnownProgress(marksKeyOf(id), ids);
     if (!owned.size) unmarked.push(id);
     for (const item of items) if (!owned.has(String(item.id))) missing.add(item.name);
   }

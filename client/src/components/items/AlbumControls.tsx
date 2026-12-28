@@ -25,8 +25,8 @@ import {
   toggleCreatureTab,
   useAlbum,
 } from '@/flows/album';
-import { ALBUM_SECTIONS, CREATURE_TABS, readCreatureCounts, resolveAlbumItemId, type AlbumSectionKey } from '@/records/album';
-import { clearCorrections, correctionCount } from '@/records/album/store';
+import { ALBUM_SECTIONS, CREATURE_TABS, resolveAlbumItemId, type AlbumSectionKey } from '@/records/album';
+import { clearCorrections, correctionCount, readCreatureCounts } from '@/records/album/store';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Button } from '@/components/ui/Button';
 

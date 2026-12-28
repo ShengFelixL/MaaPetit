@@ -84,7 +84,7 @@ const CHAIR = '1';
 const BED = '2';
 const PIECES = [{ id: 1, name: '灿烂月亮椅', craft: { 5: 10 } }, { id: 2, name: '野风床', craft: { 6: 4 } }];
 const catalog = {
-  progressKey: 'owned', items: PIECES, ids: new Set([CHAIR, BED]), byId: new Map(PIECES.map((piece) => [String(piece.id), piece])),
+  id: 'furniture', items: PIECES, ids: new Set([CHAIR, BED]), byId: new Map(PIECES.map((piece) => [String(piece.id), piece])),
 } as unknown as LivingCatalog;
 
 const stored = new Map<string, string>();
@@ -461,7 +461,7 @@ it.each([
   await page.start();
   await crafts(CHAIR, 1);
   await ends('succeeded');
-  expect(JSON.parse(stored.get('owned') ?? '[]')).toEqual(marked ? [CHAIR] : []);
+  expect(JSON.parse(stored.get('maapetit-furniture-owned-v1') ?? '[]')).toEqual(marked ? [CHAIR] : []);
   expect(page.otherAccount()).toBe(!marked);
   expect(page.queue()).toEqual({}); // it was made all the same
   await page.start();

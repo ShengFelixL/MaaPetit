@@ -345,7 +345,7 @@ def no_package_uses_the_old_tasks(tree: Tree) -> list[str]:
 
 def no_layer_opens_a_picture_file(tree: Tree) -> list[str]:
     """One opened per construction is read again for every callback, and its arrays could be changed under another task."""
-    return [f"{file}:{node.lineno} opens a picture file: that is done beside the layers, once per process and read-only, like in shared/item_lists.py. "
+    return [f"{file}:{node.lineno} opens a picture file: that is done beside the layers, once per process and read-only, like in shared/item_icons.py. "
             "The wiring hands the pictures on." for file in tree.files() for node in ast.walk(_parsed(tree.sources[file])) if isinstance(node, ast.Call)
             and (ast.unparse(node.func) in OPENERS or ast.unparse(node.func).endswith(".IngredientAtlas"))]
 

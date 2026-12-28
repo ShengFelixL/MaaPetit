@@ -13,10 +13,6 @@ The card of a thing (HandbookCard), in one file with the controls of the handboo
   components/ui/HandbookUI.tsx -> components/items/CollectIcon.tsx
   components/ui/HandbookUI.tsx -> components/items/HandbookItemIcon.tsx
 
-How much there is of a material to craft with (craftStock), in one file with which materials there are: so records/inventory/
-  catalog/craftMaterials.ts -> records/cooking/index.ts
-  catalog/craftMaterials.ts -> records/inventory/index.ts
-
 How many there are of an ingredient, as the host tells it (Inventory), in one file with the record of the dishes: so records/inventory/
   records/inventory/backpackCounts.ts -> records/cooking/index.ts
   records/inventory/backpackStore.ts -> records/cooking/index.ts
@@ -25,20 +21,11 @@ How many there are of an ingredient, as the host tells it (Inventory), in one fi
 Which accounts there are (RecordAccount), in one file with the record of the dishes: so records/account/
   records/neighbors/neighborRecord.ts -> records/cooking/index.ts
 
-The names of furniture and clothing, loaded when they are needed (livingIdResolver), in one file with the album sync: so catalog/
+Which piece of furniture or clothing a name means (livingIdResolver), in one file with the album sync: so catalog/
   records/inventory/backpackCounts.ts -> records/album/index.ts
-
-The marks of what is collected (readKnownProgress), in one file with the names of the game: so records/marks/
-  catalog/gameNames.ts -> localStorage
-
-A hook that looks up furniture and clothing (useLivingEntries): of the page that needs it, so features/neighbors/
-  catalog/livingLookup.ts -> react
 
 What is read and saved in files that otherwise only work something out: so files of their own, whose names end in Store
   records/album/albumSync.ts -> localStorage
   records/album/albumSync.ts -> hooks/useSaveWorkbenchProgress.ts
   records/cooking/collectedRecipes.ts -> localStorage
   records/cookingPlan/cookingAutoCookPlan.ts -> localStorage
-
-What a task option says (nodeParams of utils/pipelineOverride.ts), in one file with what needs the whole program: so a file of its own in utils/
-  records/cookingOption/cookingOption.ts -> utils/pipelineOverride.ts

@@ -3645,7 +3645,6 @@ export default {
     autoCookReserveLevelCount: "How many {{level}} {{name}} to keep",
     autoCookReserveNoStars: "No stars",
     autoCookReserveHave: "{{count}} in stock",
-    autoCookAllFish: "All fish",
     autoCookFollowPrevious: "Same as previous ({{material}})",
     autoCookReserveCountHint: "0 allows all to be used; -1 or inf is ∞, which keeps everything.",
     autoCookReserveOverlap: "When a fish has two reserves, the larger one counts.",

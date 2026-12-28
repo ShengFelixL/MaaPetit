@@ -19,8 +19,9 @@ from typing import Any
 from maapetit.agent.album.l3.album import ALBUM_SECTIONS, AlbumMacros, AlbumReading, AlbumSection, AlbumTab, AlbumTitle
 from maapetit.agent.cooking.ingredients.l3.ingredient_list import MacroFailed
 from maapetit.agent.cooking.record import knows_other_accounts
-from maapetit.agent.layers.l4.task_report import TaskReport, cache_path, run_task, scan_account
+from maapetit.agent.layers.l4.task_report import TaskReport, run_task, scan_account
 from maapetit.agent.message_log import write_message
+from maapetit.agent.runtime_paths import cache_path
 from maapetit.agent.shared.kept_pictures import pictures_for, save_pictures
 
 LABEL = "图鉴同步"

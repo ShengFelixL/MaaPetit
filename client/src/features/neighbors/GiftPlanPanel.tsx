@@ -7,7 +7,8 @@ import clsx from 'clsx';
 import { Check, RefreshCw } from 'lucide-react';
 import { useAutoCookSettings } from '@/records/cookingPlan/store';
 import { useBackpackItemIds } from './useBackpackItemIds';
-import { useHandbookMarks } from '@/records/marks/store';
+import { marksKeyOf } from '@/records/marks';
+import { readKnownProgress, useHandbookMarks } from '@/records/marks/store';
 import { loadBackpack, useBackpackScan } from '@/flows/backpackScan';
 import { markGiven, undoGiven } from '@/flows/giftGiven';
 import { purchasesLeft, useWishShops } from '@/flows/wishShops';
@@ -16,7 +17,8 @@ import { useAppStore } from '@/stores/appStore';
 import { useCookingRecordStore } from '@/records/cooking/store';
 import { skippedToday, useGiftPlanStore } from '@/records/giftPlan/store';
 import { useNeighborRecord } from '@/records/neighbors/store';
-import { BACKPACK_SECTIONS, type BagShelves } from '@/records/inventory';
+import { BACKPACK_SECTIONS } from '@/catalog/backpackTabs';
+import type { BagShelves } from '@/records/inventory';
 import {
   dislikeTests,
   planGifts,
@@ -30,7 +32,6 @@ import {
   givenName,
   outfitsToPrepare,
 } from '@/records/giftPlan';
-import { readKnownProgress } from '@/catalog/gameNames';
 import { autoCookServings, type AutoCookServings, plannable } from '@/records/cookingPlan';
 import type { Recipe } from '@/catalog/recipes';
 import { recipeByName } from '@/catalog/handbookCooking';
@@ -120,10 +121,10 @@ export function GiftPlanPanel({ met: marked, living, ...labels }: Props) {
   const [movedIn, setMovedIn] = useState<readonly string[]>([]);
   const [furniture, clothing] = useMemo(() => [catalogOf(living, 'furniture'), catalogOf(living, 'clothing')], [living]);
   // 打开的卡片里也能改，所以每次都看存着的有没有变
-  const madeBefore = furniture ? localStorage.getItem(furniture.progressKey) : null;
+  const madeBefore = furniture ? localStorage.getItem(marksKeyOf(furniture.id)) : null;
   const supply = useMemo(() => (ids && living.size ? giftSupply({
     living, ids, shelves, record, giveLast, purchases,
-    collected: furniture ? readKnownProgress(furniture.progressKey, furniture.ids) : new Set(),
+    collected: furniture ? readKnownProgress(marksKeyOf(furniture.id), furniture.ids) : new Set(),
   }) : null), [living, furniture, madeBefore, ids, shelves, record, giveLast, purchases]);
   const receivers = useMemo(() => new Map<string, Receiver>(housed.map((neighbor) => [
     neighbor.id, giftReceiver(neighbor, found[neighbor.id], living, new Set(skippedToday({ skipped }, day, neighbor.id))),
@@ -226,7 +227,7 @@ type LaterProps = Pick<Props, 'living' | 'neighborLabel' | 'tagLabel' | 'itemLab
 /** 只有友邻服饰能解锁的喜好：先要有哪件普通款，有没有可以直接在这里标 */
 function LaterList({ neighbors: housed, receivers, supply, living, catalog, neighborLabel, tagLabel, itemLabel, opener, onSearch }: LaterProps) {
   const { t } = useTranslation();
-  const { owned: outfits, saveFailed, toggle } = useHandbookMarks(catalog.progressKey, catalog.ids, true);
+  const { owned: outfits, saveFailed, toggle } = useHandbookMarks(marksKeyOf(catalog.id), catalog.ids, true);
   // 列出来的那件不变：取消标记后不换成另一件已有的，下次打开再重新挑
   const listed = useRef(new Map<string, LivingItem>());
   const later = housed.flatMap((neighbor) => outfitsToPrepare(receivers.get(neighbor.id)!, supply, living, outfits).map(({ gift, item: picked }) => {

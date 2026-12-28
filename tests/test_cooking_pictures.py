@@ -16,8 +16,9 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
+from maapetit.agent.cooking.catalog import INVENTORY_TABS
+from maapetit.agent.cooking.ingredient_pictures import ingredient_pictures
 from maapetit.agent.cooking.vision.ingredients import (
-    INVENTORY_TABS,
     SWATCHES,
     IngredientAtlas,
     category_index,
@@ -38,7 +39,6 @@ from maapetit.agent.cooking.vision.recipe_cards import (
 )
 from maapetit.agent.game_view import GameViewport
 from maapetit.agent.layers.l1.native_input import native_input
-from maapetit.agent.shared.item_lists import ingredient_pictures
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "resource" / "data"
