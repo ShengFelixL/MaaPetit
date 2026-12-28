@@ -13,7 +13,7 @@
  * 查不到的标签返回 null，卡片保持纯展示。
  */
 import wiki from '@/data/handbook/neighborGiftTags.json';
-import { CROP_CATALOG } from '@/utils/cropPlantingData';
+import { CROP_CATALOG } from './cropPlantingData';
 import { RECIPES, type CookingTag } from './recipes';
 import { creatures } from './handbookCreatures';
 import { flowerDetails } from './handbookFlowers';

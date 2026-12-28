@@ -1,35 +1,18 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { FlowerColorId, FlowerFamilyId } from '@/utils/flowerHybrid';
-import {
-  FLOWER_INVENTORY_KEY, getInventoryLayoutInputs, getParentStockUpdate, readInventory,
-  syncParentDraft, updateFlowerStock,
-} from '@/utils/flowerBoard';
+import { describe, expect, it } from 'vitest';
+import { getInventoryLayoutInputs, SHOP_FLOWER_TRIAL, syncParentDraft } from '@/records/flowerPlan/layoutInputs';
 import { SHOP_FLOWER_KEYS } from '@/catalog/handbookFlowers';
-import { withShopFlowers } from '@/records/inventory/flowerStock';
+import { stockFromTrial, updateFlowerStock, withShopFlowers, type FlowerInventory } from '@/records/flowerInventory/flowerInventory';
+import { estimateYieldDistribution, evaluateGarden, flowerPlacementLayout, MAX_PLACEMENT_SIDE } from '@/catalog/flowerGarden';
 import {
-  estimateYieldDistribution,
-  evaluateGarden,
-  flowerKey,
-  getFamilyRecipes,
-  TRIAL_RECIPES,
-  solveMultiRecipeFlowerLayout,
-  type FlowerColorId,
-  type SolveMultiRecipeParams,
-} from '@/utils/flowerHybrid';
+  flowerKey, flowerRoutes, getFamilyRecipes, TRIAL_RECIPES, type FlowerColorId, type FlowerFamilyId,
+} from '@/catalog/flowerHybrid';
+import type { SolveMultiRecipeParams } from '@/catalog/flowerLayout';
+import { solveMultiRecipeFlowerLayout } from '@/catalog/flowerLayout/flowerCanvas';
 import {
-  FLOWER_PLAN_KEY,
-  canEditFlowerLayout,
-  customFlowerPlan,
-  defaultFlowerPlan,
-  defaultFlowerTrial,
-  flowerPlacementLayout,
-  flowerPlanSettings,
-  getTargetPriority,
-  loadFlowerPlan,
-  switchFlowerFamily,
-  type FlowerPlan,
-  type TargetPriority,
-} from '@/utils/flowerPlan';
+  canEditFlowerLayout, changedSettings, customFlowerPlan, defaultFlowerTrial, flowerPlanSettings, getTargetPriority, newFlowerTrial,
+  readFlowerPlan, resizeGarden, switchFlowerFamily, trialOn, type FlowerPlan, type TargetPriority,
+} from '@/records/flowerPlan/flowerPlan';
+import { defaultFlowerPlan } from './stubs/flowers';
 
 const winter: SolveMultiRecipeParams = {
   family: 'winter_adonis',
@@ -38,6 +21,8 @@ const winter: SolveMultiRecipeParams = {
   quantityMode: 'fixed_pair', colorCounts: { white: 41, orange: 7, cream: 4, sky_blue: 4 },
   totalCount: 56, strictNoByproduct: false, objective: 'max_judgments', effectiveRate: 0.08,
 };
+
+const fromTrial = (inventory: FlowerInventory, counts: Partial<Record<FlowerColorId, number>>) => stockFromTrial({ inventory, ledger: {} }, winter.family, counts);
 
 function run(params: SolveMultiRecipeParams, mode: TargetPriority, order: FlowerColorId[] = []) {
   const targetColors = params.recipes.map(r => r.result);
@@ -309,16 +294,34 @@ describe('parent quantities before solving', () => {
     expect(kept).toEqual({ affectsPlan: false, remaining: draft });
   });
 
+  it('试算里商店花没手填时按固定株数算，阵型放得进自动摆阵，也不提示库存超过上限', () => {
+    const recipe = flowerRoutes('moon_rose').find(({ parentA, parentB }) => parentA === 'pink' && parentB === 'blue')!;
+    const inputs = getInventoryLayoutInputs([recipe], withShopFlowers({}), {}, 99);
+    expect(inputs.displayCounts).toEqual({ pink: SHOP_FLOWER_TRIAL, blue: SHOP_FLOWER_TRIAL });
+    expect(inputs.cappedStock.size).toBe(0);
+    expect(inputs.editedCounts).toEqual({});
+    expect(inputs.recipes).toEqual([recipe]);
+    const layout = solveMultiRecipeFlowerLayout({
+      family: 'moon_rose', recipes: [recipe], spaceMode: 'unbounded', rows: 7, cols: 7, boundaryMode: 'open_grass',
+      quantityMode: 'fixed_pair', colorCounts: inputs.colorCounts, totalCount: 2 * SHOP_FLOWER_TRIAL,
+      strictNoByproduct: true, objective: 'max_judgments', effectiveRate: 0.08,
+    });
+    expect(Math.max(layout.rows, layout.cols)).toBeLessThanOrEqual(MAX_PLACEMENT_SIDE);
+    // 上限更低时按上限算；手填的数照用，算改过
+    expect(getInventoryLayoutInputs([recipe], withShopFlowers({}), {}, 12).displayCounts).toEqual({ pink: 12, blue: 12 });
+    expect(getInventoryLayoutInputs([recipe], withShopFlowers({}), { pink: 5 }, 99).editedCounts).toEqual({ pink: 5 });
+  });
+
   it('caps the trial without truncating untouched inventory when saving a different parent', () => {
     const board = { ...stock, 'winter_adonis:white': 80 };
     const capped = getInventoryLayoutInputs(winter.recipes, board, {}, 50);
     expect(capped.displayCounts.white).toBe(50);
     expect(capped.colorCounts.white).toBe(50);
-    expect(getParentStockUpdate(board, winter.family, capped.editedCounts).pending).toBeNull();
+    expect(fromTrial(board, capped.editedCounts).pending).toBeNull();
     const trial = getInventoryLayoutInputs(winter.recipes, board, { orange: 0, cream: 12 }, 10);
     expect(trial.displayCounts).toMatchObject({ white: 10, orange: 0, cream: 10 });
     expect(trial.missing.map(r => r.result)).toEqual(['cream']);
-    const { pending } = getParentStockUpdate(board, winter.family, trial.editedCounts);
+    const { pending } = fromTrial(board, trial.editedCounts);
     expect(pending?.['winter_adonis:white']).toBe(80);
     expect(pending?.['winter_adonis:orange']).toBeUndefined();
     expect(pending?.['winter_adonis:cream']).toBe(10);
@@ -337,7 +340,7 @@ describe('parent quantities before solving', () => {
   });
 
   it('saves visible changes together, with no partial updates above the board limit', () => {
-    const edit = (cream: number) => getParentStockUpdate(stock, winter.family, {
+    const edit = (cream: number) => fromTrial(stock, {
       white: 41, orange: 0, cream,
     });
     const { pending, exceedsStockLimit } = edit(99);
@@ -346,7 +349,7 @@ describe('parent quantities before solving', () => {
       'winter_adonis:white': 41, 'winter_adonis:cream': 99, 'winter_adonis:sky_blue': 4, 'daisy:white': 12,
     });
     expect(edit(100)).toEqual({ pending: null, exceedsStockLimit: true });
-    expect(getParentStockUpdate(stock, winter.family, { white: 41 })).toEqual({
+    expect(fromTrial(stock, { white: 41 })).toEqual({
       pending: null, exceedsStockLimit: false,
     });
     expect(stock['winter_adonis:orange']).toBe(7);
@@ -385,13 +388,10 @@ describe('editing a deferred flower layout', () => {
 });
 
 describe('last flower layout', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
+  /** What the page works with after this was saved */
   function restore(value: unknown) {
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => key === FLOWER_PLAN_KEY ? JSON.stringify(value) : null,
-    });
-    return loadFlowerPlan();
+    const { plan, showSimulator } = readFlowerPlan(JSON.parse(JSON.stringify(value)));
+    return { plan: { ...plan, ...newFlowerTrial(plan) }, showSimulator };
   }
 
   it('keeps the last solver objective when reopening on another tab (#426)', () => {
@@ -522,17 +522,12 @@ describe('last flower layout', () => {
     expect(switchFlowerFamily(reloaded.plan, winter.family)).toMatchObject(ice);
   });
 
-  it('recomputes a three-target layout from the latest board counts and respects the inventory key', () => {
+  it('recomputes a three-target layout from the latest board counts', () => {
     const stock = {
       'winter_adonis:white': 41, 'winter_adonis:orange': 7, 'winter_adonis:cream': 4,
       'winter_adonis:sky_blue': 4, 'daisy:white': 10,
     };
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => key === FLOWER_INVENTORY_KEY ? JSON.stringify(stock) : null,
-    });
-    const fromBoard = () => run({
-      ...winter, ...getInventoryLayoutInputs(winter.recipes, readInventory()),
-    }, 'quality');
+    const fromBoard = () => run({ ...winter, ...getInventoryLayoutInputs(winter.recipes, stock) }, 'quality');
     expect(fromBoard().layout.usedByColor).toEqual(winter.colorCounts);
     stock['winter_adonis:cream'] = 5;
     const updated = fromBoard();
@@ -557,13 +552,44 @@ describe('last flower layout', () => {
     expect(inputs(80).colorCounts[self.parentA]).toBe(80);
   });
 
-  it('ignores obsolete recipes or broken terrain and can start without local storage', () => {
+  it('ignores obsolete recipes or broken terrain', () => {
     const fallback = { plan: defaultFlowerPlan(), showSimulator: false };
     expect(restore({ plan: { ...defaultFlowerPlan(), activeTargets: ['obsolete'] } })).toEqual(fallback);
     expect(restore({ plan: { ...defaultFlowerPlan(), customRows: 900 } })).toEqual(fallback);
-    vi.stubGlobal('localStorage', { getItem: () => '{' });
-    expect(loadFlowerPlan()).toEqual(fallback);
-    vi.stubGlobal('localStorage', { getItem() { throw new Error('storage unavailable'); } });
-    expect(loadFlowerPlan()).toEqual(fallback);
+    for (const nothing of [null, 'text', { plan: null }]) expect(restore(nothing)).toEqual(fallback);
+  });
+});
+
+describe('a trial of this time, on settings that another window may change', () => {
+  const garden: FlowerPlan = {
+    ...defaultFlowerPlan(), spaceMode: 'custom', customRows: 3, customCols: 4, customObstacles: new Array<boolean>(12).fill(false),
+    colorCounts: { pink: 7 }, guestWaterCount: 2, manualCells: new Array(12).fill(null),
+  };
+
+  it('goes on where the family and the size of the bed are the same', () => {
+    expect(trialOn({ ...garden, objective: 'max_expected', boundaryMode: 'walled' }, garden, garden)).toBe(garden);
+  });
+
+  it('loses the flowers set by hand when the bed has another size, though it has as many cells', () => {
+    expect(trialOn({ ...garden, customRows: 4, customCols: 3 }, garden, garden)).toMatchObject({ manualCells: null, colorCounts: { pink: 7 } });
+  });
+
+  it('begins anew with another family, but for the watering', () => {
+    const lily = switchFlowerFamily(garden, 'lily');
+    expect(trialOn(lily, garden, garden)).toMatchObject({ manualCells: null, colorCounts: {}, brushColor: lily.brushColor, guestWaterCount: 2 });
+  });
+
+  it('is saved in no part, and of the settings only what was changed', () => {
+    const changed = (changes: Partial<FlowerPlan>) => changedSettings(garden, { ...garden, ...changes });
+    expect(changed({ colorCounts: { pink: 9 }, manualCells: null })).toEqual({});
+    expect(changed({ objective: 'max_expected', totalCount: 5 })).toEqual({ objective: 'max_expected' });
+  });
+
+  it('keeps the obstacles that are still within a bed of another size', () => {
+    const [corner, edge] = [0, 3];
+    const obstacles = garden.customObstacles.map((_, index) => index === corner || index === edge);
+    expect(resizeGarden({ ...garden, customObstacles: obstacles }, 1, 3)).toMatchObject({
+      customRows: 3, customCols: 3, customObstacles: [true, ...new Array<boolean>(8).fill(false)], manualCells: null,
+    });
   });
 });

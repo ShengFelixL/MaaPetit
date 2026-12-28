@@ -15,6 +15,7 @@ import { LAYERS } from './layers';
 import { LONG_AGO, marksHost } from './stubs/marksHost';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/utils/randomUUID', () => ({ randomUUID: () => '01234567-89ab-4cde-8f01-23456789abcd' }));
 vi.mock('@/utils/hostClient', async (original) => (await import('./stubs/marksHost')).withMarks(await original<object>()));
 afterEach(() => vi.unstubAllGlobals());
 
@@ -53,11 +54,12 @@ async function open(kept: Kept) {
   const [shopping, listed, prices, aggregator] = await Promise.all([
     import('@/records/shoppingList/store'), import('@/records/shoppingList/shoppingList'), import('@/records/priceAlerts/store'), import('@/records/aggregator/store'),
   ]);
-  const [marks, marking, album, corrections, albumMarks, plans, plan, reserve, queue, gifts, dishes, neighbors, starsea] = await Promise.all([
+  const [marks, marking, album, corrections, albumMarks, plans, plan, reserve, queue, gifts, dishes, neighbors, starsea, flowers, flowerPlan, flowerJournal, cropNotes] = await Promise.all([
     import('@/records/marks/handbookMarksStore'), import('@/records/marks/handbookMarks'), import('@/records/album/albumSync'),
     import('@/records/album/albumCorrectionsStore'), import('@/records/album/albumMarksStore'), import('@/records/cookingPlan/cookingAutoCookPlanStore'),
     import('@/records/cookingPlan/cookingAutoCookPlan'), import('@/records/cookingPlan/cookingPlanReserve'), import('@/records/craftQueue/craftQueueStore'),
     import('@/records/giftPlan/giftPlanOptionsStore'), import('@/records/cooking/collectedRecipes'), import('@/catalog/handbookNeighbors'), import('@/catalog/handbookStarsea'),
+    import('@/records/flowerInventory/store'), import('@/records/flowerPlan/store'), import('@/records/flowerJournal/store'), import('@/records/cropNotes/store'),
   ]);
   await (await import('@/catalog/livingCatalogs')).loadLivingCatalogs(['furniture', 'clothing']);
   const handbooks: Handbook<MarkId>[] = [
@@ -66,7 +68,7 @@ async function open(kept: Kept) {
   return {
     kept: () => Object.fromEntries([...storage].map(([key, text]) => [key, WORDS.includes(key) ? text : JSON.parse(text) as unknown])) as Kept,
     ...shopping, ...listed, ...prices, ...aggregator,
-    ...marks, ...marking, ...corrections, ...albumMarks, ...plans, ...plan, ...reserve, ...queue, ...gifts, ...dishes, handbooks,
+    ...marks, ...marking, ...corrections, ...albumMarks, ...plans, ...plan, ...reserve, ...queue, ...gifts, ...dishes, ...flowers, ...flowerPlan, ...flowerJournal, ...cropNotes, handbooks,
   };
 }
 type Pages = Awaited<ReturnType<typeof open>>;
@@ -114,6 +116,19 @@ const READ: Record<string, Read> = {
   'maapetit.aggregator.myWantedOffers': ({ savedOffers }, offers: string[]) => [savedOffers(), offers],
   'maapetit.aggregator.viewMode': ({ savedViewMode }, mode: string) => [savedViewMode(), mode],
   'maapetit.aggregator.shopOcrHotkey': ({ savedShopHotkey }, hotkey: string) => [savedShopHotkey(), hotkey],
+  'maapetit-flower-inventory-v1': ({ useFlowerInventory }, counts: object) => [useFlowerInventory.getState().inventory, counts],
+  'maapetit-flower-ledger-v1': ({ useFlowerInventory }, notes: object) => [useFlowerInventory.getState().ledger, notes],
+  'maapetit-flower-plan-v1': ({ useFlowerPlanStore }, saved: { plan: object; showSimulator: boolean }) => {
+    const { settings, showSimulator } = useFlowerPlanStore.getState();
+    return [{ plan: settings, showSimulator }, saved];
+  },
+  'maapetit-flower-journal-v1': ({ useFlowerJournal }, rows: object[]) => [useFlowerJournal.getState().rows, rows],
+  'maapetit-crop-meta-v1': ({ useCropNotes }, saved: object) => {
+    const { plantingLevel, pityCount } = useCropNotes.getState();
+    return [{ plantingLevel, pityCount }, saved];
+  },
+  'maapetit-flower-max-count-v1': ({ useFlowerPlanStore }, count: number) => [useFlowerPlanStore.getState().maxFlowerCount, count],
+  'maapetit-flower-solver-seconds-v1': ({ useFlowerPlanStore }, seconds: number) => [useFlowerPlanStore.getState().seconds, seconds],
 };
 /** The marks of a handbook are given to the account when the pages look for them the first time */
 const asMarked = (key: string): Read => async (pages, ids: MarkId[]) => {
@@ -162,7 +177,6 @@ describe('what the pages keep now', () => {
     queue.take('0123456789abcdef0123456789abcdef', [{ id: '1836', made: 1 }]);
     pages.giftPlanOptions.change(() => ({ goal: 'visits', giveLast: false }));
     pages.setShoppingQuantity({ itemName: '桌子', catalogCategory: '家具', catalogQuality: '蓝色' }, 3);
-    vi.stubGlobal('crypto', { randomUUID: () => '01234567-89ab-4cde-8f01-23456789abcd' });
     pages.addShoppingReminder('桌子', 1_798_430_400_000);
     pages.markRemindersSent(pages.readShoppingReminders(), 'request', 1_798_430_400_001);
     pages.addPriceAlert('番茄', 40);
@@ -173,6 +187,25 @@ describe('what the pages keep now', () => {
     pages.keepOffer('post-2', true);
     pages.keepViewMode('list');
     pages.keepShopHotkey('Ctrl+F9');
+    const flowers = pages.useFlowerInventory.getState();
+    flowers.setCount('moon_rose', 'mauve', 7);
+    flowers.setNote('winter_adonis', 'cream', 'reserve', 2);
+    flowers.setNote('winter_adonis', 'cream', 'stock', 0);
+    const flowerPlan = pages.useFlowerPlanStore.getState();
+    flowerPlan.change({
+      simFamily: 'winter_adonis', activeTargets: ['cream', 'sky_blue'], priorityMode: 'custom', customOrder: ['sky_blue', 'cream'],
+      otherFamilies: { bellflower: { activeTargets: ['starlace'], trialRoute: 'bellflower:rose_pink+rose_pink->starlace', priorityMode: 'balanced', customOrder: [] } },
+      objective: 'max_expected', spaceMode: 'custom', customRows: 3, customCols: 4, customObstacles: Array.from({ length: 12 }, (_, index) => index === 5), boundaryMode: 'walled',
+    });
+    flowerPlan.setShowSimulator(true);
+    flowerPlan.setMaxFlowerCount(120);
+    flowerPlan.setSeconds(9);
+    pages.useCropNotes.getState().setLevel(9);
+    pages.useCropNotes.getState().setPity(3);
+    pages.useFlowerJournal.getState().add({
+      day: '2026-12-27', version: '1.2', weather: '雪', stage: '盛开', watered: true, guest: 2, npc: 1, rate: 0.08, predicted: 1.5, actual: [0, 2, 1, 0], byproducts: 0, interference: false,
+      garden: { family: 'daisy', rows: 3, cols: 3, cells: [null, 'white', null, 'yellow', null, null, null, null, null], obstacles: Array.from({ length: 9 }, () => false), boundaryMode: 'open_grass', targets: ['pastel_pink'] },
+    });
 
     const { entries, reserve: kept } = pages.useAutoCookPlanStore.getState().plan;
     const options = { AutoCook_Plan: JSON.parse(pages.planOptionValue(entries)), AutoCook_Reserve: JSON.parse(pages.reserveOptionValue(kept)) };

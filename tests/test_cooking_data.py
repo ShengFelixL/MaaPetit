@@ -209,7 +209,7 @@ class CuisineDataTests(unittest.TestCase):
         self.assertIn("珠贝", slot_items["家常什锦饮"][0])
 
     def test_crop_prices_match_planting_data(self):
-        crop_ts = (ROOT / "client/src/utils/cropPlantingData.ts").read_text(encoding="utf-8")
+        crop_ts = (ROOT / "client/src/catalog/cropPlantingData.ts").read_text(encoding="utf-8")
         crop_matches = re.findall(
             r'"(?:id|fruitId)":\s*(\d+),\s*\n\s*"name":\s*"([^"]+)"[\s\S]{0,260}?"price":\s*(\d+)',
             crop_ts,

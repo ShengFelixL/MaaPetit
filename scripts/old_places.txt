@@ -439,3 +439,59 @@ The page of the aggregator, and what asks the site
   client/src/market/listingPages.ts -> client/src/services/aggregatorPages.ts
   client/tests/aggregatorMyPosts.test.ts -> client/tests/aggregatorPosts.test.ts
   client/tests/aggregatorShopCatalog.test.ts -> client/tests/shopCatalogCheck.test.ts
+
+Flowers and crops
+  client/src/utils/cropPlannerData.ts -> client/src/catalog/cropPlannerData.ts
+  client/src/utils/cropPlannerRates.ts -> client/src/catalog/cropPlannerRates.ts
+  client/src/utils/cropPlanting.ts -> client/src/catalog/cropPlanting.ts
+  client/src/utils/cropPlantingData.ts -> client/src/catalog/cropPlantingData.ts
+  client/src/utils/cropPlantingLocales.ts -> client/src/catalog/cropPlantingLocales.ts
+  client/src/utils/cropRadiant.ts -> client/src/catalog/cropRadiant.ts
+  client/src/utils/flowerHybrid.ts -> client/src/catalog/flowerHybrid.ts
+  client/src/utils/flowerLabels.ts -> client/src/catalog/flowerLabels.ts
+  client/src/utils/flowerYield.ts -> client/src/catalog/flowerYield.ts
+  client/src/utils/flowerAnneal.ts -> client/src/catalog/flowerLayout/flowerAnneal.ts
+  client/src/utils/flowerCandidates.ts -> client/src/catalog/flowerLayout/flowerCandidates.ts
+  client/src/utils/flowerExact.ts -> client/src/catalog/flowerLayout/flowerExact.ts
+  client/src/utils/flowerIncremental.ts -> client/src/catalog/flowerLayout/flowerIncremental.ts
+  client/src/utils/flowerNeighborhood.ts -> client/src/catalog/flowerLayout/flowerNeighborhood.ts
+  client/src/utils/flowerPatterns.ts -> client/src/catalog/flowerLayout/flowerPatterns.ts
+  client/src/utils/flowerRepair.ts -> client/src/catalog/flowerLayout/flowerRepair.ts
+  client/src/utils/flowerRowBound.ts -> client/src/catalog/flowerLayout/flowerRowBound.ts
+  client/src/utils/flowerSolver.ts -> client/src/catalog/flowerLayout/flowerSolver.ts
+  client/src/components/FlowerWorkbenchModal.tsx -> client/src/features/flowers/FlowerWorkbenchModal.tsx
+  client/src/components/FlowerBreedingChart.tsx -> client/src/features/flowers/FlowerBreedingChart.tsx
+  client/src/components/FlowerColorChip.tsx -> client/src/features/flowers/FlowerColorChip.tsx
+  client/src/components/FlowerStock.tsx -> client/src/features/flowers/FlowerStock.tsx
+  client/src/components/flowerGarden.css -> client/src/features/flowers/flowerGarden.css
+  client/src/components/flowerWorkbench/FlowerCatalog.tsx -> client/src/features/flowers/FlowerCatalog.tsx
+  client/src/components/flowerWorkbench/FlowerHandbookDetail.tsx -> client/src/features/flowers/FlowerHandbookDetail.tsx
+  client/src/components/flowerWorkbench/FlowerPage.tsx -> client/src/features/flowers/FlowerPage.tsx
+  client/src/components/flowerWorkbench/GardenCanvas.tsx -> client/src/features/flowers/GardenCanvas.tsx
+  client/src/components/flowerWorkbench/RecipeItems.tsx -> client/src/features/flowers/RecipeItems.tsx
+  client/src/components/flowerWorkbench/SimulatorControls.tsx -> client/src/features/flowers/SimulatorControls.tsx
+  client/src/components/flowerWorkbench/SimulatorPanel.tsx -> client/src/features/flowers/SimulatorPanel.tsx
+  client/src/components/flowerWorkbench/YieldPanel.tsx -> client/src/features/flowers/YieldPanel.tsx
+  client/src/components/flowerWorkbench/useGardenView.ts -> client/src/features/flowers/useGardenView.ts
+  client/src/utils/flowerGardenView.ts -> client/src/features/flowers/flowerGardenView.ts
+  client/src/features/flower-dye/DyeDetail.tsx -> client/src/features/flowers/dye/DyeDetail.tsx
+  client/src/features/flower-dye/DyeFlowerIcon.tsx -> client/src/features/flowers/dye/DyeFlowerIcon.tsx
+  client/src/features/flower-dye/DyeFlowerList.tsx -> client/src/features/flowers/dye/DyeFlowerList.tsx
+  client/src/features/flower-dye/DyeSwatch.tsx -> client/src/features/flowers/dye/DyeSwatch.tsx
+  client/src/features/flower-dye/FlowerDyeMatrix.tsx -> client/src/features/flowers/dye/FlowerDyeMatrix.tsx
+  client/src/features/flower-dye/FlowerHairDye.tsx -> client/src/features/flowers/dye/FlowerHairDye.tsx
+  client/src/features/flower-dye/README.md -> client/src/features/flowers/dye/README.md
+  client/src/features/flower-dye/dyeFlowerList.css -> client/src/features/flowers/dye/dyeFlowerList.css
+  client/src/features/flower-dye/flowerDyeMatrix.css -> client/src/features/flowers/dye/flowerDyeMatrix.css
+  client/src/features/flower-dye/index.tsx -> client/src/features/flowers/dye/index.tsx
+  client/src/features/flower-dye/useDyeDisclosure.tsx -> client/src/features/flowers/dye/useDyeDisclosure.tsx
+  client/src/features/flower-dye/useDyeFrames.ts -> client/src/features/flowers/dye/useDyeFrames.ts
+  client/src/components/CropWorkbenchModal.tsx -> client/src/features/crops/CropWorkbenchModal.tsx
+  client/src/components/cropWorkbench/CropCatalog.tsx -> client/src/features/crops/CropCatalog.tsx
+  client/src/components/cropWorkbench/CropHandbookDetail.tsx -> client/src/features/crops/CropHandbookDetail.tsx
+  client/src/components/cropWorkbench/CropPage.tsx -> client/src/features/crops/CropPage.tsx
+  client/src/components/cropWorkbench/FormationGuide.tsx -> client/src/features/crops/FormationGuide.tsx
+  client/src/components/cropWorkbench/MarketPanel.tsx -> client/src/features/crops/MarketPanel.tsx
+  client/src/components/cropWorkbench/ProgressPanel.tsx -> client/src/features/crops/ProgressPanel.tsx
+  client/src/components/cropWorkbench/RadiantPanel.tsx -> client/src/features/crops/RadiantPanel.tsx
+  client/src/components/cropWorkbench/useCropLabels.ts -> client/src/features/crops/useCropLabels.ts

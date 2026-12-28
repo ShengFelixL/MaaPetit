@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { pinyin } from 'pinyin-pro';
-import { CROP_CATALOG } from '@/utils/cropPlanting';
+import { CROP_CATALOG } from '@/catalog/cropPlanting';
 import { RECIPES, filterRecipes } from '@/catalog/recipes';
-import { FLOWER_FAMILIES, getFamilyColorTiers, getFlowerIconName } from '@/utils/flowerHybrid';
+import { FLOWER_FAMILIES, getFamilyColorTiers, getFlowerIconName } from '@/catalog/flowerHybrid';
 import { matchesHandbookQuery } from '@/catalog/gameNames';
 import { creatures } from '@/catalog/handbookCreatures';
 import { filterCreatures, type CreatureFilters } from '@/records/creaturePlan/creatureFilters';

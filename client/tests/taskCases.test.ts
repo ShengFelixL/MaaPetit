@@ -72,6 +72,8 @@ const WITHOUT_A_CASE = {
   MaaPetit_GlennFood: ['dishShop.ts'],
   // The visit beside a star code, which goes by itself and reports nothing. What the code looks like is in `starCode.test.ts`, as in the agent's `star_visit.py`
   MaaPetit_StarVisit: ['starVisitService.ts'],
+  // Setting out a garden, and counting the flowers in the storage. The agent's side is none of the layered tasks
+  MaaPetit_FlowerPlacement: ['flowerRun.ts'],
 };
 
 /** The modules under `src` that a file imports, without their extension: by `@/` or beside it, all the same */

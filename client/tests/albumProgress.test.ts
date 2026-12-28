@@ -5,10 +5,10 @@ import { commitAlbumSync, planAlbumSync, unmarkStale } from '@/flows/albumMarks'
 import { readMarks } from '@/records/marks/handbookMarksStore';
 import { creatureHandbook, creatures } from '@/catalog/handbookCreatures';
 import { cropHandbook } from '@/catalog/handbookCrops';
-import { CROP_CATALOG } from '@/utils/cropPlantingData';
+import { CROP_CATALOG } from '@/catalog/cropPlantingData';
 import { RECIPES } from '@/catalog/recipes';
 import { flowerHandbook, flowerTargets } from '@/catalog/handbookFlowers';
-import { flowerKey, getAllBaseFlowerKeys, getFlowerIconName } from '@/utils/flowerHybrid';
+import { flowerKey, getAllBaseFlowerKeys, getFlowerIconName } from '@/catalog/flowerHybrid';
 import { setLanguage } from '@/i18n';
 import { planOf } from './stubs/album';
 import { dishes } from './stubs/dishMarks';

@@ -10,7 +10,7 @@
  *
  * | Who | May mark | May unmark |
  * | --- | --- | --- |
- * | The player, on a page (`useHandbookMarks.ts`) | anything | anything |
+ * | The player, on a page (`useHandbookMarks.ts`), or by saying how many they have (`tickMissing`) | anything | anything |
  * | A task that saw the thing in the game: made before, or a flower in the garden (`markSeen`). What is in the backpack the host marks itself, with the scan | what it saw, for the account it was | nothing: what it did not see may still be there |
  * | 「同步万象收藏」 (`flows/albumMarks.ts`) | all it read, for the account whose album it is | what the player was asked about and agreed to; what may be asked is in `records/album/albumMarksStore.ts` |
  */
@@ -114,4 +114,14 @@ export async function tick<Id extends MarkId>(
   const state = useMarksStore.getState();
   const { changes } = changesFor(lastRead(state) ?? { marks: {}, whole: {} }, { ticked: [{ handbook, ...difference }] });
   return Object.keys(changes).length === 0 || state.change(changes, whose ?? null);
+}
+
+/**
+ * The player says in another way than by a tick that they have these, such as by typing in how many: those without a mark are ticked, for the account
+ * the page shows. As with `tick`, the page says so when that could not be saved.
+ */
+export function tickMissing<Id extends MarkId>(handbook: Handbook<Id>, ids: readonly Id[]): Promise<boolean> {
+  const record = lastRead(useMarksStore.getState());
+  const has = record ? marksOf(record, handbook).marked : new Set<Id>();
+  return tick(handbook, { add: ids.filter((id) => !has.has(id)), remove: [] });
 }

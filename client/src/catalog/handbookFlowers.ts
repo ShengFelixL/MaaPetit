@@ -1,5 +1,5 @@
 import data from '@/data/handbook/flowerDetails.json';
-import { FLOWER_FAMILIES, flowerKey, getAllBaseFlowerKeys, getFamilyColorTiers, getFlowerIconName, type FlowerColorId, type FlowerFamilyId } from '@/utils/flowerHybrid';
+import { FLOWER_FAMILIES, flowerKey, getAllBaseFlowerKeys, getFamilyColorTiers, getFlowerIconName, type FlowerColorId, type FlowerFamilyId } from './flowerHybrid';
 import { uiLanguage } from '@/i18n';
 import { handbookName } from './gameNames';
 import { isletById } from './handbookStarsea';

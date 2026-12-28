@@ -1,7 +1,7 @@
 import data from '@/data/handbook/cropDetails.json';
 import { RECIPES, expandPantrySelection, type CookingTag } from './recipes';
 import { cookingDetails } from './handbookCooking';
-import { CROP_CATALOG } from '@/utils/cropPlantingData';
+import { CROP_CATALOG } from './cropPlantingData';
 
 interface CropDetails {
   enName: string;
@@ -16,7 +16,6 @@ interface CropDetails {
 }
 
 export const cropDetails: Readonly<Record<string, CropDetails>> = data.crops;
-export const dreamcrownNotes = data.dreamcrownGuideNotes;
 
 /** What can be marked as collected, and what the record of the marks calls it (`records/marks/handbookMarks.ts`) */
 export const cropHandbook = { id: 'crop', ids: new Set(CROP_CATALOG.flatMap(({ fruits }) => fruits.map(({ id }) => id))) };

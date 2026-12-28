@@ -51,8 +51,8 @@ const { standIn, nothing, mounted, parts } = await vi.hoisted(async () => {
 });
 
 vi.mock('@/components/shell/DesktopMainWorkspace', () => ({ DesktopMainWorkspace: standIn('main') }));
-vi.mock('@/components/CropWorkbenchModal', () => ({ CropWorkbenchModal: standIn('crop') }));
-vi.mock('@/components/FlowerWorkbenchModal', () => ({ FlowerWorkbenchModal: standIn('flower') }));
+vi.mock('@/features/crops/CropWorkbenchModal', () => ({ CropWorkbenchModal: standIn('crop') }));
+vi.mock('@/features/flowers/FlowerWorkbenchModal', () => ({ FlowerWorkbenchModal: standIn('flower') }));
 vi.mock('@/features/cooking/CookingWorkbenchModal', () => ({ CookingWorkbenchModal: standIn('cooking') }));
 vi.mock('@/features/neighbors/NeighborWorkbenchModal', () => ({ NeighborWorkbenchModal: standIn('neighbor') }));
 vi.mock('@/features/creatures/CreatureWorkbenchModal', () => ({ CreatureWorkbenchModal: standIn('creature') }));

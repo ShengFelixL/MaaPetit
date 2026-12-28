@@ -16,7 +16,6 @@
  * A key stays for good once it was released. When the form changes, `read` goes on taking the old one.
  */
 import { useMemo, useSyncExternalStore } from 'react';
-import { dispatchWorkbenchProgressReload, WORKBENCH_PROGRESS_RELOAD_EVENT } from '@/hooks/useSaveWorkbenchProgress';
 import i18n from '@/i18n';
 import { loggers } from '@/utils/logger';
 import { notifyToast } from '@/utils/notifyToast';
@@ -66,7 +65,7 @@ export function createDeviceRecord<T>(
         if (saveFailed !== null) notifyToast('error', i18n.t(saveFailed), saveFailed);
         return false;
       }
-      dispatchWorkbenchProgressReload(key);
+      tellSaved(key);
       return true;
     },
     watch: (changed) => watchSaved(key, changed),
@@ -168,16 +167,24 @@ export function saveText(key: string, text: string | null): void {
   else if (localStorage.getItem(key) !== text) localStorage.setItem(key, text);
 }
 
+/** What the parts of one window tell each other when something was saved, with its key. Another window hears of it from the browser (`storage`) */
+const SAVED = 'maapetit-device-record-saved';
+
+function tellSaved(key: string): void {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(SAVED, { detail: key }));
+}
+
 /** Calls `changed` when another window, or another part of this one, saved something under this key. Returns how to stop that */
 function watchSaved(key: string, changed: () => void): () => void {
   if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return () => undefined;
   const here = (event: Event) => { if ((event as CustomEvent<string>).detail === key) changed(); };
   // Without a key the other window has cleared everything
   const elsewhere = (event: Event) => { if ([key, null].includes((event as StorageEvent).key)) changed(); };
-  window.addEventListener(WORKBENCH_PROGRESS_RELOAD_EVENT, here);
+  window.addEventListener(SAVED, here);
   window.addEventListener('storage', elsewhere);
   return () => {
-    window.removeEventListener(WORKBENCH_PROGRESS_RELOAD_EVENT, here);
+    window.removeEventListener(SAVED, here);
     window.removeEventListener('storage', elsewhere);
   };
 }

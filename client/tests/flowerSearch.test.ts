@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as anneal from '@/utils/flowerAnneal';
-import { exceedsStockYield, flowerCandidates } from '@/utils/flowerCandidates';
+import * as anneal from '@/catalog/flowerLayout/flowerAnneal';
+import { exceedsStockYield, flowerCandidates } from '@/catalog/flowerLayout/flowerCandidates';
+import { getFamilyRecipes } from '@/catalog/flowerHybrid';
 import {
-  getFamilyRecipes, summarizeFlowerLayout,
-  type SolveMultiRecipeParams as Params, type SolveMultiRecipeResult as Layout,
-} from '@/utils/flowerHybrid';
-import { inspectFlowerLayout, searchFlowerPlan, type FlowerCheckpoint } from '@/utils/flowerSearch';
-import { solveFlowerPlan } from '@/utils/flowerSolver';
+  searchFlowerPlan, type SolveMultiRecipeParams as Params, type SolveMultiRecipeResult as Layout,
+  type FlowerCheckpoint,
+} from '@/catalog/flowerLayout';
+import { summarizeFlowerLayout } from '@/catalog/flowerLayout/flowerRequest';
+import { inspectFlowerLayout, solveFlowerPlan } from '@/catalog/flowerLayout/flowerSolver';
 
 const winter = getFamilyRecipes('winter_adonis');
 const pair: Params = {

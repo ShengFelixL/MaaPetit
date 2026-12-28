@@ -3,11 +3,12 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
 import i18n, { setLanguage } from '@/i18n';
+import { defaultFlowerPlan, FLOWER_PLAN_KEY, readFlowers } from './stubs/flowers';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 vi.mock('@/utils/hostClient', async (original) => (await import('./stubs/marksHost')).withMarks(await original<object>()));
-vi.mock('@/components/FlowerBreedingChart', () => ({ FlowerBreedingChart: () => null }));
+vi.mock('@/features/flowers/FlowerBreedingChart', () => ({ FlowerBreedingChart: () => null }));
 // The real dropdown portals its menu, which the test DOM does not support: options become buttons.
 vi.mock('@/components/ui/SelectDropdown', async original => ({
   ...await original<typeof import('@/components/ui/SelectDropdown')>(),
@@ -26,9 +27,8 @@ vi.mock('@/components/ui/SelectDropdown', async original => ({
 }));
 
 import { CreatureWorkbenchModal } from '@/features/creatures/CreatureWorkbenchModal';
-import { FlowerWorkbenchModal } from '@/components/FlowerWorkbenchModal';
-import { FLOWER_FAMILIES, getFamilyColorTiers } from '@/utils/flowerHybrid';
-import { defaultFlowerPlan, FLOWER_PLAN_KEY } from '@/utils/flowerPlan';
+import { FlowerWorkbenchModal } from '@/features/flowers/FlowerWorkbenchModal';
+import { FLOWER_FAMILIES, getFamilyColorTiers } from '@/catalog/flowerHybrid';
 import { creatures, type Creature } from '@/catalog/handbookCreatures';
 import { creatureGiftReactions, flowerGiftReactions, usesWikiCreatures } from '@/catalog/giftReactions';
 
@@ -126,6 +126,7 @@ describe('the flower handbook filtered by neighbor', () => {
     const plan = { ...defaultFlowerPlan(), simFamily: 'winter_adonis', activeTargets: ['cream'] };
     const values = new Map([[FLOWER_PLAN_KEY, JSON.stringify({ plan, showSimulator: false })]]);
     vi.stubGlobal('localStorage', { getItem: (key: string) => values.get(key) ?? null, setItem: values.set.bind(values) });
+    readFlowers(values);
     Object.assign(dom.document.defaultView, { setTimeout, clearTimeout });
     await React.act(async () => root.render(React.createElement(FlowerWorkbenchModal, { open: true, variant, onClose: vi.fn() })));
     const search = () => dom.document.body.elements('input').find(el =>

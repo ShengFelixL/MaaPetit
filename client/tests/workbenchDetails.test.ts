@@ -2,26 +2,27 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CookingWorkbenchModal } from '@/features/cooking/CookingWorkbenchModal';
-import { CropWorkbenchModal, type CropWorkbenchTab } from '@/components/CropWorkbenchModal';
+import { CropWorkbenchModal, type CropWorkbenchTab } from '@/features/crops/CropWorkbenchModal';
 import { useAlbum } from '@/flows/album';
-import * as hostClient from '@/services/hostClient';
-import { FlowerWorkbenchModal } from '@/components/FlowerWorkbenchModal';
+import * as hostClient from '@/utils/hostClient';
+import { FlowerWorkbenchModal } from '@/features/flowers/FlowerWorkbenchModal';
 import { CreatureWorkbenchModal } from '@/features/creatures/CreatureWorkbenchModal';
 import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
 import { StarseaWorkbenchModal } from '@/features/starsea/StarseaWorkbenchModal';
 import { isletById, islets } from '@/catalog/handbookStarsea';
 import { RECIPES } from '@/catalog/recipes';
-import { MAX_FERTILIZER_INPUT_ITEMS } from '@/utils/cropPlanting';
+import { MAX_FERTILIZER_INPUT_ITEMS } from '@/catalog/fertilizer';
 import { neighborById } from '@/catalog/handbookNeighbors';
 import { cookingDetails } from '@/catalog/handbookCooking';
 import { cropDetails } from '@/catalog/handbookCrops';
 import { RecipePeekCard } from '@/components/items/RecipePeekCard';
-import { CropHandbookDetail } from '@/components/cropWorkbench/CropHandbookDetail';
+import { CropHandbookDetail } from '@/features/crops/CropHandbookDetail';
 import { giftReactions } from '@/catalog/giftReactions';
 import { creatureById, creatures } from '@/catalog/handbookCreatures';
-import { CROP_CATALOG } from '@/utils/cropPlantingData';
+import { CROP_CATALOG } from '@/catalog/cropPlantingData';
 import i18n, { setLanguage } from '@/i18n';
 import { notSavedText } from '@/records/account/recordNotice';
+import { FLOWER_INVENTORY_KEY, readFlowers } from './stubs/flowers';
 import { freshMarks } from './stubs/marks';
 import { marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
@@ -37,6 +38,7 @@ let onClose: ReturnType<typeof vi.fn>;
 beforeEach(async () => {
   setLanguage('zh-CN');
   freshMarks();
+  readFlowers(new Map());
   dom = makeWorkbenchDom();
   vi.stubGlobal('React', React);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -215,20 +217,12 @@ describe('workbench detail navigation', () => {
   });
 
   it('offers to clear the stock only when it holds a flower the shop does not sell', async () => {
-    let saved = JSON.stringify({ 'moon_rose:pink': 3 });
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => (key === 'maapetit-flower-inventory-v1' ? saved : null),
-      setItem: () => {},
-      removeItem: () => {},
-    });
+    const holding = (stock: Record<string, number>) => readFlowers(new Map([[FLOWER_INVENTORY_KEY, JSON.stringify(stock)]]));
     const clear = () => buttons().some((entry) => entry.getAttribute('data-flower-stock-clear') !== null);
+    holding({ 'moon_rose:pink': 3 });
     await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose }));
     expect(clear()).toBe(false);
-    await React.act(async () => root.unmount());
-    const { createRoot } = await import('react-dom/client');
-    root = createRoot(dom.document.body.appendChild(dom.document.createElement('div')) as unknown as HTMLElement);
-    saved = JSON.stringify({ 'moon_rose:pink': 3, 'moon_rose:mauve': 2 });
-    await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose }));
+    await React.act(async () => holding({ 'moon_rose:pink': 3, 'moon_rose:mauve': 2 }));
     expect(clear()).toBe(true);
   });
 

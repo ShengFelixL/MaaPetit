@@ -14,7 +14,7 @@ import { useHandbookMarks, useMarks } from '@/records/marks/store';
 import { AlbumControls } from '@/components/items/AlbumControls';
 import { getCompanions, neighborById } from '@/catalog/handbookNeighbors';
 import { flowerTargets } from '@/catalog/handbookFlowers';
-import type { FlowerFamilyId, FlowerColorId } from '@/utils/flowerHybrid';
+import type { FlowerFamilyId, FlowerColorId } from '@/catalog/flowerHybrid';
 import {
   chestHandbook,
   chestIsletIds,

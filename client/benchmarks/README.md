@@ -3,7 +3,7 @@
 在包含提交 `69d41856` 的仓库根目录使用 Node.js 24 运行。脚本用 `git show` 读取原版模块，在同一进程中交替调用原版和工作树。无需切换分支或导入外部样本。
 
 ```sh
-# 仅替换 flowerHybrid、flowerYield，逐个深比较 QUICK 与 DEEP 的完整返回值
+# 原版的求解器配上现在的配方、判定、评分和第一遍求解，逐个深比较 QUICK 与 DEEP 的完整返回值
 node client/benchmarks/flowerQuality.mjs --score
 
 # 先看典型输入和混合参数，再单独测试逐色下限

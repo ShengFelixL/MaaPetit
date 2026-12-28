@@ -24,29 +24,33 @@ const protectQuick = values['protect-quick'];
 assert([values.score, values.protect, protectQuick].filter(Boolean).length <= 1,
   'Choose only one of --score, --protect and --protect-quick');
 
+// 地址是 bench://<哪一版>/<client/src 下的路径>。score 版的旧求解器照旧引用 utils 里的评分器，拿到的是现在的这几个文件。
+const scorer = ['flowerHybrid', 'flowerGarden', 'flowerYield', 'flowerLayout/flowerRequest', 'flowerLayout/flowerScore', 'flowerLayout/flowerCanvas'];
 registerHooks({
   resolve(name, context, next) {
-    if (name.startsWith('bench:') || (context.parentURL?.startsWith('bench:') && name.startsWith('./'))) {
-      return { shortCircuit: true, url: new URL(name, context.parentURL).href };
+    const from = context.parentURL?.startsWith('bench:') ? context.parentURL : undefined;
+    if (name.startsWith('bench:') || (from && /^(?:\.|@\/)/.test(name))) {
+      return { shortCircuit: true, url: new URL(name.replace(/^@/, ''), from).href };
     }
     return next(name, context);
   },
   load(url, context, next) {
     if (!url.startsWith('bench:')) return next(url, context);
-    const { hostname: edition, pathname: file } = new URL(url);
-    const filename = 'client/src/utils' + file + '.ts';
-    const legacy = edition === 'original' ||
-      (edition === 'score' && !['/flowerHybrid', '/flowerYield'].includes(file));
-    const source = legacy
-      ? execFileSync('git', ['show', base + ':' + filename], { cwd: root, encoding: 'utf8' })
-      : readFileSync(new URL(filename, root), 'utf8');
+    const { hostname: edition, pathname } = new URL(url);
+    if (edition === 'score' && ['/utils/flowerHybrid', '/utils/flowerYield'].includes(pathname)) {
+      return { shortCircuit: true, format: 'module', source: scorer.map(file => `export * from 'bench://current/catalog/${file}';`).join('\n') };
+    }
+    const filename = 'client/src' + pathname + '.ts';
+    const source = edition === 'current'
+      ? readFileSync(new URL(filename, root), 'utf8')
+      : execFileSync('git', ['show', base + ':' + filename], { cwd: root, encoding: 'utf8' });
     return { shortCircuit: true, format: 'module-typescript', source };
   },
 });
-const hy = await import('bench://original/flowerHybrid');
-const original = await import('bench://original/flowerSolver');
-const test = values.score ? await import('bench://score/flowerSolver') : {
-  ...await import('bench://current/flowerSolver'), ...await import('bench://current/flowerSearch'),
+const hy = await import('bench://original/utils/flowerHybrid');
+const original = await import('bench://original/utils/flowerSolver');
+const test = values.score ? await import('bench://score/utils/flowerSolver') : {
+  ...await import('bench://current/catalog/flowerLayout/flowerSolver'), ...await import('bench://current/catalog/flowerLayout/flowerSearch'),
 };
 
 // 用基线展示端的解析期望独立核验，不使用其概率分布或采样估计作比较。

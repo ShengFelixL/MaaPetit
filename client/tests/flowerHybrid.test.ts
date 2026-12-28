@@ -1,20 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canToggleMultiRecipe,
-  computeEffectiveBreedingRate,
-  createFastMultiEvalContext,
-  estimateYieldDistribution,
-  evaluateGarden,
-  fastEvaluateMultiGrid,
-  getFamilyRecipes,
-  getMultiRecipeByproductColors,
-  getMultiRecipeTopology,
-  solveMultiRecipeFlowerLayout,
-  solveOptimalFlowerLayout,
-  type FlowerColorId,
-  type FlowerFamilyId,
-  type FlowerPlantCell,
-} from '@/utils/flowerHybrid';
+  computeEffectiveBreedingRate, estimateYieldDistribution, evaluateGarden, type FlowerPlantCell,
+} from '@/catalog/flowerGarden';
+import {
+  canToggleMultiRecipe, getFamilyRecipes, getMultiRecipeByproductColors, getMultiRecipeTopology,
+  type FlowerColorId, type FlowerFamilyId,
+} from '@/catalog/flowerHybrid';
+import { solveMultiRecipeFlowerLayout, solveOptimalFlowerLayout } from '@/catalog/flowerLayout/flowerCanvas';
+import { createFastMultiEvalContext, fastEvaluateMultiGrid } from '@/catalog/flowerLayout/flowerScore';
 
 function plant(color: FlowerColorId, family: FlowerFamilyId = 'moon_rose'): FlowerPlantCell {
   return { family, color };

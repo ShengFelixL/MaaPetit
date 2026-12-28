@@ -8,8 +8,8 @@ import { creatures, type CreatureKind } from '@/catalog/handbookCreatures';
 import { cropHandbook } from '@/catalog/handbookCrops';
 import { flowerHandbook, flowerTargets } from '@/catalog/handbookFlowers';
 import { MATERIAL_PRICES, getMaterialByName, type MaterialCategory } from '@/catalog/materialPrices';
-import { CROP_CATALOG } from '@/utils/cropPlantingData';
-import { flowerKey, getFlowerIconName } from '@/utils/flowerHybrid';
+import { CROP_CATALOG } from '@/catalog/cropPlantingData';
+import { flowerKey, getFlowerIconName } from '@/catalog/flowerHybrid';
 
 const CATEGORY: Record<CreatureKind, MaterialCategory> = { fish: 'aquatic', shore: 'coastal', insect: 'terrestrial' };
 /** The numbers of all materials of a category */

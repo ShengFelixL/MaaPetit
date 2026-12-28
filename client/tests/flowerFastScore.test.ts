@@ -1,21 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FLOWER_RECIPES,
-  FlowerSearchInterrupted,
-  TRIAL_RECIPES,
-  computeEffectiveBreedingRate,
-  createFastEvalContext,
-  createFastMultiEvalContext,
-  estimateYieldDistribution,
-  evaluateGarden,
-  fastEvaluateGrid,
+  computeEffectiveBreedingRate, estimateYieldDistribution, evaluateGarden,
+} from '@/catalog/flowerGarden';
+import {
+  FLOWER_RECIPES, TRIAL_RECIPES, getFamilyRecipes, getMultiRecipeTopology, type FlowerRecipe,
+} from '@/catalog/flowerHybrid';
+import type { SolveMultiRecipeParams } from '@/catalog/flowerLayout';
+import { solveMultiRecipeFlowerLayout } from '@/catalog/flowerLayout/flowerCanvas';
+import {
+  FlowerSearchInterrupted, createFastEvalContext, createFastMultiEvalContext, fastEvaluateGrid,
   fastEvaluateMultiGrid,
-  getFamilyRecipes,
-  getMultiRecipeTopology,
-  solveMultiRecipeFlowerLayout,
-  type FlowerRecipe,
-  type SolveMultiRecipeParams,
-} from '../src/utils/flowerHybrid';
+} from '@/catalog/flowerLayout/flowerScore';
 
 // Independent 3×3 oracle. Enumerate coordinates, retain the orthogonal slots when
 // present, then multiply miss probabilities one directed check at a time.

@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  createFastEvalContext, fastEvaluateGrid, getFamilyRecipes, type SolveMultiRecipeParams,
-} from '@/utils/flowerHybrid';
-import { flowerRowInfeasible } from '@/utils/flowerRowBound';
-import { searchFlowerPlan } from '@/utils/flowerSearch';
-import { inspectFlowerLayout, solveFlowerPlan } from '@/utils/flowerSolver';
+import { getFamilyRecipes } from '@/catalog/flowerHybrid';
+import { searchFlowerPlan, type SolveMultiRecipeParams } from '@/catalog/flowerLayout';
+import { createFastEvalContext, fastEvaluateGrid } from '@/catalog/flowerLayout/flowerScore';
+import { flowerRowInfeasible } from '@/catalog/flowerLayout/flowerRowBound';
+import { inspectFlowerLayout, solveFlowerPlan } from '@/catalog/flowerLayout/flowerSolver';
 
 const violet = getFamilyRecipes('violet');
 const field: SolveMultiRecipeParams = {

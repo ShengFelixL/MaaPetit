@@ -46,14 +46,14 @@ const MENU = {
     icon: GAME_ICONS.wheat,
     group: 'planning',
     worksIn: 'everywhere',
-    component: lazy(() => import('@/components/cropWorkbench/CropPage')),
+    component: lazy(() => import('@/features/crops/CropPage')),
   },
   flower: {
     title: 'quickAssist.flowerTileTitle',
     icon: GAME_ICONS.flower,
     group: 'planning',
     worksIn: 'everywhere',
-    component: lazy(() => import('@/components/flowerWorkbench/FlowerPage')),
+    component: lazy(() => import('@/features/flowers/FlowerPage')),
   },
   cooking: {
     title: 'quickAssist.cookingTileTitle',

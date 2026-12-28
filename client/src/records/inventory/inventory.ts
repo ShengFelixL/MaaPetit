@@ -4,6 +4,9 @@
  * The host decides what a scan, a typed number and a use make of the numbers (`maapetit-account/src/backpack/inventory.rs`) and tells
  * the result as `HostInventory`. The pages have it as `Inventory`, which does not show the numbers: a page that adds them up
  * itself takes what nobody saw for none, and says something else than the page beside it. They ask the functions here.
+ *
+ * `records/flowerInventory` counts something else: how many plants of each colour of a flower the player can set out, buds and plants
+ * together, on this device for all accounts. A flower may be in both, so nobody adds the two up, and neither changes the other.
  */
 import { cookingItems } from '@/catalog/handbookCooking';
 import { getMaterialById } from '@/catalog/materialPrices';

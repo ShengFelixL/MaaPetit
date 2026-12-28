@@ -10,7 +10,7 @@ import { giftTagItems, hasGiftTag, isGiftable } from './handbookGiftTags';
 import { neighborById, type neighbors } from './handbookNeighbors';
 import type { LivingCatalog, LivingItem } from './livingCatalog';
 import { GIFT_REACTIONS, type GiftReaction } from './neighborGifts';
-import type { FlowerColorId, FlowerFamilyId } from '@/utils/flowerHybrid';
+import type { FlowerColorId, FlowerFamilyId } from './flowerHybrid';
 
 type Gift = (typeof neighbors)[number]['gifts'][GiftReaction][number];
 

@@ -7,6 +7,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StockNote } from '@/records/flowerInventory/flowerInventory';
+import type { Observation } from '@/records/flowerJournal/flowerJournal';
+import type { SavedFlowerPlan } from '@/records/flowerPlan/flowerPlan';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -25,16 +28,19 @@ afterEach(() => vi.unstubAllGlobals());
 async function open() {
   vi.resetModules();
   vi.stubGlobal('window', new EventTarget());
-  const [plans, queue, options, corrections, albumMarks, shopping, prices, aggregator] = await Promise.all([
+  const [shopping, prices, aggregator] = await Promise.all([import('@/records/shoppingList/store'), import('@/records/priceAlerts/store'), import('@/records/aggregator/store')]);
+  const [plans, queue, options, corrections, albumMarks, flowers, flowerPlan, flowerJournal, cropNotes] = await Promise.all([
     import('@/records/cookingPlan/cookingAutoCookPlanStore'), import('@/records/craftQueue/craftQueueStore'), import('@/records/giftPlan/giftPlanOptionsStore'),
-    import('@/records/album/albumCorrectionsStore'), import('@/records/album/albumMarksStore'), import('@/records/shoppingList/store'), import('@/records/priceAlerts/store'),
-    import('@/records/aggregator/store'),
+    import('@/records/album/albumCorrectionsStore'), import('@/records/album/albumMarksStore'), import('@/records/flowerInventory/store'),
+    import('@/records/flowerPlan/store'), import('@/records/flowerJournal/store'), import('@/records/cropNotes/store'),
   ]);
   return {
     ...options, ...corrections, ...albumMarks, ...shopping, ...prices, ...aggregator,
     // The dialog of the identities, opened now
     opened: aggregator.savedIdentities(),
     crafts: queue.useCraftQueueStore.getState(), cook: plans.useAutoCookPlanStore.getState(), explore: plans.useExplorePlanStore.getState(),
+    flowers: flowers.useFlowerInventory.getState(), garden: flowerPlan.useFlowerPlanStore.getState(), journal: flowerJournal.useFlowerJournal.getState(),
+    crops: cropNotes.useCropNotes.getState(),
   };
 }
 type Page = Awaited<ReturnType<typeof open>>;
@@ -48,6 +54,11 @@ const recipes = (saved: unknown) => (saved as { entries: { recipe: string; porti
 const queued = { entries: [{ id: CHAIR, count: 2 }, { id: BED, count: 1 }], unsettled: null };
 const profile = (id: string) => ({ id, label: id, starCode: 'AB12CD34', authorName: '', authorUid: '' });
 const planned = { entries: [{ recipe: '时鱼汤', portions: 5, materials: [] }, { recipe: '天然沙拉', portions: 2, materials: [] }] };
+
+const observed = (day: string): Observation => ({
+  id: day, day, version: '', weather: '', stage: '', watered: false, guest: 0, npc: 0, rate: 0.08, predicted: 1, actual: [0, 0, 0, 0], byproducts: 0, interference: false,
+  garden: { family: 'daisy', rows: 1, cols: 1, cells: ['teal'], obstacles: [false], boundaryMode: 'walled', targets: ['lime'] },
+});
 
 /** By key: what was kept, what one page and then the other does, and what of it has to be there in the end */
 const CHANGES: Record<string, { says: string; kept?: unknown; one: Change; other: Change; both: (saved: never) => [saved: unknown, both: unknown] }[]> = {
@@ -78,6 +89,30 @@ const CHANGES: Record<string, { says: string; kept?: unknown; one: Change; other
     { says: 'each sets another option', one: ({ giftPlanOptions }) => giftPlanOptions.change((now) => ({ ...now, goal: 'visits' })), other: ({ giftPlanOptions }) => giftPlanOptions.change((now) => ({ ...now, giveLast: false })),
       both: (saved) => [saved, { goal: 'visits', giveLast: false }] },
   ],
+  'maapetit-flower-inventory-v1': [
+    { says: 'one counts a flower, a scan another', kept: { 'moon_rose:mauve': 2 }, one: ({ flowers }) => flowers.setCount('lily', 'mauve', 3), other: ({ flowers }) => flowers.counted({ 'moon_rose:mauve': 5 }),
+      both: (saved) => [saved, { 'moon_rose:mauve': 5, 'lily:mauve': 3 }] },
+  ],
+  'maapetit-flower-ledger-v1': [
+    { says: 'each notes something else about a flower', one: ({ flowers }) => flowers.setNote('lily', 'mauve', 'reserve', 2), other: ({ flowers }) => flowers.setNote('lily', 'mauve', 'picked', 1),
+      both: ({ 'lily:mauve': { reserve, picked } }: Record<string, StockNote>) => [[reserve, picked], [2, 1]] },
+  ],
+  'maapetit-flower-plan-v1': [
+    { says: 'one sets the goal, one the edge of the bed', one: ({ garden }) => garden.change({ objective: 'max_expected' }), other: ({ garden }) => garden.change({ boundaryMode: 'walled' }),
+      both: ({ plan: { objective, boundaryMode } }: SavedFlowerPlan) => [[objective, boundaryMode], ['max_expected', 'walled']] },
+    { says: 'one goes to another tab, one sets the goal', one: ({ garden }) => garden.setShowSimulator(true), other: ({ garden }) => garden.change({ objective: 'max_expected' }),
+      both: ({ plan: { objective }, showSimulator }: SavedFlowerPlan) => [[objective, showSimulator], ['max_expected', true]] },
+  ],
+  'maapetit-flower-journal-v1': [
+    { says: 'one writes a day down, one takes another out', kept: [observed('2026-01-01')], one: ({ journal }) => journal.add(observed('2026-01-02')), other: ({ journal }) => journal.remove('2026-01-01'),
+      both: (saved: Observation[]) => [saved.map(({ day }) => day), ['2026-01-02']] },
+  ],
+  'maapetit-crop-meta-v1': [
+    { says: 'one sets the level, one the pity', one: ({ crops }) => crops.setLevel(9), other: ({ crops }) => crops.setPity(3), both: (saved) => [saved, { plantingLevel: 9, pityCount: 3 }] },
+  ],
+  // One number each: the later one counts
+  'maapetit-flower-max-count-v1': [{ says: 'each sets another limit', one: ({ garden }) => garden.setMaxFlowerCount(50), other: ({ garden }) => garden.setMaxFlowerCount(60), both: (saved) => [saved, 60] }],
+  'maapetit-flower-solver-seconds-v1': [{ says: 'each sets another time', one: ({ garden }) => garden.setSeconds(9), other: ({ garden }) => garden.setSeconds(12), both: (saved) => [saved, 12] }],
   'maapetit-album-corrections-v1': [
     { says: 'each remembers a name', one: correction('草鱼王', '草鱼'), other: correction('青鱼王', '青鱼'), both: (saved: { raw: string }[]) => [saved.map(({ raw }) => raw), ['草鱼王', '青鱼王']] },
   ],

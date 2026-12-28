@@ -1,24 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
-  computeEffectiveBreedingRate,
-  createFastMultiEvalContext,
-  createFastEvalContext,
-  fastEvaluateGrid,
-  estimateYieldDistribution,
-  evaluateGarden,
-  fastEvaluateMultiGrid,
-  getFamilyRecipes,
-  solveMultiRecipeFlowerLayout,
-  type FlowerColorId,
-  type FlowerFamilyId,
-  type FlowerPlantCell,
-} from '@/utils/flowerHybrid';
+  computeEffectiveBreedingRate, estimateYieldDistribution, evaluateGarden, type FlowerPlantCell,
+} from '@/catalog/flowerGarden';
+import { getFamilyRecipes, type FlowerColorId, type FlowerFamilyId } from '@/catalog/flowerHybrid';
+import { solveMultiRecipeFlowerLayout } from '@/catalog/flowerLayout/flowerCanvas';
+import {
+  createFastMultiEvalContext, createFastEvalContext, fastEvaluateGrid, fastEvaluateMultiGrid,
+} from '@/catalog/flowerLayout/flowerScore';
 import {
   DEFAULT_YIELD_SAMPLE_COUNT,
   DEFAULT_YIELD_SEED,
   computeMutuallyExclusiveYieldDistribution,
   type YieldPlantInput,
-} from '@/utils/flowerYield';
+} from '@/catalog/flowerYield';
 
 function plant(color: FlowerColorId, family: FlowerFamilyId = 'daisy'): FlowerPlantCell {
   return { family, color };

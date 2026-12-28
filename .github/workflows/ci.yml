@@ -57,7 +57,7 @@ jobs:
               - 'client/src/catalog/recipes.ts'
               - 'client/src/catalog/recipesEn.ts'
               - 'client/src/data/**'
-              - 'client/src/utils/cropPlantingData.ts'
+              - 'client/src/catalog/cropPlantingData.ts'
               - 'client/src/utils/fishRarity.ts'
               - 'client/tests/**/*.json'
               - 'client/package.json'

@@ -5,8 +5,8 @@
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useCropProgress } from '@/components/cropWorkbench/useCropProgress';
-import { useFlowerInventory } from '@/components/flowerWorkbench/useFlowerInventory';
+import { useCropProgress } from '@/features/crops/useCropProgress';
+import { useFlowerMarks } from '@/features/flowers/useFlowerMarks';
 import { creatureHandbook, creatures } from '@/catalog/handbookCreatures';
 import { cropHandbook } from '@/catalog/handbookCrops';
 import { flowerHandbook, flowerTargets } from '@/catalog/handbookFlowers';
@@ -17,7 +17,7 @@ import type { Handbook, MarkId } from '@/records/marks/handbookMarks';
 import { showAccount } from '@/records/account/shownAccount';
 import { loadMarks, marked, markSeen, readMarks, saveMarks, useMarksStore } from '@/records/marks/handbookMarksStore';
 import { useHandbookMarks, useMarks } from '@/records/marks/useHandbookMarks';
-import { flowerKey, getAllBaseFlowerKeys, getFlowerIconName } from '@/utils/flowerHybrid';
+import { flowerKey, getAllBaseFlowerKeys, getFlowerIconName } from '@/catalog/flowerHybrid';
 import { freshMarks } from './stubs/marks';
 import { LONG_AGO, marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom } from './stubs/workbenchDom';
@@ -74,7 +74,7 @@ describe('what a page shows as collected', () => {
   });
 
   it('are the base flowers as long as nobody marked one, and none after the last was unticked', async () => {
-    const page = await open(() => useFlowerInventory(true));
+    const page = await open(() => useFlowerMarks(true));
     expect([...page.now.owned!]).toEqual(getAllBaseFlowerKeys());
     expect(marksHost.asked).toEqual([]);
     await page.act(() => page.now.markOwned(getAllBaseFlowerKeys(), false));
@@ -83,7 +83,7 @@ describe('what a page shows as collected', () => {
 
   it('are the flowers that are marked, by the ids of today, and none but those the handbook has', async () => {
     marksHost.mark('flower', ['daisy:champagne', 'daisy:white', 'daisy:nope']);
-    const page = await open(() => useFlowerInventory(true));
+    const page = await open(() => useFlowerMarks(true));
     expect([...page.now.owned!].sort()).toEqual(['daisy:pastel_pink', 'daisy:white']);
     // An old id is gone with the thing it stands for, or that would still be marked
     await page.act(() => page.now.toggleOwned('daisy', 'pastel_pink'));
@@ -216,16 +216,16 @@ describe('a thing without a mark', () => {
     expect(await told()).toEqual(['crop', 'flower']);
   });
 
-  it('may be collected when the first flowers came from a scan of the garden, not from the player', async () => {
+  it('may be collected when the first flowers came from a scan, not from the player', async () => {
     const [bred, other] = [...flowerHandbook.ids].filter((id) => !getAllBaseFlowerKeys().includes(id));
-    const page = await open(() => useFlowerInventory(true));
-    await page.act(() => page.now.collectOwned([bred]));
+    const page = await open(() => useFlowerMarks(true));
+    await page.act(() => markSeen(flowerHandbook, [bred]));
     await page.act(() => marksHost.elsewhere(() => {}));
     expect([page.now.owned!.has(bred), marksHost.marked('flower').length, await told()]).toEqual([true, getAllBaseFlowerKeys().length + 1, []]);
     await page.act(() => freshMarks());
-    const again = await open(() => useFlowerInventory(true));
+    const again = await open(() => useFlowerMarks(true));
     await again.act(() => again.now.markOwned([other], true));
-    await again.act(() => again.now.collectOwned([bred]));
+    await again.act(() => markSeen(flowerHandbook, [bred]));
     expect(await told()).toEqual(['flower']);
   });
 });

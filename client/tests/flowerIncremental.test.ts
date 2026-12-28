@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { evaluateGarden } from '@/catalog/flowerGarden';
+import { TRIAL_RECIPES, type FlowerColorId } from '@/catalog/flowerHybrid';
 import {
-  createFastMultiEvalContext,
-  evaluateGarden,
-  fastEvaluateMultiGrid,
-  TRIAL_RECIPES,
-  type CandidateScore,
-  type FlowerColorId,
-} from '@/utils/flowerHybrid';
-import { createIncrementalScorer } from '@/utils/flowerIncremental';
+  createFastMultiEvalContext, fastEvaluateMultiGrid, type CandidateScore,
+} from '@/catalog/flowerLayout/flowerScore';
+import { createIncrementalScorer } from '@/catalog/flowerLayout/flowerIncremental';
 
 function compare(actual: CandidateScore, expected: CandidateScore) {
   expect(actual.expectedYield).toBeCloseTo(expected.expectedYield, 9);

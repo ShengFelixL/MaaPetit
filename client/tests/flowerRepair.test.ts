@@ -1,14 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { flowerCandidates, matchesFlowerInput } from '@/utils/flowerCandidates';
-import {
-  computeEffectiveBreedingRate,
-  getFamilyRecipes,
-  getMultiRecipeTopology,
-  type SolveMultiRecipeParams,
-} from '@/utils/flowerHybrid';
-import { repairFlowerBatch } from '@/utils/flowerRepair';
-import { searchFlowerPlan, type FlowerCheckpoint } from '@/utils/flowerSearch';
-import { inspectFlowerLayout, solveFlowerPlan } from '@/utils/flowerSolver';
+import { flowerCandidates, matchesFlowerInput } from '@/catalog/flowerLayout/flowerCandidates';
+import { computeEffectiveBreedingRate } from '@/catalog/flowerGarden';
+import { getFamilyRecipes, getMultiRecipeTopology } from '@/catalog/flowerHybrid';
+import { searchFlowerPlan, type SolveMultiRecipeParams, type FlowerCheckpoint } from '@/catalog/flowerLayout';
+import { repairFlowerBatch } from '@/catalog/flowerLayout/flowerRepair';
+import { inspectFlowerLayout, solveFlowerPlan } from '@/catalog/flowerLayout/flowerSolver';
 
 const obstacles = (n: number, blocked: number[]) => Array.from({ length: n }, (_, i) => blocked.includes(i));
 const chain: SolveMultiRecipeParams = {

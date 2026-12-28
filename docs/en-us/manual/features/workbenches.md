@@ -53,4 +53,4 @@ The marks in the handbooks are kept for each game account in `config/marks/CN/<U
 
 When a record that is kept for each account is still being read, cannot be read or could not be saved, a line under the page header says which one. As long as it is not known what is collected, the number is **?**, and the icons are pale and cannot be clicked.
 
-If saving fails, a warning appears at the top of the workbench. A mark that could not be saved is taken back. What is stored locally remains visible but may not survive closing or refreshing: check that local storage is allowed in the client or browser, and do not take what you still see for saved.
+If saving fails, the page says so. A mark that could not be saved is taken back. What is stored locally remains visible but may not survive closing or refreshing: check that local storage is allowed in the client or browser, and do not take what you still see for saved.

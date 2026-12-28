@@ -6,7 +6,7 @@ import { inLayers, LAYERS } from './layers';
 import { report } from './report';
 
 /**
- * Cooking, the handbooks, furniture and outfits, neighbors and starsea stand in layers. Each uses itself and those below it:
+ * Cooking, the handbooks, furniture and outfits, neighbors, starsea, flowers and crops stand in layers. Each uses itself and those below it:
  * `catalog` (what the game has, the same for everybody who plays) <- `records` (what is the player's own, and what is worked out
  * from it) <- `runs` (how a task in the game is run, whichever it is) <- `flows` (one thing somebody wants done with several of
  * these, a file each) <- `components/items` (how a thing is shown) <- `features` (pages). Pages do not use each other, and no layer
@@ -45,7 +45,7 @@ import { report } from './report';
 const OLD_FOLDER = /^components\/(?:aggregator|handbook|living)\//;
 const OTHER_FOLDER = /^(?:components(?:\/aggregator|\/handbook|\/living)?|hooks|services|stores|utils)\/[^/]+$/;
 /** What these pages are about: the word that the name of such a file starts with. Alone it says too little: the album is the photo album, too */
-const WORDS = new Set(('aggregator album backpack bag clothing cook cooking craft creature cuisine dish furniture gift handbook ingredient '
+const WORDS = new Set(('aggregator album backpack bag clothing cook cooking craft creature crop cuisine dish fertilizer flower furniture garden gift handbook ingredient '
   + 'islet listing living material neighbor recipe shopping starsea stock wish wishlist').split(' '));
 /** Words that the glossary (`docs/zh-cn/develop/layered-framework.md`) has another one for */
 const RETIRED = { cuisine: 'cooking', bag: 'backpack', owned: 'collected', tier: 'quality or proficiency' };
@@ -83,16 +83,15 @@ const OWNERS: {
   /** Only here it means that: elsewhere it is the usual way to do something else */
   within?: RegExp;
 }[] = [
-  // The hook is how the pages of flowers and crops save.
   { certain: true, decides: 'how something is kept on this device (`createDeviceRecord`)', files: ['records/device/deviceRecord.ts'],
-    word: /\b(?:localStorage|sessionStorage|indexedDB)\b|\buseSaveWorkbenchProgress[<(]/ },
+    word: /\b(?:localStorage|sessionStorage|indexedDB)\b/ },
   // They are in the record of each account since then, and nobody keeps these lists up any more
   { certain: true, decides: 'what becomes of the marks from before each account had its own', files: ['records/marks/oldMarksStore.ts'],
     word: /\bmaapetit-(?:(?:creature|crop|flower|furniture|clothing)-owned|neighbor-met|starsea-(?:visited|chest))-v1\b/ },
   { certain: true, decides: 'how many there are of a thing', word: /\bHost(?:Inventory|Item|Level)\b/, files: ['records/inventory/inventory.ts'] },
   // Two changes sent by themselves can be saved the wrong way round
-  { certain: true, decides: 'how a change to a record is sent to the host, and in which order (`createAccountRecordStore`)',
-    word: /\b(?:command|api(?:Post|Put|Delete))(?:<[^(]*>)?\(/, within: /^records\//, files: ['records/account/accountRecord.ts'] },
+  { certain: true, decides: 'how a change to a record is sent to the host, and in which order (`createAccountRecordStore`, or `createHostRecord` for what is no account\'s)',
+    word: /\b(?:command|api(?:Post|Put|Delete))(?:<[^(]*>)?\(/, asks: /\bcreateHostRecord\b/, within: /^records\//, files: ['records/account/accountRecord.ts'] },
   { certain: true, decides: 'whether what was read of a record is still known (`record`, and `lastRead` for a page that says it is not)', files: ['records/account/accountRecord.ts'],
     word: /\.told\b|\{[^{}=]*\btold\b[^{}=]*\}\s*(?:=(?!>)|:)/ },
   { certain: true, decides: 'when the record of an account is read again, and which answer counts', files: ['records/account/accountRecord.ts'],
@@ -183,8 +182,9 @@ const asksNetwork = (sources: Sources, file: string) => file.startsWith('service
 const WHERE = 'what the game has, the same for everybody, goes to catalog/. A task in the game, and what takes two modules or more and changes what is kept for the '
   + 'player, goes to flows/, however many pages use it. What is the player\'s own, or worked out from it, goes to records/, how a thing is shown to '
   + 'components/items/, and what is a page\'s own to features/<page>/. How a task is run, whichever it is, goes to runs/, and only what asks the network to services/.';
-/** What is somebody's own, by the names it has as an argument. With a word behind it it is a key: `wanted` is one of the lists of the aggregator, too */
-const SOMEBODYS = /\b(owned|collected|marked|met|visited|caught|planted|inventory|stock|wishes|wanted|wants)\??:(?!\s*['"`])/g;
+/** What is somebody's own, by the names it has as an argument. With a word behind it it is a key: `wanted` is one of the lists of the aggregator, too. A
+ * number of plants belongs to the layout that is handed in */
+const SOMEBODYS = /\b(owned|collected|marked|met|visited|caught|planted(?!\??:\s*number\b)|inventory|stock|wishes|wanted|wants)\??:(?!\s*['"`])/g;
 
 /** What to do about each file that is about these pages and was put into another folder */
 function misplaced(sources: Sources): string[] {
@@ -205,10 +205,14 @@ function misplaced(sources: Sources): string[] {
   return [...sources.keys()].filter((file) => OTHER_FOLDER.test(file) && ours(file) && !asksNetwork(sources, file)).map((file) => `${file}: ${WHERE}`);
 }
 
-/** Who gets into `runs` past its one opening, `index.ts`. An old name outside the layers, which only passes on what has moved, does not */
-const pastRuns = (sources: Sources): string[] => [...sources].filter(([file, source]) => !file.startsWith('runs/') && (inLayers(file) || !movedTo(source)))
-  .flatMap(([file, source]) => importsOf(file, source).map((module) => fileOf(sources, module) ?? module).filter((target) => target.startsWith('runs/') && target !== 'runs/index.ts')
-    .map((target) => `${file} uses ${target}: ask runs/ for it, by its index.ts`));
+/** The folders that are one module, beside those in `records/`: `index.ts` is their only opening */
+const ONE_MODULE = ['runs/', 'catalog/flowerLayout/'];
+/** Who gets into one of them past that. An old name outside the layers, which only passes on what has moved, does not */
+const pastOpening = (sources: Sources): string[] => ONE_MODULE.flatMap((folder) => [...sources]
+  .filter(([file, source]) => !file.startsWith(folder) && (inLayers(file) || !movedTo(source)))
+  .flatMap(([file, source]) => importsOf(file, source).map((module) => fileOf(sources, module) ?? module)
+    .filter((target) => target.startsWith(folder) && target !== `${folder}index.ts`)
+    .map((target) => `${file} uses ${target}: ask ${folder} for it, by its index.ts`)));
 
 /** What `runs` takes from the record of one task. The next task would bring its own, and who changes how a task ends would have to know them all */
 const recordsInRuns = (sources: Sources): string[] => [...sources].filter(([file]) => file.startsWith('runs/')).flatMap(([file, source]) =>
@@ -575,6 +579,9 @@ describe('client layers', () => {
     expect(refusing('records/catchPlan/catchPlanStore.ts', "import { creatureHandbook } from '@/catalog/handbookCreatures';\nimport { useMarks } from '@/records/marks/store';\nexport const useCaught = () => useMarks(creatureHandbook);")).toEqual([]);
     expect(refusing('records/wishWatch/wishWatchStore.ts', "watchJournal('account-record-changed', () => void read());")).toHaveLength(1);
     expect(refusing('records/umbrellas/umbrellaStore.ts', "watchJournal('umbrellas-changed', () => void read());")).toEqual([]);
+    // Of no account, and sent in the same order all the same. By itself, an answer from before would bring back what was just taken away
+    expect(refusing('records/umbrellas/umbrellaStore.ts', "const host = createHostRecord<View>({ name, event, read, show, loadFailed });\nexport const lend = (id) => host.save(() => command<View>('lend_umbrella', '/umbrellas/lend', { id }));")).toEqual([]);
+    expect(refusing('records/umbrellas/umbrellaStore.ts', "watchJournal('umbrellas-changed', () => void read());\nexport const lend = (id) => command('lend_umbrella', '/umbrellas/lend', { id });")).toHaveLength(1);
     // It was another player's game, and the page goes back to the one before: what was given is there, and he does not see it
     const gifts = "import { createReportRun, reportReader } from '@/runs';\nconst run = createReportRun<GiftReport>({ instanceId, read: reportReader('gifts') });";
     expect(refusing('flows/giveGifts.ts', `${gifts}\nimport { taskEnded } from '@/records/account/store';\nexport const start = () => run.start({ succeeded: async () => taskEnded({}) });`)[0]).toContain('whose things the pages show after a task');
@@ -613,7 +620,6 @@ describe('client layers', () => {
     expect(refusing('features/neighbors/GiftDays.tsx', "import { useDeviceRecord } from '@/records/device';\nimport { giftPlanOptions } from '@/records/giftPlan/store';\nconst { days } = useDeviceRecord(giftPlanOptions);")).toEqual([]);
     expect(adding('records/lastTab/lastTab.ts', "export const tab = () => localStorage.getItem('tab');")[0]).toContain('createDeviceRecord');
     expect(adding('runs/lastRun.ts', "export const keep = (session) => localStorage.setItem('last', session);")).toHaveLength(1);
-    expect(adding('features/cooking/Notes.tsx', "useSaveWorkbenchProgress<Notes>('notes', notes, true);")).toHaveLength(1);
     expect(adding('services/routeNotes.ts', "export const keep = () => localStorage.setItem('x', 'y');")).toEqual([]);
     expect(adding('records/lastTab/lastTab.ts', "import { createDeviceRecord } from '@/records/device';\nexport const tab = createDeviceRecord('tab', { read: String });")).toEqual([]);
   });
@@ -755,14 +761,20 @@ describe('client layers', () => {
     expect(made("import { taskEnded } from '@/records/account/store';\nimport type { Kept } from '@/records/reading';\nimport { saveText } from '@/records/device';\nconst ended = (kept: Kept) => kept.outcome === 'saved' && taskEnded(kept);")).toEqual([]);
   });
 
-  it('ask runs for a task by its one opening', () => {
-    refuse(pastRuns(client));
-    const past = (file: string, source: string) => pastRuns(new Map([['runs/index.ts', "export { createScanRun } from './scanRun';"], ['runs/scanRun.ts', ''], [file, source]]));
+  it('ask a folder that is one module by its one opening', () => {
+    refuse(pastOpening(client));
+    for (const folder of ONE_MODULE) expect(client.has(`${folder}index.ts`), folder).toBe(true);
+    const past = (file: string, source: string) => pastOpening(new Map([['runs/index.ts', "export { createScanRun } from './scanRun';"], ['runs/scanRun.ts', ''], [file, source]]));
     expect(past('flows/crops.ts', "import { createScanRun } from '@/runs';")).toEqual([]);
     expect(past('flows/crops.ts', "import { createScanRun } from '@/runs/scanRun';")).toEqual(['flows/crops.ts uses runs/scanRun.ts: ask runs/ for it, by its index.ts']);
     // Those of others who import it by its old name are not told to change that; whoever works in the layers goes the way of the others there
     const passedOn = "/** Moved */\nexport { createScanRun } from '@/runs/scanRun';";
     expect([past('services/scanRun.ts', passedOn), past('flows/scanRun.ts', passedOn)].map(({ length }) => length)).toEqual([0, 1]);
+    // What one of the searches finds is not the answer yet: the others may have a better one, so two pages would show two layouts for the same flowers
+    const plant = (source: string) => pastOpening(new Map([['catalog/flowerLayout/index.ts', "export { solveFlowerPlan } from './flowerSolver';"],
+      ['catalog/flowerLayout/flowerCanvas.ts', ''], ['features/flowers/Bed.tsx', source]]));
+    expect(plant("import { solveFlowerPlan } from '@/catalog/flowerLayout';")).toEqual([]);
+    expect(plant("import { solveMultiRecipeFlowerLayout } from '@/catalog/flowerLayout/flowerCanvas';")).toEqual([expect.stringContaining('ask catalog/flowerLayout/ for it')]);
   });
 
   it('keep item data free of state', () => {
@@ -796,6 +808,8 @@ describe('client layers', () => {
     const adding = (source: string) => personal(new Map([['catalog/a.ts', source]]));
     expect(adding('export const missing = (kind: string, collected: ReadonlySet<string>) => [];')[0]).toContain('goes to records/');
     expect(adding('export function enough({ stock, recipe }: { stock?: Stock; recipe: Recipe }) {}')).toHaveLength(1);
+    expect(adding('export const ripe = (planted: ReadonlyMap<string, Date>) => [];')).toHaveLength(1);
+    expect(adding('export interface Score { planted: number }')).toEqual([]);
     expect(adding("// owned: by the player\nexport const birdHandbook = { marksKey: 'maapetit-bird-owned-v1' };")).toEqual([]);
     expect(adding("export const LISTS = { shop: 'shop_items', wanted: 'wanted_items' };")).toEqual([]);
   });

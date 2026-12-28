@@ -36,7 +36,7 @@ MARKET_DATA = ("furniture", "clothes", "materials", "fsets")
 LOCALES = {"vi": "vi/", "zh": "zh-hans/", "en": ""}
 ALT_PREFIX = {"vi": "Petit Planet ", "zh": "星布谷地 "}
 FLOWER_GUIDES = {"breeding", "hair-dye"}
-# gameta flower slug -> client FlowerFamilyId (client/src/utils/flowerHybrid.ts)
+# gameta flower slug -> client FlowerFamilyId (client/src/catalog/flowerHybrid.ts)
 FLOWER_FAMILY_IDS = {
     "lily": "lily",
     "king-protea": "king_protea",
@@ -323,7 +323,7 @@ def main() -> None:
         add(item["name"], item.get("enName"))
     # Crop names live in the planner catalog; English names and seeds come from cropDetails.json.
     crop_details = json.loads((HANDBOOK / "cropDetails.json").read_text(encoding="utf-8"))["crops"]
-    catalog = (ROOT / "client" / "src" / "utils" / "cropPlantingData.ts").read_text(encoding="utf-8")
+    catalog = (ROOT / "client" / "src" / "catalog" / "cropPlantingData.ts").read_text(encoding="utf-8")
     for seed_id, zh in re.findall(r'"seedId": (\d+),\s*"name": "([^"]+)"', catalog):
         if crop := crop_details.get(seed_id):
             add(zh, crop.get("enName"))

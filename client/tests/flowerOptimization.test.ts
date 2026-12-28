@@ -1,21 +1,21 @@
 import { act, createElement } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { FlowerWorkbenchModal } from '@/components/FlowerWorkbenchModal';
+import { FlowerWorkbenchModal } from '@/features/flowers/FlowerWorkbenchModal';
 import i18n from '@/i18n';
-import { FLOWER_INVENTORY_KEY } from '@/utils/flowerBoard';
-import { defaultFlowerPlan, FLOWER_PLAN_KEY } from '@/utils/flowerPlan';
-import * as gardenView from '@/utils/flowerGardenView';
-import * as hybrid from '@/utils/flowerHybrid';
-import * as journal from '@/utils/flowerJournal';
-import { getColorName } from '@/utils/flowerLabels';
-import { inspectFlowerLayout } from '@/utils/flowerSolver';
-import { FLOWER_SECONDS_KEY } from '@/utils/flowerTimeBudget';
-import type { FlowerReply, FlowerRequest } from '@/workers/flowerSolver.worker';
+import * as gardenView from '@/features/flowers/flowerGardenView';
+import * as flowerGarden from '@/catalog/flowerGarden';
+import { summarizeFlowerLayout } from '@/catalog/flowerLayout/flowerRequest';
+import * as breeding from '@/records/flowerBreeding/flowerBreeding';
+import { getColorName } from '@/catalog/flowerLabels';
+import { useFlowerPlanStore } from '@/records/flowerPlan/store';
+import { inspectFlowerLayout } from '@/catalog/flowerLayout/flowerSolver';
+import type { FlowerReply, FlowerRequest } from '@/features/flowers/flowerSolver.worker';
+import { defaultFlowerPlan, FLOWER_INVENTORY_KEY, FLOWER_PLAN_KEY, FLOWER_SECONDS_KEY, readFlowers } from './stubs/flowers';
 import { makeWorkbenchDom, WorkbenchElement, WorkbenchEvent } from './stubs/workbenchDom';
 
 // The DOM fixture has no geometry for the recipe graph.
-vi.mock('@/components/FlowerBreedingChart', () => ({ FlowerBreedingChart: () => null }));
+vi.mock('@/features/flowers/FlowerBreedingChart', () => ({ FlowerBreedingChart: () => null }));
 
 let root: Root;
 let dom: ReturnType<typeof makeWorkbenchDom>;
@@ -41,6 +41,7 @@ beforeEach(async () => {
   const values = new Map([[FLOWER_PLAN_KEY, JSON.stringify({ plan, showSimulator: true })],
     [FLOWER_INVENTORY_KEY, JSON.stringify(stock)]]);
   vi.stubGlobal('localStorage', { getItem: (key: string) => values.get(key) ?? null, setItem: values.set.bind(values) });
+  readFlowers(values);
   vi.stubGlobal('Worker', TestWorker);
   dom = makeWorkbenchDom();
   Object.assign(dom.document.defaultView, { clearTimeout, setTimeout });
@@ -65,7 +66,7 @@ function sendQuickLayout() {
   const cells = [...'.ow..wowr..rwow.....'].map(c => c === '.' ? null
     : { family: params.family, color: colors[c as keyof typeof colors] });
   const layout = { rows: 4, cols: 5, cells, boundaryMode: params.boundaryMode,
-    obstacles: Array(20).fill(false), ...hybrid.summarizeFlowerLayout(params, cells) };
+    obstacles: Array(20).fill(false), ...summarizeFlowerLayout(params, cells) };
   worker.send({ id, inputKey, sequence: 1, kind: 'quick', layout });
 }
 
@@ -230,8 +231,8 @@ it('discards a continuation when strict mode changes and disables the journal du
 
 it('updates search rounds without rebuilding grid labels, route details or the yield distribution', () => {
   const labels = vi.spyOn(gardenView, 'columnLabel');
-  const needs = vi.spyOn(journal, 'parentNeeds');
-  const distribution = vi.spyOn(hybrid, 'estimateYieldDistribution');
+  const needs = vi.spyOn(breeding, 'parentNeeds');
+  const distribution = vi.spyOn(flowerGarden, 'estimateYieldDistribution');
   try {
     act(() => button('optimizeLayout')!.click());
     const { id, inputKey, result } = improvedReply();
@@ -311,6 +312,18 @@ it('keeps a running search through picking edits but discards it when the availa
   act(() => vi.advanceTimersByTime(75));
   expect(worker.last).toMatchObject({ mode: 'quick', params: { colorCounts: { white: 4 } } });
   expect(button('deep.resume')).toBeUndefined();
+});
+
+it('follows the bed that another window has set, and plants nothing there that was set by hand for the old one', () => {
+  act(() => button('clearGarden')!.click());
+  expect(button('reSolveBtn')).toBeDefined();
+  act(() => useFlowerPlanStore.getState().change({ objective: 'max_expected' }));
+  expect(button('reSolveBtn')).toBeDefined();
+  // As many cells, in other rows
+  act(() => useFlowerPlanStore.getState().change({ customRows: 5, customCols: 4 }));
+  expect(button('reSolveBtn')).toBeUndefined();
+  act(() => vi.advanceTimersByTime(75));
+  expect(worker.last).toMatchObject({ mode: 'quick', params: { rows: 5, cols: 4, objective: 'max_expected' } });
 });
 
 it('returns from recipes with a fresh QUICK layout, the same floor and no continuation', () => {
