@@ -77,7 +77,6 @@ export default {
       wishEnough: "Đã đủ trong kho",
       wishOther: "Khác",
       wishStar: "Triệu hồi Biển Sao",
-      wishSubtotal: "Tạm tính {{amount}}",
       wishMaterials: "Nguyên liệu cần",
       wishTotal: "Chi phí mua {{amount}}",
       shops: {

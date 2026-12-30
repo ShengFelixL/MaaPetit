@@ -149,9 +149,12 @@ export function CraftQueuePanel({ catalog, onOpen }: {
         <HandbookSection
           title={t('craftQueue.queue')}
           actions={!busy && !unsettled && (
-            <button type="button" className="mp-btn mp-btn-xs mp-btn-ghost mp-btn-destructive" data-craft-clear onClick={clearQueue}>
-              {t('craftQueue.clear')}
-            </button>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <CraftPresets catalog={catalog} saveCurrent />
+              <button type="button" className="mp-btn mp-btn-xs mp-btn-ghost mp-btn-destructive" data-craft-clear onClick={clearQueue}>
+                {t('craftQueue.clear')}
+              </button>
+            </div>
           )}
         >
           <ul className="divide-y divide-border/60">

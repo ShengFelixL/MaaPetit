@@ -201,7 +201,6 @@ export default {
       wishEnough: "재고 충분",
       wishOther: "기타",
       wishStar: "별바다 소환",
-      wishSubtotal: "소계 {{amount}}",
       wishMaterials: "필요한 재료",
       wishTotal: "구매 비용 {{amount}}",
       shops: {

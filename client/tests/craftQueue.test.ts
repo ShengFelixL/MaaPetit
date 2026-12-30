@@ -430,6 +430,27 @@ describe('the tab', () => {
     elements().find((element) => element.getAttribute(attribute) !== null && (value === undefined || element.getAttribute(attribute) === value))!;
   const text = () => dom.document.body.textContent;
 
+  it('saves the current quantities and order directly from the queue heading without replacing it', async () => {
+    const batch = [{ id: sofa, count: 4 }, { id: chair, count: 2 }];
+    queueUp(batch);
+    await show();
+    await React.act(async () => at('data-craft-save-current').click());
+    expect(at('data-preset-current').textContent).toContain('kinds=2,pieces=6');
+    await React.act(async () => at('data-preset-name').input('庭院'));
+    await React.act(async () => { elements().find(el => el.localName === 'form')!.dispatchEvent(new WorkbenchEvent('submit')); });
+    expect(at('data-preset-name')).toBeUndefined();
+    expect(useCraftQueueStore.getState().entries).toEqual(batch);
+    await React.act(async () => { useCraftQueueStore.getState().setCount(chair, 1); });
+    expect(craftPresets.read()['庭院']).toEqual(batch);
+    await React.act(async () => at('data-craft-save-current').click());
+    expect(at('data-preset-load')).toBeUndefined();
+    expect(at('data-preset-delete')).toBeUndefined();
+    await React.act(async () => at('data-preset-update', '庭院').click());
+    expect(craftPresets.read()['庭院']).toEqual(batch);
+    await React.act(async () => at('data-preset-confirm').click());
+    expect(craftPresets.read()['庭院'][1].count).toBe(1);
+  });
+
   it('saves the current queue, previews a selection and replaces only on request', async () => {
     const batch = [{ id: sofa, count: 3 }, { id: chair, count: 7 }];
     queueUp(batch);

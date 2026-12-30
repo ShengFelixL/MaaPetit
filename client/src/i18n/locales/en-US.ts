@@ -201,7 +201,6 @@ export default {
       wishEnough: "Enough in stock",
       wishOther: "Other",
       wishStar: "Starsea Summoning",
-      wishSubtotal: "Subtotal {{amount}}",
       wishMaterials: "Materials needed",
       wishTotal: "Purchase cost {{amount}}",
       shops: {

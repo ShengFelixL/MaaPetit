@@ -89,8 +89,8 @@ describe('the sums of the wishlist', () => {
     });
     expect(groups.glenn.map((row) => row.item.name)).toEqual([BENCH]);
     expect(groups.craft.map((row) => row.item.name).sort()).toEqual([BOTH, POST].sort());
-    expect(wishPrices(groups)).toEqual([{ currency: '碎钱', amount: 900 }]);
-    expect(wishPrices({ ...groups, glenn: [] })).toEqual([]);
+    expect(wishPrices('glenn', groups.glenn)).toEqual([{ currency: '碎钱', amount: 900 }]);
+    expect(wishPrices('craft', groups.craft)).toEqual([]);
     const post = wishMaterials(furnitureCatalog, groups.craft.filter((row) => row.item.name === POST));
     expect(post).toEqual([{ name: '碎木', count: 20 }, { name: '树胶', count: 6 }]);
     const bought = groupWishes(furnitureCatalog, { [id(BOTH)]: { count: 1, way: 'glenn' } });
@@ -126,8 +126,8 @@ describe('the sums of the wishlist', () => {
     const priced = (currency: string) => clothingCatalog.items.find((item) => item.currency === currency)!;
     const [footprints, stars] = [priced('络米足迹'), priced('小星线')];
     const groups = groupWishes(clothingCatalog, { [footprints.id]: { count: 2 }, [stars.id]: { count: 1 } });
-    expect(wishPrices(groups)).toHaveLength(2);
-    expect(wishPrices(groups)).toEqual(expect.arrayContaining([
+    expect(wishPrices('other', groups.other)).toHaveLength(2);
+    expect(wishPrices('other', groups.other)).toEqual(expect.arrayContaining([
       { currency: '络米足迹', amount: footprints.price! * 2 }, { currency: '小星线', amount: stars.price! },
     ]));
   });
@@ -280,7 +280,7 @@ describe('the furniture and clothing pages', () => {
     expect(disk.wishes).toEqual({ [id(BENCH)]: { count: 2 }, [coat.id]: { count: 1 } });
   });
 
-  it('combines coins from both shops and keeps footprint costs separate after a pinyin search', async () => {
+  it('separates costs by source even when two shops both take coins after a pinyin search', async () => {
     const shop = clothingCatalog.items.find(item => item.glenn !== undefined)!;
     const coins = clothingCatalog.items.find(item => item.currency === '碎钱')!;
     const boots = clothingCatalog.items.find(item => item.name === '新雨短靴')!;
@@ -291,14 +291,14 @@ describe('the furniture and clothing pages', () => {
     await React.act(async () => input.input('xinyuduanxue'));
     await click(at('data-wish-result', String(boots.id)));
     expect(input.value).toBe('');
-    const cost = () => at('data-wish-cost').textContent;
-    expect(cost()).toContain('price=' + (shop.glenn! * 2 + coins.price! * 3));
+    expect(at('data-wish-total')).toBeUndefined();
+    const cost = () => at('data-wish-subtotal', '络米电视购').textContent;
     expect(cost()).toContain(boots.price + ' 络米足迹');
-    expect(at('data-wish-cost').elements('span').map(el => el.getAttribute('data-wish-currency'))).toEqual(['碎钱', '络米足迹']);
+    expect(cost()).not.toContain('price=');
     expect(at('data-wish-section', '络米电视购')).toBeDefined();
     expect(at('data-wish-subtotal', 'glenn').textContent).toContain('price=' + shop.glenn! * 2);
     expect(at('data-wish-subtotal', '新春节碎钱小铺').textContent).toContain('price=' + coins.price! * 3);
-    expect(at('data-wish-subtotal', '络米电视购')).toBeUndefined();
+    expect(at('data-wish-subtotal', 'glenn').textContent).not.toContain('络米足迹');
     const increase = at('data-wish-row', String(boots.id)).elements('button')
       .find(el => el.getAttribute('aria-label')?.startsWith('cropWorkbench.increaseCount'))!;
     await click(increase);
@@ -314,7 +314,7 @@ describe('the furniture and clothing pages', () => {
     await click(at('data-tab', 'wishlist'));
     expect(at('data-wish-row', String(coat.id))).toBeDefined();
     expect(at('data-wish-row', id(BENCH))).toBeUndefined();
-    expect(at('data-wish-cost').textContent).toContain(`${coat.price} 络米足迹`);
+    expect(at('data-wish-subtotal', '络米电视购').textContent).toContain(`${coat.price} 络米足迹`);
     await click(at('data-tab', 'browse'));
     await click(at('data-wish', '0'));
     expect(Object.keys(disk.wishes)).toHaveLength(3);
@@ -325,7 +325,7 @@ describe('the furniture and clothing pages', () => {
     disk.wishes = { [id(BENCH)]: { count: 2 }, [id(POST)]: { count: 1 }, [id(BOTH)]: { count: 1 } };
     await show(FurnitureWorkbenchModal);
     await click(at('data-tab', 'wishlist'));
-    expect(at('data-wish-cost').textContent).toContain('price=600');
+    expect(at('data-wish-subtotal', 'glenn').textContent).toContain('price=600');
     expect(at('data-wish-materials').textContent).toContain('碎木');
     const numbers = (section: string) => at('data-wish-section', section).elements('span')
       .filter(el => el.getAttribute('data-wish-index') !== null).map(el => el.textContent);
@@ -337,14 +337,14 @@ describe('the furniture and clothing pages', () => {
     expect(disk.wishes[id(BOTH)]).toEqual({ count: 1, way: 'glenn' });
     expect(numbers('craft')).toEqual(['1']);
     expect(numbers('glenn')).toEqual(['1', '2']);
-    expect(at('data-wish-cost').textContent).toContain('price=' + (600 + byName(BOTH).glenn!));
+    expect(at('data-wish-subtotal', 'glenn').textContent).toContain('price=' + (600 + byName(BOTH).glenn!));
     const row = () => at('data-wish-row', id(BOTH));
     const labelled = (text: string) => row().elements('button').find((button) => button.getAttribute('aria-label')?.startsWith(text))!;
     await click(labelled('cropWorkbench.increaseCount'));
     expect(disk.wishes[id(BOTH)]).toEqual({ count: 2, way: 'glenn' });
-    expect(at('data-wish-cost').textContent).toContain('price=' + (600 + 2 * byName(BOTH).glenn!));
+    expect(at('data-wish-subtotal', 'glenn').textContent).toContain('price=' + (600 + 2 * byName(BOTH).glenn!));
     await click(labelled('handbook.living.wishRemove'));
-    expect(at('data-wish-cost').textContent).toContain('price=600');
+    expect(at('data-wish-subtotal', 'glenn').textContent).toContain('price=600');
     expect(row()).toBeUndefined();
     expect(Object.keys(disk.wishes).sort()).toEqual([id(BENCH), id(POST)].sort());
   });

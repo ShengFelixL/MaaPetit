@@ -201,7 +201,6 @@ export default {
       wishEnough: "庫存已足夠",
       wishOther: "其他",
       wishStar: "星海喚舟",
-      wishSubtotal: "小計 {{amount}}",
       wishMaterials: "材料需求",
       wishTotal: "購買需 {{amount}}",
       shops: {
@@ -5212,7 +5211,7 @@ export default {
     presets: "製作預設",
     presetHint: "將目前的佇列儲存在這台裝置。載入後，調整佇列與完成製作都不會修改預設。",
     presetName: "預設名稱",
-    saveAs: "另存為預設",
+    saveAs: "儲存為預設",
     duplicate: "已有同名預設，可在下方按「更新」覆蓋。",
     update: "更新",
     updateAsk: "用目前的佇列覆蓋「{{name}}」？",

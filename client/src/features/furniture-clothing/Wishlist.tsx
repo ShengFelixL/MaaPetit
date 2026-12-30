@@ -1,11 +1,11 @@
-/** 家具和服饰页的「愿望单」页签：想要的物品按来源分组，顶部按币种汇总购买支出 */
+/** 家具和服饰页的「愿望单」页签：想要的物品按来源分组并在各组标题旁汇总购买支出 */
 import { useMemo } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { removeWishes, useWishlistStore } from '@/records/wishlist/store';
 import { isMarked, type Marked } from '@/records/marks';
 import type { Wishes } from '@/records/wishlist';
-import { COINS, groupWishes, hasTwoWays, MAX_WISH_COUNT, wishGroups, wishMaterials, wishPrice, wishPrices, wishStock, type WishPrice, type WishRow, type WishSection } from '@/records/wishlist';
+import { COINS, groupWishes, hasTwoWays, MAX_WISH_COUNT, wishGroups, wishMaterials, wishPrice, wishStock, type WishPrice, type WishRow, type WishSection } from '@/records/wishlist';
 import { livingItemName, livingLabel, livingMaterialName, livingWays, type LivingCatalog } from '@/catalog/livingCatalog';
 import { ShopSearchButton } from '@/components/items/ShopSearchButton';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
@@ -47,7 +47,6 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
     const putBack = await removeWishes(collected.map(({ id }) => id));
     if (putBack) undoToast(t('handbook.living.wishRemoved', { kinds: collected.length }), putBack, t);
   };
-  const prices = wishPrices(groups);
   const amountOf = ({ currency, amount }: WishPrice) => currency === COINS
     ? t('handbook.coinsAmount', { price: amount })
     : `${amount} ${livingLabel(currency, language)}`;
@@ -143,18 +142,6 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
           {t('handbook.living.wishEmpty', { tab: browseLabel })}
         </div>
       )}
-      {prices.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-bg-elevated px-4 py-2" data-wish-total>
-          <span className="text-sm font-bold text-text-primary">{t('craftQueue.total')}</span>
-          <div className={`ml-auto flex flex-col items-end text-sm font-bold tabular-nums ${GOLD_CLASS}`} data-wish-cost>
-            {prices.map(price => (
-              <span key={price.currency} data-wish-currency={price.currency}>
-                {t('handbook.living.wishTotal', { amount: amountOf(price) })}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
       {sections.map(({ section, source, rows: items, subtotals }) => {
         const title = section !== 'other' ? titles[section]
           : source === '星海唤舟' ? t('handbook.living.wishStar')
@@ -162,11 +149,15 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
         return (
           <HandbookSection key={source} title={title} actions={section === 'craft' && onCraft ? (
             <WishImport catalog={catalog} onImported={onCraft} />
-          ) : subtotals.map(price => (
-            <span key={price.currency} className={`text-sm font-semibold tabular-nums ${GOLD_CLASS}`} data-wish-subtotal={source}>
-              {t('handbook.living.wishSubtotal', { amount: amountOf(price) })}
-            </span>
-          ))}>
+          ) : subtotals.length > 0 && (
+            <div className={`ml-auto flex flex-col items-end text-sm font-bold tabular-nums ${GOLD_CLASS}`} data-wish-subtotal={source}>
+              {subtotals.map(price => (
+                <span key={price.currency} data-wish-currency={price.currency}>
+                  {t('handbook.living.wishTotal', { amount: amountOf(price) })}
+                </span>
+              ))}
+            </div>
+          )}>
             {section === 'craft' && materials.length > 0 && (
               <ul className="flex flex-wrap gap-1.5 border-b border-border/60 pb-3" data-wish-materials aria-label={t('handbook.living.wishMaterials')}>
                 {materials.map(({ name, count }) => (

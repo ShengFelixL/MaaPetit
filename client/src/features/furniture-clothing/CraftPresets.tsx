@@ -1,6 +1,6 @@
 /** 预设和愿望单都只向本次制作队列复制。制作、改数量和排序不会写回来源。 */
-import { useMemo, useState } from 'react';
-import { Bookmark, Heart } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Bookmark, Heart, Save } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { livingItemName, type LivingCatalog } from '@/catalog/livingCatalog';
@@ -145,21 +145,28 @@ function BatchDialog({ catalog, source, onClose, onImported }: {
 
 type Confirm = { name: string; before: Batch; next: Batch | null };
 
-export function CraftPresets({ catalog }: { catalog: LivingCatalog }) {
+export function CraftPresets({ catalog, saveCurrent = false }: { catalog: LivingCatalog; saveCurrent?: boolean }) {
   const { t } = useTranslation();
   const { locked } = useQueue();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="mp-btn mp-btn-sm" disabled={locked} data-craft-presets onClick={() => setOpen(true)}>
-        <Bookmark className="h-3.5 w-3.5" />{t('craftQueue.presets')}
-      </button>
-      {open && <PresetDialog catalog={catalog} close={() => setOpen(false)} />}
+      {saveCurrent ? (
+        <button type="button" className="mp-btn mp-btn-xs" disabled={locked} data-craft-save-current onClick={() => setOpen(true)}>
+          <Save className="h-3.5 w-3.5" />{t('craftQueue.saveAs')}
+        </button>
+      ) : (
+        <button type="button" className="mp-btn mp-btn-sm" disabled={locked} data-craft-presets onClick={() => setOpen(true)}>
+          <Bookmark className="h-3.5 w-3.5" />{t('craftQueue.presets')}
+        </button>
+      )}
+      {open && <PresetDialog catalog={catalog} saveCurrent={saveCurrent} close={() => setOpen(false)} />}
     </>
   );
 }
 
-function PresetDialog({ catalog, close }: { catalog: LivingCatalog; close: () => void }) {
+function PresetDialog({ catalog, saveCurrent, close }: { catalog: LivingCatalog; saveCurrent: boolean; close: () => void }) {
+  const nameInput = useRef<HTMLInputElement>(null);
   const { t } = useTranslation();
   const { entries, locked } = useQueue();
   const presets = useDeviceRecord(craftPresets);
@@ -169,14 +176,18 @@ function PresetDialog({ catalog, close }: { catalog: LivingCatalog; close: () =>
   const save = (key: string, before: Batch | null, next: Batch | null) => {
     const result = editCraftPreset(key, before, next);
     if (result === 'changed') toast.info(t('craftQueue.importChanged'));
-    if (result === 'saved') setName('');
+    if (result === 'saved') {
+      setName('');
+      if (saveCurrent) close();
+    }
     setConfirm(null);
   };
   const key = name.trim();
   const exists = Object.prototype.hasOwnProperty.call(presets, key);
   if (source) return <BatchDialog catalog={catalog} source={source} onClose={close} />;
   return (
-    <DialogFrame open width={560} title={t('craftQueue.presets')} onClose={close} closeLabel={t('common.close')}>
+    <DialogFrame open width={560} title={t(saveCurrent ? 'craftQueue.saveAs' : 'craftQueue.presets')}
+      initialFocusRef={saveCurrent && !confirm ? nameInput : undefined} onClose={close} closeLabel={t('common.close')}>
       {confirm ? (
         <div className="space-y-4 text-body">
           <p>{t(confirm.next ? 'craftQueue.updateAsk' : 'craftQueue.deleteAsk', { name: confirm.name })}</p>
@@ -188,16 +199,23 @@ function PresetDialog({ catalog, close }: { catalog: LivingCatalog; close: () =>
         </div>
       ) : (
         <div className="space-y-3">
+          {saveCurrent && (
+            <p className="text-sm font-semibold text-text-primary" data-preset-current>
+              {t('craftQueue.queue')} · {t('handbook.living.wishSummary', {
+                kinds: entries.length, pieces: entries.reduce((sum, row) => sum + row.count, 0),
+              })}
+            </p>
+          )}
           <p className="text-caption text-text-secondary">{t('craftQueue.presetHint')}</p>
           <form className="flex flex-wrap items-center gap-2" onSubmit={e => {
             e.preventDefault();
             if (key && entries.length && !exists && !locked) save(key, null, entries);
           }}>
-            <input type="text" className="mp-input min-w-0 flex-1"
+            <input ref={nameInput} type="text" className="mp-input min-w-0 flex-1"
               data-preset-name value={name} maxLength={48} onChange={e => setName(e.target.value)}
               placeholder={t('craftQueue.presetName')} aria-label={t('craftQueue.presetName')} />
             <button type="submit" className="mp-btn mp-btn-sm mp-btn-primary" data-preset-save
-              disabled={locked || !key || !entries.length || exists}>{t('craftQueue.saveAs')}</button>
+              disabled={locked || !key || !entries.length || exists}>{t(saveCurrent ? 'common.save' : 'craftQueue.saveAs')}</button>
           </form>
           {exists && <p className="text-caption text-warning">{t('craftQueue.duplicate')}</p>}
           <ul className="divide-y divide-border/60">
@@ -209,12 +227,16 @@ function PresetDialog({ catalog, close }: { catalog: LivingCatalog; close: () =>
                     kinds: list.length, pieces: list.reduce((sum, row) => sum + row.count, 0),
                   })}</p>
                 </div>
-                <button type="button" className="mp-btn mp-btn-sm" data-preset-load={title} disabled={locked}
-                  onClick={() => setSource({ title, seen: entries, entries: list })}>{t('craftQueue.load')}</button>
+                {!saveCurrent && (
+                  <button type="button" className="mp-btn mp-btn-sm" data-preset-load={title} disabled={locked}
+                    onClick={() => setSource({ title, seen: entries, entries: list })}>{t('craftQueue.load')}</button>
+                )}
                 <button type="button" className="mp-btn mp-btn-sm" disabled={locked || !entries.length} data-preset-update={title}
                   onClick={() => setConfirm({ name: title, before: list, next: entries })}>{t('craftQueue.update')}</button>
-                <button type="button" className="mp-btn mp-btn-sm mp-btn-ghost mp-btn-destructive" disabled={locked} data-preset-delete={title}
-                  onClick={() => setConfirm({ name: title, before: list, next: null })}>{t('common.delete')}</button>
+                {!saveCurrent && (
+                  <button type="button" className="mp-btn mp-btn-sm mp-btn-ghost mp-btn-destructive" disabled={locked} data-preset-delete={title}
+                    onClick={() => setConfirm({ name: title, before: list, next: null })}>{t('common.delete')}</button>
+                )}
               </li>
             ))}
           </ul>

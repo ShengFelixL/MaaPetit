@@ -201,7 +201,6 @@ export default {
       wishEnough: "在庫あり（必要数以上）",
       wishOther: "その他",
       wishStar: "星海召喚",
-      wishSubtotal: "小計 {{amount}}",
       wishMaterials: "必要な素材",
       wishTotal: "購入費用 {{amount}}",
       shops: {
@@ -5256,7 +5255,7 @@ export default {
     presets: "制作プリセット",
     presetHint: "現在のキューをこの端末に保存します。読み込み後の編集や制作はプリセットに影響しません。",
     presetName: "プリセット名",
-    saveAs: "別名で保存",
+    saveAs: "プリセットとして保存",
     duplicate: "同じ名前が使われています。下の「更新」で上書きできます。",
     update: "更新",
     updateAsk: "「{{name}}」を現在のキューで上書きしますか？",

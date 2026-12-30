@@ -201,7 +201,6 @@ export default {
       wishEnough: "库存已足够",
       wishOther: "其他",
       wishStar: "星海唤舟",
-      wishSubtotal: "小计 {{amount}}",
       wishMaterials: "材料需求",
       wishTotal: "购买需 {{amount}}",
       shops: {
@@ -5225,7 +5224,7 @@ export default {
     presets: "制作预设",
     presetHint: "将本次队列保存到这台设备。载入后，调整队列和完成制作都不会修改预设。",
     presetName: "预设名称",
-    saveAs: "另存为预设",
+    saveAs: "保存为预设",
     duplicate: "已有同名预设。可用下方的「更新」覆盖。",
     update: "更新",
     updateAsk: "用当前队列覆盖「{{name}}」？",

@@ -82,19 +82,14 @@ export function wishPrice(section: WishSection, { item, count }: WishRow): WishP
   return currency && each !== undefined ? { currency, amount: each * count } : null;
 }
 
-function sumPrices(prices: readonly (WishPrice | null)[]): WishPrice[] {
+// 每个来源各算各的，即使两个商店都收碎钱也不合并。
+export function wishPrices(section: WishSection, rows: readonly WishRow[]): WishPrice[] {
   const totals = new Map<string, number>();
-  for (const price of prices) {
+  for (const row of rows) {
+    const price = wishPrice(section, row);
     if (price) totals.set(price.currency, (totals.get(price.currency) ?? 0) + price.amount);
   }
   return [...totals].map(([currency, amount]) => ({ currency, amount }));
-}
-
-/** 同一种货币跨商店相加，碎钱和足迹排在最前。 */
-export function wishPrices(groups: WishGroups): WishPrice[] {
-  const order = (currency: string) => currency === COINS ? 0 : currency === '络米足迹' ? 1 : 2;
-  return sumPrices([...groups.glenn.map(row => wishPrice('glenn', row)), ...groups.other.map(row => wishPrice('other', row))])
-    .sort((a, b) => order(a.currency) - order(b.currency));
 }
 
 interface WishGroup {
@@ -130,7 +125,7 @@ export function wishGroups(catalog: LivingCatalog, groups: WishGroups): WishGrou
   }
   const result: WishGroup[] = [];
   const add = (section: WishSection, source: string, rows: WishRow[]) => {
-    if (rows.length) result.push({ section, source, rows, subtotals: sumPrices(rows.map(row => wishPrice(section, row))) });
+    if (rows.length) result.push({ section, source, rows, subtotals: wishPrices(section, rows) });
   };
   add('craft', 'craft', groups.craft);
   add('glenn', 'glenn', groups.glenn);
@@ -143,10 +138,5 @@ export function wishGroups(catalog: LivingCatalog, groups: WishGroups): WishGrou
   }
   add('other', 'other', bySource.get('other') ?? []);
   add('other', UNKNOWN_WAY, bySource.get(UNKNOWN_WAY) ?? []);
-  // 仅当同一种货币分布在多个分组时，才需要在总额之外再列分组小计。
-  const currencies = result.flatMap(group => group.subtotals.map(price => price.currency));
-  for (const group of result) {
-    group.subtotals = group.subtotals.filter(({ currency }) => currencies.indexOf(currency) !== currencies.lastIndexOf(currency));
-  }
   return result;
 }
