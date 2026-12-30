@@ -3699,7 +3699,7 @@ export default {
     autoCookStars_3: "不限星级",
     autoCookStarsHint: "指定的食材默认用哪些星级，也用来估算库存够几份。在「单独保留」里设过的食材按自己的来。游戏自动放的食材不受限制",
     autoCookStopWhenFull: "今日熟练度已满时跳过",
-    autoCookStopWhenFullHint: "开火前看到「今日熟练度已满」就不再做这道菜，换下一道。份数是 ∞ 时先做 5 份，没满再一份一份补。只为刷熟练度时打开。",
+    autoCookStopWhenFullHint: "已满就换下一道。不限份数时，普通菜先做 5 份，金色菜先做 3 份，没满逐份补做，最多补 5 份。紫色菜从第一份起逐份做。",
     autoCookReserve: "单独保留",
     autoCookReserveAdd: "添加要单独保留的食材",
     autoCookReserveRemove: "不再保留{{name}}",

@@ -3636,7 +3636,7 @@ export default {
     autoCookStars_3: "Mọi mức sao",
     autoCookStarsHint: "Giới hạn số sao của nguyên liệu bạn chọn khi nấu và khi ước tính số phần. Nguyên liệu có thiết lập giữ lại riêng sẽ dùng thiết lập đó. Giới hạn này không áp dụng cho nguyên liệu do game tự chọn.",
     autoCookStopWhenFull: "Bỏ qua khi đã đạt giới hạn thành thạo hôm nay",
-    autoCookStopWhenFullHint: "Chuyển sang món tiếp theo khi món hiện tại đã đạt giới hạn điểm thành thạo trong ngày. Khi số phần là ∞, nấu 5 phần trước rồi nấu thêm từng phần cho đến khi đạt. Bật khi bạn chỉ muốn tăng điểm thành thạo.",
+    autoCookStopWhenFullHint: "Chuyển món khi đạt giới hạn thành thạo trong ngày. Nếu không giới hạn số phần, nấu trước 5 phần món thường hoặc 3 phần món vàng, sau đó thêm từng phần, tối đa 5 phần nữa. Món tím luôn nấu từng phần.",
     autoCookReserve: "Giữ lại theo nguyên liệu",
     autoCookReserveAdd: "Thêm nguyên liệu cần giữ",
     autoCookReserveRemove: "Ngừng giữ {{name}}",
