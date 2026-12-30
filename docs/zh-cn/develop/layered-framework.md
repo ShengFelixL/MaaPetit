@@ -243,7 +243,7 @@
 | 种出一种果实的机会有多大，焕彩的又有多大 | 客户端 `catalog/cropPlannerRates.ts`、`catalog/cropRadiant.ts` | 客户端 `cropPlan.test.ts`、`cropRadiant.test.ts` |
 | 手头的种子和移栽株够凑几套果王的阵料，一次种植规划拿什么去算 | 客户端 `records/cropPlan/cropPlan.ts`。库存和保底都由页面交给它，它不自己去看背包 | 客户端 `cropPlan.test.ts` |
 | 种植等级和果王保底 | 客户端 `records/cropNotes/cropNotesStore.ts`，玩家自己记的，留在这台设备上 | 客户端 `cropNotes.test.ts` |
-| 手头有了的花，什么时候标成已收集 | 客户端 `flows/flowerCounted.ts`：玩家填了几株的，和扫描数到的，各走收集标记的一个口子 | 客户端 `flowerPlacementPanel.test.ts` |
+| 花朵株数和收集标记 | 客户端 `flows/flowerCounted.ts` 只记录手填或扫描得到的株数。点图标时由 `features/flowers/useFlowerMarks.ts` 切换收集标记 | 客户端 `flowerPlacementPanel.test.ts` |
 
 ### 账号和记录
 

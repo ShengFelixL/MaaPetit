@@ -243,7 +243,7 @@ The last column says who notices when a thing is decided again somewhere else, o
 | How likely a crop comes out in a certain form, and how likely it is Radiant | Client: `catalog/cropPlannerRates.ts` and `catalog/cropRadiant.ts` | Client: `cropPlan.test.ts` and `cropRadiant.test.ts` |
 | For how many sets of a king the seeds and plants at hand are enough, and what one planning goes by | Client: `records/cropPlan/cropPlan.ts`. The page hands in the stock and the pity; it does not look into the backpack itself | Client: `cropPlan.test.ts` |
 | The planting level, and the pity of the kings | Client: `records/cropNotes/cropNotesStore.ts`: the player notes them, on this device | Client: `cropNotes.test.ts` |
-| When a flower that is at hand is marked as collected | Client: `flows/flowerCounted.ts`. What the player typed in and what a scan counted go into the marks each by its own way | Client: `flowerPlacementPanel.test.ts` |
+| Plant counts and flower collection marks | Client `flows/flowerCounted.ts` records only typed or scanned counts. Clicking the icon toggles the mark through `features/flowers/useFlowerMarks.ts` | Client: `flowerPlacementPanel.test.ts` |
 
 ### Accounts and records
 
