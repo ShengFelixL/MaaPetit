@@ -226,7 +226,7 @@ describe('workbench detail navigation', () => {
     expect(clear()).toBe(true);
   });
 
-  it('fills a flower\'s stock on its card and counts it as collected', async () => {
+  it('fills a flower\'s stock on its card without changing its collection mark', async () => {
     await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose }));
     const card = () => dom.document.body.elements('article').find((entry) => entry.getAttribute('data-flower-card') === 'mauve')!;
     const toggle = () => card().elements('button').find((entry) => entry.getAttribute('data-flower-collected') !== null)!;
@@ -241,8 +241,10 @@ describe('workbench detail navigation', () => {
       input.dispatchEvent(new WorkbenchEvent('keydown', 'Enter'));
     });
     dom.flushFrames();
+    expect([toggle().getAttribute('aria-pressed'), text(chip())]).toEqual(['false', '×3']);
+    // Toggle the mark both ways while keeping all three plants.
+    await click(toggle());
     expect([toggle().getAttribute('aria-pressed'), text(chip())]).toEqual(['true', '×3']);
-    // The icon toggles the collection on its own; the stock stays.
     await click(toggle());
     expect([toggle().getAttribute('aria-pressed'), text(chip())]).toEqual(['false', '×3']);
     // Three mauve make a self cross: it is listed under what the stock can pair now.
