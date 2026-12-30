@@ -491,11 +491,16 @@ describe('the tab', () => {
     await show();
     const click = (key: string) => React.act(async () => at(key).click());
     await click('data-craft-from-wishes');
+    expect(at('data-craft-current').textContent).toContain('kinds=1,pieces=5');
+    expect(at('data-craft-selected').textContent).toContain('kinds=1,pieces=3');
+    expect(text()).not.toContain('craftQueue.mergeNote(');
     await React.act(async () => amount(chair).input('1000'));
     expect(at('data-craft-selected').textContent).toContain(`pieces=${MAX_CRAFT_COUNT}`);
     await React.act(async () => amount(chair).input('0'));
     expect(at('data-craft-selected').textContent).toContain('pieces=1');
     await click('data-craft-pick');
+    expect(at('data-craft-current').textContent).toContain('kinds=1,pieces=5');
+    expect(at('data-craft-selected').textContent).toContain('kinds=0,pieces=0');
     expect(amount(chair).getAttribute('disabled')).not.toBeNull();
     expect(at('data-craft-merge').getAttribute('disabled')).not.toBeNull();
     await click('data-craft-pick');
@@ -529,6 +534,8 @@ describe('the tab', () => {
     useBackpack.setState({ record: readRecord({ inventory: afterScans({ furniture: { [chair]: 4, [sofa]: 1 } }) }) });
     await show();
     await React.act(async () => at('data-craft-from-wishes').click());
+    expect(at('data-craft-current')).toBeUndefined();
+    expect(text()).not.toContain('craftQueue.mergeNote');
     expect(at('data-craft-selected').textContent).toContain('pieces=6');
     await React.act(async () => amount(sofa).input('7'));
     await React.act(async () => at('data-craft-deduct').click());

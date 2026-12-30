@@ -106,7 +106,16 @@ export function BatchDialog({ catalog, source, onClose, onImported }: {
           </button>
         )}
         <div className="flex items-center justify-between gap-2">
-          <strong data-craft-selected>{t('handbook.living.wishSummary', livingSummary(selected))}</strong>
+          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 tabular-nums">
+            <strong data-craft-selected>
+              {t('craftQueue.importSelection')} {t('handbook.living.wishSummary', livingSummary(selected))}
+            </strong>
+            {entries.length > 0 && (
+              <span className="text-caption text-text-secondary" data-craft-current>
+                {t('craftQueue.currentQueue')} {t('handbook.living.wishSummary', livingSummary(entries))}
+              </span>
+            )}
+          </div>
           <button type="button" className="mp-btn mp-btn-xs" disabled={pending || !rows.length}
             onClick={() => setOmit(selected.length ? new Set(rows.map(row => row.id)) : new Set())}>
             {t(selected.length ? 'craftQueue.unselect' : 'craftQueue.selectAll')}
@@ -139,7 +148,7 @@ export function BatchDialog({ catalog, source, onClose, onImported }: {
             );
           })}
         </ul>
-        {seen.length > 0 && <p className="text-caption text-text-secondary">{t('craftQueue.mergeNote', { kinds: seen.length })}</p>}
+        {seen.length > 0 && <p className="text-caption text-text-secondary">{t('craftQueue.mergeNote')}</p>}
         {!fits && <p className="text-caption text-warning">{t('craftQueue.full', { count: MAX_CRAFT_KINDS })}</p>}
         {changed && <p className="text-caption text-warning">{t('craftQueue.importChanged')}</p>}
       </div>
