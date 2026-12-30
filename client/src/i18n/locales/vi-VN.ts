@@ -76,7 +76,7 @@ export default {
       wishHowMany: "Số món muốn có",
       wishOther: "Nguồn khác",
       wishMaterials: "Nguyên liệu cần",
-      wishTotal: "Tổng cộng {{amount}}",
+      wishTotal: "Chi phí mua {{amount}}",
       shops: {
         find: "Tìm cửa hàng nên ghé",
         again: "Tìm lại",

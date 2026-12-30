@@ -104,7 +104,7 @@ describe('furniture module catalog, sources and crafting rules', () => {
       { name: '陨星矿石', count: 30 },
       { name: '新春红包封面', count: 6 },
     ]);
-    expect(wishPrices('glenn', groups.glenn)).toEqual([{ currency: '碎钱', amount: stool.glenn! * 4 }]);
+    expect(wishPrices(groups)).toEqual([{ currency: '碎钱', amount: stool.glenn! * 4 }]);
   });
 });
 

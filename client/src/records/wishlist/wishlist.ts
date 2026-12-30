@@ -66,13 +66,13 @@ export function wishMaterials(catalog: LivingCatalog, rows: readonly WishRow[]):
   return [...totals].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
 }
 
-/** 一段一共要花多少，每种货币（中文名）一笔；自己做的不花钱，资料里没有价格的不算 */
-export function wishPrices(section: WishSection, rows: readonly WishRow[]): { currency: string; amount: number }[] {
-  if (section === 'craft') return [];
+/** 当前图鉴的购买支出。合并格连和其他途径的同种货币，排除自己制作和没有标价的物品。 */
+export function wishPrices(groups: Record<WishSection, WishRow[]>): { currency: string; amount: number }[] {
   const totals = new Map<string, number>();
-  for (const { item, count } of rows) {
-    const [currency, each] = section === 'glenn' ? [COINS, item.glenn] : [item.currency, item.price];
+  const add = (currency: string | undefined, each: number | undefined, count: number) => {
     if (currency && each !== undefined) totals.set(currency, (totals.get(currency) ?? 0) + each * count);
-  }
+  };
+  for (const { item, count } of groups.glenn) add(COINS, item.glenn, count);
+  for (const { item, count } of groups.other) add(item.currency, item.price, count);
   return [...totals].map(([currency, amount]) => ({ currency, amount }));
 }

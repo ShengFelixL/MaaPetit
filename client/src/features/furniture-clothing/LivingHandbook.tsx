@@ -175,6 +175,7 @@ export function LivingHandbook({
           catalog={catalog}
           wishes={wishlist.wishes}
           browseLabel={browseLabel}
+          inventory={inventory}
           owned={owned}
           onOpen={setItemId}
           onSearchAggregator={onSearchAggregator}

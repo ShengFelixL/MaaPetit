@@ -200,7 +200,7 @@ export default {
       wishHowMany: "원하는 개수",
       wishOther: "기타 획득처",
       wishMaterials: "필요한 재료",
-      wishTotal: "합계 {{amount}}",
+      wishTotal: "구매 비용 {{amount}}",
       shops: {
         find: "어느 상점에 갈지 찾기",
         again: "다시 찾기",

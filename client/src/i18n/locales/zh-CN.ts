@@ -200,7 +200,7 @@ export default {
       wishHowMany: "想要几件",
       wishOther: "其它途径",
       wishMaterials: "材料需求",
-      wishTotal: "合计 {{amount}}",
+      wishTotal: "购买需 {{amount}}",
       shops: {
         find: "去哪几家买",
         again: "重新查",

@@ -200,7 +200,7 @@ export default {
       wishHowMany: "Pieces wanted",
       wishOther: "Other sources",
       wishMaterials: "Materials needed",
-      wishTotal: "Total: {{amount}}",
+      wishTotal: "Purchase cost {{amount}}",
       shops: {
         find: "Find shops to visit",
         again: "Search again",

@@ -1,7 +1,7 @@
 /** 家具页的「自动制作」页签：要做的家具排成队列，在游戏的手工图桌前从上往下做 */
 import { useMemo } from 'react';
 import clsx from 'clsx';
-import { ArrowDown, ArrowUp, Hammer, Heart, Minus, Plus, Square, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Hammer, Heart, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useBackpack } from '@/records/inventory/store';
@@ -12,19 +12,15 @@ import { craftEarnings, craftWishes, estimateCrafts, MAX_CRAFT_COUNT, MAX_CRAFT_
 import { entryOf } from '@/records/inventory';
 import { livingItemName, livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { signed } from '@/utils/signed';
-import { NumberInput } from '@/components/ui/FormControls';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookSection } from '@/components/ui/HandbookUI';
 import { undoToast } from '@/components/ui/undoToast';
 import { BackpackCount } from '@/components/items/BackpackControls';
 import { countText, timeText } from '@/utils/uiText';
+import { LivingQuantity, MAIN_CLASS, MaterialChip, ROW_CLASS, STEP_CLASS } from './LivingList';
 import { LivingSearch } from './LivingSearch';
 
-const STEP_CLASS =
-  'rounded p-1 text-text-secondary hover:bg-bg-hover disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent';
 /** 队列里每一行（和顶部的合计）同样的四块：序号和图标、名字和材料、收益、数量按钮；后两块定宽，上下才对得齐 */
-const ROW_CLASS = 'flex flex-wrap items-center gap-x-3 gap-y-2 py-2';
-const MAIN_CLASS = 'min-w-[180px] flex-1';
 const PROFIT_CLASS = 'inline-flex w-[160px] shrink-0 flex-col items-end text-right leading-snug tabular-nums max-sm:w-auto max-sm:flex-1 max-sm:items-start max-sm:text-left';
 const CONTROLS_CLASS = 'inline-flex w-[196px] shrink-0 items-center justify-end gap-1';
 const STATE_CLASS: Readonly<Record<CraftState, string>> = {
@@ -103,18 +99,8 @@ export function CraftQueuePanel({ catalog, onOpen }: {
         </div>
         <CraftProfitCell each={earnings.profits.get(id) ?? null} count={count} />
         <div className={CONTROLS_CLASS}>
-          <button type="button" className={STEP_CLASS} disabled={busy || count <= 1} onClick={() => setCount(id, count - 1)}
-            aria-label={t('cropWorkbench.decreaseCount', { name })}>
-            <Minus className="h-3.5 w-3.5" />
-          </button>
-          <label>
-            <span className="sr-only">{`${t('craftQueue.howMany')} · ${name}`}</span>
-            <NumberInput value={count} min={1} max={MAX_CRAFT_COUNT} disabled={busy} className="!w-14 !px-1 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" onChange={(next) => setCount(id, next)} />
-          </label>
-          <button type="button" className={STEP_CLASS} disabled={busy || count >= MAX_CRAFT_COUNT} onClick={() => setCount(id, count + 1)}
-            aria-label={t('cropWorkbench.increaseCount', { name })}>
-            <Plus className="h-3.5 w-3.5" />
-          </button>
+          <LivingQuantity name={name} label={t('craftQueue.howMany')} count={count} max={MAX_CRAFT_COUNT}
+            disabled={busy} onChange={(next) => setCount(id, next)} />
           <button type="button" className={STEP_CLASS} disabled={busy || index === 0} onClick={() => move(id, -1)}
             aria-label={`${t('cookingWorkbench.autoCookMoveUp')} · ${name}`}>
             <ArrowUp className="h-3.5 w-3.5" />
@@ -229,16 +215,12 @@ function CraftTotal({ materials, scanned, total, language }: {
       <span className="w-[72px] text-center text-sm font-bold text-text-primary">{t('craftQueue.total')}</span>
       <ul className={clsx(MAIN_CLASS, 'flex flex-wrap gap-1.5')} data-craft-materials>
         {materials.map(({ name, need, have, more, short }) => (
-          <li key={name} data-craft-short={short || undefined}
-            className={clsx('inline-flex items-center gap-1.5 rounded-md border bg-bg-elevated px-2 py-1 text-xs',
-              short ? 'border-warning/50' : 'border-border')}>
-            <HandbookItemIcon name={name} size={22} />
-            <span className="text-text-primary">{livingMaterialName(name, language)}</span>
+          <MaterialChip key={name} name={name} language={language} short={short}>
             <span className={clsx('tabular-nums', short ? 'font-semibold text-warning' : 'text-text-secondary')}
               data-mp-tooltip={(have === null || more) && scanned ? t('craftQueue.unsureNote') : undefined}>
               {have === null && !scanned ? `×${need}` : `${have ?? '?'}${more ? '+' : ''} / ${need}`}
             </span>
-          </li>
+          </MaterialChip>
         ))}
       </ul>
       {total && profit !== null && (
