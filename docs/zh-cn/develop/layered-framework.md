@@ -171,6 +171,7 @@
 | 自动做菜和自动探索的清单收哪些菜，一道菜算不算还没学会 | 客户端 `records/cookingPlan/autoCookDishes.ts` | 评审人 |
 | 自动做菜按现在的设置会不会做一道菜，做得了几份 | 客户端 `records/cookingPlan/autoCookServings.ts` | 客户端 `layers.test.ts` 的 `OWNERS` |
 | 往制作队列、自动做菜的清单里加东西 | 客户端两个 store 的 `atLeast`：`records/craftQueue/craftQueueStore.ts`、`records/cookingPlan/cookingAutoCookPlanStore.ts`。只说至少要多少，不到才补，够了不动 | 客户端 `craftQueue.test.ts`、`cookingAutoCookPlan.test.ts`。先看了有几件再自己加，评审人才看得出 |
+| 从愿望单或预设导入制作队列 | `features/furniture-clothing/CraftImport.tsx` 只保留弹窗草稿。`flows/craftImport.ts` 核对账号并衔接背包、愿望单与队列。`records/craftQueue/` 计算缺口、检查容量并在写入前核对队列 | 客户端 `wishlist.test.ts`、`craftQueue.test.ts`，两处入口都要先预览，确认只改队列 |
 | 这种食材能不能用、能用几个、为什么不能再多 | 理由都在 `cooking/plans/l4/limits.py`，食材品质范围也在那里，跟着 `CookOrder.max_rank` 到灶台。别处只问它的回答，也就是 `cooking/stock/allowance.py` 的 `Allowance`。客户端是 `records/cookingPlan/cookingPlanStock.ts` 的 `pickLevels`，两边读同一份 `tests/fixtures/stock_cases.json`；页面问同一个文件的 `usableCount`、`sureShortages`，没看清时它们说不知道 | 用例：只改一种语言会报。类型检查：去看理由的，一道菜没说能用多好的食材，还有没人告诉它能用多少的槽位和托盘。`tests/test_cooking_one_bag.py`：有一处没算数的理由 |
 | 一次运行做到一半，知道还剩多少 | `cooking/stock/ledger.py` 的 `Ledger`：列表上看到的扣掉之后用掉的，没看过的按记录。看到、用掉、说不准都告诉它。那是谁的记录、什么时候写，归 `cooking/dish/l4/account.py` 的 `Account` | 类型检查：不告诉它，自己去改账。`tests/test_cooking_one_bag.py`：一道菜用掉的，下一道还当它在 |
 | 每轮以后游戏自己往格子里补什么，放好的格子能不能不动 | `cooking/stock/refill.py`。灶台、槽位和账本都问它 | `tests/test_cooking_refill.py` |

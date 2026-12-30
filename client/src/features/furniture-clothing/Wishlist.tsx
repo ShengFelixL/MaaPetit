@@ -18,7 +18,7 @@ import { CraftButton } from '@/components/items/CraftButton';
 import { livingWayLabel } from '@/components/items/livingCardInfo';
 import { GOLD_CLASS, LivingQuantity, MAIN_CLASS, MaterialChip, ROW_CLASS, STEP_CLASS } from './LivingList';
 import { LivingSearch } from './LivingSearch';
-import { WishImport } from './CraftPresets';
+import { WishImport } from './CraftImport';
 import { WishShops } from './WishShops';
 
 export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpen, onCraft, onSearchAggregator }: {

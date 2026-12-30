@@ -363,9 +363,10 @@ describe('the furniture and clothing pages', () => {
     expect(at('data-craft-pick', id(POST))).toBeDefined();
     expect(at('data-craft-pick', id(BOTH))).toBeUndefined();
     expect(at('data-craft-deduct')).toBeUndefined();
+    await React.act(async () => at('data-craft-import-row', id(POST)).elements('input')[0].input('2'));
     await click(at('data-craft-merge'));
     expect(at('data-craft-queue')).toBeDefined();
-    expect(useCraftQueueStore.getState().entries).toEqual([{ id: id(POST), count: 3 }]);
+    expect(useCraftQueueStore.getState().entries).toEqual([{ id: id(POST), count: 2 }]);
     await React.act(async () => useCraftQueueStore.getState().setCount(id(POST), 1));
     expect(disk.wishes).toEqual(original);
     expect(disk.writes).toHaveLength(0);

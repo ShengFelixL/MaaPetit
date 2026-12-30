@@ -37,7 +37,7 @@ import { useCraftQueueStore } from '@/records/craftQueue/craftQueueStore';
 import { useWishlistStore } from '@/records/wishlist/wishlistStore';
 import type { Inventory } from '@/records/inventory/inventory';
 import {
-  atLeastCrafts, CRAFT_QUEUE_KEY, craftEarnings, craftLines, craftSeen, craftWishes, estimateCrafts, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, moveCraft, putBackCrafts, sanitizeCraftQueue, takeCrafted,
+  atLeastCrafts, CRAFT_QUEUE_KEY, craftEarnings, craftLines, craftSeen, craftWishes, estimateCrafts, missingCrafts, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, moveCraft, putBackCrafts, sanitizeCraftQueue, takeCrafted,
 } from '@/records/craftQueue/craftQueue';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { getMaterialById, getMaterialByName } from '@/catalog/materialPrices';
@@ -79,7 +79,8 @@ beforeEach(() => {
 describe('the queue', () => {
   it('can deduct finished items without counting stale or uncertain stock or changing wishes', () => {
     const wishes = { [chair]: { count: 5 }, [sofa]: { count: 1 } };
-    const remaining = (have: Inventory | null) => craftWishes(furnitureCatalog, wishes, [], have);
+    const full = craftWishes(furnitureCatalog, wishes);
+    const remaining = (have: Inventory | null) => have ? missingCrafts(full, have) : full;
     expect(remaining(inventoryOf({ [chair]: [2], [sofa]: [3] }))).toEqual([{ id: chair, count: 3 }]);
     expect(remaining(inventoryOf({ [chair]: [{ old: 7 }], [sofa]: [null] }))).toEqual(remaining(null));
     expect(wishes[chair].count).toBe(5);
@@ -176,10 +177,13 @@ describe('the queue', () => {
     expect(JSON.parse(storage.getItem(CRAFT_QUEUE_KEY)!).entries).toEqual([{ id: chair, count: 4 }, { id: sofa, count: 2 }]);
   });
 
-  it('takes the wishes to craft that are not in it yet', () => {
+  it('previews all craftable wishes, including furniture already queued', () => {
     const shop = String(byName('布艺小方凳').id); // sold, not crafted
     const wishes = { [chair]: { count: 2 }, [sofa]: { count: 1 }, [shop]: { count: 4 } };
-    expect(craftWishes(furnitureCatalog, wishes, [{ id: sofa, count: 1 }])).toEqual([{ id: chair, count: 2 }]);
+    const wanted = craftWishes(furnitureCatalog, wishes);
+    expect(wanted).toHaveLength(2);
+    expect(wanted).toContainEqual({ id: sofa, count: 1 });
+    expect(wanted).toContainEqual({ id: chair, count: 2 });
   });
 });
 
@@ -478,18 +482,67 @@ describe('the tab', () => {
     expect(useCraftQueueStore.getState().entries).toEqual([batch[1]]);
   });
 
-  it('previews only missing finished pieces, with the full wishlist as the default', async () => {
+  const amount = (id: string) => at('data-craft-import-row', id).elements('input')[0];
+
+  it('keeps quantities local until confirmed, even when a row is unchecked and rechecked', async () => {
+    const batch = [{ id: chair, count: 5 }];
+    queueUp(batch);
+    useWishlistStore.setState({ record: readRecord({ wishes: { [chair]: { count: 3 } } }) });
+    await show();
+    const click = (key: string) => React.act(async () => at(key).click());
+    await click('data-craft-from-wishes');
+    await React.act(async () => amount(chair).input('1000'));
+    expect(at('data-craft-selected').textContent).toContain(`pieces=${MAX_CRAFT_COUNT}`);
+    await React.act(async () => amount(chair).input('0'));
+    expect(at('data-craft-selected').textContent).toContain('pieces=1');
+    await click('data-craft-pick');
+    expect(amount(chair).getAttribute('disabled')).not.toBeNull();
+    expect(at('data-craft-merge').getAttribute('disabled')).not.toBeNull();
+    await click('data-craft-pick');
+    expect(at('data-craft-selected').textContent).toContain('pieces=1');
+    await click('data-craft-cancel');
+    expect(useCraftQueueStore.getState().entries).toEqual(batch);
+    await click('data-craft-from-wishes');
+    expect(at('data-craft-selected').textContent).toContain('pieces=3');
+    await React.act(async () => amount(chair).input('2'));
+    await click('data-craft-replace');
+    expect(useCraftQueueStore.getState().entries).toEqual([{ id: chair, count: 2 }]);
+    expect(useWishlistStore.getState().record?.wishes[chair].count).toBe(3);
+  });
+
+  it('discards the open preview on an account change, even when switching back', async () => {
+    const record = readRecord({ wishes: { [chair]: { count: 4 } } });
+    useWishlistStore.setState({ record });
+    await show();
+    await React.act(async () => at('data-craft-from-wishes').click());
+    await React.act(async () => amount(chair).input('8'));
+    await React.act(async () => useWishlistStore.setState({ record: { ...record, accountKey: 'CN:2' } }));
+    expect(at('data-craft-selected')).toBeUndefined();
+    await React.act(async () => useWishlistStore.setState({ record }));
+    expect(at('data-craft-selected')).toBeUndefined();
+    expect(useCraftQueueStore.getState().entries).toEqual([]);
+  });
+
+  it('keeps separate drafts for full and missing quantities without deducting stock twice', async () => {
     const wishes = { [chair]: { count: 4 }, [sofa]: { count: 2 } };
     useWishlistStore.setState({ record: readRecord({ wishes }) });
     useBackpack.setState({ record: readRecord({ inventory: afterScans({ furniture: { [chair]: 4, [sofa]: 1 } }) }) });
     await show();
     await React.act(async () => at('data-craft-from-wishes').click());
     expect(at('data-craft-selected').textContent).toContain('pieces=6');
+    await React.act(async () => amount(sofa).input('7'));
     await React.act(async () => at('data-craft-deduct').click());
     expect(at('data-craft-selected').textContent).toContain('pieces=1');
     expect(at('data-craft-pick', chair)).toBeUndefined();
+    const plus = at('data-craft-import-row', sofa).elements('button')
+      .find(el => el.getAttribute('aria-label')?.startsWith('cropWorkbench.increaseCount'))!;
+    await React.act(async () => plus.click());
+    await React.act(async () => at('data-craft-deduct').click());
+    expect(at('data-craft-selected').textContent).toContain('pieces=11');
+    await React.act(async () => at('data-craft-deduct').click());
+    expect(at('data-craft-selected').textContent).toContain('pieces=2');
     await React.act(async () => at('data-craft-merge').click());
-    expect(useCraftQueueStore.getState().entries).toEqual([{ id: sofa, count: 1 }]);
+    expect(useCraftQueueStore.getState().entries).toEqual([{ id: sofa, count: 2 }]);
     expect(useWishlistStore.getState().record?.wishes).toEqual(wishes);
   });
 
@@ -500,6 +553,8 @@ describe('the tab', () => {
     expect(at('data-craft-empty')).toBeDefined();
     expect(at('data-craft-run').getAttribute('disabled')).not.toBeNull();
     await React.act(async () => at('data-craft-from-wishes').click());
+    expect(useCraftQueueStore.getState().entries).toEqual([]);
+    await React.act(async () => at('data-craft-merge').click());
     expect(useCraftQueueStore.getState().entries).toEqual([{ id: chair, count: 3 }]);
     expect(text()).toContain('craftQueue.enoughFor(count=1)');
     expect(text()).toContain(`${ORE_EACH} / ${ORE_EACH * 3}`);
