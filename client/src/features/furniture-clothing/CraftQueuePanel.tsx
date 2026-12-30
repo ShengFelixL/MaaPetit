@@ -149,7 +149,7 @@ export function CraftQueuePanel({ catalog, onOpen }: {
               {t(stopping ? 'craftQueue.stopping' : 'craftQueue.stop')}
             </button>
           ) : (
-            <button type="button" className="mp-btn mp-btn-sm mp-btn-primary" disabled={!entries.length} onClick={() => void startCraftQueue(catalog)} data-craft-run>
+            <button type="button" className="mp-btn mp-btn-sm mp-btn-primary" disabled={!entries.length && !unsettled} onClick={() => void startCraftQueue(catalog)} data-craft-run>
               <Hammer className="h-3.5 w-3.5 shrink-0" />
               {t('craftQueue.start')}
             </button>
@@ -172,7 +172,7 @@ export function CraftQueuePanel({ catalog, onOpen }: {
           )}
         >
           <ul className="divide-y divide-border/60">
-            <CraftTotal materials={estimate.materials} scanned={known} total={earnings.total} language={language} />
+            <CraftTotal materials={estimate.materials} known={known} total={earnings.total} language={language} />
             {entries.map(row)}
           </ul>
           <p className="flex flex-wrap gap-x-2 text-caption text-text-secondary" data-craft-notes>
@@ -212,10 +212,10 @@ function CraftProfitCell({ each, count }: { each: number | null; count: number }
 }
 
 /** 队列顶部的合计：左边是一共要的材料和手头有几个，右边是全部做完的收益，和下面每条的列对齐 */
-function CraftTotal({ materials, scanned, total, language }: {
+function CraftTotal({ materials, known, total, language }: {
   materials: readonly CraftNeed[];
-  /** 扫描过背包的「种植及材料」：没扫描过时只写要几个 */
-  scanned: boolean;
+  /** 手头有几件至少知道一种；一种也不知道时只写要几个 */
+  known: boolean;
   total: CraftEarnings['total'];
   language: string;
 }) {
@@ -232,8 +232,8 @@ function CraftTotal({ materials, scanned, total, language }: {
             <HandbookItemIcon name={name} size={22} />
             <span className="text-text-primary">{livingMaterialName(name, language)}</span>
             <span className={clsx('tabular-nums', short ? 'font-semibold text-warning' : 'text-text-secondary')}
-              data-mp-tooltip={(have === null || more) && scanned ? t('craftQueue.unsureNote') : undefined}>
-              {have === null && !scanned ? `×${need}` : `${have ?? '?'}${more ? '+' : ''} / ${need}`}
+              data-mp-tooltip={(have === null || more) && known ? t('craftQueue.unsureNote') : undefined}>
+              {have === null && !known ? `×${need}` : `${have ?? '?'}${more ? '+' : ''} / ${need}`}
             </span>
           </li>
         ))}

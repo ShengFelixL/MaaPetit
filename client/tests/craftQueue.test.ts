@@ -400,6 +400,21 @@ describe('the tab', () => {
     expect(at('data-craft-run').getAttribute('disabled')).toBeNull();
   });
 
+  it('can be started with an empty queue only to settle the run before it', async () => {
+    const startable = () => at('data-craft-run').getAttribute('disabled') === null;
+    const { atLeast, begin, remove, finish } = useCraftQueueStore.getState();
+    await show();
+    expect(startable()).toBe(false);
+    await React.act(async () => {
+      atLeast([{ id: chair, count: 1 }]);
+      await begin('a'.repeat(32), 'run-1', [{ id: chair, count: 1 }]);
+      remove(chair);
+    });
+    expect([useCraftQueueStore.getState().entries, startable()]).toEqual([[], true]);
+    await React.act(async () => finish('a'.repeat(32)));
+    expect(startable()).toBe(false);
+  });
+
   it('claims nothing of a wishlist and a backpack that could not be read', async () => {
     queueUp([{ id: chair, count: 1 }]);
     useWishlistStore.setState({ record: null });
