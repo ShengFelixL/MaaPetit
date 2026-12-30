@@ -221,6 +221,33 @@ describe('the furniture and clothing pages', () => {
     await vi.waitFor(() => expect(says()).toEqual([false, true]));
   });
 
+  it('adds shop and craft items by pinyin and name, keeping the same search box and excluding existing wishes', async () => {
+    await show(FurnitureWorkbenchModal);
+    await click(at('data-tab', 'wishlist'));
+    const input = at('data-wish-search');
+    expect(at('data-wish-empty')).toBeDefined();
+    await React.act(async () => input.input('gongyuanchangdeng'));
+    await click(at('data-wish-result', id(BENCH)));
+    expect(disk.wishes).toEqual({ [id(BENCH)]: { count: 1 } });
+    expect(at('data-wish-search')).toBe(input);
+    expect(input.value).toBe('');
+    await React.act(async () => input.input(BENCH));
+    expect(at('data-wish-result', id(BENCH))).toBeUndefined();
+    await React.act(async () => input.input(POST));
+    await click(at('data-wish-result', id(POST)));
+    expect(disk.wishes).toEqual({ [id(BENCH)]: { count: 1 }, [id(POST)]: { count: 1 } });
+  });
+
+  it('adds clothing outside the shop and keeps the furniture wishes', async () => {
+    const coat = clothingCatalog.items.find((item) => item.currency === '络米足迹')!;
+    disk.wishes = { [id(BENCH)]: { count: 2 } };
+    await show(ClothingWorkbenchModal);
+    await click(at('data-tab', 'wishlist'));
+    await React.act(async () => at('data-wish-search').input(coat.name));
+    await click(at('data-wish-result', String(coat.id)));
+    expect(disk.wishes).toEqual({ [id(BENCH)]: { count: 2 }, [coat.id]: { count: 1 } });
+  });
+
   it('gives clothing a wishlist of its own, saved together with the furniture', async () => {
     const coat = clothingCatalog.items.find((item) => item.currency === '络米足迹')!;
     disk.wishes = { [id(BENCH)]: { count: 2 }, [coat.id]: { count: 1 } };

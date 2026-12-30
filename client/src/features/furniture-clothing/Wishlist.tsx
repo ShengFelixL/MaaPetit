@@ -16,6 +16,7 @@ import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { undoToast } from '@/components/ui/undoToast';
 import { CraftButton } from '@/components/items/CraftButton';
 import { livingWaySummary } from '@/components/items/livingCardInfo';
+import { LivingSearch } from './LivingSearch';
 import { WishShops } from './WishShops';
 
 const SECTIONS: readonly WishSection[] = ['craft', 'glenn', 'other'];
@@ -36,6 +37,7 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, onOpen, onSearch
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const change = useWishlistStore((state) => state.change);
+  const wished = useMemo(() => new Set(Object.keys(wishes)), [wishes]);
   const groups = useMemo(() => groupWishes(catalog, wishes), [catalog, wishes]);
   const materials = useMemo(() => wishMaterials(catalog, groups.craft), [catalog, groups]);
   const rows = SECTIONS.flatMap((section) => groups[section]);
@@ -54,17 +56,6 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, onOpen, onSearch
     glenn: t('handbook.living.glenn'),
     other: t('handbook.living.wishOther'),
   };
-
-  if (!rows.length) {
-    return (
-      <div
-        data-wish-empty
-        className="flex min-h-[200px] flex-1 items-center justify-center rounded-md border border-dashed border-border bg-bg-elevated px-4 text-center text-sm text-text-secondary"
-      >
-        {t('handbook.living.wishEmpty', { tab: browseLabel })}
-      </div>
-    );
-  }
 
   const row = (section: WishSection, { id, item, count }: WishRow) => {
     const name = livingItemName(item, language);
@@ -130,9 +121,14 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, onOpen, onSearch
   return (
     <div className="flex flex-1 flex-col gap-3" data-wish-list>
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
-        <p className="text-sm tabular-nums text-text-secondary">
+        <LivingSearch
+          catalog={catalog} exclude={wished} mode="wish"
+          placeholder={t('handbook.living.wishSearch')} noMatch={t('handbook.living.wishNoMatch')}
+          onAdd={(id) => void change({ [id]: { count: 1 } })}
+        />
+        {rows.length > 0 && <p className="mr-auto text-sm tabular-nums text-text-secondary">
           {t('handbook.living.wishSummary', { kinds: rows.length, pieces: rows.reduce((sum, { count }) => sum + count, 0) })}
-        </p>
+        </p>}
         {collected.length > 0 && (
           <button type="button" className="mp-btn mp-btn-sm" data-wish-remove-owned
             onClick={() => void removeCollected()}>
@@ -140,6 +136,14 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, onOpen, onSearch
           </button>
         )}
       </div>
+      {!rows.length && (
+        <div
+          data-wish-empty
+          className="flex min-h-[200px] flex-1 items-center justify-center rounded-md border border-dashed border-border bg-bg-elevated px-4 text-center text-sm text-text-secondary"
+        >
+          {t('handbook.living.wishEmpty', { tab: browseLabel })}
+        </div>
+      )}
       {SECTIONS.map((section) => groups[section].length > 0 && (
         <HandbookSection key={section} title={titles[section]}>
           {section === 'glenn' && <WishShops />}

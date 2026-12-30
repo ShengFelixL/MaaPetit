@@ -21,7 +21,7 @@ Click a card for its details:
 - **Set**: the other items of the set with your progress. Click one to switch to it.
 - **Neighbor reactions**: the Neighbors who love, like, or dislike it. Click one to open their profile. Furniture that cannot be given is labeled accordingly, and clothes without a version for Neighbors do not have this section. For clothes with one, **How to get it** has an extra line with the price of the Neighbor outfit, marked **Sizes M/S** when there is no large one, and a note that you need your own version first.
 
-Both pages have a **Wishlist** tab with the furniture or outfits you want and how many of each:
+Both pages have a **Wishlist** tab. Even on an empty list, search at the top by name or pinyin across all sources. Results exclude items already on the list. Select a result to add one and clear the search box. You can then search again or edit the quantity.
 
 - It has three parts by how to get the pieces: crafting at the DIY Bench, Glenn's Goods, and other sources. A few pieces can be both crafted and bought; choose which for each, with crafting as the default.
 - What has to be bought is added up, each currency on its own; items the data has no price for are left out. At the bottom are all the materials needed for the pieces to craft, with counts. The list only shows what is needed; it does not compare that with what you have.

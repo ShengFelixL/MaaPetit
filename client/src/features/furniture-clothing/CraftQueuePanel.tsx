@@ -1,5 +1,5 @@
 /** 家具页的「自动制作」页签：要做的家具排成队列，在游戏的手工图桌前从上往下做 */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, Hammer, Heart, Minus, Plus, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -10,17 +10,15 @@ import { useCraftQueueStore } from '@/records/craftQueue/store';
 import { useWishlistStore } from '@/records/wishlist/store';
 import { craftEarnings, craftWishes, estimateCrafts, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, type CraftEarnings, type CraftEntry, type CraftLine, type CraftNeed, type CraftState } from '@/records/craftQueue';
 import { entryOf } from '@/records/inventory';
-import { DEFAULT_LIVING_FILTERS, filterLiving } from '@/records/living';
-import { CRAFT_WAY, livingItemName, livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
-import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/catalog/neighborGifts';
+import { livingItemName, livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { signed } from '@/utils/signed';
 import { NumberInput } from '@/components/ui/FormControls';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookSection } from '@/components/ui/HandbookUI';
-import { SearchInput } from '@/components/ui/SearchInput';
 import { undoToast } from '@/components/ui/undoToast';
 import { BackpackCount } from '@/components/items/BackpackControls';
 import { countText, timeText } from '@/utils/uiText';
+import { LivingSearch } from './LivingSearch';
 
 const STEP_CLASS =
   'rounded p-1 text-text-secondary hover:bg-bg-hover disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent';
@@ -29,7 +27,6 @@ const ROW_CLASS = 'flex flex-wrap items-center gap-x-3 gap-y-2 py-2';
 const MAIN_CLASS = 'min-w-[180px] flex-1';
 const PROFIT_CLASS = 'inline-flex w-[160px] shrink-0 flex-col items-end text-right leading-snug tabular-nums max-sm:w-auto max-sm:flex-1 max-sm:items-start max-sm:text-left';
 const CONTROLS_CLASS = 'inline-flex w-[196px] shrink-0 items-center justify-end gap-1';
-const NOT_OWNED: ReadonlySet<string> = new Set();
 const STATE_CLASS: Readonly<Record<CraftState, string>> = {
   waiting: 'mp-pill-neutral',
   working: 'mp-pill-accent',
@@ -51,6 +48,8 @@ export function CraftQueuePanel({ catalog, onOpen }: {
   const { busy, stopping, lines, progress, collected, whose } = useCraftRun();
   const wishes = useWishlistStore(({ record }) => record?.wishes);
   const inventory = useBackpack((state) => state.record?.inventory ?? null);
+  const queued = useMemo(() => new Set(entries.map(({ id }) => id)), [entries]);
+  const full = entries.length >= MAX_CRAFT_KINDS;
   /** 愿望单里还没排进队列的；不知道愿望单里有什么时没有 */
   const wanted = useMemo(() => wishes && craftWishes(catalog, wishes, entries), [catalog, wishes, entries]);
   const estimate = useMemo(() => estimateCrafts(catalog, entries, inventory), [catalog, entries, inventory]);
@@ -136,8 +135,12 @@ export function CraftQueuePanel({ catalog, onOpen }: {
   return (
     <div className="flex flex-1 flex-col gap-3" data-craft-queue>
       <div className="flex flex-wrap items-center gap-2">
-        <CraftSearch catalog={catalog} entries={entries} disabled={busy} onAdd={(id) => atLeast([{ id, count: 1 }])} />
-        <button type="button" className="mp-btn mp-btn-sm" disabled={busy || !wanted?.length || entries.length >= MAX_CRAFT_KINDS}
+        <LivingSearch
+          catalog={catalog} exclude={queued} mode="craft" disabled={busy || full}
+          placeholder={full ? t('craftQueue.full', { count: MAX_CRAFT_KINDS }) : t('craftQueue.search')}
+          noMatch={t('craftQueue.noMatch')} onAdd={(id) => atLeast([{ id, count: 1 }])}
+        />
+        <button type="button" className="mp-btn mp-btn-sm" disabled={busy || !wanted?.length || full}
           onClick={() => wanted && atLeast(wanted)} data-craft-from-wishes>
           <Heart className="h-3.5 w-3.5 shrink-0" />
           {t('craftQueue.fromWishlist', { kinds: countText(wanted?.length ?? null) })}
@@ -301,83 +304,5 @@ function CraftProgress({ lines, progress, collected, whose, busy, nameOf, langua
       )}
       {whose && <p className="text-caption text-text-secondary">{t(`craftQueue.account.${whose}`)}</p>}
     </HandbookSection>
-  );
-}
-
-/** 搜索能自己做的家具，点一下加到队列最后 */
-function CraftSearch({ catalog, entries, disabled, onAdd }: {
-  catalog: LivingCatalog;
-  entries: readonly CraftEntry[];
-  disabled: boolean;
-  onAdd: (id: string) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const full = entries.length >= MAX_CRAFT_KINDS;
-  const found = useMemo(() => {
-    const queued = new Set(entries.map(({ id }) => id));
-    return filterLiving(catalog, { ...DEFAULT_LIVING_FILTERS, way: CRAFT_WAY, query }, NOT_OWNED, language, EMPTY_NEIGHBOR_GIFT_FILTER)
-      .filter(({ id }) => !queued.has(String(id)));
-  }, [catalog, entries, query, language]);
-  // 点到外面就收起；列表里的按钮不抢搜索框的焦点，用 Tab 离开也会收起
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node | null)) setOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, [open]);
-
-  return (
-    <div
-      ref={box}
-      className="relative w-full sm:w-[300px]"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
-      }}
-    >
-      <SearchInput
-        type="text"
-        value={query}
-        disabled={disabled || full}
-        onFocus={() => setOpen(true)}
-        onChange={(value) => {
-          setQuery(value);
-          setOpen(true);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setOpen(false);
-        }}
-        placeholder={full ? t('craftQueue.full', { count: MAX_CRAFT_KINDS }) : t('craftQueue.search')}
-        clear={{ label: t('cookingWorkbench.clearSearch'), onClick: () => setQuery('') }}
-        data-craft-search
-      />
-      {open && !disabled && !full && (
-        <div className="absolute left-0 right-0 top-9 z-20 max-h-[360px] overflow-auto rounded-md border border-border bg-bg-elevated py-1 shadow-lg">
-          {found.length === 0 && <p className="px-3 py-2 text-xs text-text-secondary">{t('craftQueue.noMatch')}</p>}
-          {found.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                onAdd(String(item.id));
-                setQuery('');
-              }}
-              className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-bg-hover"
-              data-craft-result={item.id}
-            >
-              <HandbookItemIcon name={item.name} size={22} />
-              <span className="min-w-0 flex-1 truncate font-semibold text-text-primary">{livingItemName(item, language)}</span>
-              <Plus className="h-3.5 w-3.5 shrink-0 text-accent" />
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }
