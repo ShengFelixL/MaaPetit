@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { livingMaterialName } from '@/catalog/livingCatalog';
+import { livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
+import { craftAmounts } from '@/records/crafts';
 import { NumberInput } from '@/components/ui/FormControls';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 
@@ -38,6 +39,12 @@ export function LivingQuantity({ name, label, count, max, disabled = false, onCh
       </button>
     </>
   );
+}
+
+export function materialText(catalog: LivingCatalog, id: string, count: number, language: string): string {
+  return craftAmounts(catalog.byId.get(id)?.craft ?? {}, count)
+    .map(({ material, need }) => `${livingMaterialName(catalog.materialName(material), language)} ×${need}`)
+    .join(' · ');
 }
 
 export function MaterialChip({ name, language, short = false, children }: {

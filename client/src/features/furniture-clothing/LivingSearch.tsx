@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { ANY, DEFAULT_LIVING_FILTERS, filterLiving } from '@/records/living';
-import { CRAFT_WAY, livingItemName, type LivingCatalog } from '@/catalog/livingCatalog';
-import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/catalog/neighborGifts';
+import { livingCandidates } from '@/records/living';
+import { livingItemName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { SearchInput } from '@/components/ui/SearchInput';
-
-const NOT_OWNED: ReadonlySet<string> = new Set();
 
 /** 从当前图鉴搜索并添加一件尚未列出的物品。制作队列只列可制作的，愿望单不限来源。 */
 export function LivingSearch({ catalog, exclude, mode, disabled, placeholder, noMatch, onAdd }: {
@@ -26,11 +23,10 @@ export function LivingSearch({ catalog, exclude, mode, disabled, placeholder, no
   const box = useRef<HTMLDivElement>(null);
   const craft = mode === 'craft';
   const show = open && !disabled && (craft || !!query.trim());
-  const found = useMemo(() => {
-    if (!show) return [];
-    return filterLiving(catalog, { ...DEFAULT_LIVING_FILTERS, way: craft ? CRAFT_WAY : ANY, query }, NOT_OWNED, language, EMPTY_NEIGHBOR_GIFT_FILTER)
-      .filter(({ id }) => !exclude.has(String(id)));
-  }, [catalog, exclude, craft, query, language, show]);
+  const found = useMemo(
+    () => show ? livingCandidates(catalog, mode, query, language, exclude) : [],
+    [catalog, mode, query, language, exclude, show],
+  );
   // 点到外面就收起；列表里的按钮不抢搜索框的焦点，用 Tab 离开也会收起
   useEffect(() => {
     if (!open) return;

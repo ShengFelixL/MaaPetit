@@ -18,7 +18,7 @@ import { HandbookSection } from '@/components/ui/HandbookUI';
 import { undoToast } from '@/components/ui/undoToast';
 import { BackpackCount } from '@/components/items/BackpackControls';
 import { timeText } from '@/utils/uiText';
-import { GOLD_CLASS, LivingQuantity, MAIN_CLASS, MaterialChip, ROW_CLASS, STEP_CLASS } from './LivingList';
+import { GOLD_CLASS, LivingQuantity, MAIN_CLASS, MaterialChip, materialText, ROW_CLASS, STEP_CLASS } from './LivingList';
 import { LivingSearch } from './LivingSearch';
 
 /** 队列里每一行（和顶部的合计）同样的四块：序号和图标、名字和材料、收益、数量按钮；后两块定宽，上下才对得齐 */
@@ -90,9 +90,7 @@ export function CraftQueuePanel({ catalog, onOpen }: {
             <BackpackCount entry={entryOf(inventory, id)} />
           </div>
           <p className="text-caption text-text-secondary">
-            {Object.entries(catalog.byId.get(id)?.craft ?? {})
-              .map(([material, each]) => `${livingMaterialName(catalog.materialName(material), language)} ×${each * count}`)
-              .join(' · ')}
+            {materialText(catalog, id, count, language)}
           </p>
         </div>
         <CraftProfitCell each={earnings.profits.get(id) ?? null} count={count} />

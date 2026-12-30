@@ -4,9 +4,9 @@ import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { removeWishes, useWishlistStore } from '@/records/wishlist/store';
 import { isMarked, type Marked } from '@/records/marks';
-import type { Wishes } from '@/records/wishlist';
-import { COINS, groupWishes, hasTwoWays, MAX_WISH_COUNT, wishGroups, wishMaterials, wishPrice, wishStock, type WishPrice, type WishRow, type WishSection } from '@/records/wishlist';
-import { livingItemName, livingLabel, livingMaterialName, livingWays, type LivingCatalog } from '@/catalog/livingCatalog';
+import { livingShortfall, livingSummary } from '@/records/living';
+import { COINS, groupWishes, hasTwoWays, MAX_WISH_COUNT, wishGroups, wishMaterials, wishPrice, type Wishes, type WishPrice, type WishRow, type WishSection } from '@/records/wishlist';
+import { livingItemName, livingLabel, livingWays, type LivingCatalog } from '@/catalog/livingCatalog';
 import { ShopSearchButton } from '@/components/items/ShopSearchButton';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookSection } from '@/components/ui/HandbookUI';
@@ -16,7 +16,7 @@ import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { undoToast } from '@/components/ui/undoToast';
 import { CraftButton } from '@/components/items/CraftButton';
 import { livingWayLabel } from '@/components/items/livingCardInfo';
-import { GOLD_CLASS, LivingQuantity, MAIN_CLASS, MaterialChip, ROW_CLASS, STEP_CLASS } from './LivingList';
+import { GOLD_CLASS, LivingQuantity, MAIN_CLASS, MaterialChip, materialText, ROW_CLASS, STEP_CLASS } from './LivingList';
 import { LivingSearch } from './LivingSearch';
 import { WishImport } from './CraftImport';
 import { WishShops } from './WishShops';
@@ -59,13 +59,11 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
     const { id, item, count } = entry;
     const cost = wishPrice(section, entry);
     const held = entryOf(inventory, id);
-    const stock = wishStock(held);
+    const enough = livingShortfall(inventory, entry) === 0;
     const name = livingItemName(item, language);
     const set = (next: number) => void change({ [id]: { ...wishes[id], count: next } });
     const note = section === 'craft'
-      ? Object.entries(item.craft ?? {})
-        .map(([material, each]) => `${livingMaterialName(catalog.materialName(material), language)} ×${each * count}`)
-        .join(' · ')
+      ? materialText(catalog, id, count, language)
       : section === 'other'
         ? livingWays(item).filter(way => way !== source).map(way => livingWayLabel(way, language, t)).join(' · ')
         : '';
@@ -84,7 +82,7 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
               </span>
             )}
             <BackpackCount entry={held} />
-            {stock !== null && stock >= count && (
+            {enough && (
               <span className="mp-pill mp-pill-sm mp-pill-ok" data-wish-enough>{t('handbook.living.wishEnough')}</span>
             )}
           </div>
@@ -125,7 +123,7 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
           onAdd={(id) => void change({ [id]: { count: 1 } })}
         />
         {rows.length > 0 && <p className="ml-auto text-caption tabular-nums text-text-secondary">
-          {t('handbook.living.wishSummary', { kinds: rows.length, pieces: rows.reduce((sum, { count }) => sum + count, 0) })}
+          {t('handbook.living.wishSummary', livingSummary(rows))}
         </p>}
         {collected.length > 0 && (
           <button type="button" className="mp-btn mp-btn-xs mp-btn-ghost mp-btn-destructive" data-wish-remove-owned

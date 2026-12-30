@@ -1,6 +1,5 @@
 /** 愿望单里记什么，和照着它算的：按怎么获得分组，合计材料和价钱 */
-import type { Entry } from '@/records/inventory';
-import { UNKNOWN_WAY, livingWays, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
+import { LIVING_CHANNELS, UNKNOWN_WAY, livingSourceGroups, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
 
 export interface Wish {
   /** 想要几件，1～999 */
@@ -70,11 +69,6 @@ export function wishMaterials(catalog: LivingCatalog, rows: readonly WishRow[]):
 type WishGroups = Record<WishSection, WishRow[]>;
 export interface WishPrice { currency: string; amount: number }
 
-/** 只看本款成品的可靠数量。友邻版、收集标记、旧数都不能抵扣。 */
-export function wishStock(entry: Entry | null): number | null {
-  return entry && !entry.old ? entry.count : null;
-}
-
 export function wishPrice(section: WishSection, { item, count }: WishRow): WishPrice | null {
   if (section === 'craft') return null;
   const currency = section === 'glenn' ? COINS : item.currency;
@@ -99,27 +93,11 @@ interface WishGroup {
   subtotals: WishPrice[];
 }
 
-const CHANNELS = ['络米电视购', '星海唤舟', '星空街市'];
-
-const channel = (item: LivingItem) => {
-  const [first] = livingWays(item);
-  return CHANNELS.find(name => first.startsWith(name)) ?? first;
-};
-
-/** 按整份图鉴决定是否单列，不随愿望单增删改变标题。有标价的商店始终独立，多来源只统计一次。 */
 export function wishGroups(catalog: LivingCatalog, groups: WishGroups): WishGroup[] {
-  const sizes = new Map<string, number>();
-  const shops = new Set([...CHANNELS, UNKNOWN_WAY]);
-  for (const item of catalog.items) {
-    if (item.craft || item.glenn !== undefined) continue;
-    const source = channel(item);
-    sizes.set(source, (sizes.get(source) ?? 0) + 1);
-    if (item.currency && item.price !== undefined) shops.add(source);
-  }
+  const sourceOf = livingSourceGroups(catalog);
   const bySource = new Map<string, WishRow[]>();
   for (const row of groups.other) {
-    const way = channel(row.item);
-    const source = shops.has(way) || (sizes.get(way) ?? 0) >= 5 ? way : 'other';
+    const source = sourceOf(row.item);
     if (!bySource.has(source)) bySource.set(source, []);
     bySource.get(source)!.push(row);
   }
@@ -129,7 +107,7 @@ export function wishGroups(catalog: LivingCatalog, groups: WishGroups): WishGrou
   };
   add('craft', 'craft', groups.craft);
   add('glenn', 'glenn', groups.glenn);
-  for (const source of CHANNELS) {
+  for (const source of LIVING_CHANNELS) {
     add('other', source, bySource.get(source) ?? []);
     bySource.delete(source);
   }

@@ -14,8 +14,8 @@ export interface CraftImport {
 }
 
 export function prepareWishImport(account: string, entries: CraftBatch): CraftImport {
-  const bag = useBackpack.getState().record;
-  const missing = bag?.accountKey === account ? missingCrafts(entries, bag.inventory) : entries;
+  const backpack = useBackpack.getState().record;
+  const missing = backpack?.accountKey === account ? missingCrafts(entries, backpack.inventory) : entries;
   return { account, entries, seen: useCraftQueueStore.getState().entries, missing: sameCrafts(entries, missing) ? undefined : missing };
 }
 

@@ -4,9 +4,10 @@ import { Bookmark, Save } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import type { LivingCatalog } from '@/catalog/livingCatalog';
+import { livingSummary } from '@/records/living';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import type { CraftImport } from '@/flows/craftImport';
-import { craftSummary, type CraftBatch } from '@/records/craftQueue';
+import type { CraftBatch } from '@/records/craftQueue';
 import { craftPresets, editCraftPreset } from '@/records/craftQueue/store';
 import { useDeviceRecord } from '@/records/device';
 import { BatchDialog, useCraftQueueStatus } from './CraftImport';
@@ -69,7 +70,7 @@ function PresetDialog({ catalog, saveCurrent, close }: { catalog: LivingCatalog;
         <div className="space-y-3">
           {saveCurrent && (
             <p className="text-sm font-semibold text-text-primary" data-preset-current>
-              {t('craftQueue.queue')} · {t('handbook.living.wishSummary', craftSummary(entries))}
+              {t('craftQueue.queue')} · {t('handbook.living.wishSummary', livingSummary(entries))}
             </p>
           )}
           <p className="text-caption text-text-secondary">{t('craftQueue.presetHint')}</p>
@@ -89,7 +90,7 @@ function PresetDialog({ catalog, saveCurrent, close }: { catalog: LivingCatalog;
               <li key={title} className="flex flex-wrap items-center gap-2 py-3">
                 <div className="min-w-[120px] flex-1">
                   <p className="break-all text-sm font-semibold text-text-primary">{title}</p>
-                  <p className="text-caption text-text-secondary">{t('handbook.living.wishSummary', craftSummary(list))}</p>
+                  <p className="text-caption text-text-secondary">{t('handbook.living.wishSummary', livingSummary(list))}</p>
                 </div>
                 {!saveCurrent && (
                   <button type="button" className="mp-btn mp-btn-sm" data-preset-load={title} disabled={locked}

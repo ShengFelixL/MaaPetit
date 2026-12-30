@@ -5,11 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { livingItemName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { CheckboxMark } from '@/components/ui/TriStateCheckbox';
+import { livingSummary } from '@/records/living';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { importCrafts, prepareWishImport, type CraftImport } from '@/flows/craftImport';
 import { useCraftRun } from '@/flows/craftQueue';
 import {
-  craftSummary, craftWishes, fitsCraftQueue, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, sameCrafts, setCraftCount,
+  craftWishes, fitsCraftQueue, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, sameCrafts, setCraftCount,
 } from '@/records/craftQueue';
 import { useCraftQueueStore } from '@/records/craftQueue/store';
 import { useWishlistStore } from '@/records/wishlist/store';
@@ -105,7 +106,7 @@ export function BatchDialog({ catalog, source, onClose, onImported }: {
           </button>
         )}
         <div className="flex items-center justify-between gap-2">
-          <strong data-craft-selected>{t('handbook.living.wishSummary', craftSummary(selected))}</strong>
+          <strong data-craft-selected>{t('handbook.living.wishSummary', livingSummary(selected))}</strong>
           <button type="button" className="mp-btn mp-btn-xs" disabled={pending || !rows.length}
             onClick={() => setOmit(selected.length ? new Set(rows.map(row => row.id)) : new Set())}>
             {t(selected.length ? 'craftQueue.unselect' : 'craftQueue.selectAll')}

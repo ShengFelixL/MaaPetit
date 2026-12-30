@@ -5,7 +5,7 @@ import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
 import type { Wish, WishChanges } from '@/records/wishlist/wishlist';
 import { useCraftQueueStore } from '@/records/craftQueue/store';
 import { useBackpack } from '@/records/inventory/store';
-import { afterScans } from './stubs/inventory';
+import { afterScans, inventoryOf } from './stubs/inventory';
 import { readRecord } from './stubs/accountRecord';
 import { freshMarks } from './stubs/marks';
 import { marksHost } from './stubs/marksHost';
@@ -64,7 +64,8 @@ import { FurnitureWorkbenchModal } from '@/features/furniture-clothing/Furniture
 import { removeWishes, useWishlistStore } from '@/records/wishlist/wishlistStore';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
-import { groupWishes, wishGroups, wishMaterials, wishPrices, wishStock } from '@/records/wishlist/wishlist';
+import { groupWishes, wishGroups, wishMaterials, wishPrices } from '@/records/wishlist';
+import { livingShortfall } from '@/records/living';
 
 const byName = (name: string) => furnitureCatalog.items.find((item) => item.name === name)!;
 const id = (name: string) => String(byName(name).id);
@@ -116,10 +117,12 @@ describe('the sums of the wishlist', () => {
   });
 
   it('counts only current, readable finished pieces', () => {
-    expect(wishStock({ count: 3, old: false, at: null })).toBe(3);
-    expect(wishStock({ count: 9, old: true, at: null })).toBeNull();
-    expect(wishStock({ count: null, old: false, at: null })).toBeNull();
-    expect(wishStock(null)).toBeNull();
+    const row = { id: id(POST), count: 3 };
+    expect(livingShortfall(inventoryOf({ [row.id]: [4] }), row)).toBe(0);
+    expect(livingShortfall(inventoryOf({ [row.id]: [1] }), row)).toBe(2);
+    expect(livingShortfall(inventoryOf({ [row.id]: [{ old: 9 }] }), row)).toBeNull();
+    expect(livingShortfall(inventoryOf({ [row.id]: [null] }), row)).toBeNull();
+    expect(livingShortfall(null, row)).toBeNull();
   });
 
   it('adds up what is bought elsewhere by currency', () => {

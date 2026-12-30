@@ -1,10 +1,10 @@
 /** 家具「自动制作」的队列：加进来、排顺序、改件数，对照背包看材料够不够，读 agent 的报告 */
-import type { Wishes } from '@/records/wishlist';
+import { groupWishes, type Wishes } from '@/records/wishlist';
 import { checkCrafts, shortBy } from '@/records/crafts';
-import { certainCount, entryOf, type Inventory } from '@/records/inventory';
+import { certainCount, type Inventory } from '@/records/inventory';
 import { craftProfit, type CraftProfit } from '@/catalog/craftProfit';
 import type { LivingCatalog } from '@/catalog/livingCatalog';
-import { groupWishes, wishStock } from '@/records/wishlist';
+import { livingShortfall } from '@/records/living';
 
 export const CRAFT_QUEUE_KEY = 'maapetit-craft-queue-v1';
 export const CRAFT_RUN_KEY = 'maapetit-craft-run-v1';
@@ -101,7 +101,7 @@ export function craftWishes(catalog: LivingCatalog, wishes: Wishes): CraftEntry[
 /** 从原始愿望中扣除已确认的成品，只生成一次预览，不再扣用户在弹窗里填的数。 */
 export function missingCrafts(entries: CraftBatch, inventory: Inventory): CraftEntry[] {
   return entries.flatMap(({ id, count }) => {
-    const need = count - (wishStock(entryOf(inventory, id)) ?? 0);
+    const need = livingShortfall(inventory, { id, count }) ?? count;
     return need > 0 ? [{ id, count: need }] : [];
   });
 }
@@ -110,10 +110,6 @@ export function missingCrafts(entries: CraftBatch, inventory: Inventory): CraftE
 export function fitsCraftQueue(existing: CraftBatch, batch: CraftBatch): boolean {
   return new Set([...existing, ...batch].map(({ id }) => id)).size <= MAX_CRAFT_KINDS;
 }
-
-export const craftSummary = (entries: CraftBatch) => ({
-  kinds: entries.length, pieces: entries.reduce((total, entry) => total + entry.count, 0),
-});
 
 export interface CraftNeed {
   /** 材料的中文名 */
