@@ -1,5 +1,6 @@
 /** 愿望单里记什么，和照着它算的：按怎么获得分组，合计材料和价钱 */
-import type { LivingCatalog, LivingItem } from '@/catalog/livingCatalog';
+import type { Entry } from '@/records/inventory';
+import { UNKNOWN_WAY, livingWays, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
 
 export interface Wish {
   /** 想要几件，1～999 */
@@ -66,13 +67,86 @@ export function wishMaterials(catalog: LivingCatalog, rows: readonly WishRow[]):
   return [...totals].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
 }
 
-/** 当前图鉴的购买支出。合并格连和其他途径的同种货币，排除自己制作和没有标价的物品。 */
-export function wishPrices(groups: Record<WishSection, WishRow[]>): { currency: string; amount: number }[] {
+type WishGroups = Record<WishSection, WishRow[]>;
+export interface WishPrice { currency: string; amount: number }
+
+/** 只看本款成品的可靠数量。友邻版、收集标记、旧数都不能抵扣。 */
+export function wishStock(entry: Entry | null): number | null {
+  return entry && !entry.old ? entry.count : null;
+}
+
+export function wishPrice(section: WishSection, { item, count }: WishRow): WishPrice | null {
+  if (section === 'craft') return null;
+  const currency = section === 'glenn' ? COINS : item.currency;
+  const each = section === 'glenn' ? item.glenn : item.price;
+  return currency && each !== undefined ? { currency, amount: each * count } : null;
+}
+
+function sumPrices(prices: readonly (WishPrice | null)[]): WishPrice[] {
   const totals = new Map<string, number>();
-  const add = (currency: string | undefined, each: number | undefined, count: number) => {
-    if (currency && each !== undefined) totals.set(currency, (totals.get(currency) ?? 0) + each * count);
-  };
-  for (const { item, count } of groups.glenn) add(COINS, item.glenn, count);
-  for (const { item, count } of groups.other) add(item.currency, item.price, count);
+  for (const price of prices) {
+    if (price) totals.set(price.currency, (totals.get(price.currency) ?? 0) + price.amount);
+  }
   return [...totals].map(([currency, amount]) => ({ currency, amount }));
+}
+
+/** 同一种货币跨商店相加，碎钱和足迹排在最前。 */
+export function wishPrices(groups: WishGroups): WishPrice[] {
+  const order = (currency: string) => currency === COINS ? 0 : currency === '络米足迹' ? 1 : 2;
+  return sumPrices([...groups.glenn.map(row => wishPrice('glenn', row)), ...groups.other.map(row => wishPrice('other', row))])
+    .sort((a, b) => order(a.currency) - order(b.currency));
+}
+
+interface WishGroup {
+  section: WishSection;
+  source: string;
+  rows: WishRow[];
+  subtotals: WishPrice[];
+}
+
+const CHANNELS = ['络米电视购', '星海唤舟', '星空街市'];
+
+const channel = (item: LivingItem) => {
+  const [first] = livingWays(item);
+  return CHANNELS.find(name => first.startsWith(name)) ?? first;
+};
+
+/** 按整份图鉴决定是否单列，不随愿望单增删改变标题。有标价的商店始终独立，多来源只统计一次。 */
+export function wishGroups(catalog: LivingCatalog, groups: WishGroups): WishGroup[] {
+  const sizes = new Map<string, number>();
+  const shops = new Set([...CHANNELS, UNKNOWN_WAY]);
+  for (const item of catalog.items) {
+    if (item.craft || item.glenn !== undefined) continue;
+    const source = channel(item);
+    sizes.set(source, (sizes.get(source) ?? 0) + 1);
+    if (item.currency && item.price !== undefined) shops.add(source);
+  }
+  const bySource = new Map<string, WishRow[]>();
+  for (const row of groups.other) {
+    const way = channel(row.item);
+    const source = shops.has(way) || (sizes.get(way) ?? 0) >= 5 ? way : 'other';
+    if (!bySource.has(source)) bySource.set(source, []);
+    bySource.get(source)!.push(row);
+  }
+  const result: WishGroup[] = [];
+  const add = (section: WishSection, source: string, rows: WishRow[]) => {
+    if (rows.length) result.push({ section, source, rows, subtotals: sumPrices(rows.map(row => wishPrice(section, row))) });
+  };
+  add('craft', 'craft', groups.craft);
+  add('glenn', 'glenn', groups.glenn);
+  for (const source of CHANNELS) {
+    add('other', source, bySource.get(source) ?? []);
+    bySource.delete(source);
+  }
+  for (const [source, rows] of bySource) {
+    if (source !== 'other' && source !== UNKNOWN_WAY) add('other', source, rows);
+  }
+  add('other', 'other', bySource.get('other') ?? []);
+  add('other', UNKNOWN_WAY, bySource.get(UNKNOWN_WAY) ?? []);
+  // 仅当同一种货币分布在多个分组时，才需要在总额之外再列分组小计。
+  const currencies = result.flatMap(group => group.subtotals.map(price => price.currency));
+  for (const group of result) {
+    group.subtotals = group.subtotals.filter(({ currency }) => currencies.indexOf(currency) !== currencies.lastIndexOf(currency));
+  }
+  return result;
 }

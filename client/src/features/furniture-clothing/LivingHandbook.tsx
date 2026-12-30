@@ -109,6 +109,7 @@ export function LivingHandbook({
   const oldMarks = useOldMarksNotice();
   // 读不出来时件数照以前的写，页头下面说
   const inventory = useBackpack((state) => lastRead(state)?.inventory ?? null);
+  const backpack = useBackpack(state => state.record);
   useEffect(() => {
     if (open) void loadBackpack();
   }, [open]);
@@ -175,7 +176,8 @@ export function LivingHandbook({
           catalog={catalog}
           wishes={wishlist.wishes}
           browseLabel={browseLabel}
-          inventory={inventory}
+          inventory={backpack?.accountKey === wishlist.accountKey ? backpack.inventory : null}
+          onCraft={catalog.id === 'furniture' ? () => setTab('craft') : undefined}
           owned={owned}
           onOpen={setItemId}
           onSearchAggregator={onSearchAggregator}

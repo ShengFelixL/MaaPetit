@@ -1,10 +1,10 @@
 /** 家具「自动制作」的队列：加进来、排顺序、改件数，对照背包看材料够不够，读 agent 的报告 */
 import type { Wishes } from '@/records/wishlist';
 import { checkCrafts, shortBy } from '@/records/crafts';
-import { certainCount, type Inventory } from '@/records/inventory';
+import { certainCount, entryOf, type Inventory } from '@/records/inventory';
 import { craftProfit, type CraftProfit } from '@/catalog/craftProfit';
 import type { LivingCatalog } from '@/catalog/livingCatalog';
-import { groupWishes } from '@/records/wishlist';
+import { groupWishes, wishStock } from '@/records/wishlist';
 
 export const CRAFT_QUEUE_KEY = 'maapetit-craft-queue-v1';
 export const CRAFT_RUN_KEY = 'maapetit-craft-run-v1';
@@ -91,10 +91,13 @@ export function takeCrafted(entries: readonly CraftEntry[], id: string, made: nu
   return entries.flatMap((entry) => (entry.id !== id ? [entry] : entry.count > made ? [{ id, count: entry.count - made }] : []));
 }
 
-/** 愿望单里选了「自己做」、还不在队列里的 */
-export function craftWishes(catalog: LivingCatalog, wishes: Wishes, entries: readonly CraftEntry[]): CraftEntry[] {
+/** 愿望单里选了「自己做」、还不在队列里的。只有选择扣除库存时才传入当前账号的背包。 */
+export function craftWishes(catalog: LivingCatalog, wishes: Wishes, entries: readonly CraftEntry[], inventory?: Inventory | null): CraftEntry[] {
   const queued = new Set(entries.map(({ id }) => id));
-  return groupWishes(catalog, wishes).craft.filter(({ id }) => !queued.has(id)).map(({ id, count }) => ({ id, count }));
+  return groupWishes(catalog, wishes).craft.flatMap(({ id, count }) => {
+    const need = count - (inventory ? wishStock(entryOf(inventory, id)) ?? 0 : 0);
+    return need > 0 && !queued.has(id) ? [{ id, count: need }] : [];
+  });
 }
 
 export interface CraftNeed {

@@ -47,7 +47,8 @@ import { afterScans, AT, inventoryOf, partlyKnown, scanOf } from './stubs/invent
 import { queueUp } from './stubs/craftQueue';
 import { freshMarks } from './stubs/marks';
 import { marksHost } from './stubs/marksHost';
-import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
+import { craftPresets, editCraftPreset } from '@/records/craftQueue/store';
+import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
 const ACCOUNT = 'CN:500000001';
 const byName = (name: string) => furnitureCatalog.items.find((item) => item.name === name)!;
@@ -76,6 +77,48 @@ beforeEach(() => {
 });
 
 describe('the queue', () => {
+  it('can deduct finished items without counting stale or uncertain stock or changing wishes', () => {
+    const wishes = { [chair]: { count: 5 }, [sofa]: { count: 1 } };
+    const remaining = (have: Inventory | null) => craftWishes(furnitureCatalog, wishes, [], have);
+    expect(remaining(inventoryOf({ [chair]: [2], [sofa]: [3] }))).toEqual([{ id: chair, count: 3 }]);
+    expect(remaining(inventoryOf({ [chair]: [{ old: 7 }], [sofa]: [null] }))).toEqual(remaining(null));
+    expect(wishes[chair].count).toBe(5);
+  });
+
+  it('preserves preset order and counts across partial runs and prevents stale edits', async () => {
+    const batch = [{ id: sofa, count: 20 }, { id: chair, count: 3 }];
+    const queue = useCraftQueueStore.getState;
+    expect(editCraftPreset('装修', null, batch)).toBe('saved');
+    expect(editCraftPreset('装修', null, batch)).toBe('changed');
+    expect(await queue().importBatch([], craftPresets.read()['装修'], true)).toBe(true);
+    await queue().begin('test', 'one', batch);
+    expect(await queue().importBatch(batch, [batch[1]], true)).toBe(false);
+    await queue().finish('test', [{ id: sofa, made: 8 }]);
+    expect(queue().entries[0].count).toBe(12);
+    expect(craftPresets.read()['装修']).toEqual(batch);
+    expect(await queue().importBatch(batch, [batch[1]], true)).toBe(false);
+    expect(await queue().importBatch(queue().entries, craftPresets.read()['装修'], true)).toBe(true);
+    expect(queue().entries).toEqual(batch);
+    const changed = [batch[1]];
+    expect(editCraftPreset('装修', batch, changed)).toBe('saved');
+    expect(editCraftPreset('装修', batch, null)).toBe('changed');
+    expect(editCraftPreset('装修', changed, null)).toBe('saved');
+    expect(craftPresets.read()).toEqual({});
+    expect(queue().entries).toEqual(batch);
+  });
+
+  it('merges without doubling counts, and rejects oversized batches instead of truncating them', async () => {
+    const queue = useCraftQueueStore.getState;
+    queueUp([{ id: chair, count: 2 }]);
+    const add = [{ id: sofa, count: 1 }, { id: chair, count: 4 }];
+    for (let i = 0; i < 2; i++) expect(await queue().importBatch(queue().entries, add, false)).toBe(true);
+    const result = [{ id: chair, count: 4 }, { id: sofa, count: 1 }];
+    expect(queue().entries).toEqual(result);
+    const tooMany = Array.from({ length: MAX_CRAFT_KINDS + 1 }, (_, i) => ({ id: String(i), count: 1 }));
+    expect(await queue().importBatch(result, tooMany, true)).toBe(false);
+    expect(queue().entries).toEqual(result);
+  });
+
   it('keeps the first of a kind, whole numbers within the limits, and nothing it cannot read', () => {
     expect(sanitizeCraftQueue([{ id: 'a', count: 2.4 }, { id: 'a', count: 9 }, { id: 'b', count: 0 }, { id: 'c', count: 5000 }, { id: 3, count: 1 }, null]))
       .toEqual([{ id: 'a', count: 2 }, { id: 'b', count: 1 }, { id: 'c', count: MAX_CRAFT_COUNT }]);
@@ -386,6 +429,48 @@ describe('the tab', () => {
   const at = (attribute: string, value?: string) =>
     elements().find((element) => element.getAttribute(attribute) !== null && (value === undefined || element.getAttribute(attribute) === value))!;
   const text = () => dom.document.body.textContent;
+
+  it('saves the current queue, previews a selection and replaces only on request', async () => {
+    const batch = [{ id: sofa, count: 3 }, { id: chair, count: 7 }];
+    queueUp(batch);
+    await show();
+    const click = (attr: string, value?: string) => React.act(async () => at(attr, value).click());
+    await click('data-craft-presets');
+    await React.act(async () => at('data-preset-name').input('  客厅  '));
+    expect(at('data-preset-save').getAttribute('disabled')).toBeNull();
+    await React.act(async () => { elements().find(el => el.localName === 'form')!.dispatchEvent(new WorkbenchEvent('submit')); });
+    expect(craftPresets.read()['客厅']).toEqual(batch);
+    await click('data-preset-load', '客厅');
+    await click('data-craft-pick', sofa);
+    expect(useCraftQueueStore.getState().entries).toEqual(batch);
+    await click('data-craft-replace');
+    expect(useCraftQueueStore.getState().entries).toEqual([batch[1]]);
+    expect(craftPresets.read()['客厅']).toEqual(batch);
+    await click('data-craft-presets');
+    await click('data-preset-update', '客厅');
+    expect(craftPresets.read()['客厅']).toEqual(batch);
+    await click('data-preset-confirm');
+    expect(craftPresets.read()['客厅']).toEqual([batch[1]]);
+    await click('data-preset-delete', '客厅');
+    await click('data-preset-confirm');
+    expect(craftPresets.read()).toEqual({});
+    expect(useCraftQueueStore.getState().entries).toEqual([batch[1]]);
+  });
+
+  it('previews only missing finished pieces, with the full wishlist as the default', async () => {
+    const wishes = { [chair]: { count: 4 }, [sofa]: { count: 2 } };
+    useWishlistStore.setState({ record: readRecord({ wishes }) });
+    useBackpack.setState({ record: readRecord({ inventory: afterScans({ furniture: { [chair]: 4, [sofa]: 1 } }) }) });
+    await show();
+    await React.act(async () => at('data-craft-from-wishes').click());
+    expect(at('data-craft-selected').textContent).toContain('pieces=6');
+    await React.act(async () => at('data-craft-deduct').click());
+    expect(at('data-craft-selected').textContent).toContain('pieces=1');
+    expect(at('data-craft-pick', chair)).toBeUndefined();
+    await React.act(async () => at('data-craft-merge').click());
+    expect(useCraftQueueStore.getState().entries).toEqual([{ id: sofa, count: 1 }]);
+    expect(useWishlistStore.getState().record?.wishes).toEqual(wishes);
+  });
 
   it('fills an empty queue from the wishlist and shows what is short', async () => {
     useWishlistStore.setState({ record: readRecord({ wishes: { [chair]: { count: 3 } } }) });

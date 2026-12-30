@@ -1,14 +1,14 @@
 /** 家具页的「自动制作」页签：要做的家具排成队列，在游戏的手工图桌前从上往下做 */
 import { useMemo } from 'react';
 import clsx from 'clsx';
-import { ArrowDown, ArrowUp, Hammer, Heart, Square, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Hammer, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useBackpack } from '@/records/inventory/store';
 import { dismissCraftRun, startCraftQueue, stopCraftQueue, useCraftRun } from '@/flows/craftQueue';
 import { useCraftQueueStore } from '@/records/craftQueue/store';
-import { useWishlistStore } from '@/records/wishlist/store';
-import { craftEarnings, craftWishes, estimateCrafts, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, type CraftEarnings, type CraftEntry, type CraftLine, type CraftNeed, type CraftState } from '@/records/craftQueue';
+import { CraftPresets, WishImport } from './CraftPresets';
+import { craftEarnings, estimateCrafts, MAX_CRAFT_COUNT, MAX_CRAFT_KINDS, type CraftEarnings, type CraftEntry, type CraftLine, type CraftNeed, type CraftState } from '@/records/craftQueue';
 import { entryOf } from '@/records/inventory';
 import { livingItemName, livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
 import { signed } from '@/utils/signed';
@@ -16,8 +16,8 @@ import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookSection } from '@/components/ui/HandbookUI';
 import { undoToast } from '@/components/ui/undoToast';
 import { BackpackCount } from '@/components/items/BackpackControls';
-import { countText, timeText } from '@/utils/uiText';
-import { LivingQuantity, MAIN_CLASS, MaterialChip, ROW_CLASS, STEP_CLASS } from './LivingList';
+import { timeText } from '@/utils/uiText';
+import { GOLD_CLASS, LivingQuantity, MAIN_CLASS, MaterialChip, ROW_CLASS, STEP_CLASS } from './LivingList';
 import { LivingSearch } from './LivingSearch';
 
 /** 队列里每一行（和顶部的合计）同样的四块：序号和图标、名字和材料、收益、数量按钮；后两块定宽，上下才对得齐 */
@@ -42,12 +42,9 @@ export function CraftQueuePanel({ catalog, onOpen }: {
   const language = i18n.resolvedLanguage ?? i18n.language;
   const { entries, unsettled, atLeast, move, setCount, remove, clear } = useCraftQueueStore();
   const { busy, stopping, lines, progress, collected, whose } = useCraftRun();
-  const wishes = useWishlistStore(({ record }) => record?.wishes);
   const inventory = useBackpack((state) => state.record?.inventory ?? null);
   const queued = useMemo(() => new Set(entries.map(({ id }) => id)), [entries]);
   const full = entries.length >= MAX_CRAFT_KINDS;
-  /** 愿望单里还没排进队列的；不知道愿望单里有什么时没有 */
-  const wanted = useMemo(() => wishes && craftWishes(catalog, wishes, entries), [catalog, wishes, entries]);
   const estimate = useMemo(() => estimateCrafts(catalog, entries, inventory), [catalog, entries, inventory]);
   /** 扫描过「种植及材料」；只手动填过几种的不算 */
   const scanned = inventory?.looks.planting;
@@ -126,11 +123,8 @@ export function CraftQueuePanel({ catalog, onOpen }: {
           placeholder={full ? t('craftQueue.full', { count: MAX_CRAFT_KINDS }) : t('craftQueue.search')}
           noMatch={t('craftQueue.noMatch')} onAdd={(id) => atLeast([{ id, count: 1 }])}
         />
-        <button type="button" className="mp-btn mp-btn-sm" disabled={busy || !wanted?.length || full}
-          onClick={() => wanted && atLeast(wanted)} data-craft-from-wishes>
-          <Heart className="h-3.5 w-3.5 shrink-0" />
-          {t('craftQueue.fromWishlist', { kinds: countText(wanted?.length ?? null) })}
-        </button>
+        <WishImport catalog={catalog} />
+        <CraftPresets catalog={catalog} />
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {busy ? (
             <button type="button" className="mp-btn mp-btn-sm mp-btn-danger" disabled={stopping} onClick={stopCraftQueue} data-craft-run="running">
@@ -180,7 +174,7 @@ export function CraftQueuePanel({ catalog, onOpen }: {
 }
 
 /** 收益用金色；亏的不用 */
-const profitClass = (profit: number) => (profit > 0 ? 'text-[var(--mp-chip-gold-text)]' : 'text-text-secondary');
+const profitClass = (profit: number) => (profit > 0 ? GOLD_CLASS : 'text-text-secondary');
 
 /** 一条的收益：每个多少，这几件一共多少；只做 1 件时两个数一样，只写一个 */
 function CraftProfitCell({ each, count }: { each: number | null; count: number }) {

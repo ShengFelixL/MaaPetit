@@ -6,6 +6,7 @@ import { livingMaterialName } from '@/catalog/livingCatalog';
 import { NumberInput } from '@/components/ui/FormControls';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 
+export const GOLD_CLASS = 'text-[var(--mp-chip-gold-text)]';
 export const STEP_CLASS =
   'rounded p-1 text-text-secondary hover:bg-bg-hover disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent';
 export const ROW_CLASS = 'flex flex-wrap items-center gap-x-3 gap-y-2 py-2';

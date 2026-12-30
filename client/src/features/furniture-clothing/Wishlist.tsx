@@ -1,12 +1,12 @@
-/** 家具和服饰页的「愿望单」页签：想要的物品按怎么获得分三段，顶部合计材料和购买支出 */
+/** 家具和服饰页的「愿望单」页签：想要的物品按来源分组，顶部按币种汇总购买支出 */
 import { useMemo } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { removeWishes, useWishlistStore } from '@/records/wishlist/store';
 import { isMarked, type Marked } from '@/records/marks';
 import type { Wishes } from '@/records/wishlist';
-import { COINS, groupWishes, hasTwoWays, MAX_WISH_COUNT, wishMaterials, wishPrices, type WishRow, type WishSection } from '@/records/wishlist';
-import { livingItemName, livingLabel, livingMaterialName, type LivingCatalog } from '@/catalog/livingCatalog';
+import { COINS, groupWishes, hasTwoWays, MAX_WISH_COUNT, wishGroups, wishMaterials, wishPrice, wishPrices, wishStock, type WishPrice, type WishRow, type WishSection } from '@/records/wishlist';
+import { livingItemName, livingLabel, livingMaterialName, livingWays, type LivingCatalog } from '@/catalog/livingCatalog';
 import { ShopSearchButton } from '@/components/items/ShopSearchButton';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookSection } from '@/components/ui/HandbookUI';
@@ -15,14 +15,13 @@ import { entryOf, type Inventory } from '@/records/inventory';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { undoToast } from '@/components/ui/undoToast';
 import { CraftButton } from '@/components/items/CraftButton';
-import { livingWaySummary } from '@/components/items/livingCardInfo';
-import { LivingQuantity, MAIN_CLASS, MaterialChip, ROW_CLASS, STEP_CLASS } from './LivingList';
+import { livingWayLabel } from '@/components/items/livingCardInfo';
+import { GOLD_CLASS, LivingQuantity, MAIN_CLASS, MaterialChip, ROW_CLASS, STEP_CLASS } from './LivingList';
 import { LivingSearch } from './LivingSearch';
+import { WishImport } from './CraftPresets';
 import { WishShops } from './WishShops';
 
-const SECTIONS: readonly WishSection[] = ['craft', 'glenn', 'other'];
-
-export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpen, onSearchAggregator }: {
+export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpen, onCraft, onSearchAggregator }: {
   catalog: LivingCatalog;
   /** 读到了的愿望单，家具和服饰的都在里面 */
   wishes: Wishes;
@@ -32,6 +31,7 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
   inventory: Inventory | null;
   /** 打开一件物品的详情 */
   onOpen: (id: string) => void;
+  onCraft?: () => void;
   onSearchAggregator?: (query: string) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -40,33 +40,36 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
   const wished = useMemo(() => new Set(Object.keys(wishes)), [wishes]);
   const groups = useMemo(() => groupWishes(catalog, wishes), [catalog, wishes]);
   const materials = useMemo(() => wishMaterials(catalog, groups.craft), [catalog, groups]);
-  const rows = SECTIONS.flatMap((section) => groups[section]);
+  const sections = useMemo(() => wishGroups(catalog, groups), [catalog, groups]);
+  const rows = sections.flatMap(section => section.rows);
   const collected = rows.filter(({ id }) => isMarked(owned, id));
   const removeCollected = async () => {
     const putBack = await removeWishes(collected.map(({ id }) => id));
     if (putBack) undoToast(t('handbook.living.wishRemoved', { kinds: collected.length }), putBack, t);
   };
-  const price = wishPrices(groups)
-    .map(({ currency, amount }) => (currency === COINS
-      ? t('handbook.coinsAmount', { price: amount })
-      : `${amount} ${livingLabel(currency, language)}`))
-    .join(' · ');
-  const titles: Record<WishSection, string> = {
+  const prices = wishPrices(groups);
+  const amountOf = ({ currency, amount }: WishPrice) => currency === COINS
+    ? t('handbook.coinsAmount', { price: amount })
+    : `${amount} ${livingLabel(currency, language)}`;
+  const titles = {
     craft: t('handbook.living.craft'),
     glenn: t('handbook.living.glenn'),
-    other: t('handbook.living.wishOther'),
   };
 
-  const row = (section: WishSection, { id, item, count }: WishRow, index: number) => {
+  const row = (section: WishSection, source: string, entry: WishRow, index: number) => {
+    const { id, item, count } = entry;
+    const cost = wishPrice(section, entry);
+    const held = entryOf(inventory, id);
+    const stock = wishStock(held);
     const name = livingItemName(item, language);
     const set = (next: number) => void change({ [id]: { ...wishes[id], count: next } });
     const note = section === 'craft'
       ? Object.entries(item.craft ?? {})
         .map(([material, each]) => `${livingMaterialName(catalog.materialName(material), language)} ×${each * count}`)
         .join(' · ')
-      : section === 'glenn'
-        ? t('handbook.coinsAmount', { price: (item.glenn ?? 0) * count })
-        : livingWaySummary(item, language, t, count);
+      : section === 'other'
+        ? livingWays(item).filter(way => way !== source).map(way => livingWayLabel(way, language, t)).join(' · ')
+        : '';
     return (
       <li key={id} data-wish-row={id} className={ROW_CLASS}>
         <span className="w-5 text-center text-caption tabular-nums text-text-muted" data-wish-index>{index + 1}</span>
@@ -81,9 +84,12 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
                 {t('handbook.labels.owned')}
               </span>
             )}
-            <BackpackCount entry={entryOf(inventory, id)} />
+            <BackpackCount entry={held} />
+            {stock !== null && stock >= count && (
+              <span className="mp-pill mp-pill-sm mp-pill-ok" data-wish-enough>{t('handbook.living.wishEnough')}</span>
+            )}
           </div>
-          <p className="text-caption text-text-secondary">{note}</p>
+          {note && <p className="text-caption text-text-secondary">{note}</p>}
         </div>
         {hasTwoWays(item) && section !== 'other' && (
           <SelectDropdown
@@ -97,8 +103,9 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
           />
         )}
         {section === 'craft' && <CraftButton item={item} name={name} />}
+        {cost && <span className={`ml-auto text-sm font-semibold tabular-nums ${GOLD_CLASS}`} data-wish-price>{amountOf(cost)}</span>}
         {section === 'glenn' && onSearchAggregator && <ShopSearchButton name={item.name} onSearch={onSearchAggregator} />}
-        <div className="ml-auto inline-flex w-[144px] shrink-0 items-center justify-end gap-1">
+        <div className="inline-flex w-[144px] shrink-0 items-center justify-end gap-1">
           <LivingQuantity name={name} label={t('handbook.living.wishHowMany')} count={count} max={MAX_WISH_COUNT}
             onChange={(next) => set(Math.round(next))} />
           <button type="button" className={STEP_CLASS} onClick={() => void change({ [id]: null })}
@@ -136,32 +143,42 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
           {t('handbook.living.wishEmpty', { tab: browseLabel })}
         </div>
       )}
-      {(materials.length > 0 || price) && (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-bg-elevated px-3 py-2" data-wish-total>
-          <span className="w-[72px] text-center text-sm font-bold text-text-primary">{t('craftQueue.total')}</span>
-          {materials.length > 0 && (
-            <ul className="flex min-w-[180px] flex-1 flex-wrap gap-1.5" data-wish-materials aria-label={t('handbook.living.wishMaterials')}>
-              {materials.map(({ name, count }) => (
-                <MaterialChip key={name} name={name} language={language}>
-                  <span className="tabular-nums text-text-secondary">×{count}</span>
-                </MaterialChip>
-              ))}
-            </ul>
-          )}
-          {price && (
-            <span className="ml-auto text-right text-sm font-bold tabular-nums text-text-primary" data-wish-cost>
-              {t('handbook.living.wishTotal', { amount: price })}
-            </span>
-          )}
+      {prices.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-bg-elevated px-4 py-2" data-wish-total>
+          <span className="text-sm font-bold text-text-primary">{t('craftQueue.total')}</span>
+          <div className={`ml-auto flex flex-col items-end text-sm font-bold tabular-nums ${GOLD_CLASS}`} data-wish-cost>
+            {prices.map(price => (
+              <span key={price.currency} data-wish-currency={price.currency}>
+                {t('handbook.living.wishTotal', { amount: amountOf(price) })}
+              </span>
+            ))}
+          </div>
         </div>
       )}
-      {SECTIONS.map((section) => {
-        if (!groups[section].length) return null;
+      {sections.map(({ section, source, rows: items, subtotals }) => {
+        const title = section !== 'other' ? titles[section]
+          : source === '星海唤舟' ? t('handbook.living.wishStar')
+            : source === 'other' ? t('handbook.living.wishOther') : livingWayLabel(source, language, t);
         return (
-          <HandbookSection key={section} title={titles[section]}>
+          <HandbookSection key={source} title={title} actions={section === 'craft' && onCraft ? (
+            <WishImport catalog={catalog} onImported={onCraft} />
+          ) : subtotals.map(price => (
+            <span key={price.currency} className={`text-sm font-semibold tabular-nums ${GOLD_CLASS}`} data-wish-subtotal={source}>
+              {t('handbook.living.wishSubtotal', { amount: amountOf(price) })}
+            </span>
+          ))}>
+            {section === 'craft' && materials.length > 0 && (
+              <ul className="flex flex-wrap gap-1.5 border-b border-border/60 pb-3" data-wish-materials aria-label={t('handbook.living.wishMaterials')}>
+                {materials.map(({ name, count }) => (
+                  <MaterialChip key={name} name={name} language={language}>
+                    <span className="tabular-nums text-text-secondary">×{count}</span>
+                  </MaterialChip>
+                ))}
+              </ul>
+            )}
             {section === 'glenn' && <WishShops />}
-            <ul className="divide-y divide-border/60" data-wish-section={section}>
-              {groups[section].map((entry, index) => row(section, entry, index))}
+            <ul className="divide-y divide-border/60" data-wish-section={source}>
+              {items.map((entry, index) => row(section, source, entry, index))}
             </ul>
           </HandbookSection>
         );

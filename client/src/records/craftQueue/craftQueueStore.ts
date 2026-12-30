@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import {
   atLeastCrafts,
+  MAX_CRAFT_KINDS,
   CRAFT_QUEUE_KEY,
   CRAFT_RUN_KEY,
   moveCraft,
@@ -40,6 +41,8 @@ interface CraftQueueStore {
   finish: (session: string, lines?: readonly Made[]) => Promise<void>;
   /** 每种至少排这么多件：不到的补足，没有的加在最后，满了就加不进；够了的不动，所以再叫一次什么也不变 */
   atLeast: (wanted: readonly CraftEntry[]) => void;
+  /** 导入时核对用户确认过的队列，防止覆盖其他窗口的改动。 */
+  importBatch: (seen: readonly CraftEntry[], batch: readonly CraftEntry[], replace: boolean) => Promise<boolean>;
   move: (id: string, offset: -1 | 1) => void;
   setCount: (id: string, count: number) => void;
   /** 这次制作到现在一共做好了这些：还没减过的从队列里减掉 */
@@ -130,6 +133,17 @@ export const useCraftQueueStore = create<CraftQueueStore>((set, get) => {
       return rest.unsettled?.session === session ? { ...rest, unsettled: null, settled: rest.unsettled } : rest;
     }),
     atLeast: (wanted) => edit((entries) => atLeastCrafts(entries, wanted)),
+    importBatch: async (seen, batch, replace) => {
+      const kinds = new Set([...(replace ? [] : seen), ...batch].map(entry => entry.id));
+      if (!batch.length || kinds.size > MAX_CRAFT_KINDS) return false;
+      let applied = false;
+      await queue.change((now) => {
+        applied = !now.unsettled && sameCrafts(seen, now.entries);
+        if (!applied) return now;
+        return { ...now, entries: replace ? sanitizeCraftQueue(batch) : atLeastCrafts(now.entries, batch) };
+      });
+      return applied;
+    },
     move: (id, offset) => edit((entries) => moveCraft(entries, id, offset)),
     setCount: (id, count) => edit((entries) => setCraftCount(entries, id, count)),
     take: (session, lines) => queue.change((now) => takeOff(now, session, lines)),
