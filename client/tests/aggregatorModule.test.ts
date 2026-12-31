@@ -3,7 +3,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AggregatorFetchRequest, AggregatorFetchResponse } from '@/services/aggregatorContract';
 import type { AggregatorTarget } from '@/features/aggregator/channelState';
-import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
+import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
 const network = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -40,7 +40,7 @@ vi.mock('@/services/aggregatorService', async (importOriginal) => {
   };
 });
 
-import i18n from '@/i18n';
+import i18n, { setLanguage } from '@/i18n';
 import AggregatorPage from '@/features/aggregator/AggregatorPage';
 import { gameItemName } from '@/catalog/itemNames';
 import { fallbackChannelForSource, resolveInitialExactShopTarget } from '@/features/aggregator/channelState';
@@ -101,6 +101,31 @@ const elements = () => dom.document.body.elements() as WorkbenchElement[];
 const searchInput = () => elements().find((element) => element.localName === 'input')!;
 
 describe('aggregator channel and source transitions', () => {
+  it('keeps an explicit server search on submit and returns to pinyin after editing the query', async () => {
+    setLanguage('zh-CN');
+    const fallback = () => elements().find(el => el.localName === 'button' && el.textContent === i18n.t('aggregator.searchTextFallback'));
+    const submit = () => React.act(async () => {
+      elements().find(el => el.getAttribute('role') === 'search')!.dispatchEvent(new WorkbenchEvent('submit'));
+    });
+    await renderPage();
+    await React.act(async () => searchInput().input('xm'));
+    await submit();
+    expect(fallback()).toBeDefined();
+    await React.act(async () => fallback()!.click());
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(network.fetch.mock.calls.at(-1)?.[0]).toMatchObject({ endpoint: 'shop_items', search: 'xm' });
+    expect(fallback()?.textContent).toBeUndefined();
+
+    await submit();
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(fallback()?.textContent).toBeUndefined();
+    expect(network.fetch.mock.calls.at(-1)?.[0].search).toBe('xm');
+
+    await React.act(async () => searchInput().input('huanggua'));
+    await submit();
+    expect(fallback()).toBeDefined();
+  });
+
   it('cancels a pending 350ms search debounce and clears search when switching market source', async () => {
     await renderPage();
     await React.act(async () => { await vi.advanceTimersByTimeAsync(0); });
