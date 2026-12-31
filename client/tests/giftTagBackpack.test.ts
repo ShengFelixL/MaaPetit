@@ -65,6 +65,27 @@ const open = async (name: string, inventory: Inventory | null) => {
 };
 
 describe('the item list of a gift tag', () => {
+  it('shows both sides of a tested overlap without claiming a guaranteed unlock', async () => {
+    const ids = await loadBackpackItemIds();
+    const inventory = afterScans({ furniture: { [ids.get('蓝色拼花瓷浴缸')!]: 1 } });
+    useBackpack.setState({ record: readRecord({ inventory }) });
+    const show = async (tag: string, found: 'locked' | 'found' | 'unknown') => React.act(async () => {
+      root.render(React.createElement(GiftTagPeek, { ...peek(tag).props, neighborId: 'heyu', found }));
+      await loadBackpackItemIds();
+    });
+    const row = (name: string) => rows().find(text => text.startsWith(name))!;
+    for (const state of ['locked', 'found', 'unknown'] as const) {
+      await show('浴缸', state);
+      expect(rows()[0]).toContain('不知寒梅浴桶handbook.giftAlsoMatches(name=白色)*');
+      expect(rows()[1]).toBe('蓝色拼花瓷浴缸handbook.giftObservedOther(name=白色)*×1');
+      expect(rows()[2]).toBe('沐芒浴缸handbook.giftObservedOther(name=白色)*');
+      expect(attribute('data-gift-unlock-note')?.textContent).toContain('handbook.giftObservedNote');
+    }
+    await show('白色', 'found');
+    expect(row('蓝色拼花瓷浴缸')).toContain('handbook.giftObservedHere*handbook.giftAlsoMatches(name=浴缸)');
+    expect(row('沐芒浴缸')).not.toContain('handbook.giftCanUnlock');
+  });
+
   it('keeps a locked tag without competing matches free of the asterisk note', async () => {
     await React.act(async () => {
       root.render(React.createElement(GiftTagPeek, {

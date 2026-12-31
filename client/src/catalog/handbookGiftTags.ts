@@ -40,6 +40,25 @@ export const giftTagWikiSource = wiki.source;
 /** 清单的总件数，包含无法赠送的家具；标签卡片与展开后的清单显示同一数字 */
 export const giftTagCount = ({ items, inferred, refused, unsure }: GiftTagItems) => items.length + inferred.length + refused.length + unsure.length;
 
+/** 赠送实测，每条只说明这一位友邻收到这一件时计入了哪一项，不推断标签之间的优先级。 */
+const observedCredits: readonly [neighbor: string, item: string, credited: string, other: string][] = [
+  ['tika', '拾穗丰收谷仓', '木制', '农牧装饰'],
+  ['tika', '白色编织挂毯', '木制', '毛线'],
+  ['manna', '黑色暖绒拖鞋', '黑色', '拖鞋'],
+  ['heyu', '蓝色拼花瓷浴缸', '白色', '浴缸'],
+  ['heyu', '沐芒浴缸', '白色', '浴缸'],
+  ['medowlyn', '冬日雪宴裙', '连衣裙', '蓝色'],
+  ['harpeno', '映央小圆桌', '木制', '彩色'],
+];
+
+export function observedGiftCredit(neighborId: string, item: string, tag: string) {
+  const row = observedCredits.find(([id, name]) => id === neighborId && name === item);
+  if (!row) return;
+  const [, , credited, other] = row;
+  if (tag === credited) return { result: 'hit' as const, also: other };
+  if (tag === other) return { result: 'miss' as const, also: credited };
+}
+
 /** 标签卡片上的示例最多取这么多：只露出一行，最宽的时候（窗口窄，三栏叠成一栏）放得下 22 个 */
 const MAX_SAMPLES = 24;
 

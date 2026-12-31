@@ -19,6 +19,15 @@ const names = (receivers: Receiver[], have: GiftSupply, goal: GiftGoal = 'cost')
 const randoms = (seed: number) => (n: number) => (seed = (seed * 48271) % 2147483647) % n;
 
 describe('what can unlock one preference', () => {
+  it('does not transfer observations to another neighbor or override a refusal', () => {
+    const item = '沐芒浴缸';
+    const likes = [like('浴缸', [item]), like('白色', [item])];
+    const missed = person('heyu', likes, { dislikes: [{ key: '#荤菜', name: '荤菜', items: new Set([item]), found: false }] });
+    expect(giftUnlockHints(missed, 'like', '#浴缸').get(item)).toEqual({ kind: 'blocked', by: '荤菜' });
+    expect(giftUnlockHints(person('a', likes), 'like', '#浴缸').get(item)).toEqual({ kind: 'possible', by: '白色' });
+    expect(giftUnlockHints(person('heyu', [likes[0]]), 'like', '#浴缸').get(item)).toEqual({ kind: 'clear' });
+  });
+
   it('keeps an overlap possible even for an already unlocked tag, but never a returned or named favorite', () => {
     const green = like('绿色', ['椅子', '竹椅', '台灯', '牛油果'], { inferred: new Set(['绿花']) });
     const bamboo = like('竹制', ['竹椅', '台灯'], { found: true });

@@ -61,7 +61,8 @@ export function GiftTagPeek({ tag, suggested, neighborId, label, onClose, living
     const matches = giftUnlockHints(receiver, tag.reaction, giftKey(tag));
     return matches.size ? matches : undefined;
   }, [neighbor, tag, living]);
-  const starred = hints && [...hints.values()].some(hint => hint.kind === 'possible');
+  const starred = [...(hints?.values() ?? [])].filter(hint => hint.kind === 'possible');
+  const hasObservations = starred.some(hint => hint.observed);
   const dialog = useRef<HTMLDivElement>(null);
   // 没有清单的标签不弹浮层，焦点也不该被困住
   const list = tag ? giftPreferenceItems(tag, living, neighborId) : null;
@@ -145,7 +146,11 @@ export function GiftTagPeek({ tag, suggested, neighborId, label, onClose, living
               </Fragment>
             ))}
           </div>
-          {starred && <p className="text-xs text-text-secondary" data-gift-unlock-note>* {t('handbook.giftMayUnlock')}</p>}
+          {starred.length > 0 && (
+            <p className="text-xs text-text-secondary" data-gift-unlock-note>
+              * {t(hasObservations ? 'handbook.giftObservedNote' : 'handbook.giftMayUnlock')}
+            </p>
+          )}
         </div>
       </div>
     </ModalPortal>
@@ -154,6 +159,16 @@ export function GiftTagPeek({ tag, suggested, neighborId, label, onClose, living
 
 function UnlockHint({ hint, label }: { hint: GiftUnlockHint; label: Props['label'] }) {
   const { t } = useTranslation();
+  if (hint.kind === 'possible' && hint.observed) {
+    const hit = hint.observed === 'hit';
+    return (
+      <span className={`mt-0.5 block break-words text-xs ${hit ? 'text-success' : 'text-error'}`}
+        data-gift-unlock={hint.kind} data-gift-observed={hint.observed}>
+        {hit ? t('handbook.giftObservedHere') : t('handbook.giftObservedOther', { name: label(hint.by) })}*
+        {hit && <span className="block text-text-secondary">{t('handbook.giftAlsoMatches', { name: label(hint.by) })}</span>}
+      </span>
+    );
+  }
   const color = hint.kind === 'blocked' ? 'text-error' : hint.kind === 'clear' ? 'text-success' : 'text-warning';
   return (
     <span className={`mt-0.5 block break-words text-xs ${color}`} data-gift-unlock={hint.kind}>
@@ -175,8 +190,7 @@ function ItemGrid({ items, label, opener, stock, hints, suggested, faded = false
   const sorted = orderPreferenceItems(items, stock, hints, suggested);
   return (
     <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-      {sorted.map(({ name: item, entry }) => {
-        const hint = hints?.get(item);
+      {sorted.map(({ name: item, entry, hint }) => {
         const highlight = item === suggested && items.length > 1 ? ' border-accent/70' : ' border-border';
         const content = (
           <>

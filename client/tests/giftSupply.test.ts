@@ -25,6 +25,8 @@ it.each([
   ['缇卡', '拾穗丰收谷仓', '木制', '农牧装饰'],
   ['蛮蛮', '黑色暖绒拖鞋', '黑色', '拖鞋'],
   ['鹤玉', '蓝色拼花瓷浴缸', '白色', '浴缸'],
+  ['鹤玉', '沐芒浴缸', '白色', '浴缸'],
+  ['缇卡', '白色编织挂毯', '木制', '毛线'],
   ['绵朵莉', '冬日雪宴裙', '连衣裙', '蓝色'],
   ['哈佩诺', '映央小圆桌', '木制', '彩色'],
 ])('keeps both matches possible for %s when giving %s', (name, item, credited, other) => {
@@ -35,9 +37,26 @@ it.each([
   for (const hit of hits) {
     for (const found of [true, false]) {
       const mixed = { ...receiver, likes: receiver.likes.map(like => ({ ...like, found: like === hit ? found : !found })) };
-      expect(giftUnlockHints(mixed, hit.reaction, hit.key).get(item)?.kind).toBe('possible');
+      const hint = giftUnlockHints(mixed, hit.reaction, hit.key).get(item);
+      expect(hint?.kind).toBe('possible');
+      if (hit.name === credited) expect(hint).toEqual({ kind: 'possible', by: other, observed: 'hit' });
+      if (hit.name === other) expect(hint).toEqual({ kind: 'possible', by: credited, observed: 'miss' });
     }
   }
+});
+
+it.each(['hit', 'miss'] as const)('treats an observed %s as a tie with its tier before comparing stock and price', observed => {
+  const hints = new Map<string, GiftUnlockHint>([
+    ['手工图桌', { kind: 'possible', by: 'other', observed }],
+    ['布艺小方凳', observed === 'hit' ? { kind: 'clear' } : { kind: 'blocked', by: 'dislike' }],
+    ['竹子', { kind: 'possible', by: 'other' }],
+  ]);
+  const items = [...hints.keys()];
+  const sorted = (inventory: Inventory | null) =>
+    orderPreferenceItems(items, { inventory, living, ids }, hints, '布艺小方凳').map(row => row.name);
+  const withBench = inventoryOf({ [ids.get('布艺小方凳')!]: [1] });
+  expect(sorted(null)).toEqual(observed === 'hit' ? ['手工图桌', '布艺小方凳', '竹子'] : ['竹子', '手工图桌', '布艺小方凳']);
+  expect(sorted(withBench)).toEqual(observed === 'hit' ? ['布艺小方凳', '手工图桌', '竹子'] : ['竹子', '布艺小方凳', '手工图桌']);
 });
 
 it('ranks unlock chance before finished stock, using the recommendation only to break ties', () => {

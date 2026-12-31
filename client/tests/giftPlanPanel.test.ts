@@ -212,7 +212,9 @@ describe('what to give today', () => {
     await click(marked('data-gift-reason', '毛线', card('tika'))!);
     const peek = () => marked('data-gift-tag-peek', '毛线')!;
     expect(peek().elements('li').length).toBeGreaterThan(1);
-    expect(marked('data-gift-suggested', gift('tika')!, peek())).toBeDefined();
+    expect(gift('tika')).toBe('白色编织挂毯');
+    const highlighted = marked('data-gift-suggested', gift('tika')!, peek())!;
+    expect(highlighted.textContent).toContain('实测计入「木制」*');
     expect(marked('data-gift-unlock')).toBeDefined();
     expect(host.asked).toEqual([]);
     await click(marked('data-gift-tag-found', undefined, peek())!);

@@ -43,6 +43,14 @@ export function giftReceiver(neighbor: Neighbor, found: FoundGifts | undefined, 
 
 export type PreferenceStock = Pick<GiftStock, 'inventory' | 'living'> & { ids: BackpackItemIds | null };
 
+/** 实测只改变清单的第一排序条件。仍保留多重匹配提示，不改变自动推荐。 */
+function unlockRank(hint: GiftUnlockHint | undefined) {
+  if (hint?.kind === 'clear') return 0;
+  if (hint?.kind === 'inferred') return 1;
+  if (hint?.kind === 'possible') return hint.observed === 'hit' ? 0 : hint.observed === 'miss' ? 2 : 1;
+  return 2;
+}
+
 /** 同档先看成品，再按单件售价升序。价格未知排在同档最后，推荐项只打破平局。 */
 export function orderPreferenceItems(
   items: readonly string[], { inventory, ids, living }: PreferenceStock,
@@ -52,11 +60,12 @@ export function orderPreferenceItems(
     const item = living.get(name);
     const plain = ids?.get(name);
     const id = plain === undefined ? undefined : givenId(plain, item);
-    const kind = hints?.get(name)?.kind;
+    const hint = hints?.get(name);
     return {
       name,
       entry: id === undefined ? null : entryOf(inventory, id),
-      unlock: !hints || kind === 'clear' ? 0 : kind === 'possible' || kind === 'inferred' ? 1 : 2,
+      hint,
+      unlock: hints ? unlockRank(hint) : 0,
       stocked: id !== undefined && heldCount(inventory, id).known > 0,
       price: giftPrice(name, id, item),
     };
