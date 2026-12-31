@@ -391,6 +391,8 @@ export default {
     "unmet": "미만남",
     "met": "만남 완료",
     "markMet": "만남 표시",
+    "metChangedItem": "{{name}} 만남 상태를 변경했습니다",
+    "unmarkMetMessage": "이웃 {{count}}명의 만남 표시를 해제하면 일일 체크리스트와 선물 추천에서 일시적으로 숨겨집니다. 선호도, 입주 상태와 선물 기록은 유지됩니다. 해제 후 되돌릴 수 있습니다.",
     "gifts": "선물 취향",
     "giftFound": "발견함",
     "giftLocked": "미발견",

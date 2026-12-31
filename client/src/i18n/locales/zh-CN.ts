@@ -391,6 +391,8 @@ export default {
     "unmet": "未结识",
     "met": "已结识",
     "markMet": "标记已结识",
+    "metChangedItem": "已更新「{{name}}」的结识状态",
+    "unmarkMetMessage": "取消这 {{count}} 位友邻的「已结识」标记后，每日清单和礼物推荐将暂时隐藏他们。喜好、入住和送礼记录会保留。可在操作后撤销。",
     "gifts": "送礼偏好",
     "giftFound": "已解锁",
     "giftLocked": "未解锁",

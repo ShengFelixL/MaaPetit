@@ -391,6 +391,8 @@ export default {
     "unmet": "未交流",
     "met": "交流済み",
     "markMet": "交流済みにする",
+    "metChangedItem": "「{{name}}」との出会い状況を更新しました",
+    "unmarkMetMessage": "{{count}} 人の「交流済み」を解除すると、毎日のチェックリストとギフトのおすすめに表示されなくなります。好み、入居状況、ギフト履歴は残ります。操作後に元に戻せます。",
     "gifts": "贈り物の好み",
     "giftFound": "判明済み",
     "giftLocked": "未判明",

@@ -267,6 +267,8 @@ export default {
     "unmet": "Chưa gặp",
     "met": "Đã gặp",
     "markMet": "Đánh dấu đã gặp",
+    "metChangedItem": "Đã cập nhật trạng thái gặp gỡ của {{name}}",
+    "unmarkMetMessage": "Bỏ đánh dấu Đã gặp cho {{count}} hàng xóm sẽ tạm ẩn họ khỏi danh sách hằng ngày và gợi ý quà tặng. Sở thích, trạng thái chuyển đến và lịch sử tặng quà vẫn được giữ lại. Bạn có thể hoàn tác.",
     "gifts": "Sở thích quà tặng",
     "giftFound": "Đã biết",
     "giftLocked": "Chưa biết",

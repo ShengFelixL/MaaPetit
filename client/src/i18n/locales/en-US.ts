@@ -391,6 +391,8 @@ export default {
     "unmet": "Not met",
     "met": "Met",
     "markMet": "Mark as met",
+    "metChangedItem": "Updated whether you have met {{name}}",
+    "unmarkMetMessage": "Clearing the Met mark for {{count}} Neighbors temporarily hides them from the Daily Checklist and Gift ideas. Their preferences, move-in status and gift history are preserved. You can undo this action.",
     "gifts": "Gift preferences",
     "giftFound": "Discovered",
     "giftLocked": "Not discovered",
