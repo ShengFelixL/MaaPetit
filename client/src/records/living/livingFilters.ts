@@ -1,9 +1,9 @@
 /** 家具图鉴和服饰图鉴列出哪些、怎么排：看它们是什么样，也看玩家收集了没有、背包里有没有 */
 import { livingWayGroup } from '@/catalog/livingWayGroups';
 import { craftProfit } from '@/catalog/craftProfit';
-import { matchesHandbookQuery } from '@/catalog/gameNames';
+import { matchesLivingQuery } from '@/catalog/livingTags';
 import { livingGiftReactions } from '@/catalog/giftReactions';
-import { CRAFT_WAY, livingItemName, livingLabel, livingWays, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
+import { CRAFT_WAY, livingWays, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
 import { EMPTY_NEIGHBOR_GIFT_FILTER, matchesGiftFilter, type NeighborGiftFilter } from '@/catalog/neighborGifts';
 import { neighborVersionId } from '@/catalog/neighborVersion';
 import { isMarked, matchesProgress, missingFirst, type Marked } from '@/records/marks';
@@ -72,14 +72,16 @@ export function filterLiving(
     && (filters.progress === 'bag' ? inBag(neighborVersion ? neighborVersionId(item.id) : String(item.id)) : matchesProgress(filters.progress, isMarked(owned, String(item.id))))
     && (!filters.neighborOnly || item.neighbor)
     && matchesGiftFilter(gifts, (neighborId) => livingGiftReactions(catalog, item, neighborId))
-    && (!query || matchesHandbookQuery(
-      query, item.name, livingItemName(item, language), item.set, item.set && livingLabel(item.set, language), item.sub,
-      item.sub && livingLabel(item.sub, language),
-    )));
+    && matchesLivingQuery(item, query, language));
+  return sortLiving(found, filters.sortBy, owned, neighborVersion);
+}
+
+/** 只排序本次筛出的数组。 */
+export function sortLiving(found: LivingItem[], sortBy: LivingSort, owned: Marked, neighborVersion: boolean): LivingItem[] {
   // 各处的货币不一样，比不了；只按格连商店的价格排，不在那里卖的放最后
   const price = neighborVersion ? 'neighborPrice' : 'glenn';
   const coins = (item: LivingItem) => item[price] ?? Number.POSITIVE_INFINITY;
-  switch (filters.sortBy) {
+  switch (sortBy) {
     case 'missingFirst':
       return found.sort((a, b) => missingFirst(isMarked(owned, String(a.id)), isMarked(owned, String(b.id))));
     case 'qualityDesc':

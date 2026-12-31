@@ -5,7 +5,7 @@ import i18n, { setLanguage } from '@/i18n';
 import { CLOTHING_GROUPS, clothingCatalog } from '@/catalog/clothingCatalog';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { livingItemName, livingLabel } from '@/catalog/livingCatalog';
-import { ANY, DEFAULT_LIVING_FILTERS, filterLiving } from '@/records/living/livingFilters';
+import { DEFAULT_LIVING_FILTERS, filterLiving } from '@/records/living/livingFilters';
 import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/catalog/neighborGifts';
 import { freshMarks } from './stubs/marks';
 import { marksHost } from './stubs/marksHost';
@@ -88,26 +88,31 @@ describe('clothing workbench group/slot/style flow and furniture isolation', () 
     marksHost.mark(furnitureCatalog.id, ['1753']);
     await render(React.createElement(ClothingWorkbenchModal, { open: true, variant: 'page', onClose: vi.fn() }));
 
-    await click(buttons().find((btn) => btn.textContent.trim() === i18n.t('handbook.living.groups.wear'))!);
-    await React.act(async () => dropdowns.get(i18n.t('handbook.living.kind'))!.onChange('footwear'));
-    await click(buttons().find((btn) => btn.getAttribute('data-living-filters-toggle') !== null)!); // the style is among the other filters
-    await React.act(async () => dropdowns.get(i18n.t('handbook.living.style'))!.onChange('帅气'));
-    expect(elements().some((el) => el.getAttribute('data-living-card') === '60270')).toBe(true);
+    const facet = (key: string, value: string) => buttons().find(btn =>
+      btn.getAttribute('data-facet') === key && btn.getAttribute('data-value') === value);
+    const chip = (key: string) => buttons().find(btn => btn.getAttribute('data-remove-filter') === key);
+    await click(facet('category', 'wear')!);
+    await React.act(async () => dropdowns.get(i18n.t('filters.kind'))!.onChange('footwear'));
+    expect(dropdowns.has(i18n.t('filters.sub'))).toBe(true);
+    const group = elements().find(el => el.getAttribute('data-filter-group') === 'kind')!;
+    expect(group).toBeDefined();
+    await click(buttons().find(btn => btn.getAttribute('data-living-filters-toggle') !== null)!);
+    await click(facet('style', '帅气')!);
+    expect(elements().some(el => el.getAttribute('data-living-card') === '60270')).toBe(true);
 
-    // Switch to accessories: stale footwear slot clears to any, style stays 帅气.
-    await click(buttons().find((btn) => btn.textContent.trim() === i18n.t('handbook.living.groups.accessories'))!);
-    expect(dropdowns.get(i18n.t('handbook.living.kind'))!.value).toBe(ANY);
-    expect(dropdowns.get(i18n.t('handbook.living.style'))!.value).toBe('帅气');
-    const styledAccessoryCards = elements().filter((el) => el.getAttribute('data-living-card') !== null);
+    // Accessories have six types, so the group moves into More. The incompatible subtype clears, style stays.
+    await click(facet('category', 'accessories')!);
+    expect(chip('kind')).toBeUndefined();
+    expect(chip('style')?.getAttribute('data-value')).toBe('帅气');
+    expect(elements().some(el => el.getAttribute('data-filter-row') === 'kind')).toBe(true);
+    const styledAccessoryCards = elements().filter(el => el.getAttribute('data-living-card') !== null);
     expect(styledAccessoryCards.length).toBeGreaterThan(0);
-    expect(styledAccessoryCards.some((el) => el.getAttribute('data-living-card') === '60270')).toBe(false);
+    expect(styledAccessoryCards.some(el => el.getAttribute('data-living-card') === '60270')).toBe(false);
 
-    // Switch to looks while style is still 帅气 -> empty results.
-    await click(buttons().find((btn) => btn.textContent.trim() === i18n.t('handbook.living.groups.looks'))!);
-    expect(elements().filter((el) => el.getAttribute('data-living-card') !== null)).toHaveLength(0);
-
-    // Clear style -> looks appear again.
-    await React.act(async () => dropdowns.get(i18n.t('handbook.living.style'))!.onChange(ANY));
+    // The now-empty category reappears when the style is cleared.
+    expect(facet('category', 'looks')).toBeUndefined();
+    await click(facet('style', '帅气')!);
+    await click(facet('category', 'looks')!);
     const looksCard = elements().find((el) => el.getAttribute('data-living-card') !== null)!;
     const itemId = looksCard.getAttribute('data-living-card')!;
 
