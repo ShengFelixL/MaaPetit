@@ -8,6 +8,8 @@ Select the count or bar in the page header to open progress details. The crop ha
 
 Bars and rings use the theme accent until a collection is complete, then turn green. On narrow screens, select the count to open details. A question mark means the record is unavailable and details cannot be opened yet. Closing the dialog preserves your filters.
 
+In the progress dialog, use a group row or **All entries** at the top right. Left-click to select all or right-click to clear immediately. When the undo arrow appears, click the same control to reverse the change. Separate groups keep their own undo actions. A later edit to the same item through another group replaces the previous undo. **All entries** includes items hidden by filters. Only editable Neighbor marks change. Flower counts and islet chest records stay intact.
+
 ## Crop & Compost Workbench
 
 [Crop & Compost Workbench](crops.md): crop index, formations and Radiant Kings, compost N-P-K and the fertilizer timer, and market profit.

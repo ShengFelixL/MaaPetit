@@ -1,9 +1,8 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ListChecks, MinusSquare, Undo2 } from 'lucide-react';
+import { ListChecks, Undo2 } from 'lucide-react';
 import clsx from 'clsx';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { countMarked, type Marked, type MarkId } from '@/records/marks';
+import type { Marked, MarkId } from '@/records/marks';
 
 type Change<Id extends MarkId> = {
   accountKey: string;
@@ -12,92 +11,95 @@ type Change<Id extends MarkId> = {
   on: boolean;
 };
 
-/** Keep the last saved batch in the workbench, including while its progress dialog is closed. */
+/** A group owns its undo button. Unrelated groups keep theirs when another group changes. */
 export function useProgressBatch<Id extends MarkId>(
   accountKey: string | undefined,
   marked: Marked<Id>,
   save: (ids: readonly Id[], on: boolean, key: string) => Promise<readonly Id[] | null>,
 ) {
-  const [saved, setSaved] = useState<Change<Id> | null>(null);
+  const [changes, setChanges] = useState<Change<Id>[]>([]);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const last = saved?.accountKey === accountKey && marked ? saved : null;
 
-  async function apply(ids: readonly Id[], on: boolean, undo = false) {
-    if (pending.current || !marked || accountKey === undefined) return;
+  function previous(ids: readonly Id[]) {
+    return changes.find(item => item.accountKey === accountKey && item.group.length === ids.length &&
+      item.group.every((id, index) => ids[index] === id));
+  }
+
+  async function apply(ids: readonly Id[], on: boolean) {
+    if (pending.current || !marked || !ids.length || accountKey === undefined) return;
+    const undo = previous(ids);
     pending.current = true;
     setBusy(true);
     try {
-      const changed = await save(ids, on, accountKey);
+      const changed = await save(undo ? undo.changed : ids, undo ? !undo.on : on, accountKey);
       if (changed === null) return;
-      if (undo) setSaved(null);
-      else if (changed.length) setSaved({ accountKey, group: ids, changed, on });
+      if (undo) {
+        setChanges(list => list.filter(entry => entry !== undo));
+      } else if (changed.length) {
+        const touched = new Set(changed);
+        // The same item may appear in a category and a set. Never undo a newer edit through an old group.
+        setChanges(list => [
+          ...list.filter(entry => entry.accountKey !== accountKey || !entry.changed.some(id => touched.has(id))),
+          { accountKey, group: ids, changed, on },
+        ]);
+      }
     } finally {
       pending.current = false;
       setBusy(false);
     }
   }
 
-  return {
-    accountKey, marked, last, busy,
-    apply: (ids: readonly Id[], on: boolean) => apply(ids, on),
-    undo: () => last && apply(last.changed, !last.on, true),
-  };
+  return { accountKey, disabled: busy || !marked || accountKey === undefined, previous, apply };
 }
 
-type Batch<Id extends MarkId> = ReturnType<typeof useProgressBatch<Id>>;
+export type ProgressBatch<Id extends MarkId> = ReturnType<typeof useProgressBatch<Id>>;
 
-export function ProgressBatchFeedback<Id extends MarkId>({ batch }: { batch: Batch<Id> }) {
-  const { t } = useTranslation();
-  const { last } = batch;
-  if (!last) return null;
-  return (
-    <div className="flex items-center justify-between gap-1 rounded-md bg-accent/10 pl-2 text-caption" role="status">
-      {t(last.on ? 'handbook.batchMarkedToast' : 'handbook.batchClearedToast', { count: last.changed.length })}
-      <button type="button" className="mp-btn mp-btn-sm mp-btn-ghost text-accent" data-progress-undo
-        disabled={batch.busy} onClick={() => void batch.undo()}>
-        <Undo2 size={15} />{t('handbook.batchUndo')}
-      </button>
-    </div>
-  );
-}
-
-/** Full because of this batch: undo it. Already full before: ask before clearing the entire group. */
-export function ProgressBatchButton<Id extends MarkId>({ batch, ids, label, selectLabel, compact = false }: {
-  batch: Batch<Id>;
+/** The control never moves. Both buttons undo while the arrow is visible. */
+export function ProgressBatchButton<Id extends MarkId>({ batch, ids, label, variant = 'button', selectLabel }: {
+  batch: ProgressBatch<Id>;
   ids: readonly Id[];
   label: string;
-  selectLabel: string;
-  compact?: boolean;
+  variant?: 'button' | 'row' | 'all';
+  selectLabel?: string;
 }) {
   const { t } = useTranslation();
-  const [confirmFor, setConfirmFor] = useState<string | null>(null);
-  const { last, marked, busy, accountKey } = batch;
-  const complete = countMarked(marked, ids) === ids.length;
-  const undo = complete && last?.on && last.group.length === ids.length && ids.every((id, i) => id === last.group[i]);
-  const action = undo ? 'undo' : complete ? 'clear' : 'select';
-  const title = undo ? t('handbook.undoSelection') : complete ? t('handbook.clearGroup') : selectLabel;
-  const Icon = undo ? Undo2 : complete ? MinusSquare : ListChecks;
-  const disabled = busy || !marked || !ids.length || accountKey === undefined;
-
+  const last = batch.previous(ids);
+  const row = variant === 'row';
+  const undo = last && t(last.on ? 'handbook.undoSelection' : 'handbook.undoClear');
+  const action = undo ?? t('handbook.progressBatchHint');
+  const title = selectLabel ?? (variant === 'all' ? t('handbook.wholeBook') : label);
+  const Icon = last ? Undo2 : ListChecks;
   return (
-    <>
-      <button type="button" data-progress-batch={label} data-batch-action={action} disabled={disabled}
-        className={clsx(compact ? 'mp-icon-btn' : 'mp-btn mp-btn-sm mp-btn-ghost', undo && 'text-accent')}
-        aria-label={title + ' · ' + label} data-mp-tooltip={compact ? title : undefined}
-        onClick={() => {
-          if (undo) void batch.undo();
-          else if (complete) setConfirmFor(accountKey ?? null);
-          else void batch.apply(ids, true);
-        }}>
-        <Icon size={16} />{!compact && title}
-      </button>
-      <ConfirmDialog open={complete && confirmFor === accountKey} title={t('handbook.clearGroup')}
-        message={t('handbook.clearMarkWarning', { name: label, count: ids.length })}
-        confirmText={t('handbook.batchClearConfirmAction', { count: ids.length })}
-        cancelText={t('common.cancel')} destructive confirmOnEnter={false} confirmDisabled={disabled}
-        onConfirm={() => { setConfirmFor(null); void batch.apply(ids, false); }}
-        onCancel={() => setConfirmFor(null)} />
-    </>
+    <button type="button" data-progress-batch={label} data-progress-all={variant === 'all' || undefined}
+      data-batch-action={last ? 'undo' : 'select'} disabled={batch.disabled || !ids.length}
+      aria-label={label + ' · ' + action} data-mp-tooltip={row ? label + ' · ' + action : action}
+      className={clsx(
+        row ? 'group absolute inset-0 flex items-center rounded-md text-left hover:bg-accent/5 focus-visible:outline-accent'
+          : 'mp-btn mp-btn-sm shrink-0',
+        last && 'text-accent',
+      )}
+      onClick={() => void batch.apply(ids, true)}
+      onContextMenu={event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.currentTarget.disabled) void batch.apply(ids, false);
+      }}>
+      {row ? (
+        <span className={clsx('grid size-8 place-items-center rounded-lg bg-bg-panel text-accent',
+          !last && 'invisible group-hover:visible group-focus-visible:visible')}>
+          <Icon size={17} />
+        </span>
+      ) : (
+        <>
+          <Icon size={15} />
+          <span className="grid justify-items-center">
+            <span className="col-start-1 row-start-1">{last ? t('handbook.batchUndo') : title}</span>
+            <span aria-hidden="true" data-width={last ? title : t('handbook.batchUndo')}
+              className="invisible col-start-1 row-start-1 before:content-[attr(data-width)]" />
+          </span>
+        </>
+      )}
+    </button>
   );
 }

@@ -1,13 +1,11 @@
-import { useState } from 'react';
-import { Check, Eraser } from 'lucide-react';
+import { Check } from 'lucide-react';
 import clsx from 'clsx';
 import { CROP_CATALOG, PLANTING_LEVELS } from '@/catalog/cropPlanting';
 import { localizedItemName } from '@/catalog/gameNames';
 import { countMarked, isMarked } from '@/records/marks';
 import { countText } from '@/utils/uiText';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { HandbookProgress, ProgressGrid } from '@/components/items/HandbookProgress';
-import { ProgressBatchButton, ProgressBatchFeedback } from '@/components/items/ProgressBatch';
+import { ProgressBatchButton } from '@/components/items/ProgressBatch';
 import { handbookSelected } from '@/components/ui/HandbookUI';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { useCropLabels } from './useCropLabels';
@@ -20,50 +18,21 @@ type CropProgressProps = { progress: ReturnType<typeof useCropProgress> };
 /** 页头入口始终统计全部果实形态，和下方作物列表的筛选无关。 */
 export function CropCollectionProgress({ progress }: CropProgressProps) {
   const { t, cropName } = useCropLabels();
-  const { ownedFruits, totalFruitsCount, batch, clearOwned } = progress;
-  const [confirmClear, setConfirmClear] = useState(false);
+  const { ownedFruits, fruitIds, batch } = progress;
 
   return (
-    <HandbookProgress label={t('handbook.fruitIndexPill')} marked={ownedFruits} total={totalFruitsCount}>
+    <HandbookProgress label={t('handbook.fruitIndexPill')} marked={ownedFruits} total={fruitIds.length} batch={batch} ids={fruitIds}>
       {(marked) => (
         <>
-          <ProgressGrid marked={marked} rows={CROP_CATALOG.map((crop) => ({
+          <ProgressGrid marked={marked} batch={batch} rows={CROP_CATALOG.map((crop) => ({
             id: String(crop.seedId),
             label: cropName(crop),
             icon: crop.name,
             ids: crop.fruits.map((fruit) => fruit.id),
           }))} />
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-            <span className="text-xs tabular-nums text-text-secondary">
-              {t('cropWorkbench.codexSub', { radiantOwned: countMarked(marked, radiantIds), radiantTotal: radiantIds.length })}
-            </span>
-            <button
-              type="button"
-              onClick={() => setConfirmClear(true)}
-              disabled={batch.busy || !clearOwned}
-              className="mp-btn mp-btn-sm mp-btn-ghost"
-              data-crop-codex-clear
-            >
-              <Eraser className="h-3.5 w-3.5" />
-              {t('cropWorkbench.codexClear')}
-            </button>
-          </div>
-          <ProgressBatchFeedback batch={batch} />
-          <ConfirmDialog
-            open={confirmClear}
-            title={t('cropWorkbench.codexClear')}
-            message={t('cropWorkbench.codexClearConfirm', { count: marked.size })}
-            confirmText={t('cropWorkbench.codexClear')}
-            cancelText={t('common.cancel')}
-            destructive
-            confirmOnEnter={false}
-            confirmDisabled={batch.busy || !clearOwned}
-            onConfirm={() => {
-              void clearOwned?.();
-              setConfirmClear(false);
-            }}
-            onCancel={() => setConfirmClear(false)}
-          />
+          <p className="border-t border-border pt-3 text-xs tabular-nums text-text-secondary">
+            {t('cropWorkbench.codexSub', { radiantOwned: countMarked(marked, radiantIds), radiantTotal: radiantIds.length })}
+          </p>
         </>
       )}
     </HandbookProgress>
@@ -121,8 +90,6 @@ export function ProgressPanel({ progress }: CropProgressProps) {
       )}
       {codexPanel === 'forms' && (
         <div className="space-y-3" data-crop-forms>
-          {/* 全选后由原按钮提供撤销，不在上方插入一行移动按钮。 */}
-          {batch.last && !batch.last.on && <ProgressBatchFeedback batch={batch} />}
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-4">
             {CROP_CATALOG.map((crop) => {
               const ids = crop.fruits.map((f) => f.id);

@@ -22,6 +22,7 @@ import { albumKindLabel, albumKinds, indexCreatureAlbum } from '@/catalog/creatu
 import { AlbumControls } from '@/components/items/AlbumControls';
 import { CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookProgress, ProgressBreakdown } from '@/components/items/HandbookProgress';
+import { useProgressBatch } from '@/components/items/ProgressBatch';
 import { BackpackControls, BackpackLine, useBackpackEntry } from '@/components/items/BackpackControls';
 import { loadBackpack, useBackpack } from '@/records/inventory/store';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
@@ -128,6 +129,7 @@ const MORE_FILTERS = ['time', 'weather', 'rank'] as const;
 
 const MATCH_MODE_OPTIONS: readonly CreatureMatchMode[] = ['pool', 'exclusive'];
 const SORT_OPTIONS: readonly CreatureSortMode[] = ['default', 'missingFirst', 'rankDesc', 'priceDesc'];
+const allCreatureIds = [...creatureHandbook.ids];
 
 const SELECT_CLASS =
   'h-8 rounded-md border border-border bg-bg-elevated px-2.5 text-xs text-text-primary hover:border-border-strong transition-colors';
@@ -162,7 +164,7 @@ export function CreatureWorkbenchModal({
   const [albumMode, setAlbumMode] = useState<'detailed' | 'compact'>('detailed');
   const inAlbum = layout === 'album';
   const [moreOpen, setMoreOpen] = useState(false);
-  const { marked: owned, toggle, mark, notice, otherAccount } = useHandbookMarks(
+  const { marked: owned, toggle, mark, notice, otherAccount, accountKey, markBatch } = useHandbookMarks(
     creatureHandbook,
     open,
     (creatureId) => {
@@ -170,6 +172,7 @@ export function CreatureWorkbenchModal({
       return creature ? handbookName(creature.names, language) : undefined;
     },
   );
+  const batch = useProgressBatch(accountKey, owned, markBatch);
   const backpackNotice = useRecordNotice(useBackpack);
   const oldMarks = useOldMarksNotice();
 
@@ -432,7 +435,8 @@ export function CreatureWorkbenchModal({
       account={otherAccount && <AccountPicker {...otherAccount} />}
       context={
         isPage ? (
-          <HandbookProgress label={t('handbook.creatureCollectionPill')} marked={owned} total={creatures.length}>
+          <HandbookProgress label={t('handbook.creatureCollectionPill')} marked={owned} total={creatures.length}
+            batch={batch} ids={allCreatureIds}>
             {(marked) => {
               // 进度与页头共用整本图鉴；下方的当季筛选只影响列表和池子统计。
               const row = (id: string, label: string, items: readonly Creature[]) => ({
@@ -440,6 +444,7 @@ export function CreatureWorkbenchModal({
               });
               return (
                 <ProgressBreakdown
+                  batch={batch}
                   marked={marked}
                   categoryLabel={t('handbook.category')}
                   categories={albumKinds.map((kind) =>

@@ -9,7 +9,7 @@ import { loadLivingEntries } from '@/catalog/livingLookup';
 import { foundCount } from '@/records/neighbors/neighborProgress';
 import { freshMarks } from './stubs/marks';
 import { marksHost } from './stubs/marksHost';
-import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
+import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
 type Found = Record<string, Record<string, Record<string, boolean>>>;
 const ACCOUNT = 'CN:100000001';
@@ -129,7 +129,7 @@ async function open(neighbor: string | null, variant: 'modal' | 'page' = 'modal'
 }
 
 describe('what the player has found out about a neighbor', () => {
-  it('uses all manual and inferred marks in the read-only progress dialog even with a filter', async () => {
+  it('uses all manual and inferred marks in the progress dialog even with a filter', async () => {
     marksHost.mark('neighbor', ['manna']);
     host.records[ACCOUNT] = { heyu: { love: { 2289: true } } };
     await open(null, 'page');
@@ -150,6 +150,31 @@ describe('what the player has found out about a neighbor', () => {
     const input = dom.document.body.elements('input').find((item) => item.getAttribute('placeholder') === i18n.t('handbook.neighborSearchPlaceholder'))!;
     await React.act(async () => input.input('no-matching-neighbor'));
     expect(marked('data-collect-icon-hint')).toBeUndefined();
+  });
+
+  it('edits all eligible neighbors regardless of filtering without turning a known preference into a manual mark', async () => {
+    marksHost.mark('neighbor', ['manna']);
+    const found = { heyu: { love: { 2289: true } } };
+    host.records[ACCOUNT] = structuredClone(found);
+    await open(null, 'page');
+    const button = (label: string) => dom.document.body.elements('button').find((el) => el.textContent === label)!;
+    await click(button('未结识 ' + (neighborById.size - 2)));
+    await click(button('已结识2/' + neighborById.size));
+    const all = () => marked('data-progress-all')!;
+    await click(all());
+    expect(marksHost.marked('neighbor')).toHaveLength(neighborById.size - 1);
+    expect(marksHost.marked('neighbor')).not.toContain('heyu');
+    await click(all());
+    expect(marksHost.marked('neighbor')).toEqual(['manna']);
+    const right = new WorkbenchEvent('contextmenu');
+    right.button = 2;
+    await React.act(async () => { all().dispatchEvent(right); });
+    expect(right.defaultPrevented).toBe(true);
+    expect(marksHost.marked('neighbor')).toEqual([]);
+    expect(marked('data-testid', 'handbook-progress')!.textContent).toContain('1 / ' + neighborById.size);
+    await click(all());
+    expect(marksHost.marked('neighbor')).toEqual(['manna']);
+    expect(host.records[ACCOUNT]).toEqual(found);
   });
 
   it('says nothing about a neighbor without a record', async () => {

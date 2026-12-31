@@ -6,7 +6,7 @@ import type { CookingChanges, CookingRecord } from '@/records/cooking/cookingRec
 import type { Inventory } from '@/records/inventory/inventory';
 import { accountsOf, forget, toldRecord } from './stubs/accountRecord';
 import { inventoryOf, partlyKnown } from './stubs/inventory';
-import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
+import { makeWorkbenchDom, WorkbenchElement, WorkbenchEvent } from './stubs/workbenchDom';
 
 const host = vi.hoisted(() => ({ records: new Map<string, unknown>(), change: vi.fn() }));
 vi.mock('@/utils/hostClient', async () => (await import('./stubs/accountRecord')).withRecords({
@@ -84,8 +84,15 @@ describe('batch changes in the recipe progress dialog', () => {
   const click = (button: WorkbenchElement) => React.act(async () => button.click());
   const open = () => click(buttons().find((b) => b.textContent.startsWith('食谱收集'))!);
   const category = () => buttons().find((b) => b.getAttribute('data-progress-batch') === '简单菜')!;
-  const undo = () => buttons().find((b) => b.getAttribute('data-progress-undo') !== null);
-  const button = (label: string) => buttons().find((b) => b.textContent.trim() === label)!;
+  const undo = () => buttons().find((b) => b.getAttribute('data-batch-action') === 'undo');
+  const all = () => buttons().find((b) => b.getAttribute('data-progress-all') !== null)!;
+  const basic = () => buttons().find((b) => b.getAttribute('data-progress-batch') === '全选零稀有基础菜')!;
+  const clear = (button: WorkbenchElement) => React.act(async () => {
+    const event = new WorkbenchEvent('contextmenu');
+    event.button = 2;
+    button.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
   const init = async (ids = previous) => {
     has(account, inventoryOf(), { collected_recipes: { items: ids, updated_at: null } });
     host.change.mockReset().mockImplementation((name: string, key: string, changes: CookingChanges) => {
@@ -117,26 +124,42 @@ describe('batch changes in the recipe progress dialog', () => {
 
   it('keeps a later unrelated mark and the original basics when undoing the zero-rare batch', async () => {
     await init([basics[0]]);
-    await click(button('全选零稀有基础菜'));
+    await click(basic());
     expect(items()).toEqual(new Set(basics));
     const later = previous[2];
     await React.act(async () => { await useCookingRecordStore.getState().change({ collected_recipes: { [later]: true } }); });
-    await click(undo()!);
+    expect(undo()).toBe(basic());
+    await click(basic());
     expect(items()).toEqual(new Set([basics[0], later]));
   });
 
-  it('asks before clearing saved marks, cancels without writing, and can undo a confirmed clear', async () => {
-    await init(group);
-    expect(category().getAttribute('data-batch-action')).toBe('clear');
-    await click(category());
-    await click(button('取消'));
-    await click(button('清空进度'));
-    await click(button('取消'));
-    expect(host.change).not.toHaveBeenCalled();
-    await click(button('清空进度'));
-    await click(button('确认清空 (' + group.length + ')'));
+  it('clears just the marked items with a right click, then restores those items at the same location', async () => {
+    await init();
+    await clear(category());
+    expect(items()).toEqual(new Set([previous[2]]));
+    expect(undo()).toBe(category());
+    expect(buttons().some(b => b.getAttribute('data-progress-undo') !== null)).toBe(false);
+    await clear(category());
+    expect(items()).toEqual(new Set(previous));
+    await clear(all());
     expect(items().size).toBe(0);
-    await click(undo()!);
+    expect(undo()).toBe(all());
+    await click(all());
+    expect(items()).toEqual(new Set(previous));
+  });
+
+  it('does not clear a full category on left click, and never clears the whole book on a second left click', async () => {
+    await init(group);
+    await click(category());
+    expect(host.change).not.toHaveBeenCalled();
+    await click(all());
+    expect(items().size).toBe(RECIPES.length);
+    await click(all());
+    expect(items()).toEqual(new Set(group));
+    const appliance = buttons().find(b => b.getAttribute('data-progress-batch') === '煮锅')!;
+    await clear(appliance);
+    expect(items()).toEqual(new Set(RECIPES.filter(r => group.includes(r.id) && r.appliance !== 'pot').map(r => r.id)));
+    await click(appliance);
     expect(items()).toEqual(new Set(group));
   });
 

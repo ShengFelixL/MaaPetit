@@ -35,9 +35,9 @@ export function useEditableMarks<Id extends MarkId>(handbook: Handbook<Id>, open
     return tick(handbook, differenceOf(before, typeof next === 'function' ? next(before) : next));
   }, [handbook]);
   const accountKey = record?.accountKey;
-  const mark = useCallback(async (ids: readonly Id[], on: boolean) => {
+  const mark = useCallback(async (ids: readonly Id[], on: boolean, expected = accountKey) => {
     const now = useMarksStore.getState().record;
-    if (!now || now.accountKey !== accountKey) return null;
+    if (!now || now.accountKey !== accountKey || accountKey !== expected) return null;
     const changed = changedMarkIds(marksOf(now, handbook).marked, ids, on);
     if (!changed.length) return changed;
     const saved = await tick(handbook, on ? { add: changed, remove: [] } : { add: [], remove: changed }, accountKey);
@@ -59,10 +59,7 @@ export function ticked<Id extends MarkId>(marked: ReadonlySet<Id>, ids: Iterable
 /** The ticks on the page of a handbook. A single one can be undone in the message about it, where `getLabel` names the thing. `marked`, `notice` and `otherAccount`: as above */
 export function useHandbookMarks(handbook: Handbook, open: boolean, getLabel?: (id: string) => string | undefined) {
   const { t } = useTranslation();
-  const record = lastRead(useMarksRecord(open));
-  const notice = useRecordNotice(useMarksStore);
-  const otherAccount = useOtherAccount(record?.accounts);
-  const marked = useMemo((): Marked => record && marksOf(record, handbook).marked, [handbook, record]);
+  const { marked, notice, otherAccount, mark: markBatch, accountKey } = useEditableMarks(handbook, open);
   const openRef = useRef(false);
   const toastId = `workbench-progress-${handbook.id}`;
   const toastActive = useRef(false);
@@ -81,9 +78,8 @@ export function useHandbookMarks(handbook: Handbook, open: boolean, getLabel?: (
   }, [open, toastId]);
 
   /** Whose marks are shown. Whoever undoes a tick does so for that account, though the page may show another one by then */
-  const whose = record?.accountKey;
   const mark = useCallback((ids: readonly string[], on: boolean): Promise<boolean> =>
-    tick(handbook, { add: on ? ids : [], remove: on ? [] : ids }, whose), [handbook, whose]);
+    tick(handbook, { add: on ? ids : [], remove: on ? [] : ids }, accountKey), [handbook, accountKey]);
 
   const toggle = useCallback(async (id: string, label?: string) => {
     const now = lastRead(useMarksStore.getState());
@@ -105,5 +101,5 @@ export function useHandbookMarks(handbook: Handbook, open: boolean, getLabel?: (
       });
   }, [getLabel, handbook, mark, t, toastId]);
 
-  return { marked, notice, toggle, mark, otherAccount };
+  return { marked, notice, toggle, mark, accountKey, markBatch, otherAccount };
 }

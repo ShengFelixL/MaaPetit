@@ -37,6 +37,7 @@ import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { AlbumControls } from '@/components/items/AlbumControls';
 import { CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookProgress, ProgressBreakdown } from '@/components/items/HandbookProgress';
+import { useProgressBatch } from '@/components/items/ProgressBatch';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
 import { NeighborGiftFilterRow } from '@/components/items/NeighborGiftFilterRow';
 import { useOldMarksNotice } from '@/components/items/oldMarksNotice';
@@ -109,7 +110,9 @@ export function LivingHandbook({
   const language = i18n.resolvedLanguage ?? i18n.language;
   const categoryLabel = (id: string) => catalog.id === 'clothing' ? t(`handbook.living.groups.${id}`) : livingLabel(id, language);
   const isPage = variant === 'page';
-  const { marked: owned, notice, toggle, mark, otherAccount } = useHandbookMarks(catalog, open);
+  const { marked: owned, notice, toggle, mark, otherAccount, accountKey, markBatch } = useHandbookMarks(catalog, open);
+  const batch = useProgressBatch(accountKey, owned, markBatch);
+  const allIds = useMemo(() => [...catalog.ids], [catalog]);
   const oldMarks = useOldMarksNotice();
   // 读不出来时件数照以前的写，页头下面说
   const inventory = useBackpack((state) => lastRead(state)?.inventory ?? null);
@@ -170,13 +173,14 @@ export function LivingHandbook({
       ) : undefined}
       account={otherAccount && <AccountPicker {...otherAccount} />}
       context={isPage ? (
-        <HandbookProgress label={pillLabel} marked={owned} total={catalog.items.length}>
+        <HandbookProgress label={pillLabel} marked={owned} total={catalog.items.length} batch={batch} ids={allIds}>
           {(marked) => {
             const row = (id: string, label: string, items: readonly LivingItem[]) => ({
               id, label, icon: items[0]?.name, ids: items.map((item) => String(item.id)),
             });
             return (
               <ProgressBreakdown
+                batch={batch}
                 marked={marked}
                 categoryLabel={t('handbook.category')}
                 categories={catalog.groups.map(({ id, kinds }) =>

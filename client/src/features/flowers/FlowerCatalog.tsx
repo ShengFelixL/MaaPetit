@@ -39,7 +39,6 @@ import { BreedingTreeView, FlowerRecipeCard, FlowerRecipeListRow } from './Recip
 
 /** 花系点选按这三类各占一行 */
 const FLOWER_FAMILY_GROUPS = ['permanent', 'starsea', 'seasonal'] as const;
-export const totalCatalogColors = FLOWER_FAMILIES.reduce((sum, fam) => sum + getFamilyColorTiers(fam.id).length, 0);
 
 // 入口持有筛选和反查目标，切回图鉴时恢复选择。
 export function useCatalogFilters() {

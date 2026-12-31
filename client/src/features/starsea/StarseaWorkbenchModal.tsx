@@ -94,7 +94,7 @@ export function StarseaWorkbenchModal({
     highlighted, changeRegion, selectIslet, showHighlight,
   } = useStarseaNavigation({ open, isPage, initialIsletId, initialHighlightCreatureId, jumpSeq });
   const {
-    owned, notice, otherAccount, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, total,
+    owned, notice, otherAccount, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, batch, isletIds,
   } = useStarseaProgress(open, locale);
   const oldMarks = useOldMarksNotice();
   const [unopenedOnly, setUnopenedOnly] = useState(false);
@@ -139,8 +139,8 @@ export function StarseaWorkbenchModal({
         }
         account={otherAccount && <AccountPicker {...otherAccount} />}
         context={
-          <HandbookProgress label={t('handbook.isletVisitPill')} marked={owned} total={total}>
-            {(marked) => <ProgressGrid marked={marked} columns={2} rows={regionTabs.map(({ id, name, members }) => ({
+          <HandbookProgress label={t('handbook.isletVisitPill')} marked={owned} total={isletIds.length} batch={batch} ids={isletIds}>
+            {(marked) => <ProgressGrid marked={marked} batch={batch} columns={2} rows={regionTabs.map(({ id, name, members }) => ({
               id,
               label: name,
               icon: id === 'encounter' ? <UsersRound size={18} /> : <MapIcon size={18} />,

@@ -14,7 +14,7 @@ import {
 import { getFamilyName, getFlowerDisplayName } from '@/catalog/flowerLabels';
 import { flowerHandbook } from '@/catalog/handbookFlowers';
 import { flowersTyped } from '@/flows/flowerCounted';
-import { FlowerCatalog, totalCatalogColors, useCatalogFilters } from './FlowerCatalog';
+import { FlowerCatalog, useCatalogFilters } from './FlowerCatalog';
 import { BreedingTreeView } from './RecipeItems';
 import type { StockControls } from './SimulatorControls';
 import { SimulatorPanel } from './SimulatorPanel';
@@ -36,6 +36,8 @@ import { countText } from '@/utils/uiText';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { useModalFocusTrap } from '@/components/ui/Modal';
 import { WorkbenchModalShell } from '@/components/ui/WorkbenchModalShell';
+
+const flowerIds = [...flowerHandbook.ids];
 
 type WorkbenchTab = 'recipes' | 'simulator' | 'dye';
 type FlowerTarget = { family: FlowerFamilyId; color: FlowerColorId };
@@ -110,7 +112,7 @@ export function FlowerWorkbenchModal({
     onEscape: detail ? () => setDetail(null) : navigationBack ?? onClose,
   });
 
-  const { owned, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice, otherAccount } = useFlowerMarks(open);
+  const { owned, batch, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice, otherAccount } = useFlowerMarks(open);
   const { inventory, ledger, available, setNote, keepTrial, clear } = useFlowerInventory();
   const planModel = useFlowerPlan(open, tab === 'simulator');
   const {
@@ -175,7 +177,7 @@ export function FlowerWorkbenchModal({
     {
       id: 'recipes',
       label: t('flowerWorkbench.tabRecipes'),
-      badge: `${countText(owned && owned.size)}/${totalCatalogColors}`,
+      badge: `${countText(owned && owned.size)}/${flowerIds.length}`,
       icon: BookOpen,
     },
     { id: 'simulator', label: t('flowerWorkbench.tabSimulator'), icon: Grid3X3 },
@@ -202,8 +204,8 @@ export function FlowerWorkbenchModal({
           }
           account={otherAccount && <AccountPicker {...otherAccount} />}
           context={
-            <HandbookProgress label={t('handbook.flowerColorPill')} marked={owned} total={totalCatalogColors}>
-              {(marked) => <ProgressGrid marked={marked} rows={FLOWER_FAMILIES.map(({ id }) => {
+            <HandbookProgress label={t('handbook.flowerColorPill')} marked={owned} total={flowerIds.length} batch={batch} ids={flowerIds}>
+              {(marked) => <ProgressGrid marked={marked} batch={batch} rows={FLOWER_FAMILIES.map(({ id }) => {
                 const colors = getFamilyColorTiers(id);
                 return {
                   id,

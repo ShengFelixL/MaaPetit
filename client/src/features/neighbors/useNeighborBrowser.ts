@@ -14,7 +14,7 @@ export function useNeighborBrowser(
   const [id, setId] = useState(initialNeighborId);
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<ProgressFilter>('all');
-  const { marked, notice, toggle, mark } = useHandbookMarks(
+  const { marked, notice, toggle, mark, markBatch, accountKey } = useHandbookMarks(
     neighborHandbook,
     open,
     (neighborId) => {
@@ -53,5 +53,5 @@ export function useNeighborBrowser(
     const item = neighborById.get(neighborId);
     if (item) toggle(neighborId, handbookName(item.names, language));
   }
-  return { neighbor, select: setId, query, setQuery, mode, setMode, visible, known, record, notice, mark, toggleNeighbor };
+  return { neighbor, select: setId, query, setQuery, mode, setMode, visible, known, record, notice, mark, markBatch, accountKey, toggleNeighbor };
 }

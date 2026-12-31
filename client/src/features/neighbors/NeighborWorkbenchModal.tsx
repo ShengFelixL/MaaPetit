@@ -5,6 +5,7 @@ import { uiLanguage } from '@/i18n';
 import { CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
+import { useProgressBatch } from '@/components/items/ProgressBatch';
 import { HandbookProgress } from '@/components/items/HandbookProgress';
 import { useOldMarksNotice } from '@/components/items/oldMarksNotice';
 import { NeighborScanControls } from './NeighborScanControls';
@@ -60,9 +61,11 @@ export function NeighborWorkbenchModal({
   const [tab, setTab] = useState<(typeof TABS)[number]>('browse');
   const choosing = isPage && tab === 'gifts';
   const [layout, setLayout] = useState<HandbookLayout>('grid');
-  const { neighbor, select, query, setQuery, mode, setMode, visible, known, record, notice, mark, toggleNeighbor } =
+  const { neighbor, select, query, setQuery, mode, setMode, visible, known, record, notice, mark, markBatch, accountKey, toggleNeighbor } =
     useNeighborBrowser(open, isPage, language, initialNeighborId, jumpSeq);
   const { met: owned, certain, count: metCount } = known;
+  const batch = useProgressBatch(accountKey, owned, markBatch);
+  const progressIds = neighbors.map(({ id }) => id).filter((id) => !certain.has(id));
   const editableIds = visible.map(({ id }) => id).filter((id) => !certain.has(id));
   const recordNotice = useRecordNotice(useNeighborRecord);
   // 礼物推荐照这两份挑
@@ -94,7 +97,7 @@ export function NeighborWorkbenchModal({
       ) : undefined}
       account={accountPicker}
       context={isPage && !choosing ? (
-        <HandbookProgress label={t('handbook.met')} marked={owned} current={metCount} total={neighbors.length}>
+        <HandbookProgress label={t('handbook.met')} marked={owned} current={metCount} total={neighbors.length} batch={batch} ids={progressIds}>
           {(marked) => (
             <ul className="@container flex flex-wrap justify-center gap-y-2">
               {neighbors.map(({ id, names }) => {

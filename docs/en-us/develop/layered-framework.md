@@ -333,7 +333,7 @@ What every feature needs is there once. Look here before you write it yourself.
 | A change at one click that can be undone | `components/ui/undoToast.ts` |
 | Asking before a change; any other dialog | `components/ui/ConfirmDialog.tsx`; `components/ui/DialogFrame.tsx` |
 | Handbook header progress, group details and icon hints | `components/items/HandbookProgress.tsx` provides the header control and dialog. `components/items/CollectIcon.tsx` provides the icon hint. Pages supply marks, totals and groups. `records/marks` counts marked IDs. `progressState` and `ProgressBar` in `components/ui/Progress.tsx` share the ratio and completion colors. |
-| Undoing a batch of dish or fruit marks | `changedMarkIds` in `records/marks` finds the affected IDs. `markDishes` and `useEditableMarks` return the IDs saved successfully. `components/items/ProgressBatch.tsx` keeps the last batch for its original account and reverses only those IDs. |
+| Batch changes in handbook progress | `changedMarkIds` in `records/marks` computes the difference. `markDishes` and `useEditableMarks` return the saved IDs. `components/items/ProgressBatch.tsx` manages in-place undo per account and group. `HandbookProgress.tsx` provides book and group controls. Pages supply their scope. |
 | A switch; a field for a number | `SwitchButton` in `components/ui/FormControls.tsx`; `NumberInput` there |
 | Saying when something was; names one after the other | `timeText` in `utils/uiText.ts`; `nameList` there |
 | Whether an account is the one the client has now; whether the host has it | `isActive` in `records/account/accountRecord.ts`; `isKnown` |
