@@ -8,6 +8,7 @@ model are not part of the repository; the shapes here only follow their measured
 from __future__ import annotations
 
 from dataclasses import replace
+import errno
 import json
 from types import SimpleNamespace
 
@@ -468,12 +469,15 @@ def test_pictures_of_collected_furniture_and_clothing_are_kept(report, tmp_path)
 
 def test_pictures_that_cannot_be_kept_do_not_fail_the_scan(report, monkeypatch):
     def refuse(*_):
-        raise OSError("disk full")
+        raise OSError(errno.ENOSPC, "private-user", "private-user/100000001.npz")
 
+    messages = []
     monkeypatch.setattr(album_scan, "save_pictures", refuse)
-    monkeypatch.setattr(album_scan, "write_message", lambda *_: None)
+    monkeypatch.setattr(album_scan, "write_message", lambda text, _: messages.append(text))
     game = Album({"clothing-hair": items(8, {1})})
     assert scan(game, game.tabs) is True and report()["results"]["clothing-hair"]["names"] == [word(1)]
+    assert "磁盘空间不足" in "".join(messages)
+    assert "private-user" not in str(messages) and "100000001" not in str(messages)
 
 
 # ── getting there ───────────────────────────────────────────────────────
