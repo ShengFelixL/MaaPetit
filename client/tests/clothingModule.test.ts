@@ -94,6 +94,8 @@ describe('clothing workbench group/slot/style flow and furniture isolation', () 
     await click(facet('category', 'wear')!);
     await React.act(async () => dropdowns.get(i18n.t('filters.kind'))!.onChange('footwear'));
     expect(dropdowns.has(i18n.t('filters.sub'))).toBe(true);
+    expect(elements().map(el => el.getAttribute('data-filter-group')).filter(Boolean))
+      .toEqual(['quality', 'kind', 'size']);
     const group = elements().find(el => el.getAttribute('data-filter-group') === 'kind')!;
     expect(group).toBeDefined();
     await click(buttons().find(btn => btn.getAttribute('data-living-filters-toggle') !== null)!);

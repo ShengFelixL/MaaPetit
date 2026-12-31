@@ -137,7 +137,7 @@ describe('the filters of the recipe list', () => {
 
   it('keeps status, dropdowns and longer lists separate, with one editor per field', () => {
     const fields = (name: string) => dom.document.body.querySelectorAll('[' + name + ']').map(el => el.getAttribute(name));
-    expect(fields('data-filter-group')).toEqual(['appliance', 'quality', 'proficiency', 'unlock', 'diet']);
+    expect(fields('data-filter-group')).toEqual(['quality', 'appliance', 'proficiency', 'unlock', 'diet']);
     expect(fields('data-filter-row')).toEqual(['buff', 'level', 'dish', 'ingredient', 'item']);
     const status = dom.document.body.querySelectorAll('[data-handbook-status]')[0];
     expect(status.elements('button').map(el => el.getAttribute('data-facet')))

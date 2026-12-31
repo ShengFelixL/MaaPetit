@@ -502,6 +502,7 @@ export function CreatureWorkbenchModal({
                   </button>}
                   fields={[
                     { key: 'progress', quickTags: true, order: ['missing', 'owned'], title: t('handbook.progress'), single: true, label },
+                    { key: 'quality', title: label('rank'), order: ['1', '2', '3'], label: id => label(({ '1':'common','2':'purple','3':'gold' })[id] ?? id) },
                     { key: 'area', title: label('area'), order: creatureAreas, label, multiple: true },
                     { key: 'scope', parent: 'area', title: t('handbook.starseaRegionFilter'),
                       order: creatureStarseaScopes.filter(id => result.counts.scope.has(id)), label, hidden: !starsea },
@@ -515,7 +516,6 @@ export function CreatureWorkbenchModal({
                       label: id => id === 'all' ? label('allDay') : t('filters.only', { label: label(id) }) },
                     { key: 'weather', title: label('weather'), presets: presets('weather'), order: [...result.counts.weather.keys()],
                       label: id => id === 'all' ? label('anyWeather') : t('filters.only', { label: label(id) }) },
-                    { key: 'quality', title: label('rank'), order: ['1', '2', '3'], label: id => label(({ '1':'common','2':'purple','3':'gold' })[id] ?? id) },
                     { key: 'season', title: label('season'), order: ['yearRound', ...creatureSeasons], label, multiple: true, hint: t('filters.excludeSeason') },
                     { key: 'set', title: t('filters.set'), hideEmpty: true, label: groupName },
                   ]}

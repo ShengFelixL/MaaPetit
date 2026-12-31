@@ -263,6 +263,7 @@ function LivingBrowser({ catalog, view, onView, result, pending, owned, inventor
       { key: 'craft', title: t('filters.craft'), flag: true },
       { key: 'dye', title: t('handbook.living.dye'), flag: true },
     ]),
+    { key: 'quality', title: t('handbook.living.quality'), order: ['1', '2', '3', '4', '5'], label: v => t('handbook.living.qualities.' + v) },
     { key: 'kind', title: t('filters.kind'), label: id => text(catalog.kindName(id)) },
     { key: 'sub', parent: 'kind', title: t('filters.sub'), label: name,
       hidden: !selection.tags.kind?.include.length || (!selection.tags.sub && result.counts.sub?.size <= 1) },
@@ -272,7 +273,6 @@ function LivingBrowser({ catalog, view, onView, result, pending, owned, inventor
       hidden: !selection.tags.wayGroup?.include.length || (!selection.tags.way && result.counts.way?.size <= 1) },
     ...(clothing ? [{ key: 'style', title: t('handbook.living.style'), multiple: true, label: name }] : []),
     { key: 'color', title: t('handbook.living.color'), multiple: true, label: name },
-    { key: 'quality', title: t('handbook.living.quality'), order: ['1', '2', '3', '4', '5'], label: v => t('handbook.living.qualities.' + v) },
     { key: 'set', title: t('handbook.living.set'), hideEmpty: true, label: setLabel },
     { key: 'material', title: t('handbook.living.material'), multiple: true, label: name },
   ];

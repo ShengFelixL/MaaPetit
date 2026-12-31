@@ -234,6 +234,16 @@ it('shows the version for neighbors while choosing a gift, and says what the sho
   expect(cards().every((card) => /neighborCoins|unknown/.test(card.textContent))).toBe(true);
 });
 
+it('keeps quality first when a short list of furniture types joins the dropdowns', async () => {
+  await render(React.createElement(LivingHandbook, {
+    catalog: furnitureCatalog, title: '家具', browseLabel: '图鉴', pillLabel: '家具', open: true, variant: 'page',
+  }));
+  const groups = () => elements().map(el => el.getAttribute('data-filter-group')).filter(Boolean);
+  expect(groups()).toEqual(['quality']);
+  await click(facet('category', '硬装')!);
+  expect(groups()).toEqual(['quality', 'kind']);
+});
+
 it('combines two neighbors and keeps their removable tags visible below the gift panel', async () => {
   await render(React.createElement(LivingHandbook, {
     catalog: furnitureCatalog, title: '家具', browseLabel: '图鉴', pillLabel: '家具', open: true, variant: 'page',

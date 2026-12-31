@@ -123,8 +123,12 @@ describe('CreatureWorkbenchModal independent condition controls', () => {
       expect(options.filter(o => o.textContent === edit)).toHaveLength(1);
       return options;
     };
+    const first = findByAttr('data-filter-group')!;
+    expect(first.getAttribute('data-filter-group')).toBe('quality');
+    expect(first.textContent).toBe('品质');
     expect(findByAttr('data-filter-row', 'habitat')).toBeDefined();
     await click(tag('category', 'fish'), 'water');
+    expect(findByAttr('data-filter-group')?.getAttribute('data-filter-group')).toBe('quality');
     expect(findByAttr('data-filter-row', 'habitat')).toBeUndefined();
     const habitats = await menu(i18n.t('handbook.labels.habitat'));
     expect(habitats.length).toBe(7);
