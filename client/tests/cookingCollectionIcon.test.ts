@@ -95,7 +95,7 @@ describe('the collection icon on a recipe', () => {
     await open();
     // A recipe card can raise proficiency before the dish has ever been cooked.
     expect(dish(unlocked.id).textContent).toContain('掌握');
-    expect(dish(unlocked.id).textContent).toContain('未烹饪');
+    expect(dish(unlocked.id).textContent).not.toContain('未烹饪');
     await click(icon(unlocked.id));
     expect(icon(unlocked.id).getAttribute('aria-pressed')).toBe('true');
     expect(dish(unlocked.id).textContent).toContain('掌握');
@@ -106,14 +106,39 @@ describe('the collection icon on a recipe', () => {
     await click(icon(unlocked.id));
     expect(icon(unlocked.id).getAttribute('data-collect-icon')).toBe('no');
     expect(dish(unlocked.id).textContent).toContain('掌握');
-    expect(dish(unlocked.id).textContent).toContain('未烹饪');
+    expect(dish(unlocked.id).textContent).not.toContain('未烹饪');
     expect(save.mock.calls).toEqual([true, false].map((on) =>
       ['cooking', 'CN:100001', { collected_recipes: { [unlocked.id]: on } }]));
     expect(record).toEqual(initial);
     await click(dish(unlocked.id).elements('button').find((b) => b.textContent === unlocked.name)!);
+    const detail = dom.document.body.elements().find((item) => item.getAttribute('role') === 'dialog' && item.textContent.includes('已解锁 · 掌握'))!;
+    expect(detail.textContent).not.toContain('未烹饪');
     await click(buttons().find((b) => b.textContent === '标记图鉴已收集')!);
     expect(record.collected_recipes?.items).toContain(unlocked.id);
     expect(record.recipes).toEqual(initial.recipes);
+  });
+
+  it('keeps the Not cooked filter for both pending and uncollected dishes without adding a badge', async () => {
+    record.recipes[unknown.id] = { state: 'unlocked', proficiency: 0, source: 'manual', updated_at: null };
+    record.collected_recipes = { items: [locked.id, unknown.id], updated_at: null };
+    await open();
+    await click(buttons().find((b) => b.getAttribute('data-cooking-filters-toggle') !== null)!);
+    const filter = () => buttons().find((b) => b.getAttribute('data-cooking-toggle') === 'uncooked')!;
+    expect(filter().textContent).toContain('未烹饪');
+    await click(filter());
+    expect(filter().getAttribute('aria-pressed')).toBe('true');
+    expect(dish(locked.id)).toBeUndefined();
+    expect(icon(unknown.id).getAttribute('aria-pressed')).toBe('true');
+    expect(dish(unknown.id).textContent).toContain('待掌握');
+    expect(dish(unlocked.id).textContent).toContain('掌握');
+    expect(dish(notApplicable.id).textContent).toContain('不适用');
+    for (const id of [unknown.id, unlocked.id, notApplicable.id]) {
+      expect(dish(id).textContent).not.toContain('未烹饪');
+    }
+    await click(icon(unlocked.id));
+    expect(dish(unlocked.id)).toBeUndefined();
+    expect(dish(unknown.id).textContent).toContain('待掌握');
+    expect(record.recipes[unlocked.id]).toEqual(initial.recipes[unlocked.id]);
   });
 
   it('can start the first collection without creating a recipe entry, then returns to automatic status', async () => {
