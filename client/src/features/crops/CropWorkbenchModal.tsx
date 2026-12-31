@@ -12,7 +12,7 @@ import { AccountPicker } from '@/components/ui/AccountPicker';
 import { PageNotices } from '@/components/ui/PageNotices';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { AlbumControls } from '@/components/items/AlbumControls';
-import { HandbookProgress, ProgressGrid } from '@/components/items/HandbookProgress';
+import { CropCollectionProgress } from './ProgressPanel';
 import { CropHandbookDetail } from './CropHandbookDetail';
 import { HandbookBack, WorkbenchNavigationBack } from '@/components/ui/HandbookUI';
 import { CropCatalog, useCatalogFilters } from './CropCatalog';
@@ -71,7 +71,7 @@ export function CropWorkbenchModal({
   const market = useMarketInputs();
   const cropProgress = useCropProgress(open);
   const {
-    ownedFruits, totalFruitsCount, plantingLevel, pityCount, notice, toggleOwnedFruit, setLevel, setPity, otherAccount,
+    ownedFruits, plantingLevel, pityCount, notice, toggleOwnedFruit, setLevel, setPity, otherAccount,
   } = cropProgress;
 
   const lastJump = useRef(0);
@@ -117,16 +117,7 @@ export function CropWorkbenchModal({
     />
   );
   const account = otherAccount && <AccountPicker {...otherAccount} />;
-  const progress = (
-    <HandbookProgress label={t('handbook.fruitIndexPill')} marked={ownedFruits} total={totalFruitsCount}>
-      {(marked) => <ProgressGrid marked={marked} rows={CROP_CATALOG.map((crop) => ({
-        id: String(crop.seedId),
-        label: cropName(crop),
-        icon: crop.name,
-        ids: crop.fruits.map((fruit) => fruit.id),
-      }))} />}
-    </HandbookProgress>
-  );
+  const progress = <CropCollectionProgress key={cropProgress.accountKey} progress={cropProgress} />;
   const detail = detailCrop && (
     <CropHandbookDetail
       key={detailCrop.seedId}
@@ -159,7 +150,8 @@ export function CropWorkbenchModal({
             <h2 className="min-w-0 flex-1 truncate text-base font-bold text-text-primary">
               {t('cropWorkbench.title')}
             </h2>
-            <div className="hidden sm:flex">{account}{progress}</div>
+            {account && <div className="hidden sm:flex">{account}</div>}
+            {progress}
             <button type="button" onClick={onClose} aria-label={t('cropWorkbench.closeAria')}
               className="rounded-lg p-2 text-text-secondary hover:bg-bg-hover hover:text-text-primary">
               <X className="h-5 w-5" />

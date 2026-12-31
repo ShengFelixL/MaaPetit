@@ -2,25 +2,26 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
-import type { CookingRecord } from '@/records/cooking/cookingRecord';
+import type { CookingChanges, CookingRecord } from '@/records/cooking/cookingRecord';
 import type { Inventory } from '@/records/inventory/inventory';
 import { accountsOf, forget, toldRecord } from './stubs/accountRecord';
 import { inventoryOf, partlyKnown } from './stubs/inventory';
 import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
 
-const host = vi.hoisted(() => ({ records: new Map<string, unknown>() }));
+const host = vi.hoisted(() => ({ records: new Map<string, unknown>(), change: vi.fn() }));
 vi.mock('@/utils/hostClient', async () => (await import('./stubs/accountRecord')).withRecords({
   read: (record, account) => host.records.get(`${record} ${account ?? 'CN:100001'}`),
+  change: (name, key, changes) => host.change(name, key, changes),
 }));
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
 import { CookingWorkbenchModal } from '@/features/cooking/CookingWorkbenchModal';
 import { showAccount } from '@/records/account/shownAccount';
-import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
+import { useCookingRecordStore, withChanges } from '@/records/cooking/cookingRecordStore';
 import { AUTO_COOK_MAX_DISHES } from '@/records/cookingPlan/cookingAutoCookPlan';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/records/cookingPlan/cookingAutoCookPlanStore';
 import { useBackpack } from '@/records/inventory/backpackStore';
-import { RECIPES } from '@/catalog/recipes';
+import { isZeroRareRecipe, RECIPES } from '@/catalog/recipes';
 import { cookingDetails } from '@/catalog/handbookCooking';
 
 /** 一道菜每个槽位的第一种候选各有 9 份，这道菜库存可做 */
@@ -71,6 +72,101 @@ const filtersButton = () =>
 const toggle = () =>
   dom.document.body.elements('button').find((button) => button.getAttribute('data-cooking-toggle') === 'cookable');
 const cards = () => dom.document.body.elements().filter((element) => element.getAttribute('data-cooking-card'));
+
+describe('batch changes in the recipe progress dialog', () => {
+  const account = 'CN:100001';
+  const group = RECIPES.filter((r) => r.category === 'simple').map((r) => r.id);
+  const basics = RECIPES.filter(isZeroRareRecipe).map((r) => r.id);
+  const previous = [group[0], group[3], RECIPES.find((r) => !group.includes(r.id) && !isZeroRareRecipe(r))!.id];
+  const stored = () => host.records.get('cooking ' + account) as CookingRecord;
+  const items = () => new Set(stored().collected_recipes?.items);
+  const buttons = () => dom.document.body.elements('button');
+  const click = (button: WorkbenchElement) => React.act(async () => button.click());
+  const open = () => click(buttons().find((b) => b.textContent.startsWith('食谱收集'))!);
+  const category = () => buttons().find((b) => b.getAttribute('data-progress-batch') === '简单菜')!;
+  const undo = () => buttons().find((b) => b.getAttribute('data-progress-undo') !== null);
+  const button = (label: string) => buttons().find((b) => b.textContent.trim() === label)!;
+  const init = async (ids = previous) => {
+    has(account, inventoryOf(), { collected_recipes: { items: ids, updated_at: null } });
+    host.change.mockReset().mockImplementation((name: string, key: string, changes: CookingChanges) => {
+      if (name !== 'cooking' || key !== account) throw new Error('wrong account or record');
+      const next = withChanges(stored(), changes);
+      host.records.set('cooking ' + key, next);
+      return next;
+    });
+    await React.act(async () => root!.render(React.createElement(CookingWorkbenchModal, { open: true, onClose: () => {} })));
+    await open();
+  };
+
+  it('selects only missing dishes and restores the original group at the same button, even after reopening', async () => {
+    await init();
+    expect(category().getAttribute('data-batch-action')).toBe('select');
+    await click(category());
+    expect(items()).toEqual(new Set([...previous, ...group]));
+    await React.act(async () => dom.document.escape());
+    await open();
+    expect(category().getAttribute('data-batch-action')).toBe('undo');
+    await click(category());
+    expect(items()).toEqual(new Set(previous));
+    const delta = group.filter((id) => !previous.includes(id));
+    expect(host.change.mock.calls).toEqual([true, false].map((on) => [
+      'cooking', account, { collected_recipes: Object.fromEntries(delta.map((id) => [id, on])) },
+    ]));
+    expect(undo()).toBeUndefined();
+  });
+
+  it('keeps a later unrelated mark and the original basics when undoing the zero-rare batch', async () => {
+    await init([basics[0]]);
+    await click(button('全选零稀有基础菜'));
+    expect(items()).toEqual(new Set(basics));
+    const later = previous[2];
+    await React.act(async () => { await useCookingRecordStore.getState().change({ collected_recipes: { [later]: true } }); });
+    await click(undo()!);
+    expect(items()).toEqual(new Set([basics[0], later]));
+  });
+
+  it('asks before clearing saved marks, cancels without writing, and can undo a confirmed clear', async () => {
+    await init(group);
+    expect(category().getAttribute('data-batch-action')).toBe('clear');
+    await click(category());
+    await click(button('取消'));
+    await click(button('清空进度'));
+    await click(button('取消'));
+    expect(host.change).not.toHaveBeenCalled();
+    await click(button('清空进度'));
+    await click(button('确认清空 (' + group.length + ')'));
+    expect(items().size).toBe(0);
+    await click(undo()!);
+    expect(items()).toEqual(new Set(group));
+  });
+
+  it('does not offer undo after a failed write and lets the user retry a failed undo', async () => {
+    await init();
+    host.change.mockImplementationOnce(() => { throw new Error('disk full'); });
+    await click(category());
+    expect(undo()).toBeUndefined();
+    expect(items()).toEqual(new Set(previous));
+    await click(category());
+    host.change.mockImplementationOnce(() => { throw new Error('disk full'); });
+    await click(undo()!);
+    expect(items()).toEqual(new Set([...previous, ...group]));
+    await click(undo()!);
+    expect(items()).toEqual(new Set(previous));
+  });
+
+  it('never offers another account the undo action', async () => {
+    await init();
+    await click(category());
+    await React.act(async () => showAccount('CN:100002'));
+    await open();
+    expect(undo()).toBeUndefined();
+    await React.act(async () => showAccount(account));
+    await open();
+    await click(undo()!);
+    expect(items()).toEqual(new Set(previous));
+    expect(host.change.mock.calls.map(([, key]) => key)).toEqual([account, account]);
+  });
+});
 
 describe('the In stock filter across accounts', () => {
   // Switching accounts re-renders the entire recipe catalog twice under parallel CI load.

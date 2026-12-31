@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { lastRead } from '@/records/account';
 import { useOtherAccount, useRecordNotice } from '@/records/account/store';
-import { differenceOf, marksOf, type Handbook, type Marked, type MarkId } from './handbookMarks';
+import { changedMarkIds, differenceOf, marksOf, type Handbook, type Marked, type MarkId } from './handbookMarks';
 import { loadMarks, tick, useMarksStore } from './handbookMarksStore';
 
 function useMarksRecord(open: boolean) {
@@ -34,7 +34,16 @@ export function useEditableMarks<Id extends MarkId>(handbook: Handbook<Id>, open
     const before = now ? marksOf(now, handbook).marked : new Set<Id>();
     return tick(handbook, differenceOf(before, typeof next === 'function' ? next(before) : next));
   }, [handbook]);
-  return { marked, setMarked, notice, otherAccount };
+  const accountKey = record?.accountKey;
+  const mark = useCallback(async (ids: readonly Id[], on: boolean) => {
+    const now = useMarksStore.getState().record;
+    if (!now || now.accountKey !== accountKey) return null;
+    const changed = changedMarkIds(marksOf(now, handbook).marked, ids, on);
+    if (!changed.length) return changed;
+    const saved = await tick(handbook, on ? { add: changed, remove: [] } : { add: [], remove: changed }, accountKey);
+    return saved ? changed : null;
+  }, [accountKey, handbook]);
+  return { marked, setMarked, mark, accountKey, notice, otherAccount };
 }
 
 /** `marked` with these ticked, or unticked */
