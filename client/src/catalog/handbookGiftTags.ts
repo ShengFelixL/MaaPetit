@@ -47,6 +47,7 @@ const observedCredits: readonly [neighbor: string, item: string, credited: strin
   ['manna', '黑色暖绒拖鞋', '黑色', '拖鞋'],
   ['heyu', '蓝色拼花瓷浴缸', '白色', '浴缸'],
   ['heyu', '沐芒浴缸', '白色', '浴缸'],
+  ['heyu', '不知寒梅浴桶', '浴缸', '白色'],
   ['medowlyn', '冬日雪宴裙', '连衣裙', '蓝色'],
   ['harpeno', '映央小圆桌', '木制', '彩色'],
 ];
