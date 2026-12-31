@@ -30,7 +30,6 @@ import {
   type LivingFilters,
   type LivingSort,
 } from '@/records/living';
-import { AccountPicker } from '@/components/ui/AccountPicker';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
@@ -106,7 +105,7 @@ export function LivingHandbook({
 }) {
   const { t } = useTranslation();
   const isPage = variant === 'page';
-  const { marked: owned, notice, toggle, mark, otherAccount } = useHandbookMarks(catalog, open);
+  const { marked: owned, notice, toggle, mark } = useHandbookMarks(catalog, open);
   const oldMarks = useOldMarksNotice();
   // 读不出来时件数照以前的写，页头下面说
   const inventory = useBackpack((state) => lastRead(state)?.inventory ?? null);
@@ -168,7 +167,6 @@ export function LivingHandbook({
           onSelect={setTab}
         />
       ) : undefined}
-      account={otherAccount && <AccountPicker {...otherAccount} />}
       context={isPage ? <HandbookProgressPill label={pillLabel} current={owned && owned.size} total={catalog.items.length} /> : undefined}
       actions={isPage ? <><BackpackControls section={extraTab?.bagSections ?? catalog.id} /><AlbumControls section={catalog.id} /></> : undefined}
     >

@@ -6,7 +6,7 @@ import { HandbookFilterRow, HandbookFilterToggle, HandbookLayoutToggle } from '@
 import { MultiChipGroup } from '@/components/ui/MultiChipGroup';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { SortControl } from '@/components/ui/SortControl';
-import { StatusFilterRow } from './CookingRecipeStatus';
+import { CookingLevelInput, StatusFilterRow, SyncCookingStationButton } from './CookingRecipeStatus';
 import { countMatching, unlockLevelKey, type ProficiencyFilter, type RecipeFilters, type UnlockLevelKey } from '@/records/recipeFilters';
 import { isFiltered, panelFilterCount, type RecipeFilterState } from './useRecipeFilters';
 import { cookingGiftCounts } from '@/catalog/cookingNeighborGifts';
@@ -93,7 +93,7 @@ export function CookingRecipeFilters({ filterState, statuses }: { filterState: R
   const count = (condition: Partial<RecipeFilters>) => countMatching(condition, statuses);
   return (
     <div className="mp-card p-3 space-y-2">
-      <HandbookFilterRow className="gap-2">
+      <div className="flex flex-wrap items-center gap-2" data-cooking-recipes-toolbar>
         <SearchInput
           className="min-w-[160px] flex-1 max-w-[260px]"
           type="text"
@@ -129,8 +129,10 @@ export function CookingRecipeFilters({ filterState, statuses }: { filterState: R
           </button>
         )}
 
+        <CookingLevelInput />
+        <SyncCookingStationButton />
         <HandbookLayoutToggle value={layout} onChange={setLayout} />
-      </HandbookFilterRow>
+      </div>
       <HandbookFilterRow className="border-t border-border pt-2 text-xs">
         <span className="font-semibold text-text-secondary mr-1">{t('cookingWorkbench.category')}</span>
         <ChoiceChips

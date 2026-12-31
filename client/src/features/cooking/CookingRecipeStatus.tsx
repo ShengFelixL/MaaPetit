@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { ChefHat, ChevronDown, Loader2, Lock, Square } from 'lucide-react';
-import { AccountPicker } from '@/components/ui/AccountPicker';
 import { MultiChipGroup, type ChipOption } from '@/components/ui/MultiChipGroup';
 import { SelectDropdown, type SelectDropdownOption } from '@/components/ui/SelectDropdown';
 import { HandbookFilterRow } from '@/components/ui/HandbookUI';
@@ -10,7 +9,6 @@ import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useProficiencyLabel } from '@/components/items/useProficiencyLabel';
 import type { ProficiencyLevel, RecipeStateChange } from '@/records/cooking';
 import { lastRead } from '@/records/account';
-import { useAccountChoice } from '@/records/account/store';
 import { useCookingRecordStore } from '@/records/cooking/store';
 import { cookingRunAvailable, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
 import { startRecipeScan } from '@/flows/cookingScan';
@@ -167,17 +165,16 @@ export function RecipeStatusControl({
   );
 }
 
-/** 账号选择和烹饪等级 */
-export function CookingAccountBar() {
+export function CookingLevelInput() {
   const { t } = useTranslation();
   const change = useCookingRecordStore((state) => state.change);
-  const record = useCookingRecordStore(lastRead);
-  const accountChoice = useAccountChoice(record?.accounts);
+  const record = useCookingRecordStore(state => state.record);
   const level = record?.cooking_level ?? null;
   const [draft, setDraft] = useState(level === null ? '' : String(level));
-  useEffect(() => setDraft(level === null ? '' : String(level)), [level]);
+  useEffect(() => setDraft(level === null ? '' : String(level)), [level, record?.accountKey]);
 
   const commitLevel = () => {
+    if (!record || record.accountKey !== useCookingRecordStore.getState().record?.accountKey) return;
     const trimmed = draft.trim();
     const next = trimmed === '' ? null : Number(trimmed);
     if (next !== null && (!Number.isInteger(next) || next < 1 || next > 99)) {
@@ -188,27 +185,24 @@ export function CookingAccountBar() {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-text-secondary">
-      {accountChoice && <AccountPicker {...accountChoice} />}
-      <label className="inline-flex items-center gap-1.5">
-        <span className="font-semibold">{t('cookingWorkbench.cookingLevel')}</span>
-        <input
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={99}
-          value={draft}
-          disabled={!record}
-          placeholder={record ? t('cookingWorkbench.cookingLevelPlaceholder') : undefined}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commitLevel}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') commitLevel();
-          }}
-          className="mp-input mp-control-xs w-16 tabular-nums"
-        />
-      </label>
-    </div>
+    <label className="inline-flex items-center gap-1.5 text-xs text-text-secondary">
+      <span className="font-semibold">{t('cookingWorkbench.cookingLevel')}</span>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={99}
+        value={draft}
+        disabled={!record}
+        placeholder={record ? t('cookingWorkbench.cookingLevelPlaceholder') : undefined}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commitLevel}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') commitLevel();
+        }}
+        className="mp-input mp-control-xs w-16 tabular-nums"
+      />
+    </label>
   );
 }
 

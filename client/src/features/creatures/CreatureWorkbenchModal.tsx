@@ -5,7 +5,6 @@ import { areaForCreature, useCreatureBrowser } from './useCreatureBrowser';
 import { useCreaturePlans } from './useCreaturePlans';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
-import { AccountPicker } from '@/components/ui/AccountPicker';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import clsx from 'clsx';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
@@ -160,7 +159,7 @@ export function CreatureWorkbenchModal({
   const [albumMode, setAlbumMode] = useState<'detailed' | 'compact'>('detailed');
   const inAlbum = layout === 'album';
   const [moreOpen, setMoreOpen] = useState(false);
-  const { marked: owned, toggle, mark, notice, otherAccount } = useHandbookMarks(
+  const { marked: owned, toggle, mark, notice } = useHandbookMarks(
     creatureHandbook,
     open,
     (creatureId) => {
@@ -427,7 +426,6 @@ export function CreatureWorkbenchModal({
       notices={[...together([notice, backpackNotice]), oldMarks]}
       tabKey={mode}
       navigation={isPage ? modeNavigation : undefined}
-      account={otherAccount && <AccountPicker {...otherAccount} />}
       context={
         isPage ? (
           <HandbookProgressPill
@@ -443,7 +441,6 @@ export function CreatureWorkbenchModal({
         detailContent
       ) : (
         <div className="flex-1 flex flex-col gap-4">
-          {!isPage && otherAccount && <AccountPicker {...otherAccount} />}
           {!isPage && modeChoice}
 
           {mode === 'planner' ? (
