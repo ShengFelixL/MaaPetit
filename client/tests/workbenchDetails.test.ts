@@ -1410,6 +1410,19 @@ describe('neighbor gift tags', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('returns to the same gift tag after opening its list from a sample', async () => {
+    await render(React.createElement(NeighborWorkbenchModal, { open: true, onClose, initialNeighborId: 'manna' }));
+    const card = dom.document.body.elements('div').find((entry) => entry.getAttribute('data-gift-tag-card') === '拖鞋')!;
+    const title = card.elements('button').find((button) => button.getAttribute('data-gift-tag') === '拖鞋')!;
+    const samples = card.elements('span').find((span) => span.getAttribute('data-gift-tag-samples') !== null)!;
+    await click(samples);
+    const peek = dom.document.body.elements('div').find((entry) => entry.getAttribute('data-gift-tag-peek') === '拖鞋');
+    expect(peek?.getAttribute('data-mp-expand')).toBe('');
+    await escape();
+    expect(dom.document.activeElement).toBe(title);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('names every item in the current language, falling back to the market names', async () => {
     setLanguage('en-US');
     await render(React.createElement(NeighborWorkbenchModal, { open: true, onClose, initialNeighborId: 'manna' }));

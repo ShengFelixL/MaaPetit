@@ -3,6 +3,7 @@
  * 确定没解锁的图标变灰。
  */
 import clsx from 'clsx';
+import { useDetailTrigger } from '@/hooks/useDetailTrigger';
 import { useTranslation } from 'react-i18next';
 import { Check } from 'lucide-react';
 import type { FoundGifts } from '@/records/neighbors';
@@ -141,6 +142,7 @@ function TagGift({ tag, list, state, label, itemLabel, onOpen, onToggle }: {
   onToggle: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
+  const { trigger, openFromContent } = useDetailTrigger();
   const count = list && giftTagCount(list);
   const title = (
     <>
@@ -152,7 +154,7 @@ function TagGift({ tag, list, state, label, itemLabel, onOpen, onToggle }: {
     <div className={clsx(CARD, list && 'transition-colors hover:border-accent/60')} data-gift-tag-card={tag.name}>
       <div className="flex flex-wrap items-start gap-2">
         {list ? (
-          <button type="button" data-gift-tag={tag.name} data-mp-tooltip={t('handbook.giftTagShowAll')} onClick={onOpen} className={OPEN}>
+          <button ref={trigger} type="button" aria-haspopup="dialog" data-gift-tag={tag.name} data-mp-tooltip={t('handbook.giftTagShowAll')} onClick={onOpen} className={OPEN}>
             {title}<span className="text-text-secondary"> ›</span>
           </button>
         ) : <span className={NAME}>{title}</span>}
@@ -164,7 +166,7 @@ function TagGift({ tag, list, state, label, itemLabel, onOpen, onToggle }: {
       */}
       <span
         className={clsx('relative z-10 mt-1 flex h-6 flex-wrap gap-1 overflow-hidden', list && 'cursor-pointer', state === 'locked' && LOCKED)}
-        onClick={list ? onOpen : undefined}
+        onClick={list ? openFromContent : undefined}
         data-gift-tag-samples
       >
         {giftTagSamples(tag.preview, list).map((itemName) => (

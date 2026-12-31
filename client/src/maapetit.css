@@ -2280,6 +2280,20 @@ html.dark select:not([multiple]):not([size]) {
   vertical-align: middle;
 }
 
+/* 文字入口用颜色反馈，整卡按钮沿用卡片外框的悬停样式。 */
+.mp-detail-link {
+  transition: color var(--mp-motion-press) var(--mp-ease), background-color var(--mp-motion-press) var(--mp-ease);
+}
+.mp-detail-link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .mp-detail-link:enabled:hover {
+    color: var(--color-accent);
+  }
+}
+
 [data-mp-origin] {
   opacity: 0 !important;
 }

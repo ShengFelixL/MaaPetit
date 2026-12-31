@@ -317,13 +317,13 @@ function Face({ onPreferences, neighbor, label, small = false, children }: { onP
     <div className={clsx(WIDE, 'flex min-w-0 items-center gap-3')}>
       <button type="button" onClick={() => onPreferences(neighbor)} data-gift-preferences={neighbor.id}
         aria-label={label + ' · ' + t('handbook.gifts')} aria-haspopup="dialog" data-mp-tooltip={t('handbook.gifts')}
-        className={clsx('inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border/70 bg-bg-panel p-0.5 hover:border-accent', small ? 'mx-1.5 h-8 w-8' : 'h-11 w-11')}>
+        className={clsx('inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border/70 bg-bg-panel p-0.5 transition-colors hover:border-accent', small ? 'mx-1.5 h-8 w-8' : 'h-11 w-11')}>
         <HandbookItemIcon name={neighbor.names['zh-CN']} size={small ? 28 : 40} rounded />
       </button>
       <div className="min-w-0">
         <button type="button" onClick={() => onPreferences(neighbor)} data-gift-name={neighbor.id}
           aria-haspopup="dialog" data-mp-tooltip={t('handbook.gifts')}
-          className={clsx('block max-w-full truncate text-left font-bold text-text-primary hover:text-accent hover:underline', small ? 'text-body' : 'text-heading')}>
+          className={clsx('mp-detail-link block max-w-full truncate text-left font-bold text-text-primary', small ? 'text-body' : 'text-heading')}>
           {label}
         </button>
         {!small && (
@@ -343,7 +343,7 @@ function Item({ name, label, onOpen, size, children }: { name: string; label: st
     <div className="flex min-w-0 items-center gap-3">
       <HandbookItemIcon name={name} size={size} className={clsx(size < 40 && 'mx-1')} />
       <div className="min-w-0 text-caption">
-        {onOpen ? <button type="button" onClick={onOpen} className={clsx(className, 'hover:text-accent')}>{label} ›</button> : <p className={className}>{label}</p>}
+        {onOpen ? <button type="button" onClick={onOpen} className={clsx(className, 'mp-detail-link')}>{label} ›</button> : <p className={className}>{label}</p>}
         {children}
       </div>
     </div>
@@ -414,7 +414,7 @@ function WaitingRow({ onPreferences, neighbor, gift, pieces, supply, autoCook, u
                   {match ? (
                     <button type="button" data-gift-reason={match.name} aria-haspopup="dialog"
                       onClick={() => onPreferences(neighbor, { preference: match, item: gift.name })}
-                      className={clsx('max-w-full truncate text-left hover:text-accent hover:underline', gift.fresh ? 'font-semibold text-accent' : 'text-text-secondary')}>
+                      className={clsx('mp-detail-link max-w-full truncate rounded-xs text-left', gift.fresh ? 'font-semibold text-accent hover:bg-[var(--mp-accent-soft)]' : 'text-text-secondary')}>
                       {reason} ›
                     </button>
                   ) : <span className="truncate text-text-secondary">{reason}</span>}
