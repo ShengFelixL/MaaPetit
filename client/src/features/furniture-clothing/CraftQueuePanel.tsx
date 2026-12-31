@@ -76,7 +76,7 @@ export function CraftQueuePanel({ catalog, onOpen }: {
         <HandbookItemIcon name={catalog.byId.get(id)?.name ?? ''} size={40} />
         <div className={MAIN_CLASS}>
           <div className="flex flex-wrap items-center gap-x-2">
-            <button type="button" onClick={() => onOpen(id)} className="text-left text-body font-bold text-text-primary hover:text-accent">
+            <button type="button" onClick={() => onOpen(id)} className="mp-detail-link text-left text-body font-bold text-text-primary">
               {name}
             </button>
             {possible !== null && (
