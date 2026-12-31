@@ -114,6 +114,22 @@ describe('the filters of the recipe list', () => {
     await click(filtersButton()!);
   });
 
+  it('opens all recipes by appliance and category without disturbing the current filter', async () => {
+    await click(chip('uncollected'));
+    const before = cards().length;
+    await click(button('食谱收集'));
+    const dialog = dom.document.body.elements().find(el => el.getAttribute('data-cooking-collection') !== null)!;
+    const bars = dialog.elements().filter(el => el.getAttribute('role') === 'progressbar');
+    expect(bars).toHaveLength(11);
+    expect(bars.reduce((n, bar) => n + Number(bar.getAttribute('aria-valuemax')), 0)).toBe(2 * RECIPES.length);
+    expect(bars.reduce((n, bar) => n + Number(bar.getAttribute('aria-valuenow')), 0)).toBe(2);
+    expect(dialog.elements('button').some(el => el.getAttribute('aria-label')?.includes('简单菜'))).toBe(true);
+    await click(dom.document.body.elements('button').find(el => el.getAttribute('aria-label') === '关闭')!);
+    expect(dom.document.body.elements().some(el => el.getAttribute('data-cooking-collection') !== null)).toBe(false);
+    expect(cards()).toHaveLength(before);
+    expect(chip('uncollected').getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('say on each status chip how many dishes it leaves', { timeout: 15000 }, async () => {
     for (const name of ['cookable', 'uncollected', 'uncooked', 'explore']) {
       const count = Number(chip(name).textContent.match(/\d+$/)![0]);

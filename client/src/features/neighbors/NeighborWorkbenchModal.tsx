@@ -1,18 +1,22 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Check } from 'lucide-react';
 import { uiLanguage } from '@/i18n';
 import { CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
+import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
+import { HandbookProgress } from '@/components/items/HandbookProgress';
 import { useOldMarksNotice } from '@/components/items/oldMarksNotice';
 import { NeighborScanControls } from './NeighborScanControls';
 import { BackpackControls } from '@/components/items/BackpackControls';
 import { neighbors } from '@/catalog/handbookNeighbors';
+import { handbookName } from '@/catalog/gameNames';
 import { NeighborListView, NeighborGridView } from './NeighborCollection';
 import { NeighborDetail } from './NeighborDetail';
 import { NeighborGiftPlan } from './NeighborGiftPlan';
 import { useNeighborBrowser } from './useNeighborBrowser';
 import {
-  HandbookChoice, HandbookLayoutToggle, HandbookModal, HandbookProgressPill, HandbookSearch, HandbookTabLabel,
+  HandbookChoice, HandbookLayoutToggle, HandbookModal, HandbookSearch, HandbookTabLabel,
   type HandbookLayout,
 } from '@/components/ui/HandbookUI';
 import { AccountPicker } from '@/components/ui/AccountPicker';
@@ -59,6 +63,7 @@ export function NeighborWorkbenchModal({
   const { neighbor, select, query, setQuery, mode, setMode, visible, known, record, notice, mark, toggleNeighbor } =
     useNeighborBrowser(open, isPage, language, initialNeighborId, jumpSeq);
   const { met: owned, certain, count: metCount } = known;
+  const editableIds = visible.map(({ id }) => id).filter((id) => !certain.has(id));
   const recordNotice = useRecordNotice(useNeighborRecord);
   // 礼物推荐照这两份挑
   const [backpackNotice, cookingNotice] = [useRecordNotice(useBackpack), useRecordNotice(useCookingRecordStore)];
@@ -88,7 +93,28 @@ export function NeighborWorkbenchModal({
         />
       ) : undefined}
       account={accountPicker}
-      context={isPage && !choosing ? <HandbookProgressPill label={t('handbook.met')} current={metCount} total={neighbors.length} tone="ok" /> : undefined}
+      context={isPage && !choosing ? (
+        <HandbookProgress label={t('handbook.met')} marked={owned} current={metCount} total={neighbors.length}>
+          {(marked) => (
+            <ul className="@container flex flex-wrap justify-center gap-y-2">
+              {neighbors.map(({ id, names }) => {
+                const met = marked.has(id);
+                const name = handbookName(names, language);
+                return (
+                  <li key={id} className="flex min-w-0 basis-1/2 flex-col items-center gap-1 p-1 text-caption @[24rem]:basis-1/5">
+                    <span className="relative">
+                      <HandbookItemIcon name={names['zh-CN']} size={44} rounded className={met ? '' : 'opacity-50 grayscale'} />
+                      {met && <Check size={16} className="absolute -bottom-0.5 -right-0.5 rounded-full bg-success p-0.5 text-on-success" />}
+                    </span>
+                    <span className="max-w-full truncate" data-mp-tooltip={name}>{name}</span>
+                    <span className="sr-only">{t(met ? 'handbook.met' : 'handbook.unmet')}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </HandbookProgress>
+      ) : undefined}
       actions={isPage ? <>{choosing && <BackpackControls section={BACKPACK_SECTIONS} />}<NeighborScanControls /></> : undefined}
     >
       {!isPage && accountPicker && <div className="mb-3">{accountPicker}</div>}
@@ -122,7 +148,7 @@ export function NeighborWorkbenchModal({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <HandbookBatchMarkButton
-                ids={visible.map((item) => item.id).filter((id) => !certain.has(id))}
+                ids={editableIds}
                 owned={owned}
                 onApply={mark}
               />
@@ -130,7 +156,7 @@ export function NeighborWorkbenchModal({
             </div>
           </div>
 
-          <CollectIconHint known={owned !== null}>{t('handbook.collectIconHint', { state: t('handbook.met') })}</CollectIconHint>
+          <CollectIconHint known={owned !== null} count={editableIds.length} kind="met" />
 
           {visible.length ? (
             <Collection

@@ -9,12 +9,13 @@ import { FlowerWorkbenchModal } from '@/features/flowers/FlowerWorkbenchModal';
 import { CreatureWorkbenchModal } from '@/features/creatures/CreatureWorkbenchModal';
 import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
 import { StarseaWorkbenchModal } from '@/features/starsea/StarseaWorkbenchModal';
-import { isletById, islets } from '@/catalog/handbookStarsea';
+import { isletById, isletHandbook, islets } from '@/catalog/handbookStarsea';
 import { RECIPES } from '@/catalog/recipes';
 import { MAX_FERTILIZER_INPUT_ITEMS } from '@/catalog/fertilizer';
 import { neighborById } from '@/catalog/handbookNeighbors';
 import { cookingDetails } from '@/catalog/handbookCooking';
-import { cropDetails } from '@/catalog/handbookCrops';
+import { cropDetails, cropHandbook } from '@/catalog/handbookCrops';
+import { flowerHandbook } from '@/catalog/handbookFlowers';
 import { RecipePeekCard } from '@/components/items/RecipePeekCard';
 import { CropHandbookDetail } from '@/features/crops/CropHandbookDetail';
 import { giftReactions } from '@/catalog/giftReactions';
@@ -88,6 +89,42 @@ function expectBackCount(count: number) {
   if (count === 1) expect(dom.document.activeElement).toBe(back[0]);
   expect(dom.pendingFrames()).toBe(0);
 }
+
+describe('read-only handbook progress', () => {
+  const page = () => ({ open: true, onClose, variant: 'page' as const });
+  const hint = () => dom.document.body.elements().find((el) => el.getAttribute('data-collect-icon-hint') !== null);
+  const dialog = () => dom.document.body.elements().find((el) => el.getAttribute('data-testid') === 'handbook-progress');
+
+  it.each([
+    [cropHandbook, () => React.createElement(CropWorkbenchModal, { ...page(), initialTab: 'handbook' }), 'chrome.crop.searchPlaceholder'],
+    [flowerHandbook, () => React.createElement(FlowerWorkbenchModal, page()), 'flowerWorkbench.searchPlaceholder'],
+    [isletHandbook, () => React.createElement(StarseaWorkbenchModal, page()), 'handbook.search'],
+  ] as const)('shows the entire $0.id handbook after a search and keeps the search on close', async (book, element, placeholder) => {
+    const [first] = book.ids;
+    marksHost.mark(book.id, [first]);
+    await render(element());
+    if (book === isletHandbook) {
+      expect(hint()).toBeUndefined(); // Clicking the map selects an islet, it does not mark it.
+      await click(buttons().find((entry) => entry.getAttribute('aria-label') === i18n.t('handbook.grid'))!);
+    }
+    expect(hint()).toBeDefined();
+    if (book === flowerHandbook) expect(hint()!.textContent).toBe(i18n.t('flowerWorkbench.cardHint'));
+    const search = () => dom.document.body.elements('input').find((el) => el.getAttribute('placeholder') === i18n.t(placeholder))!;
+    await React.act(async () => search().input('no-matching-items'));
+    expect(hint()).toBeUndefined();
+    expect(dialog()).toBeUndefined();
+    await click(buttons().find((el) => el.textContent.endsWith(`1/${book.ids.size}`))!);
+    const bars = dialog()!.elements().filter((el) => el.getAttribute('role') === 'progressbar');
+    const sum = (key: string) => bars.reduce((n, el) => n + Number(el.getAttribute(key)), 0);
+    expect(bars.length).toBeGreaterThan(1);
+    expect(sum('aria-valuemax')).toBe(book.ids.size);
+    expect(sum('aria-valuenow')).toBe(1);
+    await escape();
+    expect(dialog()).toBeUndefined();
+    expect(search().value).toBe('no-matching-items');
+    expect(marksHost.asked).toHaveLength(0);
+  });
+});
 
 describe('workbench detail navigation', () => {
   it('keeps a single recipe back button across repeat entry, related recipes and Escape', { timeout: 30_000 }, async () => {

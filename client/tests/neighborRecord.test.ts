@@ -2,7 +2,7 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setLanguage } from '@/i18n';
+import i18n, { setLanguage } from '@/i18n';
 import type { NeighborChanges, NeighborsFound } from '@/records/neighbors/neighborRecordStore';
 import { neighborById } from '@/catalog/handbookNeighbors';
 import { loadLivingEntries } from '@/catalog/livingLookup';
@@ -129,6 +129,29 @@ async function open(neighbor: string | null, variant: 'modal' | 'page' = 'modal'
 }
 
 describe('what the player has found out about a neighbor', () => {
+  it('uses all manual and inferred marks in the read-only progress dialog even with a filter', async () => {
+    marksHost.mark('neighbor', ['manna']);
+    host.records[ACCOUNT] = { heyu: { love: { 2289: true } } };
+    await open(null, 'page');
+    const before = marksHost.asked.length;
+    const button = (label: string) => dom.document.body.elements('button').find((item) => item.textContent === label)!;
+    await click(button(`未结识 ${neighborById.size - 2}`));
+    const progress = button(`已结识2/${neighborById.size}`);
+    expect(marked('data-collect-icon-hint')).toBeDefined();
+    await click(progress);
+    const dialog = marked('data-testid', 'handbook-progress')!;
+    const rows = dialog.elements('li').map((item) => item.textContent);
+    expect(rows).toHaveLength(neighborById.size);
+    expect(rows.filter((label) => label.endsWith('已结识')).sort()).toEqual(['蛮蛮已结识', '鹤玉已结识'].sort());
+    await React.act(async () => dom.document.escape());
+    expect(marked('data-testid', 'handbook-progress')).toBeUndefined();
+    expect(button(`未结识 ${neighborById.size - 2}`).getAttribute('aria-pressed')).toBe('true');
+    expect(marksHost.asked).toHaveLength(before);
+    const input = dom.document.body.elements('input').find((item) => item.getAttribute('placeholder') === i18n.t('handbook.neighborSearchPlaceholder'))!;
+    await React.act(async () => input.input('no-matching-neighbor'));
+    expect(marked('data-collect-icon-hint')).toBeUndefined();
+  });
+
   it('says nothing about a neighbor without a record', async () => {
     await show('heyu');
     expect(marked('data-gifts-found')).toBeUndefined();

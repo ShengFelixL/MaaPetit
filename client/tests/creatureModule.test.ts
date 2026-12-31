@@ -85,6 +85,30 @@ describe('creature module helpers', () => {
 });
 
 describe('creature workbench pagination, batch scope and deep-link navigation', () => {
+  it('keeps the header and its two breakdowns on the full catalog when the seasonal list is filtered', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
+    const offSeason = creatures.find((item) => !isCreatureAvailableInSeason(item, 'winter'))!;
+    marksHost.mark(creatureHandbook.id, [offSeason.id]);
+    await render(React.createElement(CreatureWorkbenchModal, { open: true, variant: 'page', onClose: vi.fn() }));
+    const query = dom.document.body.elements('input')[0];
+    await React.act(async () => query.input('___empty___'));
+    expect(elements().some((item) => item.getAttribute('data-collect-icon-hint') !== null)).toBe(false);
+    const progress = buttons().find((item) => item.textContent.includes(`1/${creatures.length}`))!;
+    await click(progress);
+    const dialog = elements().find((el) => el.getAttribute('data-testid') === 'handbook-progress')!;
+    const sections = dialog.elements('section').filter((section) => section.getAttribute('aria-label'));
+    expect(sections).toHaveLength(2);
+    for (const section of sections) {
+      const bars = section.elements().filter((row) => row.getAttribute('role') === 'progressbar');
+      const sum = (attr: string) => bars.reduce((all, row) => all + Number(row.getAttribute(attr)), 0);
+      expect([sum('aria-valuenow'), sum('aria-valuemax')]).toEqual([1, creatures.length]);
+    }
+    await click(dialog.elements('button').find((b) => b.getAttribute('aria-label') === i18n.t('common.close'))!);
+    expect(progress.getAttribute('aria-expanded')).toBe('false');
+    expect(query.value).toBe('___empty___');
+    expect(marksHost.asked).toHaveLength(0);
+  });
+
   it('applies batch mark to the entire filtered set across pages rather than only page 1', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
     await render(React.createElement(CreatureWorkbenchModal, { open: true, variant: 'page', onClose: vi.fn() }));

@@ -1,13 +1,14 @@
 import { useTranslation } from 'react-i18next';
 import { Plus, RotateCcw } from 'lucide-react';
 import { PlanButton } from '@/components/items/PlanButton';
+import { CollectIconHint } from '@/components/items/CollectIcon';
 import { RecipeGridCard, RecipeList, type HighlightedValue } from './RecipeCards';
 import { CookingRecipeFilters } from './CookingRecipeFilters';
 import { RecipeStatusControl } from './CookingRecipeStatus';
 import { matchingRecipes } from '@/records/recipeFilters';
 import type { RecipeFilterState } from './useRecipeFilters';
 import { useItemName } from '@/components/items/useItemName';
-import type { Recipe } from '@/catalog/recipes';
+import { RECIPES, type Recipe } from '@/catalog/recipes';
 import { recipeById } from '@/catalog/handbookCooking';
 import type { RecipeSortMode } from '@/catalog/recipeValue';
 import { AUTO_COOK_MAX_DISHES, dishesToAdd } from '@/records/cookingPlan';
@@ -65,6 +66,9 @@ export function CookingHandbook({ filterState, statuses, onOpen }: {
 
       {/* 料理记录没读到时，列表照样列出所有的菜，不能拿去全加 */}
       {filters.exploreOnly && statuses.owned && recipes.length > 0 && <ExploreAllButton recipes={recipes} />}
+
+      <CollectIconHint known={statuses.owned !== null} count={recipes.length} total={RECIPES.length}
+        hint={t('handbook.recipeStatusHint')} />
 
       {recipes.length === 0 ? (
         <div className="flex-1 min-h-[220px] flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border bg-bg-elevated p-8 text-center">

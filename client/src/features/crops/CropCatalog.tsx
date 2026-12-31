@@ -101,7 +101,7 @@ export function CropCatalog({ filters, progress, onDetail }: {
       </div>
 
       <ProgressPanel progress={progress} />
-      <CollectIconHint known={ownedFruits !== null}>{t('handbook.collectIconHint', { state: t('handbook.planted') })}</CollectIconHint>
+      <CollectIconHint known={ownedFruits !== null} count={visibleCrops.length} kind="planted" />
 
       {visibleCrops.length ? (
         layout === 'list' ? (

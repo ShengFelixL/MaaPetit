@@ -20,7 +20,7 @@ import { livingWayOptions } from '@/catalog/livingWayGroups';
 import { livingGiftReactions } from '@/catalog/giftReactions';
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { countGifts, EMPTY_NEIGHBOR_GIFT_FILTER, type NeighborGiftFilter } from '@/catalog/neighborGifts';
-import { countLiving, livingItemName, livingLabel, type LivingCatalog } from '@/catalog/livingCatalog';
+import { countLiving, livingItemName, livingLabel, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
 import {
   ANY,
   DEFAULT_LIVING_FILTERS,
@@ -35,6 +35,8 @@ import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { AlbumControls } from '@/components/items/AlbumControls';
+import { CollectIconHint } from '@/components/items/CollectIcon';
+import { HandbookProgress, ProgressBreakdown } from '@/components/items/HandbookProgress';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
 import { NeighborGiftFilterRow } from '@/components/items/NeighborGiftFilterRow';
 import { useOldMarksNotice } from '@/components/items/oldMarksNotice';
@@ -43,7 +45,6 @@ import {
   HandbookFilterToggle,
   HandbookLayoutToggle,
   HandbookModal,
-  HandbookProgressPill,
   HandbookSearch,
   HandbookTabLabel,
   handbookControl,
@@ -104,7 +105,9 @@ export function LivingHandbook({
   pillLabel: string;
   extraTabs?: readonly LivingTab[];
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  const categoryLabel = (id: string) => catalog.id === 'clothing' ? t(`handbook.living.groups.${id}`) : livingLabel(id, language);
   const isPage = variant === 'page';
   const { marked: owned, notice, toggle, mark, otherAccount } = useHandbookMarks(catalog, open);
   const oldMarks = useOldMarksNotice();
@@ -145,9 +148,6 @@ export function LivingHandbook({
       onJumpToNeighbor={onJumpToNeighbor}
     />
   );
-  const { i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
-
   return (
     <HandbookModal
       open={open}
@@ -169,7 +169,28 @@ export function LivingHandbook({
         />
       ) : undefined}
       account={otherAccount && <AccountPicker {...otherAccount} />}
-      context={isPage ? <HandbookProgressPill label={pillLabel} current={owned && owned.size} total={catalog.items.length} /> : undefined}
+      context={isPage ? (
+        <HandbookProgress label={pillLabel} marked={owned} total={catalog.items.length}>
+          {(marked) => {
+            const row = (id: string, label: string, items: readonly LivingItem[]) => ({
+              id, label, icon: items[0]?.name, ids: items.map((item) => String(item.id)),
+            });
+            return (
+              <ProgressBreakdown
+                marked={marked}
+                categoryLabel={t('handbook.category')}
+                categories={catalog.groups.map(({ id, kinds }) =>
+                  row(id, categoryLabel(id), catalog.items.filter((item) => kinds.includes(item.kind))))}
+                setLabel={t('handbook.living.set')}
+                sets={[
+                  ...Array.from(catalog.sets, ([id, items]) => row(id, livingLabel(id, language), items)),
+                  row('?', t('handbook.living.noSet'), catalog.items.filter((item) => !item.set)),
+                ]}
+              />
+            );
+          }}
+        </HandbookProgress>
+      ) : undefined}
       actions={isPage ? <><BackpackControls section={extraTab?.bagSections ?? catalog.id} /><AlbumControls section={catalog.id} /></> : undefined}
     >
       {!isPage && detail ? detail : tab === WISHLIST ? wishlist && (
@@ -187,6 +208,7 @@ export function LivingHandbook({
         extraTab?.content(setItemId) ?? (
           <LivingBrowser
             catalog={catalog}
+            categoryLabel={categoryLabel}
             view={view}
             onView={(change) => setView((previous) => ({ ...previous, ...change }))}
             owned={owned}
@@ -223,8 +245,9 @@ const START_VIEW: LivingView = {
 };
 
 /** 图鉴页签：搜索和筛选、卡片、翻页 */
-function LivingBrowser({ catalog, view, onView, owned, inventory, onToggle, onMark, onOpen, onSearchAggregator }: {
+function LivingBrowser({ catalog, categoryLabel, view, onView, owned, inventory, onToggle, onMark, onOpen, onSearchAggregator }: {
   catalog: LivingCatalog;
+  categoryLabel: (id: string) => string;
   view: LivingView;
   onView: (change: Partial<LivingView>) => void;
   owned: Marked;
@@ -319,10 +342,7 @@ function LivingBrowser({ catalog, view, onView, owned, inventory, onToggle, onMa
             collapse
             options={[
               { id: ANY, label: t('handbook.labels.all') },
-              ...catalog.groups.map(({ id }) => ({
-                id,
-                label: catalog.id === 'clothing' ? t(`handbook.living.groups.${id}`) : text(id),
-              })),
+              ...catalog.groups.map(({ id }) => ({ id, label: categoryLabel(id) })),
             ]}
           />
           <div className="ml-auto flex items-center gap-2">
@@ -384,12 +404,6 @@ function LivingBrowser({ catalog, view, onView, owned, inventory, onToggle, onMa
               <span>{t('handbook.resetFilters')}</span>
             </button>
           )}
-          <p className="ml-auto flex flex-wrap gap-x-3 text-caption tabular-nums text-text-secondary">
-            {visible.length < catalog.items.length && (
-              <span data-living-found>{t('handbook.living.summary', { total: visible.length, missing: countText(missing) })}</span>
-            )}
-            {owned && <span data-collect-icon-hint>{t('handbook.collectIconHint', { state: t('handbook.labels.owned') })}</span>}
-          </p>
         </div>
         {moreOpen && (
           <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
@@ -419,6 +433,12 @@ function LivingBrowser({ catalog, view, onView, owned, inventory, onToggle, onMa
           </div>
         )}
       </div>
+
+      <CollectIconHint known={owned !== null} count={visible.length}>
+        <span aria-live="polite" data-living-found={visible.length < catalog.items.length || undefined}>
+          {t('handbook.living.summary', { total: visible.length, missing: countText(missing) })}
+        </span>
+      </CollectIconHint>
 
       {neighborVersion && (
         <p className="text-caption text-text-secondary" data-neighbor-note>

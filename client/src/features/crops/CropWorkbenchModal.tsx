@@ -12,8 +12,9 @@ import { AccountPicker } from '@/components/ui/AccountPicker';
 import { PageNotices } from '@/components/ui/PageNotices';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { AlbumControls } from '@/components/items/AlbumControls';
+import { HandbookProgress, ProgressGrid } from '@/components/items/HandbookProgress';
 import { CropHandbookDetail } from './CropHandbookDetail';
-import { HandbookBack, HandbookProgressPill, WorkbenchNavigationBack } from '@/components/ui/HandbookUI';
+import { HandbookBack, WorkbenchNavigationBack } from '@/components/ui/HandbookUI';
 import { CropCatalog, useCatalogFilters } from './CropCatalog';
 import { RadiantPanel, useRadiantInputs } from './RadiantPanel';
 import { FertilizerPanel, useFertilizerInputs } from './FertilizerPanel';
@@ -116,7 +117,16 @@ export function CropWorkbenchModal({
     />
   );
   const account = otherAccount && <AccountPicker {...otherAccount} />;
-  const progress = <HandbookProgressPill label={t('handbook.fruitIndexPill')} current={ownedFruits && ownedFruits.size} total={totalFruitsCount} />;
+  const progress = (
+    <HandbookProgress label={t('handbook.fruitIndexPill')} marked={ownedFruits} total={totalFruitsCount}>
+      {(marked) => <ProgressGrid marked={marked} rows={CROP_CATALOG.map((crop) => ({
+        id: String(crop.seedId),
+        label: cropName(crop),
+        icon: crop.name,
+        ids: crop.fruits.map((fruit) => fruit.id),
+      }))} />}
+    </HandbookProgress>
+  );
   const detail = detailCrop && (
     <CropHandbookDetail
       key={detailCrop.seedId}

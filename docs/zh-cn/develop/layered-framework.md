@@ -332,6 +332,7 @@
 | 跟玩家说是哪个账号 | `records/account/accountName.ts` 的 `accountName`，遮住 UID 中间几位 |
 | 点一下就改，改完能撤销 | `components/ui/undoToast.ts` |
 | 改之前先问一句；别的弹窗 | `components/ui/ConfirmDialog.tsx`；`components/ui/DialogFrame.tsx` |
+| 图鉴页头进度、分组明细和图标说明 | `components/items/HandbookProgress.tsx` 共用页头入口和明细弹窗，`components/items/CollectIcon.tsx` 提供图标说明。页面传入本册标记、总数和分组，`records/marks` 按编号计数，`components/ui/Progress.tsx` 的 `progressState` 和 `ProgressBar` 统一比例和完成颜色。 |
 | 开关；填数的框 | `components/ui/FormControls.tsx` 的 `SwitchButton`；`NumberInput` |
 | 写出是什么时候；写一串名字 | `utils/uiText.ts` 的 `timeText`；`nameList` |
 | 是不是客户端现在的账号；主机端有没有这个账号 | `records/account/accountRecord.ts` 的 `isActive`；`isKnown` |

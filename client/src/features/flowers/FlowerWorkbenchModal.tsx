@@ -8,9 +8,10 @@ import { PageFrame, PageHeader, PageHeaderTabs } from '@/components/ui/PageFrame
 import { useFlowerDye } from '@/features/flowers/dye';
 
 import {
-  buildBreedingTree, flowerKey, type FlowerColorId, type FlowerFamilyId, type FlowerRecipe,
+  FLOWER_FAMILIES, buildBreedingTree, flowerKey, getFamilyColorTiers, getFlowerIconName,
+  type FlowerColorId, type FlowerFamilyId, type FlowerRecipe,
 } from '@/catalog/flowerHybrid';
-import { getFlowerDisplayName } from '@/catalog/flowerLabels';
+import { getFamilyName, getFlowerDisplayName } from '@/catalog/flowerLabels';
 import { flowerHandbook } from '@/catalog/handbookFlowers';
 import { flowersTyped } from '@/flows/flowerCounted';
 import { FlowerCatalog, totalCatalogColors, useCatalogFilters } from './FlowerCatalog';
@@ -22,8 +23,9 @@ import { useFlowerOptimization } from './FlowerOptimization';
 import { useFlowerPlan } from './useFlowerPlan';
 import { useGardenView } from './useGardenView';
 import { AlbumControls } from '@/components/items/AlbumControls';
+import { HandbookProgress, ProgressGrid } from '@/components/items/HandbookProgress';
 import { FlowerHandbookDetail } from './FlowerHandbookDetail';
-import { HandbookBack, HandbookProgressPill, HandbookSection, WorkbenchNavigationBack, handbookSelected } from '@/components/ui/HandbookUI';
+import { HandbookBack, HandbookSection, WorkbenchNavigationBack, handbookSelected } from '@/components/ui/HandbookUI';
 import { AccountPicker } from '@/components/ui/AccountPicker';
 import { PageNotices } from '@/components/ui/PageNotices';
 import { stockFromTrial } from '@/records/flowerInventory';
@@ -200,11 +202,17 @@ export function FlowerWorkbenchModal({
           }
           account={otherAccount && <AccountPicker {...otherAccount} />}
           context={
-            <HandbookProgressPill
-              label={t('handbook.flowerColorPill', '花色收集')}
-              current={owned && owned.size}
-              total={totalCatalogColors}
-            />
+            <HandbookProgress label={t('handbook.flowerColorPill')} marked={owned} total={totalCatalogColors}>
+              {(marked) => <ProgressGrid marked={marked} rows={FLOWER_FAMILIES.map(({ id }) => {
+                const colors = getFamilyColorTiers(id);
+                return {
+                  id,
+                  label: getFamilyName(id),
+                  icon: colors.length ? getFlowerIconName(id, colors[0].color) : <Flower2 size={18} />,
+                  ids: colors.map(({ color }) => flowerKey(id, color)),
+                };
+              })} />}
+            </HandbookProgress>
           }
           actions={<AlbumControls />}
         />

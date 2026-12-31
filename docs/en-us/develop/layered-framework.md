@@ -332,6 +332,7 @@ What every feature needs is there once. Look here before you write it yourself.
 | Telling the player which account it is | `accountName` in `records/account/accountName.ts`, which masks the middle of the UID |
 | A change at one click that can be undone | `components/ui/undoToast.ts` |
 | Asking before a change; any other dialog | `components/ui/ConfirmDialog.tsx`; `components/ui/DialogFrame.tsx` |
+| Handbook header progress, group details and icon hints | `components/items/HandbookProgress.tsx` provides the header control and dialog. `components/items/CollectIcon.tsx` provides the icon hint. Pages supply marks, totals and groups. `records/marks` counts marked IDs. `progressState` and `ProgressBar` in `components/ui/Progress.tsx` share the ratio and completion colors. |
 | A switch; a field for a number | `SwitchButton` in `components/ui/FormControls.tsx`; `NumberInput` there |
 | Saying when something was; names one after the other | `timeText` in `utils/uiText.ts`; `nameList` there |
 | Whether an account is the one the client has now; whether the host has it | `isActive` in `records/account/accountRecord.ts`; `isKnown` |

@@ -6,6 +6,7 @@ import { localizedItemName } from '@/catalog/gameNames';
 import { countMarked, isMarked } from '@/records/marks';
 import { countText } from '@/utils/uiText';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { ProgressBar, progressState } from '@/components/ui/Progress';
 import { handbookSelected } from '@/components/ui/HandbookUI';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { useCropLabels } from './useCropLabels';
@@ -20,12 +21,13 @@ export function ProgressPanel({ progress }: { progress: ReturnType<typeof useCro
     codexPanel, togglePanel, clearOwned,
   } = progress;
   const { t, lang, cropName } = useCropLabels();
-  const ownedPct = ownedFruits && Math.round((ownedFruits.size / Math.max(1, totalFruitsCount)) * 100);
+  const current = ownedFruits && ownedFruits.size;
+  const { known, displayPercent } = progressState(current, totalFruitsCount);
   return (
     <div className="mp-surface px-3.5 py-2.5 space-y-2.5" data-crop-progress>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-text-secondary">
         <span className="text-sm font-semibold text-text-primary tabular-nums">
-          {t('cropWorkbench.codexProgress', { owned: countText(ownedFruits && ownedFruits.size), total: totalFruitsCount, pct: countText(ownedPct) })}
+          {t('cropWorkbench.codexProgress', { owned: countText(current), total: totalFruitsCount, pct: known ? displayPercent : countText(null) })}
         </span>
         <span>
           {t('cropWorkbench.codexSub', { radiantOwned: countText(countMarked(ownedFruits, radiantIds)), radiantTotal: radiantIds.length })}
@@ -80,12 +82,7 @@ export function ProgressPanel({ progress }: { progress: ReturnType<typeof useCro
           />
         </span>
       </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg-tertiary">
-        <div
-          className="h-full rounded-full bg-accent transition-all duration-300"
-          style={{ width: `${ownedPct ?? 0}%` }}
-        />
-      </div>
+      <ProgressBar current={current} total={totalFruitsCount} className="block h-1.5 w-full overflow-hidden rounded-full bg-bg-tertiary" />
       {codexPanel === 'levels' && (
         <div className="space-y-2" data-crop-levels>
           <p className="text-xs text-text-secondary">{t('cropWorkbench.currentLevelHint', { lv: plantingLevel })}</p>

@@ -232,6 +232,7 @@ it('calls nothing collected or missing as long as nobody knows, and has no numbe
   await render(React.createElement(LivingHandbook, { catalog: furnitureCatalog, title: '家具', browseLabel: '图鉴', pillLabel: '家具', open: true, variant: 'page' }));
   const unknown = { pill: `家具 ?/${all}`, icons: ['unknown'], hint: false, batch: false, cards: 48 };
   expect(shown()).toEqual(unknown);
+  expect(buttons().some((item) => item.textContent.startsWith('家具?/'))).toBe(false);
   expect(at('data-page-notice')!.textContent).toMatch(/^Collection marks.*: cannot be read/);
   // A filter that was set before leaves nothing out
   await React.act(async () => dropdowns.get('handbook.progress')!.onChange('missing'));
@@ -239,6 +240,32 @@ it('calls nothing collected or missing as long as nobody knows, and has no numbe
   await React.act(async () => collected(chair));
   expect(shown()).toEqual({ pill: `家具 1/${all}`, icons: ['no'], hint: true, batch: true, cards: 48 });
   expect(at('data-living-found')!.textContent).toContain(`missing=${all - 1}`);
+});
+
+it.each([furnitureCatalog, clothingCatalog])('shows full $id progress by category and set even when a search finds nothing', async (catalog) => {
+  await render(React.createElement(LivingHandbook, { catalog, title: '图鉴', browseLabel: '浏览', pillLabel: '收集', open: true, variant: 'page' }));
+  const item = catalog.items.find((entry) => !entry.set)!;
+  const record = readRecord({ marks: { [catalog.id]: { [item.id]: '2026-12-01T00:00:00Z' } }, whole: { [catalog.id]: true }, old_lists: {} });
+  await React.act(async () => { useMarksStore.setState({ record, told: record }); });
+  const search = elements().find((element) => element.localName === 'input')!;
+  await React.act(async () => search.input('___empty___'));
+  expect(elements().some((element) => element.getAttribute('data-collect-icon-hint') !== null)).toBe(false);
+  const progress = button(`收集1/${catalog.items.length}`);
+  await click(progress);
+  const dialog = elements().find((element) => element.getAttribute('data-testid') === 'handbook-progress')!;
+  const sections = dialog.elements('section').filter((section) => section.getAttribute('aria-label'));
+  expect(sections.map((section) => section.getAttribute('aria-label'))).toEqual(['handbook.category', 'handbook.living.set']);
+  for (const section of sections) {
+    const bars = section.elements().filter((row) => row.getAttribute('role') === 'progressbar');
+    const sum = (attr: string) => bars.reduce((all, row) => all + Number(row.getAttribute(attr)), 0);
+    expect([sum('aria-valuenow'), sum('aria-valuemax')]).toEqual([1, catalog.items.length]);
+  }
+  const unlisted = dialog.elements().find((el) => el.getAttribute('aria-label') === 'handbook.living.noSet')!;
+  expect(unlisted.getAttribute('aria-valuenow')).toBe('1');
+  await click(dialog.elements('button').find((b) => b.getAttribute('aria-label') === 'common.close')!);
+  expect(progress.getAttribute('aria-expanded')).toBe('false');
+  expect(search.value).toBe('___empty___');
+  expect(useMarksStore.getState().record).toBe(record);
 });
 
 it('marks nothing in bulk while the list has not caught up with the search box', async () => {

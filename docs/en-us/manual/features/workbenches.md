@@ -4,6 +4,10 @@ The **Petit Planet · Quick Assist** panel on the right provides eight handbook 
 
 Handbook data and planning calculations work offline without a connected game window. Item icons reuse the existing icon cache; uncached icons may require a network connection, and unavailable images fall back to text or a symbol while the data remains readable. Switch between grid and list cards and click a card for its detail view. Press `Escape` in a detail view to return to the list, then press it again to close the workbench. Related entries can open the matching detail in another workbench, with only one workbench visible at a time.
 
+Select the count or bar in the page header to open progress details. The crop handbook groups fruit forms by crop, the flower handbook groups colors by family, recipes are grouped by appliance and category, and islets by region. The Neighbor handbook shows who you have met. Creatures, furniture and clothing show the same collection by category and by set. Search and filters do not change the totals.
+
+Bars and rings use the theme accent until a collection is complete, then turn green. On narrow screens, select the count to open details. A question mark means the record is unavailable and details cannot be opened yet. Closing the dialog preserves your filters.
+
 ## Crop & Compost Workbench
 
 [Crop & Compost Workbench](crops.md): crop index, formations and Radiant Kings, compost N-P-K and the fertilizer timer, and market profit.

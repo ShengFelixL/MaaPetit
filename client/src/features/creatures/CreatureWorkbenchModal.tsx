@@ -18,8 +18,10 @@ import { CreatureThumb, CreatureWhen } from '@/components/items/CreatureThumb';
 import { ProgressSummary } from '@/components/ui/StatusBadge';
 import { CreatureCard } from './CreatureCard';
 import { CreatureAlbum } from './CreatureAlbum';
-import { albumKindLabel, albumKinds } from '@/catalog/creatureAlbum';
+import { albumKindLabel, albumKinds, indexCreatureAlbum } from '@/catalog/creatureAlbum';
 import { AlbumControls } from '@/components/items/AlbumControls';
+import { CollectIconHint } from '@/components/items/CollectIcon';
+import { HandbookProgress, ProgressBreakdown } from '@/components/items/HandbookProgress';
 import { BackpackControls, BackpackLine, useBackpackEntry } from '@/components/items/BackpackControls';
 import { loadBackpack, useBackpack } from '@/records/inventory/store';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
@@ -34,6 +36,7 @@ import {
   creatureStarseaScopes,
   creatureTimes,
   creatureWeathers,
+  type Creature,
   type CreatureAreaFilter,
   type CreatureMatchMode,
 } from '@/catalog/handbookCreatures';
@@ -48,7 +51,6 @@ import {
   HandbookFilterToggle,
   HandbookLayoutToggle,
   HandbookModal,
-  HandbookProgressPill,
   HandbookSearch,
   HandbookTabLabel,
   HandbookSection,
@@ -430,11 +432,27 @@ export function CreatureWorkbenchModal({
       account={otherAccount && <AccountPicker {...otherAccount} />}
       context={
         isPage ? (
-          <HandbookProgressPill
-            label={t('handbook.creatureCollectionPill', '生物收集')}
-            current={owned && owned.size}
-            total={creatures.length}
-          />
+          <HandbookProgress label={t('handbook.creatureCollectionPill')} marked={owned} total={creatures.length}>
+            {(marked) => {
+              // 进度与页头共用整本图鉴；下方的当季筛选只影响列表和池子统计。
+              const row = (id: string, label: string, items: readonly Creature[]) => ({
+                id, label, icon: items[0]?.names['zh-CN'], ids: items.map((item) => item.id),
+              });
+              return (
+                <ProgressBreakdown
+                  marked={marked}
+                  categoryLabel={t('handbook.category')}
+                  categories={albumKinds.map((kind) =>
+                    row(kind, t(albumKindLabel[kind]), creatures.filter((item) => item.kind === kind)))}
+                  setLabel={t('handbook.living.set')}
+                  sets={indexCreatureAlbum(creatures).map(({ id, kind, names, slots }) => {
+                    const name = names ? handbookName(names, language) : (id ?? t('handbook.otherCreatures'));
+                    return row(`${kind}:${id}`, name, slots.map(({ item }) => item));
+                  })}
+                />
+              );
+            }}
+          </HandbookProgress>
         ) : undefined
       }
       actions={isPage ? <><BackpackControls section="creatures" /><AlbumControls /></> : undefined}
@@ -701,33 +719,32 @@ export function CreatureWorkbenchModal({
                   onClear={excludeControls.clearExclusions}
                   variant="browse"
                 />
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-text-secondary tabular-nums">
-                    <span aria-live="polite" className="font-medium text-text-primary">
-                      {t('handbook.currentSeason', { season: label(currentSeason) })}
-                    </span>
-                    {t('handbook.poolSummary', {
-                      total: poolSummary.totalCount,
-                      missing: countText(poolSummary.missingCount),
-                      rare: poolSummary.rareCount,
-                      avgPrice: poolSummary.avgPrice,
-                    })}
-                  </p>
-                  {inAlbum && (
-                    <HandbookChoice
-                      label={t('handbook.creatureAlbum')}
-                      value={albumMode}
-                      onChange={setAlbumMode}
-                      options={[
-                        { id: 'detailed', label: t('handbook.albumDetailed') },
-                        { id: 'compact', label: t('handbook.albumCompact') },
-                      ]}
-                    />
-                  )}
-                  {owned && <p className="text-text-secondary" data-collect-icon-hint>{t('handbook.collectIconHint', { state: label('owned') })}</p>}
-                </div>
               </div>
+
+              <CollectIconHint known={owned !== null} count={visible.length}>
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1" aria-live="polite">
+                  <span className="font-medium text-text-primary">
+                    {t('handbook.currentSeason', { season: label(currentSeason) })}
+                  </span>
+                  {t('handbook.poolSummary', {
+                    total: poolSummary.totalCount,
+                    missing: countText(poolSummary.missingCount),
+                    rare: poolSummary.rareCount,
+                    avgPrice: poolSummary.avgPrice,
+                  })}
+                </p>
+                {inAlbum && (
+                  <HandbookChoice
+                    label={t('handbook.creatureAlbum')}
+                    value={albumMode}
+                    onChange={setAlbumMode}
+                    options={[
+                      { id: 'detailed', label: t('handbook.albumDetailed') },
+                      { id: 'compact', label: t('handbook.albumCompact') },
+                    ]}
+                  />
+                )}
+              </CollectIconHint>
 
               {neighborGift.neighbor && usesWikiCreatures(neighborGift.neighbor) && (
                 <p className="text-caption text-text-muted" data-neighbor-beetles>{t('handbook.neighborBeetles')}</p>
