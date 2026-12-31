@@ -9,7 +9,7 @@
  * - 家具和服饰的颜色、材质、风格、种类：见 hasGiftTag。两份图鉴比较大，由调用方加载好了传进来。
  *   服饰只列可以赠送的友邻版；无法赠送的家具单独列在 refused 中，避免误认为遗漏。
  * 颜色标签另外按花色推测出一组花（只认白、黄、红、青、橙、蓝、绿这几种和标签同名的花色），
- * 游戏是否这样归类未经核实，所以单独放在 inferred 里，界面上分组标注「推测」。
+ * 游戏是否这样归类未经核实，所以单独放在 inferred 里，有解锁提示时按可能匹配排序。
  * 查不到的标签返回 null，卡片保持纯展示。
  */
 import wiki from '@/data/handbook/neighborGiftTags.json';
@@ -17,7 +17,7 @@ import { CROP_CATALOG } from './cropPlantingData';
 import { RECIPES, type CookingTag } from './recipes';
 import { creatures } from './handbookCreatures';
 import { flowerDetails } from './handbookFlowers';
-import { neighborById, neighbors } from './handbookNeighbors';
+import { neighborById, neighbors, type Gift } from './handbookNeighbors';
 import type { LivingItem } from './livingCatalog';
 import type { LivingEntries, LivingEntry } from './livingLookup';
 
@@ -173,6 +173,18 @@ const byLiving = new WeakMap<LivingEntries, Map<string, GiftTagItems | null>>();
 function cached(lists: Map<string, GiftTagItems | null>, tag: string, make: (tag: string) => GiftTagItems | null): GiftTagItems | null {
   if (!lists.has(tag)) lists.set(tag, make(tag));
   return lists.get(tag) ?? null;
+}
+
+/** 标签和点名礼物都能从推荐理由展开。推荐与预览用同一份可赠送清单。 */
+export function giftPreferenceItems(gift: Gift, living: LivingEntries, neighborId: string): GiftTagItems | null {
+  if (gift.kind === 'tag') return giftTagItems(gift.name, living, neighborId);
+  const entry = living.get(gift.name);
+  const giving = !entry || isGiftable(entry, neighborId) ? 'can'
+    : entry.catalog.id === 'furniture' ? furnitureGiving(entry.item) : 'refused';
+  return {
+    source: 'local', items: giving === 'can' ? [gift.name] : [], inferred: [],
+    refused: giving === 'refused' ? [gift.name] : [], unsure: giving === 'unsure' ? [gift.name] : [],
+  };
 }
 
 /**

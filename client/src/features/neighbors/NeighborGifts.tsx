@@ -16,6 +16,7 @@ import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 type Neighbor = (typeof neighbors)[number];
 
 interface Props {
+  compact?: boolean;
   neighbor: Neighbor;
   /** 家具和服饰的资料，按中文名 */
   living: LivingEntries;
@@ -34,14 +35,15 @@ interface Props {
 /** 没解锁的图标，和图鉴里没收集的一样是灰的 */
 const LOCKED = 'grayscale opacity-40';
 
-export function NeighborGifts({ neighbor, living, found, tagLabel, itemLabel, onOpenTag, opener, onToggle }: Props) {
+export function NeighborGifts({ compact, neighbor, living, found, tagLabel, itemLabel, onOpenTag, opener, onToggle }: Props) {
   const { t } = useTranslation();
   return (
-    <div className="grid gap-3 md:grid-cols-3">
+    <div className={clsx('grid gap-3', compact ? 'sm:grid-cols-2' : 'md:grid-cols-3')}>
       {GIFT_REACTIONS.map((reaction) => (
         <div
           key={reaction}
-          className="grid min-w-0 grid-cols-1 content-start gap-2 rounded-md border border-border bg-bg-canvas p-3"
+          className={clsx('grid min-w-0 grid-cols-1 content-start gap-2 rounded-md border border-border bg-bg-canvas p-3',
+            compact && reaction === 'like' && 'sm:col-start-2 sm:row-span-2 sm:row-start-1')}
         >
           <h4 className="text-sm font-semibold">{t(`handbook.${reaction}`)}</h4>
           {neighbor.gifts[reaction].map((gift) => gift.kind === 'tag' ? (
@@ -61,7 +63,7 @@ export function NeighborGifts({ neighbor, living, found, tagLabel, itemLabel, on
               name={gift.name}
               label={itemLabel(gift.name)}
               state={foundState(found, reaction, gift)}
-              onOpen={opener(gift.name)}
+              onOpen={compact ? () => onOpenTag(reaction, gift) : opener(gift.name)}
               onToggle={onToggle && (() => onToggle(reaction, gift))}
             />
           ))}

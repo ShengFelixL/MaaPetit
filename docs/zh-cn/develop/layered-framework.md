@@ -222,6 +222,7 @@
 | 友邻喜不喜欢一样东西：喜欢、不喜欢、两边都对得上、不知道 | 客户端 `catalog/giftReactions.ts` 的 `opinionOf`。推不推荐送是另一件事：`records/giftPlan/giftPlan.ts` | 客户端 `layers.test.ts` 的 `OWNERS`。礼物推荐（`records/giftPlan/giftSupply.ts`）自己翻名单，还没问这里：花的答案和花朵页不一样，等作者定 |
 | 哪些友邻已经结识，喜好解锁了哪些，今天还要给谁送 | 客户端 `records/neighbors/neighborProgress.ts` 的 `metNeighbors`、`foundState`、`giftDay` | 客户端 `neighborProgress.test.ts`、`neighborRecord.test.ts`。另判断一遍，评审人才看得出 |
 | 今天给谁送什么，每样要几件，背包里拿得出几件 | 客户端 `records/giftPlan/giftPlan.ts` 的 `planGifts`、`giftPieces`、`spareCount`。要加进制作队列时，交给 `atLeast` 的是 `giftPieces`，不减已经排的。手头有什么能送，在 `records/giftPlan/giftSupply.ts` 里凑齐 | 客户端 `giftPlan.test.ts`、`giftSupply.test.ts`。另判断一遍，评审人才看得出 |
+| 礼物会不会解锁打开的喜好标签 | 客户端 `records/giftPlan/giftPlan.ts` 的 `giftUnlockHints` 复用 `opinionsOf` 和 `possibleLikes`。解锁状态不改变提示，反感先于喜爱。`catalog/handbookGiftItems.ts` 的 `giftPrice` 给清单和推荐提供单价。`records/giftPlan/giftSupply.ts` 的 `orderPreferenceItems` 按解锁可能性、背包成品、单件售价排序，成品问 `heldCount` | 客户端 `giftPlan.test.ts`、`giftSupply.test.ts`、`giftTagBackpack.test.ts` |
 | 送出一件礼物要记下什么，撤销时怎么改回去 | 客户端 `flows/giftGiven.ts` 说送了什么、用掉什么。主机端 `neighbors.rs` 一次记下它、从背包减掉、把发现的喜好记成已解锁，撤销时也一起改回去；同一笔再记一次还是一笔。背包重新读到以前，页面推荐时先去掉刚用掉的几样：`records/giftPlan/giftPlanStore.ts` 的 `spentFrom` | 用例 `tests/fixtures/records/neighbors.json`：只改一边会报。客户端 `giftPlanPanel.test.ts` |
 
 ### 花朵和农作物

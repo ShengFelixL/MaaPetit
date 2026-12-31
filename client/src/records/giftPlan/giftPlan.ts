@@ -182,6 +182,34 @@ function opinionsOf({ likes, dislikes }: Receiver): Map<string, Opinion> {
   return new Map([...reactions].map(([name, all]) => [name, opinionOf(all)]));
 }
 
+export type GiftUnlockHint =
+  | { kind: 'clear' }
+  | { kind: 'inferred' }
+  | { kind: 'possible' | 'blocked'; by: string };
+
+/** 对照打开的这一条看。每次只计一条，另一条解没解锁都可能计到它。反感会退回，点名的最喜爱优先。 */
+export function giftUnlockHints(receiver: Receiver, reaction: GiftReaction, key: GiftKey): ReadonlyMap<string, GiftUnlockHint> {
+  const hints = new Map<string, GiftUnlockHint>();
+  const target = receiver.likes.find(like => like.reaction === reaction && like.key === key);
+  if (!target) return hints;
+  const opinions = opinionsOf(receiver);
+  for (const item of [...target.items, ...target.inferred]) {
+    if (!worthGiving(opinions.get(item) ?? 'unknown')) {
+      const refused = receiver.dislikes.find(entry => entry.items.has(item));
+      if (refused) hints.set(item, { kind: 'blocked', by: refused.name });
+      continue;
+    }
+    const possible = possibleLikes(receiver.likes, item);
+    const other = possible.find(like => like !== target);
+    if (other) {
+      hints.set(item, { kind: possible.includes(target) ? 'possible' : 'blocked', by: other.name });
+    } else if (possible.includes(target)) {
+      hints.set(item, { kind: target.items.has(item) ? 'clear' : 'inferred' });
+    }
+  }
+  return hints;
+}
+
 /** 一位友邻能收的每样东西，好的在前 */
 function options(receiver: Receiver, supply: GiftSupply): Option[] {
   const found: Option[] = [];
