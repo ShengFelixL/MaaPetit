@@ -2,6 +2,7 @@ import { useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Shapes } from 'lucide-react';
 import clsx from 'clsx';
+import { countText } from '@/utils/uiText';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ProgressBar, progressState } from '@/components/ui/Progress';
 import { HandbookProgressPill } from '@/components/ui/HandbookUI';
@@ -34,7 +35,7 @@ export function HandbookProgress<Id extends MarkId>({
         headerActions={batch && ids && <ProgressBatchButton batch={batch} ids={ids} label={label} variant="all" />}
         description={batch && ids && (
           <span className="block text-caption text-text-secondary">
-            {t('handbook.progressBatchHint')}
+            {batch.hint ?? t('handbook.progressBatchHint')}
             {ids.length < total && <> {t('handbook.progressEditable', { count: ids.length })}</>}
           </span>
         )}
@@ -65,6 +66,7 @@ interface ProgressRow<Id extends MarkId> {
   id: string;
   label: string;
   icon: string | ReactElement;
+  unknown?: boolean;
   ids: readonly Id[];
 }
 
@@ -82,9 +84,9 @@ export function ProgressGrid<Id extends MarkId>({ marked, rows, heading, columns
       columns === 2 && '@[32rem]:grid-cols-2',
       columns === 3 && '@[24rem]:grid-cols-2 @[35rem]:grid-cols-3',
       columns === 4 && '@[19rem]:grid-cols-2 @[36rem]:grid-cols-4')}>
-      {rows.map(({ id, label, icon, ids }) => {
+      {rows.map(({ id, label, icon, ids, unknown }) => {
         if (!ids.length) return null;
-        const current = countMarked(marked, ids)!;
+        const current = unknown ? null : countMarked(marked, ids);
         const { complete } = progressState(current, ids.length);
         return <div key={id} className="relative flex min-w-0 items-center gap-2 py-1" data-progress-group={id}>
           {typeof icon === 'string'
@@ -95,7 +97,7 @@ export function ProgressGrid<Id extends MarkId>({ marked, rows, heading, columns
               <span className="truncate" data-mp-tooltip={label}>{label}</span>
               <span className={clsx('inline-flex shrink-0 items-center gap-1 text-caption tabular-nums',
                 complete ? 'text-success' : 'text-text-secondary')}>
-                {complete && <Check size={13} />}{current} / {ids.length}
+                {complete && <Check size={13} />}{countText(current)} / {ids.length}
               </span>
             </div>
             <ProgressBar current={current} total={ids.length} label={label} className="block h-1.5 overflow-hidden rounded-full bg-border/70" />

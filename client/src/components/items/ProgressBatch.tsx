@@ -9,13 +9,15 @@ type Change<Id extends MarkId> = {
   group: readonly Id[];
   changed: readonly Id[];
   on: boolean;
+  restore?: () => Promise<boolean>;
 };
 
 /** A group owns its undo button. Unrelated groups keep theirs when another group changes. */
 export function useProgressBatch<Id extends MarkId>(
   accountKey: string | undefined,
   marked: Marked<Id>,
-  save: (ids: readonly Id[], on: boolean, key: string) => Promise<readonly Id[] | null>,
+  save: (ids: readonly Id[], on: boolean, key: string) => Promise<readonly Id[] | { changed: readonly Id[]; restore: () => Promise<boolean> } | null>,
+  hint?: string,
 ) {
   const [changes, setChanges] = useState<Change<Id>[]>([]);
   const [busy, setBusy] = useState(false);
@@ -32,8 +34,11 @@ export function useProgressBatch<Id extends MarkId>(
     pending.current = true;
     setBusy(true);
     try {
-      const changed = await save(undo ? undo.changed : ids, undo ? !undo.on : on, accountKey);
-      if (changed === null) return;
+      const result = undo?.restore
+        ? (await undo.restore() ? undo.changed : null)
+        : await save(undo ? undo.changed : ids, undo ? !undo.on : on, accountKey);
+      if (result === null) return;
+      const { changed, restore } = 'changed' in result ? result : { changed: result, restore: undefined };
       if (undo) {
         setChanges(list => list.filter(entry => entry !== undo));
       } else if (changed.length) {
@@ -41,7 +46,7 @@ export function useProgressBatch<Id extends MarkId>(
         // The same item may appear in a category and a set. Never undo a newer edit through an old group.
         setChanges(list => [
           ...list.filter(entry => entry.accountKey !== accountKey || !entry.changed.some(id => touched.has(id))),
-          { accountKey, group: ids, changed, on },
+          { accountKey, group: ids, changed, on, restore },
         ]);
       }
     } finally {
@@ -50,7 +55,7 @@ export function useProgressBatch<Id extends MarkId>(
     }
   }
 
-  return { accountKey, disabled: busy || !marked || accountKey === undefined, previous, apply };
+  return { accountKey, hint, disabled: busy || !marked || accountKey === undefined, previous, apply };
 }
 
 export type ProgressBatch<Id extends MarkId> = ReturnType<typeof useProgressBatch<Id>>;
@@ -67,7 +72,7 @@ export function ProgressBatchButton<Id extends MarkId>({ batch, ids, label, vari
   const last = batch.previous(ids);
   const row = variant === 'row';
   const undo = last && t(last.on ? 'handbook.undoSelection' : 'handbook.undoClear');
-  const action = undo ?? t('handbook.progressBatchHint');
+  const action = undo ?? batch.hint ?? t('handbook.progressBatchHint');
   const title = selectLabel ?? (variant === 'all' ? t('handbook.wholeBook') : label);
   const Icon = last ? Undo2 : ListChecks;
   return (

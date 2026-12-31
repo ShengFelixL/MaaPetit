@@ -399,6 +399,8 @@ export default {
     "giftFound": "발견함",
     "giftLocked": "미발견",
     "giftUnknown": "기록 없음",
+    "preferenceProgress": "취향 해금",
+    "preferenceBatchHint": "왼쪽 클릭으로 모든 취향을 해금하고 아는 사이로 표시합니다. 오른쪽 클릭으로 모든 취향을 잠급니다. 다시 클릭하면 되돌립니다.",
     "giftsFound": "취향 {{count}}/{{total}}",
     "love": "가장 좋아함",
     "like": "좋아함",

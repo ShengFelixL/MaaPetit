@@ -399,6 +399,8 @@ export default {
     "giftFound": "已解鎖",
     "giftLocked": "未解鎖",
     "giftUnknown": "未記錄",
+    "preferenceProgress": "喜好解鎖",
+    "preferenceBatchHint": "左鍵解鎖全部喜好並標為已結識，右鍵將喜好全部標為未解鎖。再點原處復原。",
     "giftsFound": "喜好 {{count}}/{{total}}",
     "love": "最喜愛",
     "like": "喜歡",

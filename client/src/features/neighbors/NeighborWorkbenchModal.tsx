@@ -1,17 +1,13 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check } from 'lucide-react';
 import { uiLanguage } from '@/i18n';
 import { CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
-import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
-import { useProgressBatch } from '@/components/items/ProgressBatch';
-import { HandbookProgress } from '@/components/items/HandbookProgress';
+import { NeighborPreferenceProgress } from './NeighborPreferenceProgress';
 import { useOldMarksNotice } from '@/components/items/oldMarksNotice';
 import { NeighborScanControls } from './NeighborScanControls';
 import { BackpackControls } from '@/components/items/BackpackControls';
 import { neighbors } from '@/catalog/handbookNeighbors';
-import { handbookName } from '@/catalog/gameNames';
 import { NeighborListView, NeighborGridView } from './NeighborCollection';
 import { NeighborDetail } from './NeighborDetail';
 import { NeighborGiftPlan } from './NeighborGiftPlan';
@@ -61,11 +57,9 @@ export function NeighborWorkbenchModal({
   const [tab, setTab] = useState<(typeof TABS)[number]>('browse');
   const choosing = isPage && tab === 'gifts';
   const [layout, setLayout] = useState<HandbookLayout>('grid');
-  const { neighbor, select, query, setQuery, mode, setMode, visible, known, record, notice, mark, markBatch, accountKey, toggleNeighbor } =
+  const { neighbor, select, query, setQuery, mode, setMode, visible, known, record, notice, mark, accountKey, toggleNeighbor } =
     useNeighborBrowser(open, isPage, language, initialNeighborId, jumpSeq);
   const { met: owned, certain, count: metCount } = known;
-  const batch = useProgressBatch(accountKey, owned, markBatch);
-  const progressIds = neighbors.map(({ id }) => id).filter((id) => !certain.has(id));
   const editableIds = visible.map(({ id }) => id).filter((id) => !certain.has(id));
   const recordNotice = useRecordNotice(useNeighborRecord);
   // 礼物推荐照这两份挑
@@ -97,26 +91,7 @@ export function NeighborWorkbenchModal({
       ) : undefined}
       account={accountPicker}
       context={isPage && !choosing ? (
-        <HandbookProgress label={t('handbook.met')} marked={owned} current={metCount} total={neighbors.length} batch={batch} ids={progressIds}>
-          {(marked) => (
-            <ul className="@container flex flex-wrap justify-center gap-y-2">
-              {neighbors.map(({ id, names }) => {
-                const met = marked.has(id);
-                const name = handbookName(names, language);
-                return (
-                  <li key={id} className="flex min-w-0 basis-1/2 flex-col items-center gap-1 p-1 text-caption @[24rem]:basis-1/5">
-                    <span className="relative">
-                      <HandbookItemIcon name={names['zh-CN']} size={44} rounded className={met ? '' : 'opacity-50 grayscale'} />
-                      {met && <Check size={16} className="absolute -bottom-0.5 -right-0.5 rounded-full bg-success p-0.5 text-on-success" />}
-                    </span>
-                    <span className="max-w-full truncate" data-mp-tooltip={name}>{name}</span>
-                    <span className="sr-only">{t(met ? 'handbook.met' : 'handbook.unmet')}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </HandbookProgress>
+        <NeighborPreferenceProgress met={owned} accountKey={accountKey} language={language} />
       ) : undefined}
       actions={isPage ? <>{choosing && <BackpackControls section={BACKPACK_SECTIONS} />}<NeighborScanControls /></> : undefined}
     >

@@ -275,6 +275,8 @@ export default {
     "giftFound": "Đã biết",
     "giftLocked": "Chưa biết",
     "giftUnknown": "Chưa ghi",
+    "preferenceProgress": "Sở thích đã mở khóa",
+    "preferenceBatchHint": "Nhấp trái để mở khóa mọi sở thích và đánh dấu đã gặp. Nhấp phải để đánh dấu mọi sở thích là chưa mở khóa. Nhấp lại để hoàn tác.",
     "giftsFound": "Sở thích {{count}}/{{total}}",
     "love": "Rất thích",
     "like": "Thích",

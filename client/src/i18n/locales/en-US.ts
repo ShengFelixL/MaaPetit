@@ -399,6 +399,8 @@ export default {
     "giftFound": "Discovered",
     "giftLocked": "Not discovered",
     "giftUnknown": "Not recorded",
+    "preferenceProgress": "Preferences unlocked",
+    "preferenceBatchHint": "Left-click to unlock all preferences and mark as met. Right-click to mark all preferences as locked. Click again to undo.",
     "giftsFound": "Preferences {{count}}/{{total}}",
     "love": "Loves",
     "like": "Likes",

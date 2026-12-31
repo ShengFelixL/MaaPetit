@@ -399,6 +399,8 @@ export default {
     "giftFound": "判明済み",
     "giftLocked": "未判明",
     "giftUnknown": "記録なし",
+    "preferenceProgress": "好みの解放",
+    "preferenceBatchHint": "左クリックで全ての好みを解放し、知り合いにします。右クリックで全ての好みを未解放にします。もう一度押すと元に戻ります。",
     "giftsFound": "好み {{count}}/{{total}}",
     "love": "大好き",
     "like": "好き",
