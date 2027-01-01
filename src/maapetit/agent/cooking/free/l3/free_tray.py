@@ -59,6 +59,7 @@ class FreeTray:
         unread: list[str] = []
         for tab in dish.list_tabs:
             placed: dict[tuple[int, int], list[Stack]] = {}
+            unplaced: dict[StackKey, list[Stack]] = {}
             single_page: list[Stack] = []
             screens = 0
             for pages, observation in self._pages(tab):
@@ -71,8 +72,17 @@ class FreeTray:
                         single_page.append(stack)
                     if (place := pages.place_in_frame(cell.center)) is not None:
                         placed.setdefault(place, []).append(stack)
+                    else:
+                        unplaced.setdefault(stack.key, []).append(stack)
             # One screen has no overlaps. The picker also sees whole stacks between the grid's rows.
-            groups = ([stack] for stack in single_page) if screens == 1 else placed.values()
+            if screens == 1:
+                groups = [[stack] for stack in single_page]
+            else:
+                # The picker can read a complete ring between grid rows. Without a position,
+                # it proves at most one stack of this kind, never an extra copy of a placed one.
+                known = {view.key for views in placed.values() for view in views}
+                groups = list(placed.values())
+                groups.extend(views for key, views in unplaced.items() if key not in known)
             for views in groups:
                 key = agreed(view.key for view in views)
                 if key is None:
