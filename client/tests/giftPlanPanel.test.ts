@@ -1,3 +1,4 @@
+import { showAccount, useAccounts } from '@/records/account/shownAccount';
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,12 +43,6 @@ const host = vi.hoisted(() => ({
   changed: {} as Record<string, (() => void)[]>,
 }));
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
-vi.mock('@/components/ui/SelectDropdown', async (original) => ({
-  ...await original<object>(),
-  SelectDropdown: ({ value, options, onChange }: { value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) =>
-    React.createElement('div', { 'data-selected': value }, options.map((option) =>
-      React.createElement('button', { key: option.value, type: 'button', 'data-option': option.value, onClick: () => onChange(option.value) }, option.label))),
-}));
 /** The records as the host keeps them; of these only that of the neighbors is changed here. */
 vi.mock('@/utils/hostClient', async (original) => {
   const { toldRecord, withRecords } = await import('./stubs/accountRecord');
@@ -297,6 +292,76 @@ describe('what to give today', () => {
     // Nothing is known about their preferences, so nothing is called new.
     expect(card('harpeno').textContent).toContain('还没有喜好记录');
     expect(card('harpeno').textContent).not.toContain('新喜好');
+  });
+
+  it('lets the handbook portrait override a scan without erasing preferences, settlement or sent gifts', async () => {
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) },
+      sent: { yunguo: { day: '2020-01-01', gift: '30109' } } });
+    const before = structuredClone([host.found, host.settled, host.sent]);
+    const browse = () => click(elements().find((el) => el.localName === 'button' && el.textContent === i18n.t('giftPlan.tabs.browse'))!);
+    const portrait = () => marked('data-collect-icon', undefined, marked('data-neighbor-card', 'yunguo') ?? marked('data-neighbor-list-row', 'yunguo'))!;
+    await show();
+    expect(card('yunguo')).toBeDefined();
+    await browse();
+    expect(portrait()?.getAttribute('aria-pressed')).toBe('true');
+    await click(portrait());
+    expect(toast.mock.lastCall?.[0]).toBe(i18n.t('handbook.metChangedItem', { name: neighborById.get('yunguo')!.names['zh-CN'] }));
+    expect(portrait().getAttribute('aria-pressed')).toBe('false');
+    expect(marked('data-gifts-hint')).toBeUndefined();
+    expect(marksHost.asked).toHaveLength(1);
+    await React.act(async () => root.render(null));
+    await show();
+    expect(card('yunguo')).toBeUndefined();
+    await browse();
+    await click(marked('aria-label', i18n.t('handbook.list'))!);
+    expect(marked('data-neighbor-list-row', 'yunguo')).toBeDefined();
+    expect(portrait().getAttribute('aria-pressed')).toBe('false');
+    await click(portrait());
+    expect(toast.mock.lastCall?.[0]).toBe(i18n.t('handbook.metChangedItem', { name: neighborById.get('yunguo')!.names['zh-CN'] }));
+    expect(portrait().getAttribute('aria-pressed')).toBe('true');
+    await show();
+    expect(card('yunguo')).toBeDefined();
+    expect([host.found, host.settled, host.sent]).toEqual(before);
+    expect(host.asked).toEqual([]);
+  });
+
+  it('keeps a manual removal on its account and rolls back when the change cannot be saved', async () => {
+    const mine = 'CN:100000001';
+    const other = 'CN:100000002';
+    Object.assign(host, { account: mine, accounts: [mine, other], settled: { yunguo: true } });
+    Object.assign(marksHost, { active: mine, accounts: [mine, other] });
+    const portrait = () => marked('data-collect-icon', undefined, marked('data-neighbor-card', 'yunguo'))!;
+    await show();
+    await click(elements().find((el) => el.localName === 'button' && el.textContent === i18n.t('giftPlan.tabs.browse'))!);
+    marksHost.unwritable = 'disk full';
+    await click(portrait());
+    expect(portrait().getAttribute('aria-pressed')).toBe('true');
+    marksHost.unwritable = null;
+    await click(portrait());
+    expect(portrait().getAttribute('aria-pressed')).toBe('false');
+    await React.act(async () => showAccount(other));
+    expect(portrait().getAttribute('aria-pressed')).toBe('true');
+    await React.act(async () => showAccount(mine));
+    expect(portrait().getAttribute('aria-pressed')).toBe('false');
+    await show();
+    expect(card('yunguo')).toBeUndefined();
+    await React.act(async () => showAccount(other));
+    expect(card('yunguo')).toBeDefined();
+  });
+
+  it('follows the next scan after undo and keeps a gift given today', async () => {
+    await show();
+    await click(elements().find((el) => el.localName === 'button' && el.textContent === i18n.t('giftPlan.tabs.browse'))!);
+    await click(marked('data-collect-icon', undefined, marked('data-neighbor-card', 'yunguo'))!);
+    await React.act(async () => toast.mock.lastCall![1].action.onClick());
+    const sent = { yunguo: { day: today(), gift: '30109' } };
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) }, sent: structuredClone(sent) });
+    await React.act(async () => { await useNeighborRecord.getState().load(); });
+    await show();
+    expect(marked('data-gift-given', 'yunguo')).toBeDefined();
+    expect(card('yunguo')).toBeUndefined();
+    expect(host.sent).toEqual(sent);
+    expect(host.asked).toEqual([]);
   });
 
   it('counts everyone the scan saw as met, moved in or not', async () => {
@@ -693,10 +758,10 @@ describe('what to give today', () => {
     Object.assign(marksHost, { active: mine, accounts: [mine, other] });
     host.otherBag = { furniture: { [String((await loadLivingEntries()).get('深绿街心栅栏')!.item.id)]: 1 } };
     await show();
-    expect([marked('data-selected')!.getAttribute('data-selected'), gift('yunguo')]).toEqual([mine, '竹子']);
-    await click(marked('data-option', other)!);
+    expect([useAccounts.getState().shown, gift('yunguo')]).toEqual([mine, '竹子']);
+    await React.act(async () => showAccount(other));
     await React.act(async () => { for (const refresh of host.changed['records-written']) refresh(); await new Promise((done) => setTimeout(done, 0)); });
-    expect(marked('data-selected')!.getAttribute('data-selected')).toBe(other);
+    expect(useAccounts.getState().shown).toBe(other);
     expect([gift('yunguo'), marked('data-gift-from', undefined, card('yunguo'))!.getAttribute('data-gift-from')]).toEqual(['深绿街心栅栏', 'bag']);
     await click(marked('data-gift-sent', undefined, card('yunguo'))!);
     expect(host.asked.map(([account]) => account)).toEqual([other]);
@@ -714,7 +779,7 @@ describe('what to give today', () => {
     await click(marked('data-gift-away')!.elements('button')[0] as WorkbenchElement);
     const taken = () => [marked('data-gift-not-settled', undefined, card('harpeno')) !== undefined, marked('data-gift-from', 'shop') !== undefined];
     expect(taken()).toEqual([true, false]);
-    await click(marked('data-option', other)!);
+    await React.act(async () => showAccount(other));
     expect(taken()).toEqual([false, true]);
   });
 
@@ -727,11 +792,11 @@ describe('what to give today', () => {
     await click(marked('data-gift-another', undefined, card('tika'))!);
     const second = gift('tika');
     expect([first, second]).toEqual([expect.any(String), expect.not.stringMatching(`^${first}$`)]);
-    await click(marked('data-option', other)!);
+    await React.act(async () => showAccount(other));
     expect(gift('tika')).toBe(first);
     await click(marked('data-gift-another', undefined, card('tika'))!);
     await click(marked('data-gift-another', undefined, card('tika'))!);
-    await click(marked('data-option', mine)!);
+    await React.act(async () => showAccount(mine));
     expect(gift('tika')).toBe(second);
   });
 

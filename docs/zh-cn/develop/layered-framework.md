@@ -224,7 +224,7 @@
 | 同步读到的怎么存进一个账号的标记和料理记录 | 客户端 `flows/albumMarks.ts`：菜先存，几本图鉴的再一次存完。有一份没存下，重放一次只补还没存的 | 客户端 `albumProgress.test.ts` |
 | 友邻喜不喜欢一样东西：喜欢、不喜欢、两边都对得上、不知道 | 客户端 `catalog/giftReactions.ts` 的 `opinionOf`。推不推荐送是另一件事：`records/giftPlan/giftPlan.ts` | 客户端 `layers.test.ts` 的 `OWNERS`。礼物推荐（`records/giftPlan/giftSupply.ts`）自己翻名单，还没问这里：花的答案和花朵页不一样，等作者定 |
 | 四图鉴的筛选组合、联动和已选标签 | `catalog/handbookFilters.ts` 判断属性，`catalog/giftReactions.ts` 提供反应，`catalog/neighborGifts.ts` 匹配送礼条件。`records/handbookFilters` 统计候选数、派生摘要和删除结果。各图鉴记录模块处理上级变化、账号进度和依赖条件。`records/marks/useCreatureMarks.ts` 负责焕彩与收集。`components/items/HandbookFilters.tsx` 展示控件和标签，页面声明主项与细分 | 客户端的 `handbookFilters.test.ts`、`creatureRadiant.test.ts`、`livingHandbookFilters.test.ts`、`cookingWorkbenchFilters.test.ts` |
-| 哪些友邻已经结识，喜好解锁了哪些，今天还要给谁送 | 客户端 `records/neighbors/neighborProgress.ts` 的 `metNeighbors`、`foundState`、`giftDay` | 客户端 `neighborProgress.test.ts`、`neighborRecord.test.ts`。另判断一遍，评审人才看得出 |
+| 哪些友邻已经结识，喜好解锁了哪些，今天还要给谁送 | 客户端 `records/neighbors/neighborProgress.ts` 的 `metNeighbors`、`foundState`、`giftDay`。图鉴、每日清单和礼物推荐都用 `metNeighbors`，手动选择优先。`records/marks/handbookMarksStore.ts` 把 `neighbor` 与明确取消的 `neighbor-unmet` 按账号一起写入。`rememberOverrides` 让撤销只恢复原账号中此次改过的两组标记。两边都没标过的继续按友邻记录判断。扫描只更新友邻记录。喜好进度按友邻和反应分组，解锁计数、批量修改和撤销时的差异由 `records/neighbors/preferenceProgress.ts` 计算。`flows/neighborPreferences.ts` 协调同一账号的结识标记与喜好记录 | 客户端 `neighborProgress.test.ts`、`neighborRecord.test.ts`、`giftPlanPanel.test.ts`、`dailyChecklist.test.ts`。另判断一遍，评审人才看得出 |
 | 今天给谁送什么，每样要几件，背包里拿得出几件 | 客户端 `records/giftPlan/giftPlan.ts` 的 `planGifts`、`giftPieces`、`spareCount`。要加进制作队列时，交给 `atLeast` 的是 `giftPieces`，不减已经排的。手头有什么能送，在 `records/giftPlan/giftSupply.ts` 里凑齐 | 客户端 `giftPlan.test.ts`、`giftSupply.test.ts`。另判断一遍，评审人才看得出 |
 | 礼物会不会解锁打开的喜好标签 | 客户端 `records/giftPlan/giftPlan.ts` 的 `giftUnlockHints` 复用 `opinionsOf` 和 `possibleLikes`。解锁状态不改变提示，反感先于喜爱。`catalog/handbookGiftTags.ts` 的 `observedGiftCredit` 按友邻、物品和标签查实测记录，只用于多重匹配的提示与清单一级排序，不参与自动推荐。`catalog/handbookGiftItems.ts` 的 `giftPrice` 给清单和推荐提供单价。`records/giftPlan/giftSupply.ts` 的 `orderPreferenceItems` 按解锁可能性、背包成品、单件售价排序，成品问 `heldCount` | 客户端 `giftPlan.test.ts`、`giftSupply.test.ts`、`giftTagBackpack.test.ts` |
 | 送出一件礼物要记下什么，撤销时怎么改回去 | 客户端 `flows/giftGiven.ts` 说送了什么、用掉什么。主机端 `neighbors.rs` 一次记下它、从背包减掉、把发现的喜好记成已解锁，撤销时也一起改回去；同一笔再记一次还是一笔。背包重新读到以前，页面推荐时先去掉刚用掉的几样：`records/giftPlan/giftPlanStore.ts` 的 `spentFrom` | 用例 `tests/fixtures/records/neighbors.json`：只改一边会报。客户端 `giftPlanPanel.test.ts` |
@@ -333,6 +333,8 @@
 | 跟玩家说是哪个账号 | `records/account/accountName.ts` 的 `accountName`，遮住 UID 中间几位 |
 | 点一下就改，改完能撤销 | `components/ui/undoToast.ts` |
 | 改之前先问一句；别的弹窗 | `components/ui/ConfirmDialog.tsx`；`components/ui/DialogFrame.tsx` |
+| 图鉴页头进度、分组明细和图标说明 | `components/items/HandbookProgress.tsx` 共用页头入口和明细弹窗，`components/items/CollectIcon.tsx` 提供图标说明。页面传入本册标记、总数和分组，`records/marks` 按编号计数，`components/ui/Progress.tsx` 的 `progressState` 和 `ProgressBar` 统一比例和完成颜色。 |
+| 图鉴进度的批量操作与撤销 | `records/marks` 的 `changedMarkIds` 计算收集标记差异。`markDishes` 和 `useEditableMarks` 只返回实际保存的编号。友邻喜好由 `flows/neighborPreferences.ts` 提供跨记录撤销。`components/items/ProgressBatch.tsx` 按账号和分组管理原位撤销，`HandbookProgress.tsx` 提供整本与分组入口。 |
 | 开关；填数的框 | `components/ui/FormControls.tsx` 的 `SwitchButton`；`NumberInput` |
 | 写出是什么时候；写一串名字 | `utils/uiText.ts` 的 `timeText`；`nameList` |
 | 是不是客户端现在的账号；主机端有没有这个账号 | `records/account/accountRecord.ts` 的 `isActive`；`isKnown` |

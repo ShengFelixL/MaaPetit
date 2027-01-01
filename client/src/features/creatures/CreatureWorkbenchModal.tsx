@@ -1,4 +1,5 @@
-import { AccountPicker } from '@/components/ui/AccountPicker';
+import { HandbookProgress, ProgressBreakdown } from '@/components/items/HandbookProgress';
+import { useProgressBatch } from '@/components/items/ProgressBatch';
 import { useAppStore } from '@/stores/appStore';
 import { undoToast } from '@/components/ui/undoToast';
 import { CollectIconHint } from '@/components/items/CollectIcon';
@@ -6,7 +7,7 @@ import { GiftMatches, HandbookFilters, handbookFilterChip } from '@/components/i
 import { creatureGiftReactions, handbookReactions, usesWikiCreatures } from '@/catalog/giftReactions';
 import { oneOf, replaceRow } from '@/records/handbookFilters';
 import { SortControl } from '@/components/ui/SortControl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { creatureCollection, encounterPresets, type CreatureSortMode } from '@/records/creaturePlan';
 import { areaForCreature, useCreatureBrowser } from './useCreatureBrowser';
 import { useCreaturePlans } from './useCreaturePlans';
@@ -23,7 +24,7 @@ import { CreatureWhen } from '@/components/items/CreatureThumb';
 import { ProgressSummary } from '@/components/ui/StatusBadge';
 import { CatchIcon, CreatureCard } from './CreatureCard';
 import { CreatureAlbum } from './CreatureAlbum';
-import { albumKindLabel, albumKinds } from '@/catalog/creatureAlbum';
+import { albumKindLabel, albumKinds, indexCreatureAlbum } from '@/catalog/creatureAlbum';
 import { AlbumControls } from '@/components/items/AlbumControls';
 import { BackpackControls, BackpackLine, useBackpackEntry } from '@/components/items/BackpackControls';
 import { loadBackpack, useBackpack } from '@/records/inventory/store';
@@ -40,7 +41,6 @@ import { DialogFrame } from '@/components/ui/DialogFrame';
 import { CreaturePlannerPanel } from './CreaturePlannerPanel';
 import {
   HandbookChoice,
-  HandbookProgressPill,
   HandbookLayoutToggle,
   HandbookModal,
   HandbookSearch,
@@ -139,7 +139,8 @@ export function CreatureWorkbenchModal({
   const [layout, setLayout] = useState<HandbookLayout | 'album'>('grid');
   const [albumMode, setAlbumMode] = useState<'detailed' | 'compact'>('detailed');
   const inAlbum = layout === 'album';
-  const { marked: owned, account, toggle, mark, notice, otherAccount, radiant, toggleRadiant } = useCreatureMarks(open);
+  const { marked: owned, account, toggle, mark, markBatch, notice, radiant, toggleRadiant } = useCreatureMarks(open);
+  const batch = useProgressBatch(account, owned, markBatch);
   const undoRadiant = useRef<(() => void) | null>(null);
   const isOpen = useRef(open);
   useEffect(() => {
@@ -168,6 +169,8 @@ export function CreatureWorkbenchModal({
     view, result, filters, change, select, currentSeason, liveTime, sortedIslets,
     visible, poolSummary, pageItems, maxPage, shownPage, setPage,
   } = useCreatureBrowser(open, language, owned, radiant, initialCreatureId);
+  const seasonal = creatureCatalog(currentSeason);
+  const allIds = useMemo(() => [...seasonal.keys()], [seasonal]);
   const { selection, now } = view;
   const gifts = (item: Creature) => <GiftMatches selection={selection} gifts={handbookReactions(item, id => creatureGiftReactions(item, id))} />;
   const {
@@ -405,14 +408,23 @@ export function CreatureWorkbenchModal({
       tabKey={mode}
       navigation={isPage ? modeNavigation : undefined}
 
-      account={otherAccount && <AccountPicker {...otherAccount} />}
-      context={isPage && (
-        <HandbookProgressPill
-          label={t('handbook.creatureCollectionPill', '生物收集')}
-          current={result.collected}
-          total={result.total}
-        />
-      )}
+      context={
+        isPage ? (
+          <HandbookProgress label={t('handbook.creatureCollectionPill')} marked={owned} current={result.collected} total={result.total}
+            batch={batch} ids={allIds}>
+            {marked => {
+              const available = [...seasonal.values()];
+              const row = (id: string, label: string, members: Creature[]) => ({
+                id, label, icon: members[0]?.names['zh-CN'], ids: members.map(item => item.id),
+              });
+              return <ProgressBreakdown batch={batch} categoryLabel={t('filters.category')} marked={marked} setLabel={t('filters.set')}
+                categories={albumKinds.map(kind => row(kind, t(albumKindLabel[kind]), available.filter(item => item.kind === kind)))}
+                sets={indexCreatureAlbum(available).map(({ id, kind, names, slots }) =>
+                  row(kind + ':' + id, names ? handbookName(names, language) : t('handbook.otherCreatures'), slots.map(s => s.item)))} />;
+            }}
+          </HandbookProgress>
+        ) : undefined
+      }
       actions={isPage ? <><BackpackControls section="creatures" /><AlbumControls /></> : undefined}
     >
       {!isPage && detailContent ? (

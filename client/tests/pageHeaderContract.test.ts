@@ -20,11 +20,10 @@ describe('unified page header contract', () => {
     const all = Object.values(parts);
     expect(shown(false)).toEqual([all, all]);
     expect(shown(true)).toEqual([all.filter((part) => part !== parts.account), all]);
-    // Every page goes that way: put anywhere else in the header, the picker pushes the tabs out of a phone
-    const pages = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx'))
-      .map((file) => [file, readFileSync(`src/${file}`, 'utf8')]).filter(([, source]) => source.includes('<AccountPicker') && /<(?:PageHeader|HandbookModal)\b/.test(source));
-    expect(pages.length).toBeGreaterThan(5);
-    for (const [file, source] of pages) expect(source, file).toMatch(/\baccount=\{/);
+    const owners = readdirSync('src', { recursive: true, encoding: 'utf8' })
+      .filter(file => file.endsWith('.tsx') && readFileSync('src/' + file, 'utf8').includes('<AccountPicker'));
+    expect(owners.map(file => file.replaceAll('\\', '/'))).toEqual(['components/shell/RecordAccountMenu.tsx']);
+    expect(read('../src/components/shell/DesktopSidebar.tsx')).toContain('<RecordAccountMenu');
   });
 
   it('renders an explicit visible page title and keeps navigation on the same header line', () => {
