@@ -10,8 +10,9 @@ and nowhere else. The record itself is opened, and written, by whoever keeps it 
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cached_property
+from time import time_ns
 
 from maapetit.agent.cooking.catalog import load_catalog
 from maapetit.agent.cooking.names import MaterialIndex
@@ -21,6 +22,11 @@ from maapetit.agent.cooking.stock.units import NO_STARS, STAR_LEVELS, Stack, Sta
 from maapetit.agent.shared.inventory import Inventory, Level
 
 Levels = dict[str, dict[int, int]]  # units as the record has them: by material id and star level
+
+
+def stock_time() -> int:
+    """UTC microseconds, shared with the host's per-level calibration markers."""
+    return time_ns() // 1000
 
 
 @dataclass(frozen=True)
@@ -41,6 +47,8 @@ class Survey:
     tab: int  # the list's tab that has them
     stacks: tuple[Stack, ...]
     badge: Badge | None = None
+    # Raw readings may not reach the account until after the first round.
+    observed: tuple[int, int] | None = field(default=None, compare=False)
 
     def after(self, used: Used, stack_size: int | None = None) -> Survey | None:
         """The amounts still known after cooking. Never spend an uncertain level twice. None once a star level runs out by
@@ -70,9 +78,23 @@ class Ledger:
 
     def __init__(self, inventory: Callable[[], Inventory] = Inventory):
         self._inventory = inventory
+        self._started_us: int | None = None
         self._seen: dict[str, Survey] = {}  # what the slot lists showed, less what was used since. Never seeded from a previous run
 
     # ── what the run sees, and uses ─────────────────────────────────────
+    def starting(self) -> None:
+        """Immediately before the click that may spend ingredients, including an interrupted cook."""
+        self._started_us = stock_time()
+
+    def spent_during(self) -> tuple[int, int]:
+        end = stock_time()
+        start, self._started_us = self._started_us, None
+        return (start if start is not None else end, end)
+
+    def forget(self, names: Collection[str]) -> None:
+        for name in names:
+            self._seen.pop(name, None)
+
     def saw(self, shown: Mapping[str, Survey]) -> None:
         """The lists of these ingredients were read, from the top to the end. From now on a slot is filled by that, without reading
         its list again."""
@@ -91,8 +113,7 @@ class Ledger:
 
     def doubted(self, used: Sequence[Used]) -> None:
         """A cook was started and nobody saw what came of it: at most these went into it. What their lists showed holds no more."""
-        for use in used:
-            self._seen.pop(use.name, None)
+        self.forget({use.name for use in used})
 
     def forget_badges(self) -> None:
         """The slots are those of another dish now, or were filled anew: the stock is still what it was, which stacks they were seen
@@ -110,8 +131,19 @@ class Ledger:
         """What is left of what the list of ``name`` showed; None when nobody has read it in this run."""
         return self._seen.get(name)
 
+    def recheck(self) -> None:
+        """Between rounds, drop cached picker lists replaced by a newer host balance."""
+        if not any(survey.observed for survey in self._seen.values()):
+            return
+        inventory = self._inventory()
+        for name, survey in list(self._seen.items()):
+            if survey.observed and any(inventory.order(str(material), 0, *survey.observed) != "apply"
+                                       for material, _ in self._materials.materials(name)):
+                self._seen.pop(name)
+
     def unread(self, names: Collection[str]) -> set[str]:
         """Those of ``names`` whose list nobody has read in this run."""
+        self.recheck()
         return {name for name in names if self.shown(name) is None}
 
     def in_slots(self, names: Collection[str]) -> set[str]:
@@ -130,6 +162,8 @@ class Ledger:
         """The units of ``name`` known to be there that may be used, at one of these quality ``ranks``, by star level
         (``Stock.levels``), and whether there are surely no more: not when a list was seen, for the bag may have more by now, nor
         when the record leaves anything open, or a stack a scan could not read may be one of them."""
+        if name in self._seen:
+            self.recheck()
         if (shown := self.shown(name)) is not None:
             return allowed.of(shown.stacks).levels(), False
         inventory = self._whole_record()

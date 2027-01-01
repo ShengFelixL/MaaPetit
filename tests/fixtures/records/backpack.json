@@ -58,6 +58,7 @@
         "schema_version": 1,
         "sections": {
           "ingredients": {
+            "calibrated_us": { "41001": [1, 0, 1] },
             "items": { "41001": [12, 0, 4] }, "coverage": "partial", "unread_levels": { "41001": [2] }, "looks": [],
             "edited": { "41001": ["2026-12-25T00:00:00Z", null, "2026-12-25T00:00:00Z"] }, "source": "manual", "updated_at": "2026-12-25T00:00:00Z"
           },
@@ -75,6 +76,7 @@
       "config/backpack/CN/500000001.json",
       {
         "schema_version": 1,
+        "touched": { "41002": { "1": "2026-12-25T00:00:00Z", "3": "2026-12-25T00:00:00Z" } },
         "sections": {
           "ingredients": {
             "items": { "41002": [5, 0, 2] }, "source": "scan", "updated_at": "2026-12-25T00:00:00Z",

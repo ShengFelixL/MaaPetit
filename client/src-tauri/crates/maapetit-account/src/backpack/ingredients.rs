@@ -88,6 +88,24 @@ pub(super) struct Reading {
 }
 
 impl Reading {
+    /// On a partial scan, zero is also the placeholder for an unseen level.
+    fn note_levels(&self, id: &str, replaced: &mut Touched) {
+        let levels = replaced.entry(id.to_owned()).or_default();
+        for (level, count) in self.counts.iter().enumerate() {
+            if *count > 0 {
+                levels.insert(level);
+            }
+        }
+        for stack in &self.stacks {
+            match stack["stars"].as_u64() {
+                None | Some(0) => levels.clear(),
+                Some(star) => {
+                    levels.remove(&(star as usize - 1));
+                }
+            }
+        }
+    }
+
     /// How many there are in all; `None` when a stack could not be read.
     pub(super) fn total(&self) -> Option<u64> {
         self.stacks.is_empty().then(|| self.counts.iter().sum())
@@ -105,6 +123,9 @@ pub(super) struct Ingredients {
     uncounted: BTreeMap<String, Number>,
     /// The last one at each place, the oldest first.
     looks: Vec<Look>,
+    /// Last replacement of each level in UTC microseconds. Unlike the count this survives deletion.
+    /// Zero means no calibration. Gifts and cooking deltas never advance these markers.
+    calibrated_us: BTreeMap<String, [u64; MAX_STARS]>,
     /// What changed it last, and when.
     by_hand: bool,
     updated_at: Option<String>,
@@ -155,14 +176,35 @@ impl Ingredients {
         self.uncounted.retain(|id, number| number.used > 0 && stacks.iter().any(|stack| stack["material"] == *id));
     }
 
+    /// The inventory writer records the levels actually replaced, under the same lock as the counts.
+    pub(super) fn calibrate(&mut self, replaced: Touched, at_us: u64) {
+        for (id, levels) in replaced {
+            for level in levels.into_iter().filter(|level| *level < MAX_STARS) {
+                let marks = self.calibrated_us.entry(id.clone()).or_default();
+                marks[level] = marks[level].max(at_us);
+            }
+        }
+    }
+
     /// Put in what a scan read on some tabs of the backpack: the names of those that show all of a category,
     /// each with whether nothing stayed open there, and what was read, wherever it was. What was `touched` since the scan
-    /// began stays as it is (`leave`).
-    pub(super) fn scan(&mut self, tabs: &[(&str, bool)], mut found: BTreeMap<String, Reading>, touched: &Touched, at: &str) {
+    /// began stays as it is (`leave`). Returns the levels replaced by this scan.
+    pub(super) fn scan(&mut self, tabs: &[(&str, bool)], mut found: BTreeMap<String, Reading>, touched: &Touched, at: &str) -> Touched {
+        // A complete tab also replaces absent stacks with zero. A partial tab leaves unobserved
+        // levels alone. Never promote an unread stack (or the old quantity carried for it).
+        let mut replaced = Touched::new();
+        for (id, material) in MATERIALS.iter().filter(|(_, m)| m.is_ingredient()) {
+            if tabs.iter().any(|(place, whole)| *whole && shown_at(place, id)) {
+                replaced.insert(id.clone(), (0..material.levels()).collect());
+            }
+        }
         let touched: Vec<_> = touched.iter().map(|(id, levels)| (id, levels, self.only(id))).collect();
         for (tab, whole) in tabs {
             let (here, elsewhere) = found.into_iter().partition(|(id, _)| shown_at(tab, id));
             found = elsewhere;
+            for (id, reading) in &here {
+                reading.note_levels(id, &mut replaced);
+            }
             self.look(tab, *whole, &here, at);
         }
         // Seen on a tab that shows only part of its category: that says how many there are, and nothing of others.
@@ -174,6 +216,7 @@ impl Ingredients {
             if which_tab_counts(recorded.into_iter().chain([Shown { tab: true, number: &read, home: false }])) == Some(false) {
                 continue;
             }
+            reading.note_levels(&id, &mut replaced);
             self.remove(&id);
             self.stacks.extend(reading.stacks.into_iter().map(|mut stack| {
                 stack["at"] = json!(at);
@@ -182,10 +225,14 @@ impl Ingredients {
             self.put(id, reading.counts.into_iter().map(|count| Some(Number::read(Some(count), at))).collect());
         }
         for (id, levels, stood) in touched {
+            if let Some(changed) = replaced.get_mut(id) {
+                changed.retain(|level| !levels.contains(level));
+            }
             self.leave(id, levels, stood);
         }
         self.by_hand = false;
         self.updated_at = Some(at.to_string());
+        replaced
     }
 
     /// Leave these star levels of an ingredient as they `stood`, with a stack there that nobody could count, whatever a scan has read there
@@ -218,7 +265,7 @@ impl Ingredients {
 
     /// Put in what a scan of the list at the stove read, in the form of a section: `items`, how many there are at each star level,
     /// and `unresolved`, the stacks that it could not read, some of them without a name.
-    pub(super) fn scan_stove(&mut self, whole: bool, items: Map<String, Value>, unresolved: Vec<Value>, touched: &Touched, at: &str) -> Result<(), String> {
+    pub(super) fn scan_stove(&mut self, whole: bool, items: Map<String, Value>, unresolved: Vec<Value>, touched: &Touched, at: &str) -> Result<Touched, String> {
         let counts = file::clean_counts(&Value::Object(items));
         let stacks: Option<Vec<Value>> = unresolved.iter().map(file::clean_unresolved).collect();
         let (counts, stacks) = counts.zip(stacks.filter(|stacks| stacks.len() <= MAX_MATERIALS)).ok_or("库存扫描结果格式无效。")?;
@@ -227,9 +274,9 @@ impl Ingredients {
         for stack in named {
             found.entry(stack["material"].as_str().unwrap_or_default().into()).or_default().stacks.push(stack);
         }
-        self.scan(&[(STOVE, whole)], found, touched, at);
+        let replaced = self.scan(&[(STOVE, whole)], found, touched, at);
         self.stacks.extend(nameless);
-        Ok(())
+        Ok(replaced)
     }
 
     /// The star levels of an ingredient as one number: of those that stand or, without any, of the old ones. Whatever is

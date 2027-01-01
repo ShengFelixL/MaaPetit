@@ -23,7 +23,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
-from typing import Any, Self, TypeGuard
+from itertools import zip_longest
+from typing import Any, Literal, Self, TypeGuard
 import unicodedata
 
 from maapetit.agent.shared.materials import STOVE, Material, load_materials, load_places
@@ -83,6 +84,26 @@ class Inventory:
     looks: list[Look] = field(default_factory=list)  # the last one at each place, the oldest first
     source: str = "scan"  # what changed it last, and when
     updated_at: str | None = None
+    # Host replacements, by material and level. A deleted number still supersedes a pending reading.
+    calibrated_us: dict[str, list[int]] = field(default_factory=dict)
+
+    def order(self, material: str, stars: int, start: int, end: int) -> Literal["apply", "covered", "review"]:
+        """Compare the original observation or cook with each possible level of the latest balance."""
+        marks = self.calibrated_us.get(material)
+        if not marks:
+            return "apply"
+        if stars:
+            relevant = [marks[stars - 1]]
+        else:
+            known = _materials().get(material)
+            size = len(known.sell_prices) if known else len(self.numbers.get(material, marks))
+            relevant = marks[:size]
+        if start <= end and max(relevant) < start:
+            return "apply"
+        if start <= end and min(relevant) > end:
+            return "covered"
+        # An unknown star could be the calibrated one. Do not redirect the deduction to another.
+        return "review"
 
     # ── what happened ───────────────────────────────────────────────────
     def enter(self, material: str, levels: Mapping[int, int], at: str | None) -> None:
@@ -137,6 +158,17 @@ class Inventory:
             if (0 in used or stars in used) and stack not in self.stacks:
                 self.stacks.append(stack)
         return True
+
+    def changed_levels(self, before: Inventory) -> dict[str, list[int]]:
+        """One-based indices for the host's scan guard, including stacks that disappeared."""
+        changed = {}
+        for key in self.numbers.keys() | before.numbers.keys():
+            old = before.numbers.get(key, [])
+            new = self.numbers.get(key, [])
+            indices = [level for level, (a, b) in enumerate(zip_longest(old, new), 1) if a != b]
+            if indices:
+                changed[key] = indices
+        return changed
 
     def _drop_uncounted(self) -> None:
         there = {stack.get("material") for stack in self.stacks}
@@ -204,6 +236,18 @@ class Inventory:
                         source="scan" if section.get("source") == "scan" else "manual", updated_at=at)
         if section.get("looks") is not None:
             inventory.looks = [_look(look) for look in _rows(section, "looks")]
+        marks = _table(section, "calibrated_us")
+        if len(marks) > MAX_MATERIALS:
+            raise InventoryError("库存校准记录过多。")
+        for material, row in marks.items():
+            if not valid_material_id(material) or not isinstance(row, list) or len(row) != MAX_STARS:
+                raise InventoryError("库存校准记录格式无效。")
+            stamps: list[int] = []
+            for stamp in row:
+                if not _is_count(stamp) or stamp >= 2**64:
+                    raise InventoryError("库存校准记录格式无效。")
+                stamps.append(stamp)
+            inventory.calibrated_us[material] = stamps
         read_at, edited = _table(section, "read_at"), _table(section, "edited")
         given, used = _gifts(section.get("given")), section.get("used")
 
@@ -253,6 +297,7 @@ class Inventory:
         said = [{"place": STOVE, "at": self.updated_at, "whole": not partial}]  # by the other fields
         return {
             "items": items, "source": self.source, "updated_at": self.updated_at,
+            **({"calibrated_us": self.calibrated_us} if self.calibrated_us else {}),
             **({"unresolved": self.stacks} if self.stacks else {}),
             **({"coverage": "partial"} if partial else {}),
             **({"unread_levels": tables["unread_levels"]} if tables["unread_levels"] else {}),

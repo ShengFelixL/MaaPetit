@@ -11,10 +11,11 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from maapetit.agent.cooking import record
+from maapetit.agent.cooking.stock.ledger import stock_time
 from maapetit.agent.shared.inventory import Inventory
 
 Log = Callable[[str], None]
@@ -28,6 +29,17 @@ def taken_off(what: str, units: Mapping[str, int]) -> str:
 
 
 @dataclass
+class _Applied:
+    done: dict[str, int] = field(default_factory=dict)
+    left_out: list[str] = field(default_factory=list)
+    covered: set[str] = field(default_factory=set)
+    review: set[str] = field(default_factory=set)
+
+    def invalidated(self, names: Mapping[str, str]) -> set[str]:
+        return {names[key] for key in self.covered | self.review}
+
+
+@dataclass
 class StockChange:
     """What the run read of the stock, used of it or, when nobody saw the end of a cook, may have used, in the words of the record: units
     by material and star level. ``names`` says how the materials are called."""
@@ -35,21 +47,38 @@ class StockChange:
     how: Literal["read", "used", "maybe"]
     levels: Mapping[str, Mapping[int, int]]
     names: Mapping[str, str]
-    left_out: list[str] | None = None  # the materials that this could not be done for; None while it is owed
+    observed: Mapping[str, tuple[int, int]] = field(default_factory=dict)
+    noted_us: int = field(default_factory=stock_time, init=False)
+    applied: _Applied = field(default_factory=_Applied, init=False)
 
-    def make(self, inventory: Inventory) -> list[str]:
-        """Change ``inventory`` accordingly. Gives the materials that this could not be done for."""
-        if self.how == "read":
-            return record.merge_inventory_levels(inventory, self.levels)
-        return record.consume_inventory(inventory, self.levels, seen=self.how == "used")
+    def make(self, inventory: Inventory) -> _Applied:
+        """Evaluate against this snapshot, never against the result of a previous attempt."""
+        result = _Applied()
+        current: dict[str, dict[int, int]] = {}
+        for material, levels in self.levels.items():
+            start, end = self.observed.get(material, (self.noted_us, self.noted_us))
+            for stars, count in levels.items():
+                order = inventory.order(material, stars, start, end)
+                if order == "apply":
+                    current.setdefault(material, {})[stars] = count
+                elif order == "covered":
+                    result.covered.add(material)
+                else:
+                    result.review.add(material)
+        if current:
+            if self.how == "read":
+                result.left_out = record.merge_inventory_levels(inventory, current)
+            else:
+                result.left_out = record.consume_inventory(inventory, current, seen=self.how == "used")
+            result.done = {key: sum(row.values()) for key, row in current.items() if key not in result.left_out}
+        return result
 
     @property
     def written(self) -> Counter[str]:
-        """The units that are in the record now, by the names of the ingredients."""
+        """Units actually accepted for each ingredient, including a subset of its levels."""
         units: Counter[str] = Counter()
-        for material, levels in self.levels.items():
-            if self.left_out is not None and material not in self.left_out:
-                units[self.names[material]] += sum(levels.values())
+        for material, count in self.applied.done.items():
+            units[self.names[material]] += count
         return units
 
 
@@ -60,9 +89,17 @@ def _quoted(names: Mapping[str, str]) -> str:
 def _told(changes: Iterable[StockChange]) -> Iterator[str]:
     """What the player hears of these once they are in the record. How much was used is told dish by dish."""
     done, left_out = defaultdict[str, dict[str, str]](dict), defaultdict[str, dict[str, str]](dict)  # what each is called, by material
+    covered, review = {}, {}
     for change in changes:
-        for material in change.levels:
-            (left_out if material in (change.left_out or ()) else done)[change.how][material] = change.names[material]
+        result = change.applied
+        for target, materials in ((covered, result.covered), (review, result.review),
+                                  (done[change.how], result.done), (left_out[change.how], result.left_out)):
+            for material in materials:
+                target[material] = change.names[material]
+    if covered:
+        yield f"{_quoted(covered)}已有更新的库存校准，已跳过对应星级的旧记录。"
+    if review:
+        yield f"{_quoted(review)}的星级或校准先后无法确定，已保留对应余量，请核对库存或重新扫描。"
     if left_out["read"]:
         yield f"{_quoted(left_out['read'])}的星级和库存记录里的对不上，没有更新。"
     if done["read"]:
@@ -91,10 +128,13 @@ class Owed:
         """The game knows this dish. ``explored``: a cook of this run taught it. ``free_only``: it is made only in free cooking."""
         self._dishes.append((name, explored, free_only))
 
-    def reckon(self, inventory: Inventory) -> None:
-        """Change what the record says of the stock as if it were written."""
+    def reckon(self, inventory: Inventory) -> set[str]:
+        """Change the running estimate, without committing an outcome for the later write."""
+        invalid = set()
         for change in self._stock:
-            change.make(inventory)
+            result = change.make(inventory)
+            invalid.update(result.invalidated(change.names))
+        return invalid
 
     def collects(self, dish: str) -> bool:
         """The handbook collection is going to have it."""
@@ -104,22 +144,25 @@ class Owed:
     def has_used(self) -> bool:
         return any(change.how != "read" for change in self._stock)
 
-    def write(self, key: str, log: Log, fresh: StockChange | None = None) -> None:
+    def write(self, key: str, log: Log, fresh: StockChange | None = None) -> set[str]:
         """Put it into the record of ``key``. The stock stays owed when that cannot be written, and what is wrong goes on up. A dish that
         cannot be written is only said. ``fresh`` is what was done just now: whoever used it says so himself."""
         while self._dishes:
             self._write_dish(key, *self._dishes.pop(0), log)
         if not self._stock:
-            return
+            return set()
         with record.changing_inventory(key) as inventory:
-            left_out = [change.make(inventory) for change in self._stock]
+            results = [change.make(inventory) for change in self._stock]
         written, self._stock, self._said = self._stock, [], False
-        for change, materials in zip(written, left_out):
-            change.left_out = materials
+        invalid = set()
+        for change, result in zip(written, results):
+            change.applied = result
+            invalid.update(result.invalidated(change.names))
         for line in _told(written):
             log(line)
         if before := sum((change.written for change in written if change.how == "used" and change is not fresh), Counter[str]()):
             log(taken_off("前面", before))
+        return invalid
 
     @staticmethod
     def _write_dish(key: str, name: str, explored: bool, free_only: bool, log: Log) -> None:

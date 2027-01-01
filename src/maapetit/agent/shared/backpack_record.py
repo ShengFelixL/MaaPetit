@@ -33,9 +33,21 @@ def read_file(key: str, root: Path | None = None) -> dict[str, Any]:
     return value
 
 
-def write_section(files: LockedFiles, key: str, name: str, section: object, stamp: str) -> None:
+def write_section(files: LockedFiles, key: str, name: str, section: object, stamp: str,
+                  changed: dict[str, list[int]] | None = None) -> None:
     """Replace one section and keep the others as they are. ``files`` are those behind the lock of the cooking record."""
     backpack = read_file(key, files.root)
     backpack["sections"][name] = section
+    # A scan already in progress must not restore ingredients that cooking has just used.
+    # This is the host's short-lived scan guard, separate from its balance calibrations.
+    if changed:
+        touched = backpack.setdefault("touched", {})
+        if not isinstance(touched, dict):
+            raise RecordError("背包修改记录格式无效。")
+        for material, levels in changed.items():
+            row = touched.setdefault(material, {})
+            if not isinstance(row, dict):
+                raise RecordError("背包修改记录格式无效。")
+            row.update({str(level): stamp for level in levels})
     backpack["updated_at"] = stamp
     files.save("backpack", key, backpack)

@@ -198,6 +198,7 @@
 | 事 | 位置 | 谁看着 |
 | --- | --- | --- |
 | 一种食材有多少、有多确定：看过、手动填过、用掉、可能用掉以后各变成什么样 | 看过和手动填过只在主机端说：`backpack/ingredients.rs`，灶台的列表和背包是同一条规则。边做边扣、选料时读到的一档归智能体 `agent/shared/inventory.py`。由记下的推出「有几件、多确定」两边都会，读同一份 `tests/fixtures/cooking/inventory_events.json`；背包里的其他物品是主机端 `backpack/tab.rs`。能拿去种的花另有一本账，见「花朵和农作物」 | 用例：只改一种语言会报。智能体别的模块自己翻记录里的库存，`tests/test_layers.py` 会提醒 |
+| 手改、重扫与做菜补写的先后 | 主机 `backpack/ingredients.rs` 记录被替换的档，`agent/shared/inventory.py` 判定操作先后，`cooking/owed.py` 对估算和锁内写回应用同一规则。任务只传原始读取和开火区间。 | `tests/fixtures/cooking/calibrated_stock.json` |
 | 一样东西在背包的两个页签里都有，哪个数算数 | 主机端 `backpack/number.rs` 的 `which_tab_counts`，食材和别的都问它，页面看到的、送礼要扣的也都照它：读到了数的先于没读清的，都读到的看哪个晚，同一次扫描里看能看全这一类的那个页签 | 类型检查：`backpack/tab.rs` 以外看不到单独一个页签的数。用例 `tests/fixtures/cooking/inventory_answers.json`：主机端和页面照着同一份答 |
 | 一样东西是食材还是别的，各存在背包的哪一处；从里面拿几样，再放回去 | 主机端 `backpack/inventory.rs`，要读要改都找 `backpack.rs`：送礼用它的 `Exchange` 拿，从哪个账号的背包拿的写在收条（`Receipt`）上，友邻记录只替它留着，撤销时交回去，放回原来那个背包。从哪个数里拿了几件，记在那个数自己身上（`backpack/number.rs` 的 `Number::given`，写成什么样在 `backpack/given.rs`）：重新读到或手动填的是一个新的数，身上没有这一笔，所以不用比时间，那以后又数过的就不加回去。没看清有几件的也照样拿，数量仍然是不知道，只记着拿走过（`Number::used`），页面就不再说至少有一件。库存只有这一份：料理记录里没有，要两份的各问各的 | 类型检查：`backpack/` 里的几个模块，和收条上写着什么，`backpack.rs` 以外看不到。`tests/test_host_modules.py`：主机端别的模块去开背包的文件会报。客户端 `layers.test.ts`：给背包再开一个 store 会报 |
 | 一个任务要按背包里有几件来做 | 开始时当参数告诉它：由开始它的页面或者主机端去问知道的那一处，页面问的是 `records/inventory/inventory.ts`。读到的、用掉的写进任务的报告，由主机端存。智能体里只有做菜自己读、自己写，而且只有食材，因为它边做边扣，在 `cooking/record.py` | `tests/test_layers.py`：智能体别的模块自己读背包文件会报 |

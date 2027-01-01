@@ -117,7 +117,7 @@ def read_record(key: str, root: Path | None = None) -> dict[str, Any]:
     return record
 
 
-def _write_record(files: LockedFiles, key: str, record: dict[str, Any], *, inventory: bool = False) -> None:
+def _write_record(files: LockedFiles, key: str, record: dict[str, Any], *, changed: dict[str, list[int]] | None = None) -> None:
     """Save a changed record: the ingredients to the backpack when they are
     what changed, everything else to the record's own file. Ingredients still in the own file
     move to the backpack with the first write, whatever it changes. Once the backpack has them they are
@@ -125,9 +125,9 @@ def _write_record(files: LockedFiles, key: str, record: dict[str, Any], *, inven
     write, and that is no failure of this one. The host does the same (``backpack/earlier.rs``)."""
     own = {name: value for name, value in record.items() if name != "inventory"}
     moving = _read_own(key, files.root).get("inventory") is not None
-    if inventory or moving:
-        write_section(files, key, INGREDIENTS, record.get("inventory"), record["updated_at"])
-    if not inventory:
+    if changed is not None or moving:
+        write_section(files, key, INGREDIENTS, record.get("inventory"), record["updated_at"], changed)
+    if changed is None:
         files.save("cuisine", key, own)
     elif moving:
         try:
@@ -166,9 +166,10 @@ def changing_inventory(of: str | Inventory, root: Path | None = None) -> Generat
         record = read_record(of, root)
         inventory = _inventory(record)
         yield inventory
-        if inventory != _inventory(record):
+        before = _inventory(record)
+        if inventory != before:
             record["inventory"], record["updated_at"] = inventory.section(), _now()
-            _write_record(files, of, record, inventory=True)
+            _write_record(files, of, record, changed=inventory.changed_levels(before))
 
 
 def merge_inventory_levels(of: str | Inventory, readings: Mapping[str, Mapping[int, int]], *, root: Path | None = None) -> list[str]:

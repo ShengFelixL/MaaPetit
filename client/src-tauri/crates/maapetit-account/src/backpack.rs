@@ -1519,6 +1519,59 @@ mod tests {
     }
 
     #[test]
+    fn replacement_markers_survive_reload_and_do_not_move_with_gifts() {
+        let root = make_temp_root("stock-calibration");
+        let sample: Value = serde_json::from_str(include_str!("../../../../../tests/fixtures/cooking/calibrated_stock.json")).unwrap();
+        put_section(&root, ACCOUNT, INGREDIENTS, &sample, BEFORE);
+        let stock = || stored(&root, INGREDIENTS);
+        assert!(give(&root, "tika", json!({"41002": 1})));
+        assert_eq!(stock()["calibrated_us"], sample["calibrated_us"]);
+        take_back(&root, "tika");
+        assert_eq!(stock(), sample);
+
+        // Even confirming the same number is a new balance. Other levels retain their markers.
+        edit(&root, json!({"41002": [6, null, null]})).unwrap();
+        let markers = stock()["calibrated_us"]["41002"].clone();
+        assert!(markers[0].as_u64().unwrap() > 200);
+        assert_eq!(markers[1], 0);
+        edit(&root, json!({"41002": null})).unwrap();
+        assert!(stock()["items"].get("41002").is_none());
+        assert!(stock()["calibrated_us"]["41002"].as_array().unwrap().iter().all(|v| v.as_u64().unwrap() > 0));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_replaced_levels_supersede_earlier_cooks() {
+        let root = make_temp_root("stock-partial-calibration");
+        let stock = || stored(&root, INGREDIENTS);
+        // A partial scan reads one level. A second, unread level and other ingredients are not new counts.
+        stove(&root, false, json!({"41002": [6,0,0]}),
+              json!([{"material":"41002","rank":0,"stars":2,"count":null}])).unwrap();
+        let marks = stock()["calibrated_us"].clone();
+        assert!(marks["41002"][0].as_u64().unwrap() > 0);
+        assert_eq!(marks["41002"][1], 0);
+        assert_eq!(marks["41002"][2], 0);
+        assert!(marks.get("30161").is_none());
+
+        // A complete tab also settles unseen levels, except those touched after it started.
+        let fields = json!({"results":{"creatures":{"cells":1,"unknown":0,"items":[cell("41002", Some(9), 1)]}}});
+        let mut pending = Found::now(ACCOUNT, true, fields.as_object().unwrap().clone());
+        pending.since = BEFORE.into();
+        edit(&root, json!({"41002": [5,null,null]})).unwrap();
+        let typed = stock()["calibrated_us"]["41002"][0].clone();
+        keep_scan(&root, pending).unwrap();
+        let after = stock();
+        assert_eq!(after["items"]["41002"], json!([5,0,0]));
+        assert_eq!(after["calibrated_us"]["41002"][0], typed);
+        assert!(after["calibrated_us"]["41002"][1].as_u64().unwrap() > 0);
+        assert!(after["calibrated_us"]["41001"][2].as_u64().unwrap() > 0);
+        assert!(after["calibrated_us"].get("30161").is_none());
+        stove(&root, true, json!({}), json!([])).unwrap();
+        assert!(stock()["calibrated_us"]["30161"][0].as_u64().unwrap() > 0);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn what_a_whole_list_does_not_show_is_gone_and_what_a_part_does_not_show_is_an_old_number() {
         let root = make_temp_root("stove-whole");
         put_section(&root, ACCOUNT, "furniture", &json!({ "items": { "1": 2 }, "unknown": 0, "updated_at": BEFORE }), BEFORE);

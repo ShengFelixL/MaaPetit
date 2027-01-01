@@ -65,6 +65,16 @@ impl Ingredients {
             updated_at,
             numbers: BTreeMap::new(),
             uncounted: BTreeMap::new(),
+            calibrated_us: match said("calibrated_us") {
+                None => BTreeMap::new(),
+                Some(value) => {
+                    let table = value.as_object().filter(|table| table.len() <= MAX_MATERIALS)?;
+                    if !table.keys().all(|id| valid_material_id(id)) {
+                        return None;
+                    }
+                    serde_json::from_value(value.clone()).ok()?
+                }
+            },
         };
         let table = |name: &str| said(name).filter(|_| partial);
         let items = clean_counts(section.get("items")?)?;
@@ -138,6 +148,9 @@ impl Ingredients {
             if !table.is_empty() {
                 section[name] = Value::Object(table);
             }
+        }
+        if !self.calibrated_us.is_empty() {
+            section["calibrated_us"] = json!(self.calibrated_us);
         }
         if section.get("carried").is_some() {
             section["carried_at"] = json!(carried_at);

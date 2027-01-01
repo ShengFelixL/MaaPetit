@@ -50,6 +50,11 @@ fn apart<T>(things: impl IntoIterator<Item = (String, T)>) -> (Things<T>, Things
     things.into_iter().partition(|(id, _)| MATERIALS.get(id).is_some_and(Material::is_ingredient))
 }
 
+// The agent can receive the account late. Use a common clock, finer than the display timestamps.
+fn calibration_time() -> u64 {
+    chrono::Utc::now().timestamp_micros().max(1) as u64
+}
+
 fn touch(touched: &mut Touched, id: &str, levels: BTreeSet<usize>) {
     touched.entry(id.to_string()).or_default().extend(levels);
 }
@@ -136,7 +141,10 @@ impl Inventory {
             self.put_on_tab(self.place_of(&id), &id, Number::typed(count, at));
         }
         if !ingredients.is_empty() {
-            self.ingredients_mut()?.get_or_insert_default().type_in(&Value::Object(ingredients.into_iter().collect()), at)?;
+            let replaced = ingredients.iter().map(|(id, _)| (id.clone(), self.touched[id].clone())).collect();
+            let stock = self.ingredients_mut()?.get_or_insert_default();
+            stock.type_in(&Value::Object(ingredients.into_iter().collect()), at)?;
+            stock.calibrate(replaced, calibration_time());
         }
         Ok(())
     }
@@ -201,7 +209,11 @@ impl Inventory {
             return Vec::new();
         }
         match self.ingredients_mut() {
-            Ok(ingredients) => ingredients.get_or_insert_default().scan(&looks, found, touched, at),
+            Ok(ingredients) => {
+                let stock = ingredients.get_or_insert_default();
+                let replaced = stock.scan(&looks, found, touched, at);
+                stock.calibrate(replaced, calibration_time());
+            }
             Err(_) => return vec![Unsaved::Ingredients],
         }
         Vec::new()
@@ -213,7 +225,10 @@ impl Inventory {
         if whole && self.ingredients.is_err() {
             self.ingredients = Ok(None);
         }
-        self.ingredients_mut()?.get_or_insert_default().scan_stove(whole, items, unresolved, touched, at)
+        let stock = self.ingredients_mut()?.get_or_insert_default();
+        let replaced = stock.scan_stove(whole, items, unresolved, touched, at)?;
+        stock.calibrate(replaced, calibration_time());
+        Ok(())
     }
 
     /// Give things to `who`, `{"<id>": n}`: never more than there is, and of a thing that nobody could count as many as were given
