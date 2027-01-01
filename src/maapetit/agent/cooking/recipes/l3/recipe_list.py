@@ -13,7 +13,8 @@ from maapetit.agent.layers.l2.closed_loop import DetectionFailed
 from maapetit.agent.layers.l3.coverage import Coverage, Covered, ListReader, Walk, Whole
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.task_control import TaskStopped
-from maapetit.agent.shared.readings import agreed
+from maapetit.agent.shared.readings import Agreement
+from maapetit.agent.shared.scan_views import record
 
 from maapetit.agent.cooking.screen.l2.cooking_page import CookingPages, Page
 from maapetit.agent.cooking.screen.l3.cooking_page import STALE_FAILURE, NotOpened, go_to
@@ -151,7 +152,7 @@ class TabWalk:
         self._names = names
         self._reader: ListReader[CardRow] | None = None
         self._named: dict[tuple[int, int], str | None] = {}
-        self._grades: dict[tuple[int, int], list[int | str | None]] = {}
+        self._grades: dict[tuple[int, int], Agreement[int | str]] = {}
 
     def of[T](self, read: T) -> Covered[T]:
         """What was made of the cards, as of all those of the tab that are not level-locked or as of a part of them."""
@@ -168,8 +169,12 @@ class TabWalk:
         # Only reconcile when the final join proves both pages showed the same card.
         for place, grades in self._grades.items():
             name = self._named.get(place)
-            if name and len(grades) > 1 and place[0] not in reader.rows.loose:
-                reading.proficiencies[name] = agreed(grades)
+            joined = grades.repeated and place[0] not in reader.rows.loose
+            if name and joined:
+                reading.proficiencies[name] = grades.value
+            grade = grades.value if joined else grades.initial
+            record("recipe.grade", initial=grades.initial is not None, resolved=grade is not None,
+                   conflict=joined and grades.conflict, rechecked=joined)
 
     def _name_cards(self, reader: ListReader[CardRow], page: RecipePage) -> Iterator[tuple[RecipeCard, str, bool]]:
         """The cards of ``page`` whose names were not read on a page before."""
@@ -181,7 +186,7 @@ class TabWalk:
             else:
                 place = row, column
                 if self._named.get(place):
-                    self._grades[place].append(card.proficiency)
+                    self._grades[place].add(card.proficiency)
                 else:
                     places[card] = place
         pictured = self._cards.turn_to(reader.seen, tuple(places), self._names)
@@ -194,7 +199,7 @@ class TabWalk:
             if name is None:
                 self._recipe_list.task.log(f"「{self.reading.label}」有一张卡片没读出菜名。")
                 continue
-            self._grades[place] = [card.proficiency]
+            self._grades[place] = Agreement(card.proficiency)
             self.reading.proficiencies.setdefault(name, card.proficiency)
             yield card, name, selected
 

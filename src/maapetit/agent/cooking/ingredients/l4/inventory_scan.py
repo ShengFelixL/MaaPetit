@@ -30,7 +30,8 @@ from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
 from maapetit.agent.layers.l4.task_report import run_task
 from maapetit.agent.runtime_paths import cache_path, data_directory
 from maapetit.agent.shared.l4.reading import KeptReport
-from maapetit.agent.shared.readings import agreed
+from maapetit.agent.shared.readings import Agreement
+from maapetit.agent.shared.scan_views import Alternate, record
 from maapetit.paths import app_root
 
 LABEL = "库存扫描"
@@ -114,8 +115,10 @@ class InventoryTally:
     """
 
     stacks: dict[tuple[int, int], Stack] = field(default_factory=dict)
-    pictures: dict[tuple[int, int], Frame] = field(default_factory=dict)
-    alternate: dict[tuple[int, int], Frame] = field(default_factory=dict)
+    pictures: dict[tuple[int, int], Alternate[Frame]] = field(default_factory=dict)
+    repeated: set[tuple[int, int]] = field(default_factory=set)
+    missing_stars: set[tuple[int, int]] = field(default_factory=set)
+    disputed_counts: set[tuple[int, int]] = field(default_factory=set)
     reported: set[tuple[int, int]] = field(default_factory=set)
     pages: int = 0
 
@@ -127,27 +130,32 @@ class InventoryTally:
             stack = self.stacks.get(slot)
             if stack is None:
                 stack = self.stacks[slot] = Stack(cell.rank, cell.stars, cell.name, cell.count)
+                if not cell.stars:
+                    self.missing_stars.add(slot)
             else:
                 stack.merge(cell)
-            if cell.image is not None and slot not in self.pictures:
-                self.pictures[slot] = cell.image
-            elif (cell.image is not None and stack.count is None and not stack.conflict
-                  and cell.image is not self.pictures[slot]):
-                # Keep at most one more crop. Only unread counts go through the digit reader.
-                self.alternate[slot] = cell.image
+                self.repeated.add(slot)
+            views = self.pictures.get(slot)
+            if cell.image is not None:
+                if views is None:
+                    views = self.pictures[slot] = Alternate(cell.image)
+                elif stack.count is None and not stack.conflict and not cell.clipped:
+                    # Prefer a complete crop away from both edges of the panel.
+                    views.offer(cell.image, -abs(cell.center[1] - 360))
+            picture = views.primary if views else None
             if stack.read or slot in self.reported:
                 continue
             self.reported.add(slot)
             detail = "、".join(filter(None, [f"{RANK_COLOURS[stack.rank]}底", _stars(stack.stars)]))
             if stack.conflict:
                 label = f"一格食材两次读到的{stack.conflict}（{detail}）"
-                new.append(Failure("count", slot, label, self.pictures.get(slot)))
+                new.append(Failure("count", slot, label, picture))
             elif stack.name is None:
                 count = "" if stack.count is None else f"，数量 {stack.count}"
-                new.append(Failure("icon", slot, f"一格食材图标没认出（{detail}{count}）", self.pictures.get(slot)))
+                new.append(Failure("icon", slot, f"一格食材图标没认出（{detail}{count}）", picture))
             else:
                 stars = f"（{_stars(stack.stars)}）" if stack.stars else ""
-                new.append(Failure("count", slot, f"{stack.name}{stars}的数量没读清", self.pictures.get(slot)))
+                new.append(Failure("count", slot, f"{stack.name}{stars}的数量没读清", picture))
         return new
 
     @property
@@ -181,7 +189,7 @@ class InventoryTally:
 
     def open_pictures(self) -> list[Frame]:
         """Pictures of stacks that are still unread, oldest first."""
-        return [image for slot, image in self.pictures.items()
+        return [views.primary for slot, views in self.pictures.items()
                 if slot in self.stacks and not self.stacks[slot].read]
 
     def recount(self, read: Callable[[Frame], int | None]) -> list[tuple[str, int, int]]:
@@ -190,9 +198,16 @@ class InventoryTally:
         for slot, stack in sorted(self.stacks.items()):
             if stack.conflict or stack.name is None or stack.count is not None:
                 continue
-            image = self.pictures.get(slot)
-            candidates = (image, self.alternate.get(slot))
-            value = agreed(read(crop) for crop in candidates if crop is not None)
+            views = self.pictures.get(slot)
+            if views is None:
+                continue
+            self.repeated.add(slot)
+            numbers = Agreement(read(views.primary))
+            if views.other is not None:
+                numbers.add(read(views.other))
+            if numbers.conflict:
+                self.disputed_counts.add(slot)
+            value = numbers.value
             if value is not None:
                 stack.count = value
                 resolved.append((stack.name, stack.stars, value))
@@ -207,8 +222,12 @@ class InventoryTally:
         read: dict[str, list[Stack]] = {}
         unresolved: list[dict[str, object]] = []
         unknown: list[str] = []
-        for _slot, stack in sorted(self.stacks.items()):
+        for slot, stack in sorted(self.stacks.items()):
             material = None if stack.name is None or stack.conflict else materials.material_id(stack.name, stack.rank)
+            levels = material is not None and materials.has_stars(int(material))
+            record("ingredient.stack", initial=slot not in self.reported and not (levels and slot in self.missing_stars),
+                   resolved=material is not None and stack.read and (not levels or bool(stack.stars)),
+                   conflict=bool(stack.conflict) or slot in self.disputed_counts, rechecked=slot in self.repeated)
             entry: dict[str, object] = {"rank": stack.rank, "stars": min(stack.stars, 3),
                                         "count": None if stack.conflict else stack.count}
             if material is None:

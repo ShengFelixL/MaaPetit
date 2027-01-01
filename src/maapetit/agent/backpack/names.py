@@ -24,6 +24,7 @@ from maapetit.agent.shared.item_matching import MIN_MARGIN, MIN_SCORE, RIVAL_SCO
 from maapetit.agent.shared.item_names import name_on_card, unlisted_name
 from maapetit.agent.shared.item_pictures import cell_disc, cell_picture
 from maapetit.agent.shared.kept_pictures import ItemPicture
+from maapetit.agent.shared.scan_views import record
 from maapetit.agent.shared.seen_cells import SeenCells
 
 Place = tuple[int, int]  # row and column in the list
@@ -67,30 +68,40 @@ class BackpackNames:
             check()
             match = matches[place]
             said = {name for name in (match.name if match and match.sure else None, self._before.name(cell)) if name}
+            checked = False
+            conflict = len(said) > 1
             if len(said) == 1:
-                names[place] = said.pop()
-            elif not said and other_views and match and match.name in self._by_look and self._confirmed(
-                cell, match, other_views(place), check
-            ):
-                names[place] = match.name
-            else:
+                names[place] = next(iter(said))
+            elif (not said and other_views and match and match.name in self._by_look
+                  and match.margin >= MIN_MARGIN and match.score >= RIVAL_SCORE):
+                views = other_views(place)
+                if any(view is not cell for view in views):
+                    checked = True
+                    confirmed = self._confirmed(cell, match, views, check)
+                    conflict = confirmed is False
+                    if confirmed:
+                        names[place] = match.name
+            record("bag.name", initial=len(said) == 1, resolved=place in names, conflict=conflict, rechecked=checked)
+            if place not in names:
                 guesses[place] = f"{match.name} {match.score:.2f} {match.margin:.2f}" if match else "-"
         return names, guesses
 
-    def _confirmed(self, first: Frame, guess: Match, views: Sequence[Frame], check: Callable[[], None]) -> bool:
-        """Recheck only uncertain creatures. Conflicting evidence goes to the card as before."""
-        if guess.margin < MIN_MARGIN or guess.score < RIVAL_SCORE:
-            return False
+    def _confirmed(self, first: Frame, guess: Match, views: Sequence[Frame], check: Callable[[], None]) -> bool | None:
+        """True when confirmed, False on a contradiction, None for insufficient evidence. Only True skips the card."""
         confirmed = False
+        examined: set[int] = set()
         quality = cell_disc(first)[0]
         for cell in views:
-            if cell is first:
+            if cell is first or id(cell) in examined:
                 continue
             check()
+            examined.add(id(cell))
             if cell_disc(cell)[0] != quality:
                 return False
             match, = self._matcher.name([self._matcher.look(cell)])
-            if not match or match.name != guess.name or match.margin < MIN_MARGIN or match.score < RIVAL_SCORE:
+            if not match or match.margin < MIN_MARGIN or match.score < RIVAL_SCORE:
+                return None
+            if match.name != guess.name:
                 return False
             cached = self._before.name(cell)
             if cached and cached != guess.name:
@@ -100,7 +111,7 @@ class BackpackNames:
             elif (not confirmed and self._items.complete and max(match.score, guess.score) >= MIN_SCORE
                   and self._before.corroborates(first, cell, guess.name)):
                 confirmed = True
-        return confirmed
+        return True if confirmed else None
 
     def opened_now(self, cell: Frame) -> str | None:
         """The name of a cell that looks like one opened in this scan: goods fill several cells."""

@@ -1855,6 +1855,15 @@ def test_recheck_only_uses_unambiguous_creature_views_and_respects_opt_out():
     assert not known._confirmed(first, match, [first], lambda: None)
 
 
+def test_repeated_reference_to_an_alternate_does_not_repeat_a_digit_read(monkeypatch):
+    first, other = draw_cell(0, 5), draw_cell(0, 5)
+    calls = []
+    panel = BackpackVision(Reader())  # type: ignore[arg-type]
+    monkeypatch.setattr(panel, "_number", lambda image: calls.append(id(image)) or 5)
+    assert panel.count(first, [other, first, other]) == 5
+    assert calls == [id(first), id(other)]
+
+
 def test_corroboration_needs_distinct_views_and_no_close_rival():
     first = draw_cell(0, 5, 0, 2)
     second = np.roll(first, 1, axis=0)

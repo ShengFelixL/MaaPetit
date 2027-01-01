@@ -25,7 +25,8 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
-from maapetit.agent.shared.readings import agreed
+from maapetit.agent.shared.readings import Agreement, read_views
+from maapetit.agent.shared.scan_views import record
 
 CELL = 64  # a cell's picture, its disc's centre in the middle
 
@@ -262,4 +263,12 @@ def stars(cell: Frame) -> int:
 
 def stars_across(views: Sequence[Frame]) -> int:
     """One cell, several looks. A ring or hidden stars say nothing. Conflicting counts stay unknown."""
-    return agreed(stars(view) or None for view in views) or 0
+    values = read_views(views, stars)
+    result = Agreement(next(values, 0) or None)
+    for value in values:
+        result.add(value or None)
+        if result.conflict:
+            break
+    record("bag.stars", initial=result.initial is not None, resolved=result.value is not None,
+           conflict=result.conflict, rechecked=result.repeated)
+    return result.value or 0

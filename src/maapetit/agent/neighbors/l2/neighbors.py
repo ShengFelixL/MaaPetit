@@ -158,7 +158,6 @@ class NeighborVision:
         self._ops = ops
         self.task: Task = ops
         self.faces = FaceRow(ops)
-        self._last_header: tuple[int, str | None] | None = None
         self._icons = {name: picture for name, icon in icons.items() if (picture := icon_picture(icon)) is not None}
 
     def check(self) -> None:
@@ -171,7 +170,7 @@ class NeighborVision:
         if x < 0:
             x += round(observation.frame.shape[1] / sx)
         # The picture is squeezed: L1 undoes the width of ultrawide screens itself, not the height of 16:10.
-        hits = self._ops.read(observation.frame, (round(x * sx), round(y * sy), round(w * sx), round(h * sy)),
+        hits = observation.ocr(self._ops).read((round(x * sx), round(y * sy), round(w * sx), round(h * sy)),
                               zoom=2.0, width_scale=sy, min_score=0.3)
         return [self._placed(hit, sx, sy) for hit in hits if hit.box is not None]
 
@@ -184,12 +183,9 @@ class NeighborVision:
     def _header(self, observation: Observation) -> str | None:
         """The neighbor the upper left corner names, or None on any other page of the game. The star in
         front of 星湾 may be read as some character."""
-        if self._last_header is not None and observation.seq == self._last_header[0]:
-            return self._last_header[1]
         texts = sorted(self._read(observation, HEADER), key=lambda text: text.left)
         _, page, name = text_key("".join(text.text for text in texts)).partition(PAGE)
-        self._last_header = observation.seq, name if page else None
-        return self._last_header[1]
+        return name if page else None
 
     def look(self, observation: Observation) -> Profile | None:
         """What 资料 says about the neighbor in the corner, or None when it is not open. Without marks
@@ -287,7 +283,7 @@ class NeighborVision:
             self.check()
             if self._header(observation) is not None:
                 return observation, tries > 0
-            world = world_buttons(observation.frame, observation.scales, self._ops.read)
+            world = world_buttons(observation.frame, observation.scales, observation.ocr(self._ops))
             if world and (tries == 0 or left <= ENTER_LOOKS - STAY_LOOKS):
                 if tries == OPEN_TRIES:
                     raise DetectionFailed("星湾没有打开，请先在游戏里打开星湾，选一位友邻的「资料」，再重试。")

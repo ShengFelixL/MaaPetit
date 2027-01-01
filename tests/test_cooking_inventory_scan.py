@@ -209,6 +209,20 @@ class TallyTest(unittest.TestCase):
             tally.recount(lambda image: (first, last)[int(image[0, 0, 0])])
             self.assertEqual(tally.stacks[(0, 0)].count, expected)
 
+    def test_only_the_best_complete_alternate_reaches_the_digit_reader(self):
+        tally = InventoryTally()
+        for index, (y, edge) in enumerate(((135, None), (355, None), (360, "top"), (530, None))):
+            image = np.full((80, 80, 3), index, np.uint8)
+            tally.add(page(index + 1, ((0, 0), cell("草鱼", None, y=y, clipped=edge, stars=2, image=image))))
+        calls = []
+
+        def digits(image):
+            calls.append(int(image[0, 0, 0]))
+            return 7 if calls[-1] == 1 else None
+
+        self.assertEqual(tally.recount(digits), [("草鱼", 2, 7)])
+        self.assertEqual(calls, [0, 1])
+
     def test_a_slot_no_page_showed_is_unknown(self):
         tally = InventoryTally()
         tally.add(page(1, ((0, 0), cell("草鱼", 1, stars=1)), ((0, 2), cell("草鱼", 1, stars=2)),

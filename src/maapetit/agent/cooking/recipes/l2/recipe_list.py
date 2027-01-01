@@ -122,7 +122,6 @@ class RecipeListVision:
         self._dishes = dishes
         self._page: tuple[int, RecipePage] | None = None  # the last page read, by observation
         self.card_list = CardList(ops, lambda seen: self.page(seen).rows)  # the same list, for the walk through it
-        self._header: tuple[int, int, bool, tuple[int, int] | None] | None = None
         self._open_tab: int | None = None  # the tab ``open_tab`` last saw open
 
     # ── detections ──────────────────────────────────────────────────────
@@ -130,7 +129,7 @@ class RecipeListVision:
         return self._ops.observe()
 
     def _read(self, observation: Observation, roi: tuple[int, int, int, int], *, zoom: float = 2.0) -> list[str]:
-        return [hit.text for hit in self._ops.read(observation.frame, roi, zoom=zoom)]
+        return [hit.text for hit in observation.ocr(self._ops).read(roi, zoom=zoom)]
 
     def cooking_level(self, observation: Observation) -> int | None:
         sx, sy = observation.scales
@@ -144,8 +143,6 @@ class RecipeListVision:
 
     def tab_header(self, observation: Observation, index: int) -> tuple[bool, tuple[int, int] | None]:
         """Whether tab ``index`` is open, and its ``unlocked/total`` when shown (秘制 shows none)."""
-        if self._header is not None and self._header[:2] == (observation.seq, index):
-            return self._header[2], self._header[3]
         label, _, _, label_x = LIST_TABS[index]
         sx, sy = observation.scales
 
@@ -155,7 +152,6 @@ class RecipeListVision:
 
         is_open = any(label in text_key(text) for text in self._read(observation, roi(LABEL_ROI)))
         counts = next(filter(None, map(parse_count, self._read(observation, roi(COUNT_ROI)))), None)
-        self._header = observation.seq, index, is_open, counts
         return is_open, counts
 
     def page(self, observation: Observation) -> RecipePage:
