@@ -1,6 +1,6 @@
 """Other views of a single, already identified slot and anonymous counts of scan results."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from maapetit.agent.performance import count
@@ -15,8 +15,8 @@ class Alternate[T]:
     """
 
     primary: T
-    other: T | None = None
-    _rank: int = 0
+    other: T | None = field(default=None, init=False)
+    _rank: int = field(default=0, init=False)
 
     def offer(self, view: T, rank: int) -> None:
         if view is self.primary or view is self.other:

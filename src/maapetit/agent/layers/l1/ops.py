@@ -150,7 +150,6 @@ class Observation:
     _panel: Frame | None = field(default=None, repr=False)
     validity: Any = field(default=None, repr=False)
     _uniform: Frame | None = field(default=None, repr=False)
-
     _ocr: _FrameOCR | None = field(default=None, init=False, repr=False)
 
     def ocr(self, ops: BasicOps) -> _FrameOCR:
