@@ -47,15 +47,16 @@ export function ShoppingRoute({ route, nameOf, renderCode }: {
     <RecordLine notice={notice} />
     {conflict && <p role="alert" className="text-caption text-warning">{t('aggregator.route.conflict')}</p>}
     {receipt && <div role="status" className="flex flex-wrap items-center justify-between gap-1 text-caption text-text-secondary">
-      {t('aggregator.route.recorded', { count: receipt.pieces })}
+      {t('aggregator.route.recorded', { count: receipt.pieces, charged: receipt.charged })}
       <Button size="sm" icon={<Undo2 size={14} />} onClick={route.undo} data-route-undo>{t('common.undo')}</Button>
     </div>}
     {expanded && wants.size > 0 && plan && search && <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <strong>{plan.pieces
           ? t('handbook.living.shops.summary', { pieces: plan.pieces, shops: plan.stops.length })
-          : t(!left ? 'handbook.living.shops.usedUp' : 'aggregator.route.none')}</strong>
+          : t(!left && plan.gaps.has('overLimit') ? 'handbook.living.shops.usedUp' : 'aggregator.route.none')}</strong>
         <span className="text-caption text-text-secondary">
+          {plan.pieces > plan.charged && <>{t('aggregator.route.charged', { charged: plan.charged })} · </>}
           {plan.total > plan.pieces && <>{t('aggregator.route.summary', { total: plan.total, missing: plan.total - plan.pieces })} · </>}
           {t('handbook.living.shops.checked', { time: new Date(search.at).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }) })}
         </span>

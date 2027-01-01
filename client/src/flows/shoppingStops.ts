@@ -16,24 +16,25 @@ type Receipt = {
   before: readonly ShoppingItem[];
   after: readonly ShoppingItem[];
   pieces: number;
+  charged: number;
 };
 
 const current = (source: AggregatorSource, purchase: Purchase) =>
   sourceForServer(useAppStore.getState().gameServer) === source && matchesPurchase(purchase, shopDay(source));
 
 /** 先保存清单，成功后才扣共享件数。撤销只接受与最后一次操作完全相符的清单和额度。 */
-export function buyShoppingStop(source: AggregatorSource, purchase: Purchase, before: readonly ShoppingItem[], stop: ShopStop): Receipt | null {
-  const change = afterShoppingStop(before, stop);
-  if (!change || change.pieces > purchase.left || !current(source, purchase)) return null;
+export function buyShoppingStop(source: AggregatorSource, purchase: Purchase, before: readonly ShoppingItem[], stop: ShopStop, language = 'zh-CN'): Receipt | null {
+  const change = afterShoppingStop(before, stop, language);
+  if (!change || change.charged > purchase.left || !current(source, purchase)) return null;
   if (!replaceShoppingBatch(before, change.after)) return null;
-  countPurchases(purchase.day, change.pieces);
+  if (change.charged) countPurchases(purchase.day, change.charged);
   return { ...change, source, before, purchase: purchaseSnapshot(purchase.day) };
 }
 
 export function undoShoppingStop(source: AggregatorSource, receipt: Receipt): boolean {
-  const { purchase, after, before, pieces } = receipt;
+  const { purchase, after, before, charged } = receipt;
   if (receipt.source !== source || !current(source, purchase) || !replaceShoppingBatch(after, before)) return false;
-  setPurchasesLeft(purchase.day, purchase.left + pieces);
+  if (charged) setPurchasesLeft(purchase.day, purchase.left + charged);
   return true;
 }
 
@@ -61,7 +62,7 @@ export function useShoppingStops(items: readonly ShoppingItem[], source: Aggrega
   }, [account, source, day, language]);
 
   const plan = useMemo(() => search && search.day === day && left !== null
-    ? shoppingPlan(wants, search, skipped, left) : null, [wants, search, day, skipped, left]);
+    ? shoppingPlan(wants, search, skipped, left, language) : null, [wants, search, day, skipped, left, language]);
 
   async function find() {
     if (progress || !wants.size || !account || day !== shopDay(source)) return;
@@ -83,7 +84,7 @@ export function useShoppingStops(items: readonly ShoppingItem[], source: Aggrega
 
   const purchase = purchaseSnapshot(day);
   function buy(stop: ShopStop) {
-    const saved = buyShoppingStop(source, purchase, [...wants.values()], stop);
+    const saved = buyShoppingStop(source, purchase, [...wants.values()], stop, language);
     setReceipt(saved);
     setConflict(!saved);
   }

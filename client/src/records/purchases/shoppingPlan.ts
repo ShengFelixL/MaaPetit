@@ -1,3 +1,4 @@
+import { usesVisitAllowance } from '@/catalog/shopCatalog';
 import { chooseShops, MAX_SHOP_ITEMS, type ShopAvailability, type ShopStop } from './shopStops';
 import { normalizeShoppingName, type ShoppingItem } from '@/records/shoppingList';
 
@@ -23,9 +24,13 @@ export interface ShoppingAllocation {
 }
 
 /** 同一批在售信息可以随件数与可用额度重算。清单没有查询过的物品不占这次的额度。 */
-export function shoppingPlan(wants: ReturnType<typeof shoppingWants>, search: ShoppingOffers, skipped: ReadonlySet<string>, left: number) {
+export function shoppingPlan(wants: ReturnType<typeof shoppingWants>, search: ShoppingOffers, skipped: ReadonlySet<string>, left: number, language = 'zh-CN') {
   const counts = new Map([...wants].filter(([id]) => search.names.has(id)).map(([id, item]) => [id, item.quantity]));
-  const { stops, failed, unsold, skippedOnly } = chooseShops(counts, search, skipped, left);
+  const exempt = new Set([...counts.keys()].filter(id => {
+    const item = wants.get(id)!;
+    return !usesVisitAllowance(item.itemName, item.catalogCategory, language);
+  }));
+  const { stops, failed, unsold, skippedOnly } = chooseShops(counts, search, skipped, left, exempt);
   const total = [...wants.values()].reduce((sum, item) => sum + item.quantity, 0);
   const assigned = new Map<string, { stop: number; count: number }>();
   let pieces = 0;
@@ -50,15 +55,17 @@ export function shoppingPlan(wants: ReturnType<typeof shoppingWants>, search: Sh
       gaps.set(reason, group);
     }
   }
-  return { stops, rows, gaps, pieces, total };
+  const charged = [...assigned].reduce((sum, [id, line]) => sum + (exempt.has(id) ? 0 : line.count), 0);
+  return { stops, rows, gaps, pieces, total, charged };
 }
 
 /** An entire stop is one operation. Never take a partial payment for a superseded plan. */
-export function afterShoppingStop(before: readonly ShoppingItem[], stop: ShopStop) {
+export function afterShoppingStop(before: readonly ShoppingItem[], stop: ShopStop, language = 'zh-CN') {
   const due = new Map(stop.items.map(({ id, count }) => [id, count]));
   if (!due.size || due.size !== stop.items.length) return null;
   const after: ShoppingItem[] = [];
   let pieces = 0;
+  let charged = 0;
   for (const item of before) {
     const id = normalizeShoppingName(item.itemName);
     const count = due.get(id);
@@ -66,7 +73,8 @@ export function afterShoppingStop(before: readonly ShoppingItem[], stop: ShopSto
     if (!Number.isSafeInteger(count) || count < 1 || count > item.quantity) return null;
     if (count < item.quantity) after.push({ ...item, quantity: item.quantity - count });
     pieces += count;
+    if (usesVisitAllowance(item.itemName, item.catalogCategory, language)) charged += count;
     due.delete(id);
   }
-  return due.size ? null : { after, pieces };
+  return due.size ? null : { after, pieces, charged };
 }

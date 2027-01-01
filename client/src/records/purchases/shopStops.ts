@@ -1,5 +1,5 @@
 /**
- * 购物清单与愿望单「去哪几家买」：在别人的格连商店里每天一共只能买几件，挑出跑得最少的几家。
+ * 购物清单与愿望单「去哪几家买」：按家具和服饰的共用额度选店，其他商品仍参与选店。
  * 店里的东西不会卖完，所以想要 3 件的可以在同一家买 3 件。
  */
 
@@ -24,13 +24,13 @@ export interface ShopAvailability {
 
 /** 愿望单用编号，购物清单用规范化名称。区分无人出售、查询失败和玩家跳过的卖家。 */
 export function chooseShops(wants: ReadonlyMap<string, number>, { offers, failed }: ShopAvailability,
-  skipped: ReadonlySet<string>, left: number) {
+  skipped: ReadonlySet<string>, left: number, exempt?: ReadonlySet<string>) {
   const available = new Map([...offers].filter(([star]) => !skipped.has(star)));
   const sold = new Set([...offers.values()].flatMap(ids => [...ids]));
   const remaining = new Set([...available.values()].flatMap(ids => [...ids]));
   const unknown = new Set(failed.filter(id => wants.has(id)));
   return {
-    stops: planShopStops(wants, available, left),
+    stops: planShopStops(wants, available, left, exempt),
     unsold: [...wants.keys()].filter(id => !sold.has(id) && !unknown.has(id)),
     skippedOnly: [...wants.keys()].filter(id => sold.has(id) && !remaining.has(id)),
     failed: [...unknown],
@@ -38,34 +38,41 @@ export function chooseShops(wants: ReadonlyMap<string, number>, { offers, failed
 }
 
 /**
- * 今天去哪几家：买够 `limit` 件（想要的不够就全买），三家内选最少的店，更多时逐家补齐。
- * `wants` 是物品 id → 想要几件；都没人卖时返回空的
+ * 尽量少跑几家，买齐有卖的不占额度商品，并用剩余额度买家具和服饰。愿望单只有后者。
+ * 每种不占额度的商品按一个覆盖目标算，分配到店时再取所需的全部数量。
  */
-export function planShopStops(wants: ReadonlyMap<string, number>, offers: ShopOffers, limit: number): ShopStop[] {
+export function planShopStops(wants: ReadonlyMap<string, number>, offers: ShopOffers, limit: number,
+  exempt?: ReadonlySet<string>): ShopStop[] {
   const ids = [...wants.keys()].slice(0, MAX_SHOP_ITEMS);
-  const counts = ids.map((id) => Math.max(0, wants.get(id) ?? 0));
-  const piecesOf = (mask: number) => {
-    let sum = 0;
-    for (let bit = 0; bit < ids.length && sum < limit; bit++) if (mask & (1 << bit)) sum += counts[bit];
-    return Math.min(sum, limit);
+  const counts = ids.map(id => Math.max(0, wants.get(id) ?? 0));
+  const free = ids.map(id => exempt?.has(id) ?? false);
+  const coverage = (mask: number) => {
+    let limited = 0;
+    let other = 0;
+    for (let bit = 0; bit < ids.length; bit++) {
+      if (!(mask & (1 << bit))) continue;
+      if (free[bit]) other++;
+      else limited += counts[bit];
+    }
+    return other + Math.min(limited, limit);
   };
 
   // 卖的东西一样的店只留第一家；别家全都有的店不用看
   const stars = new Map<number, string>();
   for (const [star, sold] of offers) {
-    const mask = ids.reduce((bits, id, bit) => (sold.has(id) ? bits | (1 << bit) : bits), 0);
+    const mask = ids.reduce((bits, id, bit) => (counts[bit] && (limit > 0 || free[bit]) && sold.has(id) ? bits | (1 << bit) : bits), 0);
     if (mask && !stars.has(mask)) stars.set(mask, star);
   }
   const shops = [...stars.keys()]
     .filter((mask, _, all) => !all.some((other) => other !== mask && (other & mask) === mask))
-    .sort((a, b) => piecesOf(b) - piecesOf(a));
-  const goal = piecesOf(shops.reduce((bits, mask) => bits | mask, 0));
+    .sort((a, b) => coverage(b) - coverage(a));
+  const goal = coverage(shops.reduce((bits, mask) => bits | mask, 0));
   if (!goal) return [];
 
-  const best = piecesOf(shops[0]);
+  const best = coverage(shops[0]);
   const combine = (from: number, bits: number, left: number): number[] | null => {
-    if (piecesOf(bits) >= goal) return [];
-    if (!left || piecesOf(bits) + best * left < goal) return null;
+    if (coverage(bits) >= goal) return [];
+    if (!left || coverage(bits) + best * left < goal) return null;
     for (let index = from; index < shops.length; index++) {
       const rest = combine(index + 1, bits | shops[index], left - 1);
       if (rest) return [shops[index], ...rest];
@@ -76,25 +83,25 @@ export function planShopStops(wants: ReadonlyMap<string, number>, offers: ShopOf
   for (let stops = 1; stops <= EXACT_STOPS && !chosen; stops++) chosen = combine(0, 0, stops);
   if (!chosen) {
     chosen = [];
-    for (let bits = 0; piecesOf(bits) < goal;) {
-      const next = shops.reduce((a, b) => (piecesOf(bits | b) > piecesOf(bits | a) ? b : a));
+    for (let bits = 0; coverage(bits) < goal;) {
+      const next = shops.reduce((a, b) => (coverage(bits | b) > coverage(bits | a) ? b : a));
       chosen.push(next);
       bits |= next;
     }
   }
 
-  let left = goal;
+  let left = limit;
   let bought = 0;
   return chosen.map((mask) => {
     const items: ShopStop['items'] = [];
     ids.forEach((id, bit) => {
-      if (!(mask & (1 << bit)) || bought & (1 << bit) || !left) return;
-      const count = Math.min(counts[bit], left);
+      if (!(mask & (1 << bit)) || bought & (1 << bit)) return;
+      const count = free[bit] ? counts[bit] : Math.min(counts[bit], left);
       if (!count) return;
       items.push({ id, count });
-      left -= count;
+      if (!free[bit]) left -= count;
       bought |= 1 << bit;
     });
     return { star: stars.get(mask)!, items };
-  });
+  }).filter(stop => stop.items.length);
 }

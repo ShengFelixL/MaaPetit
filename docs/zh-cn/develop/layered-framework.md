@@ -208,7 +208,7 @@
 | 食材够不够做一份菜，够做哪些菜 | 客户端 `records/recipeStatus/recipeStatus.ts` 的 `ingredientsFor`，`records/recipeStatus/dishesFromStock.ts` | 评审人 |
 | 材料够做几件家具，还差什么 | 客户端 `records/crafts/craftsFromStock.ts` 的 `checkCrafts`，制作队列、礼物推荐都问它，愿望单要写也问它。前面的说不准做得了几件时，后面的也按最少、最多说。灶台有一叠没认出来时，和做菜一样答说不准，不说不够（`heldFor`） | 客户端 `craftsFromStock.test.ts`：不管没数清的到底有几个，真做得了几件都在它说的范围里。另算一遍，`layers.test.ts` 的 `OWNERS` 会提醒 |
 | 做完家具，用掉的材料和多出来的成品怎么记进背包（还没有做） | 加的时候走这一条：智能体的报告写明每种做成几件；主机端在 `scan_reports.rs` 给 `CraftQueue` 一个收下它的函数；存在 `backpack.rs`，材料减掉和成品加上写在同一次，用报告的编号认出收过的。不能只减材料：礼物推荐里「自己做」的，现在是标「已送」时才扣材料（`records/giftPlan/giftPlan.ts` 的 `takenBy`），那样会扣两遍。成品记进了背包，推荐就从背包里拿，送出去只扣成品，撤销也只还成品 | 评审人 |
-| 今天在别人的格连商店里还能买几件 | 客户端 `records/purchases/purchasesStore.ts`：购物清单、愿望单和买来送友邻的共用额度；友邻记录还没读到时不知道，是 null | 客户端 `wishShops.test.ts`、`giftPlanPanel.test.ts`。另算一遍，评审人才看得出 |
+| 今天在别人的格连商店里还能买几件 | 客户端 `records/purchases/purchasesStore.ts`：只有家具和服饰共用购物清单、愿望单与送礼的每日额度。购物清单选店和购买共用 `catalog/shopCatalog.ts` 的 `usesVisitAllowance`，撤销按原扣额返还；友邻记录还没读到时不知道，是 null | 客户端 `wishShops.test.ts`、`giftPlanPanel.test.ts`。另算一遍，评审人才看得出 |
 
 ### 图鉴和收集
 
