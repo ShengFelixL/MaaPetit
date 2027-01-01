@@ -31,7 +31,6 @@ export default {
   available: 'Gặp khi {{label}}',
   only: 'Chỉ {{label}}',
   set: 'Nhóm sổ tay',
-  recipeHint: 'Màu xám là chưa mở khóa. Bấm nhãn để đổi trạng thái, bấm tên món để đánh dấu đã thu thập.',
   editSelection: 'Chọn nhiều hoặc loại trừ…',
   setsComplete: 'Đã đủ {{complete}} / {{total}} bộ',
   moreFilters: "Thêm bộ lọc",

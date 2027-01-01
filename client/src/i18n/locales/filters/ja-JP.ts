@@ -31,7 +31,6 @@ export default {
   available: '{{label}}に出現',
   only: '{{label}}限定',
   set: '図鑑グループ',
-  recipeHint: '灰色は未解放。状態ラベルで変更し、料理名を押すと詳細で収集済みにできます。',
   editSelection: '複数選択・除外…',
   setsComplete: 'セット完成 {{complete}} / {{total}}',
   moreFilters: "詳細な絞り込み",

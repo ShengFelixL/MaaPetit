@@ -5,8 +5,8 @@ import i18n, { setLanguage } from '@/i18n';
 import { CLOTHING_GROUPS, clothingCatalog } from '@/catalog/clothingCatalog';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { livingItemName, livingLabel } from '@/catalog/livingCatalog';
-import { DEFAULT_LIVING_FILTERS, filterLiving } from '@/records/living/livingFilters';
-import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/catalog/neighborGifts';
+import { browseLiving } from '@/records/living';
+import { emptySelection, replaceRow } from '@/records/handbookFilters';
 import { freshMarks } from './stubs/marks';
 import { marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
@@ -61,20 +61,10 @@ describe('clothing module groups and catalog mapping', () => {
 
     const boots = clothingCatalog.byId.get('60270')!;
     expect(boots).toMatchObject({ name: '黑色马丁靴', kind: 'footwear', styles: ['帅气'] });
-    expect(filterLiving(
-      clothingCatalog,
-      { ...DEFAULT_LIVING_FILTERS, group: 'looks', style: '帅气' },
-      new Set(),
-      'zh-CN',
-      EMPTY_NEIGHBOR_GIFT_FILTER,
-    )).toEqual([]);
-    expect(filterLiving(
-      clothingCatalog,
-      { ...DEFAULT_LIVING_FILTERS, group: 'tools', style: '帅气' },
-      new Set(),
-      'zh-CN',
-      EMPTY_NEIGHBOR_GIFT_FILTER,
-    )).toEqual([]);
+    for (const group of ['looks', 'tools']) {
+      const selection = replaceRow(replaceRow(emptySelection(), 'category', [group]), 'style', ['帅气']);
+      expect(browseLiving(clothingCatalog, selection, '', 'zh-CN', 'default', new Set(), null, null).found).toEqual([]);
+    }
 
     // Non-Chinese labels for item 60270, slot and style.
     expect(/[\u4e00-\u9fff]/.test(livingItemName(boots, 'en-US'))).toBe(false);
