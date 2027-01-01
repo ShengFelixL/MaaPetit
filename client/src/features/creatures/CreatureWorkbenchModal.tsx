@@ -7,7 +7,7 @@ import { GiftMatches, HandbookFilters, handbookFilterChip } from '@/components/i
 import { creatureGiftReactions, handbookReactions, usesWikiCreatures } from '@/catalog/giftReactions';
 import { oneOf, replaceRow } from '@/records/handbookFilters';
 import { SortControl } from '@/components/ui/SortControl';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { creatureCollection, encounterPresets, type CreatureSortMode } from '@/records/creaturePlan';
 import { areaForCreature, useCreatureBrowser } from './useCreatureBrowser';
 import { useCreaturePlans } from './useCreaturePlans';
@@ -34,7 +34,7 @@ import { countText } from '@/utils/uiText';
 import { handbookCreatureDescription, handbookName, isVietnameseLanguage } from '@/catalog/gameNames';
 import {
   creatureAreas, creatureById, creatureCatalog, creatureHandbook, creatureHabitats, creatureSeasons,
-  creatureSets, creatureStarseaScopes, type Creature,
+  creatures, creatureSets, creatureStarseaScopes, type Creature,
 } from '@/catalog/handbookCreatures';
 import { isletById, isletsForCreature } from '@/catalog/handbookStarsea';
 import { DialogFrame } from '@/components/ui/DialogFrame';
@@ -122,6 +122,9 @@ interface Props {
   onJumpToStarsea?: (isletId: string, highlightCreatureId?: string) => void;
 }
 
+// Season limits the list and the pool, never the book or its progress actions.
+const allCreatureIds = [...creatureHandbook.ids];
+
 export function CreatureWorkbenchModal({
   open,
   onClose,
@@ -169,8 +172,6 @@ export function CreatureWorkbenchModal({
     view, result, filters, change, select, currentSeason, liveTime, sortedIslets,
     visible, poolSummary, pageItems, maxPage, shownPage, setPage,
   } = useCreatureBrowser(open, language, owned, radiant, initialCreatureId);
-  const seasonal = creatureCatalog(currentSeason);
-  const allIds = useMemo(() => [...seasonal.keys()], [seasonal]);
   const { selection, now } = view;
   const gifts = (item: Creature) => <GiftMatches selection={selection} gifts={handbookReactions(item, id => creatureGiftReactions(item, id))} />;
   const {
@@ -410,16 +411,15 @@ export function CreatureWorkbenchModal({
 
       context={
         isPage ? (
-          <HandbookProgress label={t('handbook.creatureCollectionPill')} marked={owned} current={result.collected} total={result.total}
-            batch={batch} ids={allIds}>
+          <HandbookProgress label={t('handbook.creatureCollectionPill')} marked={owned} total={creatures.length}
+            batch={batch} ids={allCreatureIds}>
             {marked => {
-              const available = [...seasonal.values()];
               const row = (id: string, label: string, members: Creature[]) => ({
                 id, label, icon: members[0]?.names['zh-CN'], ids: members.map(item => item.id),
               });
               return <ProgressBreakdown batch={batch} categoryLabel={t('filters.category')} marked={marked} setLabel={t('filters.set')}
-                categories={albumKinds.map(kind => row(kind, t(albumKindLabel[kind]), available.filter(item => item.kind === kind)))}
-                sets={indexCreatureAlbum(available).map(({ id, kind, names, slots }) =>
+                categories={albumKinds.map(kind => row(kind, t(albumKindLabel[kind]), creatures.filter(item => item.kind === kind)))}
+                sets={indexCreatureAlbum(creatures).map(({ id, kind, names, slots }) =>
                   row(kind + ':' + id, names ? handbookName(names, language) : t('handbook.otherCreatures'), slots.map(s => s.item)))} />;
             }}
           </HandbookProgress>

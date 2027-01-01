@@ -23,8 +23,7 @@ vi.mock('@/utils/hostClient', async () => {
 });
 
 const winter = [...creatureCatalog('winter').values()];
-const creatureBook = { id: creatureHandbook.id, ids: new Set(winter.map(item => item.id)) };
-const books = [creatureBook, furnitureCatalog, clothingCatalog];
+const books = [creatureHandbook, furnitureCatalog, clothingCatalog];
 let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;
 
@@ -159,11 +158,11 @@ it.each([furnitureCatalog, clothingCatalog])('updates overlapping $id categories
 
 it('clears a creature set inside a selected category and restores both counts in place', async () => {
   const sample = winter.find((item) => item.set)!;
-  const category = winter.filter((item) => item.kind === sample.kind);
+  const category = creatures.filter((item) => item.kind === sample.kind);
   const setId = `${sample.kind}:${sample.set}`;
   const set = category.filter((item) => item.set === sample.set);
-  await browse(creatureBook);
-  await click(buttons().find((b) => b.textContent.includes(`0/${winter.length}`))!);
+  await browse(creatureHandbook);
+  await click(buttons().find((b) => b.textContent.includes(`0/${creatures.length}`))!);
   await click(group(sample.kind));
   expect(count(setId)).toBe(set.length);
   expect(group(sample.kind).getAttribute('data-batch-action')).toBe('undo');
@@ -177,33 +176,42 @@ it('clears a creature set inside a selected category and restores both counts in
   expect(new Set(marksHost.marked(creatureHandbook.id))).toEqual(new Set(category.map((item) => item.id)));
 });
 
-it('only clears editable winter marks and keeps radiant and off-season progress through undo', async () => {
+it('includes off-season creatures in the book, categories and sets, but never removes radiant marks', async () => {
   const spark = winter[0];
   const ordinary = winter.find(item => item.kind === spark.kind && item.set === spark.set && item.id !== spark.id)!;
-  const hidden = creatures.filter(item => !creatureBook.ids.has(item.id)).map(item => item.id);
+  const hidden = creatures.filter(item => !creatureCatalog('winter').has(item.id)).map(item => item.id);
   expect([winter.length, hidden.length]).toEqual([255, 62]);
   const saved = hidden.slice(0, 31);
   const protectedIds = [spark.id, saved[0]];
   const before = [...saved, spark.id, ordinary.id];
-  marksHost.mark(creatureBook.id, before);
+  marksHost.mark(creatureHandbook.id, before);
   marksHost.mark(creatureRadiantHandbook.id, protectedIds);
-  await browse(creatureBook);
-  await click(buttons().find(b => b.textContent.includes('2/255'))!);
-  const marked = () => new Set(marksHost.marked(creatureBook.id));
-  for (const control of [all, () => group(spark.kind), () => group(`${spark.kind}:${spark.set}`)]) {
+  await browse(creatureHandbook);
+  await click(buttons().find(b => b.textContent.includes('33/317'))!);
+  const marked = () => new Set(marksHost.marked(creatureHandbook.id));
+  const category = creatures.filter(item => item.kind === spark.kind);
+  const set = category.filter(item => item.set === spark.set);
+  for (const [control, scope] of [
+    [all, creatures],
+    [() => group(spark.kind), category],
+    [() => group(`${spark.kind}:${spark.set}`), set],
+  ] as const) {
+    const members = new Set(scope.map(item => item.id));
+    const removed = before.filter(id => members.has(id) && !protectedIds.includes(id));
+    expect(removed).toContain(ordinary.id);
     await rightClick(control());
-    expect(marked()).toEqual(new Set([...saved, spark.id]));
-    expect(marksHost.asked.at(-1)!.changes.ticked).toEqual({ creature: { [ordinary.id]: false } });
+    expect(marked()).toEqual(new Set(before.filter(id => !removed.includes(id))));
+    expect(marksHost.asked.at(-1)!.changes.ticked).toEqual({ creature: Object.fromEntries(removed.map(id => [id, false])) });
     await undo(control());
     expect(marked()).toEqual(new Set(before));
   }
   await click(all());
-  expect(marked()).toEqual(new Set([...saved, ...creatureBook.ids]));
+  expect(marked()).toEqual(new Set([...saved, ...creatureHandbook.ids]));
   await undo(all());
   expect(marked()).toEqual(new Set(before));
   expect(new Set(marksHost.marked(creatureRadiantHandbook.id))).toEqual(new Set(protectedIds));
   for (const { changes } of marksHost.asked) {
-    expect(Object.keys(changes.ticked!)).toEqual([creatureBook.id]);
-    expect(Object.keys(changes.ticked![creatureBook.id]).every(id => creatureBook.ids.has(id) && id !== spark.id)).toBe(true);
+    expect(Object.keys(changes.ticked!)).toEqual([creatureHandbook.id]);
+    expect(Object.keys(changes.ticked![creatureHandbook.id]).every(id => creatureHandbook.ids.has(id) && !protectedIds.includes(id))).toBe(true);
   }
 });

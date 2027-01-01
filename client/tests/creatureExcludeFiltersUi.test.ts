@@ -109,17 +109,19 @@ describe('CreatureWorkbenchModal independent condition controls', () => {
   const time = i18n.t('handbook.labels.time', { lng: 'zh-CN' });
   const weather = i18n.t('handbook.labels.weather', { lng: 'zh-CN' });
   const tag = (key: string, id: string) => buttons().find(el => el.getAttribute('data-facet') === key && el.getAttribute('data-value') === id);
-  it('shows the entire current season by both kind and album group, regardless of the current selection', async () => {
+  it('keeps full-book categories and sets while browsing the winter fish pool', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(WINTER_DATE_MS);
     await openFilters();
+    expectCount(255);
     await click(tag('category', 'fish'), 'water');
+    expectCount(117);
     await click(buttons().find(el => el.textContent.includes('生物收集')), 'collection');
     const dialog = findByAttr('data-testid', 'handbook-progress')!;
     const totals = (label: string) => dialog.elements('section').find(el => el.getAttribute('aria-label') === label)!
       .elements().filter(el => el.getAttribute('role') === 'progressbar').map(el => Number(el.getAttribute('aria-valuemax')));
-    expect(totals('分类')).toEqual([117, 73, 65]);
+    expect(totals('分类')).toEqual([139, 96, 82]);
     expect(totals('图鉴分组').every(total => total > 0)).toBe(true);
-    expect(totals('图鉴分组').reduce((n, total) => n + total, 0)).toBe(255);
+    expect(totals('图鉴分组').reduce((n, total) => n + total, 0)).toBe(317);
     await click(dialog.elements('button').find(el => el.getAttribute('aria-label') === '关闭'), 'close');
     expect(tag('category', 'fish')!.getAttribute('aria-pressed')).toBe('true');
   });
