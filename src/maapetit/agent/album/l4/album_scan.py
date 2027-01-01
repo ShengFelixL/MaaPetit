@@ -247,9 +247,8 @@ def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, section
         if name and badge:
             radiant += 1
         detail = f"已检查 {seen}/{title.collected} 格"
-        if tab.key in CREATURE_TABS:
-            detail += f" · 读到 MAX {radiant} 格"
-        show.cells(heading, detail, pending, force=seen == title.collected)
+        extra = f"读到 MAX {radiant} 格" if tab.key in CREATURE_TABS else ""
+        show.cells(heading, detail, pending, extra=extra, force=seen == title.collected)
 
     covered = macros.read_tab(plan.speed, note, multi_frame=plan.multi_frame, progress=each if show and show.enabled else None)
     reading = covered.seen if isinstance(covered, Part) else covered.all

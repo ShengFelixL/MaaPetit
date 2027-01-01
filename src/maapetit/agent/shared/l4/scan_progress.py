@@ -42,14 +42,18 @@ class ScanProgress:
             self._has_images = bool(self._pending[1])
             self._pending = None
 
-    def cells(self, heading: str, detail: str, pending: dict[Any, Frame | None], *, force: bool = False) -> None:
+    def cells(self, heading: str, detail: str, pending: dict[Any, Frame | None], *,
+              extra: str = "", force: bool = False) -> None:
         """The task has already decided which slots remain open. Never retain full pages here."""
         if not self.enabled:
             return
         newest = (image for image in reversed(pending.values()) if image is not None)
         images = tuple(islice(newest, MAX_OVERLAY_PICTURES))
         if pending:
-            detail += f" · 待核对 {len(pending)} 格"
+            review = f"待核对 {len(pending)} 格"
+            detail += f"\n{extra} · {review}" if extra else f" · {review}"
+        elif extra:
+            detail += " · " + extra
         self(f"{heading}\n{detail}", images[::-1], force=force)
 
 

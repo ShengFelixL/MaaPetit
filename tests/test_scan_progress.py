@@ -72,3 +72,13 @@ def test_invalid_crop_does_not_drop_other_pictures_and_focus_loss_hides_the_wind
     show("text", [valid])
     window.hide.assert_called_once()
     window.show.assert_not_called()
+
+
+@pytest.mark.parametrize("width,height", [(1280, 720), (1440, 900), (1920, 1080), (2560, 1600), (3440, 1440)])
+def test_six_previews_fit_a_single_row(width, height):
+    from maapetit.agent.layers.l1.overlay import GAP, MAX_PICTURES, PADDING, _thumbnail_side
+
+    panel = min(round(width * .31), 480)
+    side = _thumbnail_side(panel, max(15, min(27, round(height * .023))))
+    assert side >= 30
+    assert 2 * PADDING + MAX_PICTURES * side + (MAX_PICTURES - 1) * GAP <= panel

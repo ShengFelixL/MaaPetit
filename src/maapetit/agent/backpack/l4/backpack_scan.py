@@ -109,9 +109,8 @@ def scan_backpack(macros: BackpackMacros, plan: BackpackPlan, report: BackpackRe
                     detail = f"正在识别 {state.examined}/{state.total} 格"
                 else:
                     detail = f"已识别 {state.total - len(state.pending)}/{state.total} 格"
-                if state.recovered:
-                    detail += f" · 复核补回 {state.recovered} 格"
-                show.cells(title, detail, state.pending, force=first or state.counted == state.total)
+                extra = f"复核补回 {state.recovered} 格" if state.recovered else ""
+                show.cells(title, detail, state.pending, extra=extra, force=first or state.counted == state.total)
 
         def note(text: str) -> None:
             report.note(text)
