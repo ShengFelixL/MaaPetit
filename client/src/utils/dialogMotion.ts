@@ -72,14 +72,23 @@ export function animateDialog(panel: HTMLElement) {
   layer.append(shell);
 
   const heading = panel.querySelector<HTMLElement>('h2,h3');
+  // Some triggers contain a trailing arrow or extra status text, not a dialog title.
+  const titleTrigger = source.hasAttribute('data-mp-title-trigger');
   const text = source.innerText.trim();
-  const label = document.createElement('span');
   const matched = !!text && heading?.innerText.trim() === text;
-  if (text && text.length <= 48 && !text.includes('\n')) {
+  const surfaceOnly = panel.dataset.mpExpand === 'surface' ||
+    (titleTrigger && (!matched || text.length > 48 || source.scrollWidth > source.clientWidth + 1));
+  const label = document.createElement('span');
+  if (!surfaceOnly && text && text.length <= 48 && !text.includes('\n')) {
     label.textContent = text;
     Object.assign(label.style, {
       position: 'absolute', top: '0', left: '0', whiteSpace: 'nowrap',
       transformOrigin: 'left center', font: start.font, color: start.color,
+    });
+    // Computed font shorthand may be empty, leaving the moving title in the body font.
+    if (titleTrigger) Object.assign(label.style, {
+      fontFamily: start.fontFamily, fontWeight: start.fontWeight, fontSize: start.fontSize,
+      letterSpacing: start.letterSpacing, lineHeight: start.lineHeight,
     });
     layer.append(label);
   }
@@ -118,7 +127,7 @@ export function animateDialog(panel: HTMLElement) {
       clean();
       return;
     }
-    source!.dataset.mpOrigin = 'true';
+    source!.dataset.mpOrigin = surfaceOnly ? 'surface' : 'true';
     document.body.append(layer);
     const title = titleBounds;
     const labelWidth = label.offsetWidth;
@@ -149,6 +158,7 @@ export function animateDialog(panel: HTMLElement) {
       shell.style.borderRadius = `${radius / sx}px / ${radius / sy}px`;
       shell.style.background = `color-mix(in srgb, ${endColor} ${100 * p}%, ${startColor})`;
       shell.style.boxShadow = p > .65 ? shadow : 'none';
+      if (surfaceOnly) shell.style.opacity = String(Math.min(1, p * 3));
       if (labelWidth) {
         const x = (a.width - labelWidth) / 2;
         const y = (a.height - labelHeight) / 2;

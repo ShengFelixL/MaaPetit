@@ -35,6 +35,7 @@ it('opens from the dish title for both the value and rare ingredients, on the ca
     await act(async () => root.render(view));
     const [value] = dom.document.body.elements('div').filter((element) => element.getAttribute('data-cooking-value') === recipe.id);
     const title = dom.document.body.elements('button').find((button) => button.className.includes('after:inset-0'))!;
+    expect(title.getAttribute('data-mp-title-trigger')).toBe('');
     const rare = dom.document.body.elements('span').find((el) => el.className.includes('mp-cook-ing-chip') && el.getAttribute('data-mp-tooltip'))!;
     for (const part of [value, rare]) {
       dom.document.body.focus();

@@ -283,10 +283,10 @@ export function RecipeGridCard({
 
         <div className="flex-1 min-w-0 min-h-[72px] pt-[1px] flex flex-col gap-[5px]">
           <button
-            ref={trigger}
+            ref={trigger} data-mp-title-trigger=""
             type="button"
             onClick={onOpen}
-            className="text-left pr-[14px] text-heading font-bold text-text-primary truncate after:absolute after:inset-0 after:rounded-panel"
+            className="self-start max-w-[calc(100%-14px)] text-left text-heading font-bold text-text-primary truncate after:absolute after:inset-0 after:rounded-panel"
           >
             {displayName}
           </button>
@@ -345,7 +345,7 @@ function RecipeListRow({
         <div className="mp-cook-row-info">
           <div className="mp-cook-row-title-line">
             <button
-              ref={trigger}
+              ref={trigger} data-mp-title-trigger=""
               type="button"
               onClick={onOpen}
               className="mp-cook-row-name text-left font-bold text-text-primary truncate after:absolute after:inset-0 after:rounded-panel"
