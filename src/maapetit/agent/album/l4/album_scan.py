@@ -4,7 +4,8 @@ Plan: see whose album it is → home page → for each section asked for → for
 (skip what needs no reading) → top to bottom → names. The game is only looked at, scrolled and paged.
 
 The result goes to ``cache/album-sync.json`` (``task_report``), and the client matches it against
-its own handbook. Only the pictures of 家具 and 服饰 are kept here, in ``cache/album-pictures``: the
+its own handbook. Unlisted names may carry a small cell preview in the report.
+Only the backpack pictures of 家具 and 服饰 are kept separately, in ``cache/album-pictures``: the
 backpack scan (``backpack_scan``) names items by them.
 """
 
@@ -17,6 +18,7 @@ from typing import Any
 
 from maapetit.agent.album.l3.album import (
     ALBUM_SECTIONS,
+    CREATURE_TABS,
     AlbumMacros,
     AlbumReading,
     AlbumSection,
@@ -108,6 +110,10 @@ class AlbumReport(AccountReport):
         """``whole`` goes with the names: whether all that is collected was read the client could only guess from how many there are."""
         reading, whole = (covered.seen, False) if isinstance(covered, Part) else (covered.all, True)
         self._results[tab.key] = {"count": reading.count, "total": reading.total, "names": reading.names, "whole": whole}
+        if tab.key in CREATURE_TABS:
+            self._results[tab.key]["radiant_indices"] = reading.radiant_indices
+        if reading.review_images:
+            self._results[tab.key]["review_images"] = {str(i): data for i, data in reading.review_images.items()}
         self.publish(text, required=True)
 
     def skip(self, tab: AlbumTab, count: int, text: str) -> None:

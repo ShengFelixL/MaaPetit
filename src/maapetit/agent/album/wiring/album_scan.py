@@ -10,10 +10,11 @@ from maapetit.agent.album.l4.album_scan import album_scan_task
 from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.layers.l1 import runtime_adapter
 from maapetit.agent.registration import agent_action
+from maapetit.agent.shared.item_lists import listed_names
 
 
 def assemble(context) -> AlbumMacros:
-    return AlbumMacros(AlbumVision(runtime_adapter.runtime_ops(context)))
+    return AlbumMacros(AlbumVision(runtime_adapter.runtime_ops(context), listed_names))
 
 
 @agent_action("maapetit.next.album_scan")

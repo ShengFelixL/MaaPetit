@@ -42,6 +42,10 @@ export type AlbumResults = Partial<Record<AlbumTab, {
   /** 标题里写的已收集数 */
   count: number;
   names: string[];
+  /** 生物页中明确带 MAX 的名称下标，空名仍占一位。旧报告没有这项。 */
+  radiant_indices?: number[];
+  /** 原始名称下标对应的单格 JPEG。仅供人工核对，不参与匹配和收集判断。 */
+  review_images?: Record<string, string>;
   /** 标题里写的总数；旧报告没有 */
   total?: number;
   /** 智能体从头到尾都读到了，数目和标题对得上。旧报告没有，当作说不准 */
@@ -73,6 +77,7 @@ export interface AlbumSuggestion {
   index: number;
   raw: string;
   candidates: string[];
+  image?: string;
 }
 
 export interface AlbumTabSummary {
@@ -139,6 +144,21 @@ export interface AlbumStale {
   names: string[];
 }
 
+/** 已焕彩的生物不能取消收集。确认期间别的页面也可能刚刚标上。 */
+export function removableMarks(stale: readonly AlbumStale[], radiant: ReadonlySet<string>): AlbumStale[] {
+  return stale.flatMap(entry => {
+    if (entry.group !== 'creature') return [entry];
+    const ids: MarkId[] = [], names: string[] = [];
+    entry.ids.forEach((id, index) => {
+      if (!radiant.has(String(id))) {
+        ids.push(id);
+        names.push(entry.names[index]);
+      }
+    });
+    return ids.length ? [{ ...entry, ids, names }] : [];
+  });
+}
+
 /** 读全了的几页，写的总数却比图鉴少：图鉴里有的东西这里没有，说不准哪些标记该取消 */
 export interface AlbumUncovered {
   group: AlbumGroup;
@@ -150,6 +170,8 @@ export interface AlbumUncovered {
 export interface AlbumSyncPlan {
   /** 要补上的 */
   changes: AlbumChange[];
+  /** 已经收集过的生物也可能首次获得焕彩。单独计数，不计入新增物种。 */
+  radiant?: string[];
   /**
    * 补上以后，哪几份清单（`listOf`）没标的就是没收集（true），哪几份肯定还有没标上的（false）。说不准的不在里面，照旧。
    * 有一个名字没认出来，就不能说那一页是全的：它正是没标上、却收集了的那一种
@@ -330,10 +352,18 @@ function nameLookup(tab: AlbumTab, entries: readonly [string, MarkId][]): (raw: 
 
 interface ResolvedTab {
   ids: MarkId[];
+  radiant: string[];
   /** 智能体读全了，每个名字都认准了（不是猜的），件数也和标题一样：没读到的就是没收集 */
   whole: boolean;
   total: number;
   summary: AlbumTabSummary;
+}
+
+/** Only the agent's inline JPEG format. A report cannot direct the UI to a file or remote URL. */
+function reviewImage(encoded: unknown): string | undefined {
+  if (typeof encoded !== 'string' || encoded.length > 32768 || encoded.length % 4 !== 0 ||
+    !encoded.startsWith('/9j/') || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return undefined;
+  return `data:image/jpeg;base64,${encoded}`;
 }
 
 function resolveTab(
@@ -358,6 +388,9 @@ function resolveTab(
 
   const lookup = nameLookup(tab, entries);
   const ids = new Set<MarkId>();
+  const indices = CREATURE_TABS.some(key => key === tab) && !result.picked && Array.isArray(result.radiant_indices)
+    ? new Set(result.radiant_indices) : null;
+  const radiant = new Set<string>();
   const unmatched: string[] = [];
   const missing: number[] = [];
   let blankCount = 0;
@@ -369,6 +402,11 @@ function resolveTab(
     }
     const match = lookup(raw);
     if (match) {
+      // 名称和徽标属同一格。猜测命中、重复物种或两格信号冲突时，只沿用普通收集。
+      if (indices && typeof match.id === 'string') {
+        if (ids.has(match.id)) radiant.delete(match.id);
+        else if (!match.guessed && indices.has(index)) radiant.add(match.id);
+      }
       ids.add(match.id);
       guessed ||= match.guessed;
     } else {
@@ -379,6 +417,7 @@ function resolveTab(
 
   return {
     ids: [...ids],
+    radiant: [...radiant],
     whole: result.whole === true && !result.picked && !guessed && ids.size === count && names.length === count,
     total: Number.isSafeInteger(result.total) ? result.total! : 0,
     summary: {
@@ -386,10 +425,11 @@ function resolveTab(
       matched: ids.size,
       expected: count,
       unmatched,
-      suggestions: missing.flatMap((index) => {
+      suggestions: missing.map((index) => {
         const raw = names[index];
         const candidates = suggestNames(tab, raw, entries, ids);
-        return candidates.length ? [{ tab, index, raw, candidates }] : [];
+        const image = reviewImage(result.review_images?.[index]);
+        return { tab, index, raw, candidates, ...(image ? { image } : {}) };
       }),
       blankCount,
     },
@@ -454,6 +494,53 @@ function itemName(group: AlbumGroup, id: MarkId): string {
   return loadedItemName(group, String(id), language);
 }
 
+/** 手动填写只接受本分类的图鉴原名。识别时的近似匹配只用来找出已经占用的条目。 */
+export function albumReviewChecker(results: AlbumResults, rows: readonly AlbumSuggestion[]) {
+  const tabs = new Map<AlbumTab, Map<string, MarkId>>();
+  const occupied = new Set<string>();
+  const key = (tab: AlbumTab, id: MarkId) => `${livingSectionOf(tab) ?? tab}:${id}`;
+  const groups = new Set(rows.map(({ tab }) => livingSectionOf(tab) ?? tab));
+  for (const tab of ALBUM_TABS) {
+    const result = results[tab];
+    if (!result || !groups.has(livingSectionOf(tab) ?? tab)) continue;
+    const entries = catalogEntriesForTab(tab);
+    tabs.set(tab, new Map(entries));
+    const lookup = nameLookup(tab, entries);
+    const pending = new Set(rows.filter(row => row.tab === tab).map(row => row.index));
+    for (const [index, name] of result.names.entries()) {
+      if (pending.has(index)) continue;
+      const match = lookup(name);
+      if (match) occupied.add(key(tab, match.id));
+    }
+  }
+
+  return (inputs: ReadonlyMap<number, string>) => {
+    const labels = new Map<number, string>();
+    const errors = new Map<number, 'unknown' | 'duplicate'>();
+    const used = new Map<string, number>();
+    for (const [i, value] of inputs) {
+      const label = value.trim();
+      if (!label) continue;
+      const row = rows[i];
+      const id = row && tabs.get(row.tab)?.get(label);
+      if (!row || id === undefined || results[row.tab]?.names[row.index] !== row.raw) {
+        errors.set(i, 'unknown');
+        continue;
+      }
+      const item = key(row.tab, id);
+      const other = used.get(item);
+      if (other !== undefined) {
+        labels.delete(other);
+        errors.set(other, 'duplicate');
+      }
+      if (other !== undefined || occupied.has(item)) errors.set(i, 'duplicate');
+      else labels.set(i, label);
+      used.set(item, i);
+    }
+    return { labels, errors };
+  };
+}
+
 /** Resolve a catalog label (or variant alias) on a tab to its canonical item ID. */
 export function resolveAlbumItemId(tab: AlbumTab, label: string): MarkId | null {
   const clean = normalizeName(label);
@@ -479,7 +566,7 @@ export function resolveAlbumItemId(tab: AlbumTab, label: string): MarkId | null 
  * have no place there, and nothing says which. The tabs of furniture and clothing do not correspond to the
  * handbook's own kinds, so there it takes all of them.
  */
-export function planOfSync(results: AlbumResults, marks: AlbumMarks): AlbumSyncPlan {
+export function planOfSync(results: AlbumResults, marks: AlbumMarks, alreadyRadiant: ReadonlySet<string> = new Set()): AlbumSyncPlan {
   const completedTabs = ALBUM_TABS.filter((tab) => results[tab] !== undefined);
   if (!completedTabs.length) throw new Error(i18n.t('album.empty'));
 
@@ -536,8 +623,11 @@ export function planOfSync(results: AlbumResults, marks: AlbumMarks): AlbumSyncP
 
   return {
     changes,
+    radiant: CREATURE_TABS.some(tab => Array.isArray(results[tab]?.radiant_indices) && !results[tab]?.picked)
+      ? CREATURE_TABS.flatMap(tab => resolved[tab]?.radiant ?? []).filter(id => !alreadyRadiant.has(id))
+      : undefined,
     whole: lists,
-    stale,
+    stale: removableMarks(stale, alreadyRadiant),
     uncovered,
     summaries,
     completedTabs,
@@ -558,6 +648,13 @@ export const suggestionsIn = (results: AlbumResults): AlbumSuggestion[] =>
 export const readNothing = ({ totalMatched, totalMissing }: AlbumSyncPlan): boolean => totalMatched === 0 && totalMissing > 0;
 
 export function formatAlbumSyncMessage(plan: AlbumSyncPlan): string {
+  const message = collectionMessage(plan);
+  return plan.radiant
+    ? `${message} · ${i18n.t('album.radiantAdded', { count: plan.radiant.length })}`
+    : message;
+}
+
+function collectionMessage(plan: AlbumSyncPlan): string {
   const summaryMap = new Map(plan.summaries.map((s) => [s.tab, s.matched]));
   const missing = plan.totalMissing;
   if (missing > 0) {

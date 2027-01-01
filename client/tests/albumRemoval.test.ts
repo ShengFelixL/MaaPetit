@@ -138,6 +138,57 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('MAX on creature cards', () => {
+  it('adds just the new radiant mark to an already collected species and replays without toggling', async () => {
+    caught(carp);
+    const result = report({ fish: { ...page(fishName(carp)), radiant_indices: [0] } });
+    await sync(result);
+    expect(marked(ME, 'creatureRadiant')).toEqual([carp.id]);
+    expect(marked()).toEqual([carp.id]);
+    expect(lines().at(-1)).toContain('新增焕彩 1 种');
+    expect(useAlbum.getState().lastPlan?.totalAdded).toBe(0);
+    await retryAlbum();
+    expect(marked(ME, 'creatureRadiant')).toEqual([carp.id]);
+    expect(lines().at(-1)).toContain('新增焕彩 0 种');
+    expect(written()).toEqual([ME]);
+  });
+
+  it('keeps the original slot across blanks, accepts only exact species, and saves all three tabs together', async () => {
+    const insect = creatures.find(c => c.kind === 'insect')!;
+    const coast = creatures.find(c => c.kind === 'shore')!;
+    await sync(report({
+      fish: { ...page('', fishName(carp), fishName(eel), '太阳鱼x'), radiant_indices: [-1, 0, 2, 2, 3, 9] },
+      land: { ...page(fishName(insect)), radiant_indices: [0] },
+      star: { ...page(fishName(coast)), radiant_indices: [0] },
+    }));
+    expect(marked(ME, 'creatureRadiant')).toEqual(idsOf(eel, insect, coast));
+    expect(marked()).toEqual(expect.arrayContaining(idsOf(carp, eel, insect, coast)));
+    expect(written()).toEqual([ME]);
+  });
+
+  it('asks even if the only change is MAX and saves to the confirmed account', async () => {
+    caught(carp);
+    await sync(report({ fish: { ...page(fishName(carp)), radiant_indices: [0] } }, { account_certain: false }));
+    expect(whose()).toBe(ME);
+    expect(written()).toEqual([]);
+    signIn(OTHER);
+    await confirmAccount();
+    expect(marked(ME, 'creatureRadiant')).toEqual([carp.id]);
+    expect(marked(OTHER, 'creatureRadiant')).toEqual([]);
+  });
+
+  it('never clears an old radiant on ordinary stars or a missed row, including changes made during confirmation', async () => {
+    caught(carp, eel, trout, goby);
+    marksHost.mark('creatureRadiant', idsOf(carp, eel), { account: ME });
+    await sync(report({ fish: page(fishName(carp)) }));
+    expect(asked()?.sort()).toEqual([fishName(trout), fishName(goby)].sort());
+    marksHost.mark('creatureRadiant', idsOf(carp, eel, trout), { account: ME });
+    await confirmStale();
+    expect(marked()).toEqual(idsOf(carp, eel, trout));
+    expect(marked(ME, 'creatureRadiant')).toEqual(idsOf(carp, eel, trout));
+  });
+});
+
 describe('whose album was scanned', () => {
   it('compares with, adds to and unmarks in the record of that account only', async () => {
     cook(ME, soup, stew);

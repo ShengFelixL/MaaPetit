@@ -10,7 +10,8 @@ def report(params, said):
     report, tabs = AlbumReport(AlbumPlan.parse(params)), {tab.key: tab for section in ALBUM_SECTIONS for tab in section.tabs}
     assert set(tabs) == set(params["tabs"])
     for key, page in said["results"].items():
-        reading = AlbumReading(page["count"], page["total"], page["names"])
+        reading = AlbumReading(page["count"], page["total"], page["names"], radiant_indices=page.get("radiant_indices", []))
+        reading.review_images = {int(i): data for i, data in page.get("review_images", {}).items()}
         report.read(tabs[key], Whole(reading) if page["whole"] else Part(reading, "没读全"), "")
     for key, count in said["skipped"].items():
         report.skip(tabs[key], count, "")
