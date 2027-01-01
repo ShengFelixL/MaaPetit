@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from maapetit.agent.album.l2.album import (
     ALBUM_SECTIONS,
     CREATURE_TABS,
-    CREATURE_TABS,
     AlbumItem,
     AlbumList,
     AlbumSection,
@@ -23,10 +22,10 @@ from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l2 import Observation
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed
 from maapetit.agent.layers.l3.coverage import Coverage, Covered, Walk
-from maapetit.agent.performance import count
-from maapetit.agent.shared.scan_views import record
 from maapetit.agent.layers.l3.failure import MacroFailed
+from maapetit.agent.performance import count
 from maapetit.agent.shared.kept_pictures import ItemPicture
+from maapetit.agent.shared.scan_views import record
 
 __all__ = ["ALBUM_SECTIONS", "CREATURE_TABS", "AlbumMacros", "AlbumReading", "AlbumSection", "AlbumTab", "AlbumTitle"]
 
