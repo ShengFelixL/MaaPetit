@@ -6,6 +6,7 @@
  * 不自己弹出来。
  */
 import { create } from 'zustand';
+import { useAppStore } from '@/stores/appStore';
 import { accountName } from '@/records/account';
 import {
   ALBUM_SECTIONS, albumRights, CREATURE_TABS, formatAlbumSyncMessage, livingSectionOf, loadLivingNames, readNothing, albumReviewChecker, correctAlbum, reviewRows, suggestionsIn,
@@ -355,7 +356,10 @@ export async function startAlbum(): Promise<void> {
   const known = sections.includes('creature') && skipUnchanged ? readCreatureCounts() : null;
   useAlbum.setState({ review: null, lastPlan: null, pendingAccount: null, pendingStale: null });
   await sync.start({
-    params: { speed, tabs, ...(known && { known_counts: known }) },
+    params: {
+      speed, tabs, ...(known && { known_counts: known }),
+      ...(useAppStore.getState().scanMultiFrame === false && { multi_frame: false }),
+    },
     succeeded: async (report) => {
       if (!report.results) throw new Error(i18n.t('album.failed'));
       await applyReport(report);

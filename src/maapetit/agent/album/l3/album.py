@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from maapetit.agent.album.l2.album import (
     ALBUM_SECTIONS,
     CREATURE_TABS,
+    CREATURE_TABS,
     AlbumItem,
     AlbumList,
     AlbumSection,
@@ -120,21 +121,21 @@ class AlbumMacros:
         self._page = _Page(page.section, page.tab, observation, title)
         return title
 
-    def read_tab(self, speed: int, note: Callable[[str], None]) -> Covered[AlbumReading]:
+    def read_tab(self, speed: int, note: Callable[[str], None], *, multi_frame: bool = True) -> Covered[AlbumReading]:
         """Read the open tab: go through its list, then read every name of what is collected. It is whole when that is as
         many as the title says."""
         page = self._open_page()
         assert page.tab is not None
         section, tab, title = page.section, page.tab, page.title
         try:
-            items, coverage = self._go_through(page, tab, speed, note)
+            items, coverage = self._go_through(page, tab, speed, note, multi_frame and tab.key in CREATURE_TABS)
         except DetectionFailed as error:
             raise MacroFailed(str(error)) from error
         reading = AlbumReading(title.collected, title.total, seen=None if section.grouped else len(items))
         wanted = [item for item in items if item.collected]
         for index, item in enumerate(wanted, start=1):
             self._album.check()
-            name = self._album.read_name(tab.key, item, page.observation.scales)
+            name, item = self._read_cell(tab.key, item, page.observation.scales)
             if name and item.radiant:
                 reading.radiant_indices.append(len(reading.names))
             if name and item.icon is not None:
@@ -147,7 +148,19 @@ class AlbumMacros:
         self._album.check()
         return coverage.of(reading, unread=reading.mismatch)
 
-    def _go_through(self, page: _Page, tab: AlbumTab, speed: int, note: Callable[[str], None]) -> tuple[list[AlbumItem], Coverage]:
+    def _read_cell(self, tab: str, item: AlbumItem, scales: tuple[float, float]) -> tuple[str, AlbumItem]:
+        """A new MAX needs its own name. Never transfer evidence between different names."""
+        name = self._album.read_name(tab, item, scales)
+        other = item.other
+        if other is not None and (not name or (other.radiant and not item.radiant)):
+            self._album.check()
+            second = self._album.read_name(tab, other, scales)
+            if second and (not name or name == second):
+                return second, other
+        return name, item
+
+    def _go_through(self, page: _Page, tab: AlbumTab, speed: int, note: Callable[[str], None],
+                    recheck: bool) -> tuple[list[AlbumItem], Coverage]:
         """What the open tab's list shows, read off all its pages from the top to the end, and what the walk has proven
         about these."""
         album, section, title = self._album, page.section, page.title
@@ -160,7 +173,7 @@ class AlbumMacros:
         walk = Walk(listed, page.observation, opened=True, enough=lambda: missing() <= listed.hidden)
         for _ in self._pages(walk, tab, note, upward=True):
             pass
-        strip, count = AlbumStrip(walk.page), 1
+        strip, count = AlbumStrip(walk.page, recheck=recheck), 1
         for picture in self._pages(walk, tab, note, upward=False):
             strip.add(picture)
             count += 1
@@ -173,7 +186,7 @@ class AlbumMacros:
                 break
             walk.seen = album.pull_past_end(section, walk.seen, strip)
         self._page = _Page(section, tab, walk.seen, title)
-        return album_items(strip.image(), tab.key), walk.coverage
+        return album_items(strip.image(), tab.key, strip if recheck else None), walk.coverage
 
     @staticmethod
     def _pages(walk: Walk[Frame], tab: AlbumTab, note: Callable[[str], None], *, upward: bool) -> Iterator[Frame]:
