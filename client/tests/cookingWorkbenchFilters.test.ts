@@ -16,6 +16,8 @@ vi.mock('@/utils/hostClient', async () => (await import('./stubs/accountRecord')
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
 import { CookingWorkbenchModal } from '@/features/cooking/CookingWorkbenchModal';
+import { CookingRecipeCollection } from '@/features/cooking/CookingRecipeCollection';
+import { useRecipeStatuses } from '@/records/recipeStatus/store';
 import { showAccount } from '@/records/account/shownAccount';
 import { useCookingRecordStore, withChanges } from '@/records/cooking/cookingRecordStore';
 import { AUTO_COOK_MAX_DISHES } from '@/records/cookingPlan/cookingAutoCookPlan';
@@ -74,6 +76,13 @@ const toggle = () =>
 const cards = () => dom.document.body.elements().filter((element) => element.getAttribute('data-cooking-card'));
 
 describe('batch changes in the recipe progress dialog', () => {
+  // Exercise the dialog with live account updates without rebuilding every recipe card on each click.
+  // The filter tests below still open the dialog from the full workbench.
+  function Collection() {
+    const { owned } = useRecipeStatuses();
+    return React.createElement(CookingRecipeCollection, { owned });
+  }
+
   const account = 'CN:100001';
   const group = RECIPES.filter((r) => r.category === 'simple').map((r) => r.id);
   const basics = RECIPES.filter(isZeroRareRecipe).map((r) => r.id);
@@ -101,7 +110,10 @@ describe('batch changes in the recipe progress dialog', () => {
       host.records.set('cooking ' + key, next);
       return next;
     });
-    await React.act(async () => root!.render(React.createElement(CookingWorkbenchModal, { open: true, onClose: () => {} })));
+    await React.act(async () => {
+      await useCookingRecordStore.getState().load();
+      root!.render(React.createElement(Collection));
+    });
     await open();
   };
 
