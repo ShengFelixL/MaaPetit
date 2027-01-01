@@ -73,6 +73,22 @@ it('does not prepare the only available slippers for a tag they missed for this 
   expect(prepare('other')).toMatchObject([{ gift: '拖鞋', item: { name: item } }]);
 });
 
+it('counts an observed dress like an unambiguous one when deciding what to prepare for Medowlyn', () => {
+  const winter = '冬日雪宴裙', red = '榴红背带裙';
+  const receiver = giftReceiver(neighbors.find(n => n.id === 'medowlyn')!, { like: { '#蓝色': true, '#连衣裙': false } }, living);
+  const likes = receiver.likes.filter(like => like.name === '蓝色' || like.name === '连衣裙').map(like => ({
+    ...like, items: new Set([winter, red].filter(item => like.items.has(item))),
+  }));
+  const empty = supply(stock({}), {});
+  const prepare = (have: typeof empty, ...owned: string[]) => outfitsToPrepare(
+    { ...receiver, likes }, have, living, new Set(owned.map(name => String(living.get(name)!.item.id))),
+  );
+  const held = supply(stock({ [empty.ids.get(winter)!]: [1] }), {});
+  expect(prepare(held)).toEqual([]);
+  expect(prepare(empty, winter)).toMatchObject([{ gift: '连衣裙', item: { name: winter }, owned: true }]);
+  expect(prepare(empty, winter, red)).toMatchObject([{ gift: '连衣裙', item: { name: red }, owned: true }]);
+});
+
 it.each(['hit', 'miss'] as const)('treats an observed %s as a tie with its tier before comparing stock and price', observed => {
   const hints = new Map<string, GiftUnlockHint>([
     ['手工图桌', { kind: 'possible', by: 'other', observed }],

@@ -69,6 +69,20 @@ describe('what to give the neighbors today', () => {
     });
   });
 
+  it.each(['cost', 'visits'] as const)('ranks observed hits with clear matches before optimizing %s', goal => {
+    const tub = '不知寒梅浴桶';
+    const untested = '未实测浴缸';
+    const heyu = (unsure = false) => person('heyu', [
+      like('白色', [tub, untested], { found: true }), like('浴缸', [tub, untested], { unsure }), like('水景', ['水缸']),
+    ]);
+    const pick = (price: number, unsure = false) => planGifts([heyu(unsure)], supply({
+      bag: { [tub]: [1, 114], 水缸: [1, price], [untested]: [1, 1] },
+    }), goal).gifts.get('heyu');
+    expect(pick(150)).toMatchObject({ name: tub, fresh: true, doubtful: true });
+    expect(pick(75)).toMatchObject({ name: '水缸', fresh: true, doubtful: false });
+    expect(pick(150, true)?.name).toBe('水缸');
+  });
+
   it('uses a credit observation only for the same neighbor, item and matching pair of tags', () => {
     const gift = (id: string, item: string, other: string) => {
       const receiver = person(id, [like('浴缸', [item]), like(other, [item], { found: true })]);

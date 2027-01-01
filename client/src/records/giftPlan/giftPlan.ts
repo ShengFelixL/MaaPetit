@@ -159,16 +159,19 @@ export function observedOverlap(neighborId: string, item: string, possible: read
   if (credited && other) return { credited, other };
 }
 
-/** 有实测时按当时计入的一条推荐。一次实测不能保证下次结果，仍按原有匹配数判断是否存疑。 */
-function hopedFor(receiver: Receiver, item: string): Pick<GiftChoice, 'match' | 'fresh' | 'doubtful'> | null {
+/** 实测命中与单一匹配同档，但多重匹配仍提示「可能」，送出后不自动登记解锁。 */
+function hopedFor(receiver: Receiver, item: string) {
   const possible = possibleLikes(receiver.likes, item);
   if (!possible.length) return null;
   // 资料中明确符合的优先于按花色推测的，已记录未解锁的优先于没有记录的
   const rank = ({ found, items, unsure }: GiftLike) => Number(found) * 4 + Number(!items.has(item)) * 2 + Number(unsure === true);
-  const match = observedOverlap(receiver.id, item, possible)?.credited
+  const seen = observedOverlap(receiver.id, item, possible);
+  const match = seen?.credited
     ?? possible.reduce((best, like) => (rank(like) < rank(best) ? like : best));
   const fresh = !match.found;
-  return { match, fresh, doubtful: !match.items.has(item) || (fresh && (possible.length > 1 || match.unsure === true)) };
+  const uncertain = !match.items.has(item) || (fresh && match.unsure === true);
+  const overlap = fresh && possible.length > 1;
+  return { match, fresh, doubtful: uncertain || overlap, lowerPriority: uncertain || (overlap && !seen) };
 }
 
 /** 两个价格中的较低者；未知的不参与比较 */
@@ -239,8 +242,8 @@ function options(receiver: Receiver, supply: GiftSupply): Option[] {
   const found: Option[] = [];
   for (const [name, opinion] of opinionsOf(receiver)) {
     if (!worthGiving(opinion) || receiver.skipped.has(name)) continue;
-    const { match, fresh, doubtful } = hopedFor(receiver, name)!;
-    const base = GIVEN + (fresh ? FRESH : 0) - (doubtful ? DOUBT : 0) + (match.reaction === 'love' ? LOVED : 0);
+    const { match, fresh, doubtful, lowerPriority } = hopedFor(receiver, name)!;
+    const base = GIVEN + (fresh ? FRESH : 0) - (lowerPriority ? DOUBT : 0) + (match.reaction === 'love' ? LOVED : 0);
     const add = (source: GiftSource, cost: number | null, count: number, untried = false, weight = cost) => {
       if (count <= 0) return;
       const value = base - (untried ? DOUBT : 0) + HANDY[source] - COIN * Math.min(UNKNOWN_COST, weight ?? UNKNOWN_COST);

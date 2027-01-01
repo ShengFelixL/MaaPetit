@@ -156,9 +156,11 @@ export function outfitsToPrepare({ id, likes, dislikes }: Receiver, { bag }: Gif
     const outfits = [...items].flatMap((outfit) => {
       const possible = possibleLikes(likes, outfit);
       if (!possible.includes(like) || dislikes.some((dislike) => dislike.items.has(outfit))) return [];
-      if (observedOverlap(id, outfit, possible)?.other === like) return [];
+      const seen = observedOverlap(id, outfit, possible);
+      if (seen?.other === like) return [];
       const { item } = living.get(outfit)!;
-      return [{ item, held: bag.has(outfit), doubtful: possible.length > 1, owned: has(item), cost: moneyNeeded(item, has(item)) }];
+      const doubtful = possible.length > 1 && seen?.credited !== like;
+      return [{ item, held: bag.has(outfit), doubtful, owned: has(item), cost: moneyNeeded(item, has(item)) }];
     });
     if (outfits.some(({ held, doubtful }) => held && !doubtful)) return [];
     const [best] = outfits.filter(({ held }) => !held).sort((a, b) => Number(a.doubtful) - Number(b.doubtful) || Number(b.owned) - Number(a.owned)
