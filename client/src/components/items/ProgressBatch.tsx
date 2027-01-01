@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ListChecks, Undo2 } from 'lucide-react';
 import clsx from 'clsx';
@@ -22,6 +22,12 @@ export function useProgressBatch<Id extends MarkId>(
   const [changes, setChanges] = useState<Change<Id>[]>([]);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  // The workbench stays mounted. An operation that finishes after close must not bring its undo back.
+  const session = useRef(0);
+  const clearUndo = useCallback(() => {
+    session.current++;
+    setChanges(list => list.length ? [] : list);
+  }, []);
 
   function previous(ids: readonly Id[]) {
     return changes.find(item => item.accountKey === accountKey && item.group.length === ids.length &&
@@ -30,6 +36,7 @@ export function useProgressBatch<Id extends MarkId>(
 
   async function apply(ids: readonly Id[], on: boolean) {
     if (pending.current || !marked || !ids.length || accountKey === undefined) return;
+    const started = session.current;
     const undo = previous(ids);
     pending.current = true;
     setBusy(true);
@@ -37,7 +44,7 @@ export function useProgressBatch<Id extends MarkId>(
       const result = undo?.restore
         ? (await undo.restore() ? undo.changed : null)
         : await save(undo ? undo.changed : ids, undo ? !undo.on : on, accountKey);
-      if (result === null) return;
+      if (result === null || session.current !== started) return;
       const { changed, restore } = 'changed' in result ? result : { changed: result, restore: undefined };
       if (undo) {
         setChanges(list => list.filter(entry => entry !== undo));
@@ -55,7 +62,7 @@ export function useProgressBatch<Id extends MarkId>(
     }
   }
 
-  return { accountKey, hint, disabled: busy || !marked || accountKey === undefined, previous, apply };
+  return { accountKey, hint, clearUndo, disabled: busy || !marked || accountKey === undefined, previous, apply };
 }
 
 export type ProgressBatch<Id extends MarkId> = ReturnType<typeof useProgressBatch<Id>>;

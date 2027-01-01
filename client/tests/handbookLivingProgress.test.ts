@@ -100,6 +100,24 @@ it.each(books)('selects and clears the entire $id book despite an empty search a
   }
 });
 
+it.each(books)('starts a fresh whole-book action when reopening $id after an external edit', async book => {
+  const [first, second] = [...book.ids];
+  marksHost.mark(book.id, [first]);
+  await browse(book);
+  const show = () => click(buttons().find(b => b.textContent.includes('/' + book.ids.size))!);
+  await show();
+  await click(all());
+  expect(all().getAttribute('data-batch-action')).toBe('undo');
+  await React.act(async () => dom.document.escape());
+  await React.act(async () => marksHost.elsewhere(() => marksHost.mark(book.id, [second])));
+  await show();
+  expect(all().getAttribute('data-batch-action')).toBe('select');
+  await rightClick(all());
+  expect(marksHost.marked(book.id)).toEqual([]);
+  await undo(all());
+  expect(marksHost.marked(book.id)).toEqual([second]);
+});
+
 it.each(books)('has no $id progress actions before a successful read', async (book) => {
   marksHost.unreadable = 'unavailable';
   await browse(book);

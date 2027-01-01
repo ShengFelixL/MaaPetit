@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Shapes } from 'lucide-react';
 import clsx from 'clsx';
@@ -26,10 +26,15 @@ export function HandbookProgress<Id extends MarkId>({
   const [open, setOpen] = useState(false);
   const value = marked === null ? null : current;
   const { known, complete, percent, displayPercent } = progressState(value, total);
+  const visible = open && known && marked !== null && value !== null;
+  const clearUndo = batch?.clearUndo;
+  useLayoutEffect(() => {
+    if (visible) return clearUndo;
+  }, [visible, batch?.accountKey, clearUndo]);
   return <>
     <HandbookProgressPill label={label} current={value} total={total}
       expanded={known && open} onClick={known ? () => setOpen(true) : undefined} />
-    {known && marked && value !== null && open && (
+    {visible && (
       <DialogFrame open onClose={() => setOpen(false)} width={648} closeLabel={t('common.close')}
         testId="handbook-progress" className="!max-h-[82dvh]" bodyClassName="!pb-5 space-y-3"
         headerActions={batch && ids && <ProgressBatchButton batch={batch} ids={ids} label={label} variant="all" />}

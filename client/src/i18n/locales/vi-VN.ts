@@ -169,7 +169,6 @@ export default {
     recipeCollectionPill: "Công thức",
     progressRemaining: 'Còn {{count}}',
     matchCount: 'Khớp {{count}} / {{total}}',
-    recipeStatusHint: 'Nhấn tên món để xem chi tiết hoặc nhấn nhãn trạng thái để chỉnh trạng thái mở khóa và độ thành thạo.',
     creatureCollectionPill: "Sinh vật",
     isletVisitPill: "Đảo nhỏ đã ghé",
     starseaColStatus: "Trạng thái",

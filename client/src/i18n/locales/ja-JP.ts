@@ -293,7 +293,6 @@ export default {
     recipeCollectionPill: "レシピ収集",
     progressRemaining: '残り {{count}}',
     matchCount: '一致 {{count}} / {{total}}',
-    recipeStatusHint: '料理名で詳細を表示し、状態ラベルで解放状況と熟練度を変更できます。',
     creatureCollectionPill: "生き物収集",
     isletVisitPill: "星島探訪",
     starseaColStatus: "探訪状態",

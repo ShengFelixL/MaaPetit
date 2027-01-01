@@ -293,7 +293,6 @@ export default {
     recipeCollectionPill: "레시피",
     progressRemaining: '{{count}}개 남음',
     matchCount: '일치 {{count}} / {{total}}',
-    recipeStatusHint: '요리 이름으로 상세 정보를 보고, 상태 표시를 눌러 해금 상태와 숙련도를 변경하세요.',
     creatureCollectionPill: "생물 수집",
     isletVisitPill: "별섬 탐방",
     starseaColStatus: "탐방 상태",

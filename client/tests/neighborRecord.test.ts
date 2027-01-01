@@ -174,6 +174,24 @@ describe('preference progress in the neighbor handbook', () => {
     expect(marked('data-collect-icon-hint')).toBeUndefined();
   });
 
+  it('does not restore a closed dialog snapshot over preferences refreshed while the handbook stays mounted', async () => {
+    host.records[ACCOUNT] = structuredClone(mixed);
+    await open(null, 'page');
+    await click(progress(1));
+    await click(group('heyu'));
+    expect(group('heyu').getAttribute('data-batch-action')).toBe('undo');
+    await React.act(async () => dom.document.escape());
+    const refreshed = { heyu: { love: { 2289: true }, like: { '#浴缸': true } } };
+    host.records[ACCOUNT] = structuredClone(refreshed);
+    await React.act(async () => { await useNeighborRecord.getState().load(); });
+    await click(progress(2));
+    expect(group('heyu').getAttribute('data-batch-action')).toBe('select');
+    await rightClick(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual({ heyu: everyPreference('heyu', false) });
+    await click(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual(refreshed);
+  });
+
   it('restores a mix of unlocked, locked and unrecorded preferences and the original inferred acquaintance', async () => {
     host.records[ACCOUNT] = structuredClone(mixed);
     await open(null, 'page');

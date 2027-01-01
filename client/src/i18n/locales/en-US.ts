@@ -293,7 +293,6 @@ export default {
     recipeCollectionPill: "Recipes",
     progressRemaining: '{{count}} left',
     matchCount: 'Matches {{count}} / {{total}}',
-    recipeStatusHint: 'Select a dish name for details or its status to edit unlock and proficiency.',
     creatureCollectionPill: "Creatures",
     isletVisitPill: "Islets Visited",
     starseaColStatus: "Status",

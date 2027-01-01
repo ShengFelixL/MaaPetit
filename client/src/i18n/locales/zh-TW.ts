@@ -293,7 +293,6 @@ export default {
     recipeCollectionPill: "食譜收集",
     progressRemaining: '還差 {{count}}',
     matchCount: '符合 {{count}} / {{total}}',
-    recipeStatusHint: '點菜名查看詳情，點狀態標籤修改解鎖與熟練度',
     creatureCollectionPill: "生物收集",
     isletVisitPill: "星嶼探訪",
     starseaColStatus: "探訪狀態",
