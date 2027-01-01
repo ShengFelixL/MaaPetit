@@ -9,17 +9,15 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 describe('unified page header contract', () => {
   afterEach(() => void vi.unstubAllGlobals());
 
-  it('gives the account a row of its own on a phone, so that it takes no room from the tabs and the commands', () => {
-    const parts = { navigation: 'the tabs', context: 'the count', account: 'UID 2', actions: 'the commands' };
-    const shown = (phone: boolean) => {
+  it('keeps account selection in the sidebar on desktop and mobile', () => {
+    const parts = { navigation: 'the tabs', context: 'the count', actions: 'the commands' };
+    for (const phone of [false, true]) {
       vi.stubGlobal('window', { matchMedia: () => ({ matches: phone }) });
       const page = renderToStaticMarkup(createElement(PageHeader, { title: 'Furniture', ...parts }));
       const header = page.slice(0, page.indexOf('</header>'));
-      return [header, page].map((markup) => Object.values(parts).filter((part) => markup.includes(part)));
-    };
-    const all = Object.values(parts);
-    expect(shown(false)).toEqual([all, all]);
-    expect(shown(true)).toEqual([all.filter((part) => part !== parts.account), all]);
+      for (const part of Object.values(parts)) expect(header).toContain(part);
+      expect(page).not.toContain('data-page-account');
+    }
     const owners = readdirSync('src', { recursive: true, encoding: 'utf8' })
       .filter(file => file.endsWith('.tsx') && readFileSync('src/' + file, 'utf8').includes('<AccountPicker'));
     expect(owners.map(file => file.replaceAll('\\', '/'))).toEqual(['components/shell/RecordAccountMenu.tsx']);

@@ -773,7 +773,7 @@ describe('what to give today', () => {
     expect(host.asked.map(([account]) => account)).toEqual(['CN:100000002']);
   });
 
-  it('keeps to the account chosen on the page, also after a task, and goes by the backpack of that one', async () => {
+  it('keeps to the account chosen in the sidebar, also after a task, and goes by the backpack of that one', async () => {
     const [mine, other] = ['CN:100000001', 'CN:100000002'];
     Object.assign(host, { account: mine, accounts: [mine, other], settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
     Object.assign(marksHost, { active: mine, accounts: [mine, other] });
