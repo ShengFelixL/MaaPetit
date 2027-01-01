@@ -187,6 +187,7 @@ export function CookingWorkbenchModal({
   const { inventory, collected, statusById } = statuses;
   const known = useCookingRecordStore(state => state.record !== null);
   const owned = known ? statuses.owned : null;
+  const toggleOwned = (id: string) => void markDishes([id], !isMarked(owned, id));
   useEffect(() => {
     if (!open) return;
     void useCookingRecordStore.getState().load();
@@ -237,7 +238,7 @@ export function CookingWorkbenchModal({
       recipe={detailRecipe}
       owned={owned}
       buff={<BuffBadge recipe={detailRecipe} />}
-      onToggleOwned={() => void markDishes([detailRecipe.id], !isMarked(owned, detailRecipe.id))}
+      onToggleOwned={() => toggleOwned(detailRecipe.id)}
       statusSlot={<RecipeStatusControl recipeId={detailRecipe.id} {...statuses.of(detailRecipe.id)} />}
       actionSlot={known && <PlanButton recipe={detailRecipe} info={statusById.get(detailRecipe.id)} />}
       onRecipe={pushDetail}
@@ -303,7 +304,7 @@ export function CookingWorkbenchModal({
               </div>
             </div>
             {showCollection && owned && <CookingRecipeCollection owned={owned} onClose={() => setShowCollection(false)} />}
-            <CookingHandbook filterState={filterState} statuses={statuses} known={known} onOpen={openDetail} />
+            <CookingHandbook filterState={filterState} statuses={statuses} known={known} onOpen={openDetail} onToggleOwned={toggleOwned} />
           </div>
         )}
 
