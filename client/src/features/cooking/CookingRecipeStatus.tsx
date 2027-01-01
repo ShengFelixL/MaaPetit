@@ -2,18 +2,14 @@ import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { ChefHat, ChevronDown, Loader2, Lock, Square } from 'lucide-react';
-import { MultiChipGroup, type ChipOption } from '@/components/ui/MultiChipGroup';
 import { SelectDropdown, type SelectDropdownOption } from '@/components/ui/SelectDropdown';
-import { HandbookFilterRow } from '@/components/ui/HandbookUI';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useProficiencyLabel } from '@/components/items/useProficiencyLabel';
 import type { ProficiencyLevel, RecipeStateChange } from '@/records/cooking';
-import { lastRead } from '@/records/account';
 import { useCookingRecordStore } from '@/records/cooking/store';
 import { cookingRunAvailable, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
 import { startRecipeScan } from '@/flows/cookingScan';
-import type { ProficiencyFilter } from '@/records/recipeFilters';
-import { PROFICIENCY_LEVELS, isCookableNow, isInferred, type RecipeStatusInfo, type UnlockStatus } from '@/records/recipeStatus';
+import { PROFICIENCY_LEVELS, isCookableNow, isInferred, type RecipeStatusInfo } from '@/records/recipeStatus';
 
 type StatusValue = 'auto' | 'locked' | 'unlocked' | 'p0' | 'p1' | 'p2' | 'p3' | 'p4';
 
@@ -44,7 +40,7 @@ export function RecipeStatusControl({
   const { t } = useTranslation();
   const tierLabel = useProficiencyLabel();
   const change = useCookingRecordStore((state) => state.change);
-  const ready = useCookingRecordStore((state) => lastRead(state) !== null);
+  const ready = useCookingRecordStore((state) => state.record !== null);
 
   // 卡片上位置窄：有熟练度时只显示档位名（标签颜色表示已解锁），完整文字放在提示里
   const label =
@@ -186,52 +182,6 @@ export function CookingLevelInput() {
   );
 }
 
-/** 状态筛选行：解锁和熟练度两组，各自多选 */
-export function StatusFilterRow({
-  unlock,
-  proficiency,
-  unlockOptions,
-  proficiencyOptions,
-  onUnlockChange,
-  onProficiencyChange,
-}: {
-  unlock: UnlockStatus[];
-  proficiency: ProficiencyFilter[];
-  unlockOptions: ChipOption<UnlockStatus>[];
-  proficiencyOptions: ChipOption<ProficiencyFilter>[];
-  onUnlockChange: (next: UnlockStatus[]) => void;
-  onProficiencyChange: (next: ProficiencyFilter[]) => void;
-}) {
-  const { t } = useTranslation();
-  const tierLabel = useProficiencyLabel();
-  const unlockLabels: Record<UnlockStatus, string> = {
-    locked: t('cookingWorkbench.statusLocked'),
-    unlocked: t('cookingWorkbench.statusUnlocked'),
-    unknown: t('cookingWorkbench.statusUnknown'),
-    na: t('cookingWorkbench.statusNotApplicable'),
-  };
-  return (
-    <HandbookFilterRow className="gap-x-4 border-t border-border pt-2 text-xs">
-      <MultiChipGroup
-        title={t('cookingWorkbench.unlockFilter')}
-        allLabel={t('cookingWorkbench.all')}
-        options={unlockOptions}
-        selected={unlock}
-        label={(id) => unlockLabels[id]}
-        onChange={onUnlockChange}
-      />
-      <MultiChipGroup
-        title={t('cookingWorkbench.proficiencyFilter')}
-        allLabel={t('cookingWorkbench.all')}
-        options={proficiencyOptions}
-        selected={proficiency}
-        label={(id) => (id === 'none' ? t('cookingWorkbench.proficiencyNone') : tierLabel(id))}
-        onChange={onProficiencyChange}
-      />
-    </HandbookFilterRow>
-  );
-}
-
 export interface ProgressStat {
   id: string;
   label: string;
@@ -359,6 +309,7 @@ export function SyncCookingStationButton() {
           type="button"
           onClick={() => void startRecipeScan()}
           disabled={!available || kind !== null}
+          aria-label={t('cookingWorkbench.syncStation')}
           data-mp-tooltip={t('cookingWorkbench.syncStationTooltip')}
           className="mp-btn mp-btn-sm shrink-0"
           data-cooking-sync-station
