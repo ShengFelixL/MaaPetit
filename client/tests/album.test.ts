@@ -235,7 +235,7 @@ describe('album sync lifecycle', () => {
     await startAlbum();
     expect(sentParams().tabs).toEqual(['land']);
     expect(sentParams().known_counts).toEqual(readCreatureCounts());
-    expect(sentParams().multi_frame).toBeUndefined();
+    expect(sentParams().multi_frame).toBe(true);
     expect(readCreatureCounts()).toMatchObject({ fish: { owned: 0 }, land: { owned: 1 }, star: { owned: 0 } });
     expect(marksHost.asked).toEqual([]);
     expect(useAlbum.getState().lastPlan).toBeNull();

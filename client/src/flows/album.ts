@@ -358,7 +358,7 @@ export async function startAlbum(): Promise<void> {
   await sync.start({
     params: {
       speed, tabs, ...(known && { known_counts: known }),
-      ...(useAppStore.getState().scanMultiFrame === false && { multi_frame: false }),
+      multi_frame: useAppStore.getState().scanMultiFrame !== false,
     },
     succeeded: async (report) => {
       if (!report.results) throw new Error(i18n.t('album.failed'));
