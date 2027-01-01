@@ -9,7 +9,7 @@ const fruitIds = [...cropHandbook.ids];
 /** 收集了哪些果实，和玩家自己记的种植等级、果王保底 */
 export function useCropProgress(open: boolean) {
   const [codexPanel, setCodexPanel] = useState<'forms' | 'levels' | null>(null);
-  const { marked: ownedFruits, setMarked: setOwnedFruits, mark, accountKey, notice, otherAccount } = useEditableMarks(cropHandbook, open);
+  const { marked: ownedFruits, setMarked: setOwnedFruits, mark, accountKey, notice } = useEditableMarks(cropHandbook, open);
   const batch = useProgressBatch(accountKey, ownedFruits, mark);
   const { plantingLevel, pityCount, setLevel, setPity } = useCropNotes();
   const toggleOwnedFruit = (fruitId: number) => {
@@ -25,7 +25,6 @@ export function useCropProgress(open: boolean) {
     plantingLevel,
     pityCount,
     notice,
-    otherAccount,
     toggleOwnedFruit,
     accountKey,
     batch,

@@ -12,7 +12,6 @@ import { countMarked, isMarked } from '@/records/marks';
 import { AlbumControls } from '@/components/items/AlbumControls';
 import { useOldMarksNotice } from '@/components/items/oldMarksNotice';
 import { filterIslets, getIsletChestCard, regions, starItems } from '@/catalog/handbookStarsea';
-import { AccountPicker } from '@/components/ui/AccountPicker';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -94,7 +93,7 @@ export function StarseaWorkbenchModal({
     highlighted, changeRegion, selectIslet, showHighlight,
   } = useStarseaNavigation({ open, isPage, initialIsletId, initialHighlightCreatureId, jumpSeq });
   const {
-    owned, notice, otherAccount, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, batch, isletIds,
+    owned, notice, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, batch, isletIds,
   } = useStarseaProgress(open, locale);
   const oldMarks = useOldMarksNotice();
   const [unopenedOnly, setUnopenedOnly] = useState(false);
@@ -137,7 +136,6 @@ export function StarseaWorkbenchModal({
             onSelect={changeRegion}
           />
         }
-        account={otherAccount && <AccountPicker {...otherAccount} />}
         context={
           <HandbookProgress label={t('handbook.isletVisitPill')} marked={owned} total={isletIds.length} batch={batch} ids={isletIds}>
             {(marked) => <ProgressGrid marked={marked} batch={batch} columns={2} rows={regionTabs.map(({ id, name, members }) => ({

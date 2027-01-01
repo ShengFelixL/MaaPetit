@@ -61,7 +61,7 @@ export function CollectIconHint({ known, count, total, kind = 'owned', hint, chi
   const { t } = useTranslation();
   const showHint = known && count !== 0;
   const summary = children ?? (count !== undefined && total !== undefined && (showHint || count !== total) &&
-    <span aria-live="polite">{t('handbook.matchCount', { count, total })}</span>);
+    <span aria-live="polite">{t('filters.summary', { count, total })}</span>);
   if (!showHint && !summary) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-text-secondary tabular-nums" data-handbook-caption>

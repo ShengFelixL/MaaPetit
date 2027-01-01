@@ -13,7 +13,7 @@ const isletIds = [...isletHandbook.ids];
 export function useStarseaProgress(open: boolean, locale: string) {
   const { t } = useTranslation();
   // 只记星屿去没去过；批量标记也只改这一份，不会把岛上的生物记成已收集
-  const { marked: owned, notice, toggle, mark, otherAccount, accountKey, markBatch } = useHandbookMarks(
+  const { marked: owned, notice, toggle, mark, accountKey, markBatch } = useHandbookMarks(
     isletHandbook,
     open,
     (isletId) => {
@@ -44,6 +44,6 @@ export function useStarseaProgress(open: boolean, locale: string) {
   };
 
   return {
-    owned, notice, otherAccount, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, batch, isletIds,
+    owned, notice, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, batch, isletIds,
   };
 }

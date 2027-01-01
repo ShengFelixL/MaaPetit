@@ -5,7 +5,7 @@ import { ticked, useEditableMarks } from '@/records/marks/store';
 
 /** 收集了哪些花色，和在这一页上怎么改：一种，几种，整个花系，全部退回基础花色 */
 export function useFlowerMarks(open: boolean) {
-  const { marked: owned, setMarked, mark, accountKey, notice, otherAccount } = useEditableMarks(flowerHandbook, open);
+  const { marked: owned, setMarked, mark, accountKey, notice } = useEditableMarks(flowerHandbook, open);
 
   const batch = useProgressBatch(accountKey, owned, mark);
   const toggleOwned = (family: FlowerFamilyId, color: FlowerColorId) => {
@@ -27,5 +27,5 @@ export function useFlowerMarks(open: boolean) {
     });
   };
 
-  return { owned, batch, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice, otherAccount };
+  return { owned, batch, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice };
 }

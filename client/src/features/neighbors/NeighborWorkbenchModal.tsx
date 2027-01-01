@@ -16,9 +16,8 @@ import {
   HandbookChoice, HandbookLayoutToggle, HandbookModal, HandbookSearch, HandbookTabLabel,
   type HandbookLayout,
 } from '@/components/ui/HandbookUI';
-import { AccountPicker } from '@/components/ui/AccountPicker';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
-import { together, useAccountChoice, useRecordNotice } from '@/records/account/store';
+import { together, useRecordNotice } from '@/records/account/store';
 import { useCookingRecordStore } from '@/records/cooking/store';
 import { useBackpack } from '@/records/inventory/store';
 import { useNeighborRecord } from '@/records/neighbors/store';
@@ -64,8 +63,6 @@ export function NeighborWorkbenchModal({
   // 礼物推荐照这两份挑
   const [backpackNotice, cookingNotice] = [useRecordNotice(useBackpack), useRecordNotice(useCookingRecordStore)];
   const oldMarks = useOldMarksNotice();
-  const accountChoice = useAccountChoice(record?.accounts);
-  const accountPicker = accountChoice && accountChoice.accounts.length > 1 && <AccountPicker {...accountChoice} />;
   const Collection = layout === 'list' ? NeighborListView : NeighborGridView;
 
   return (
@@ -88,13 +85,13 @@ export function NeighborWorkbenchModal({
           onSelect={setTab}
         />
       ) : undefined}
-      account={accountPicker}
+
       context={isPage && !choosing ? (
         <NeighborPreferenceProgress met={owned} accountKey={accountKey} language={language} />
       ) : undefined}
       actions={isPage ? <>{choosing && <BackpackControls section={BACKPACK_SECTIONS} />}<NeighborScanControls /></> : undefined}
     >
-      {!isPage && accountPicker && <div className="mb-3">{accountPicker}</div>}
+
       {choosing ? (
         <NeighborGiftPlan
           open={open}

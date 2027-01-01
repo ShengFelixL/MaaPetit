@@ -26,7 +26,6 @@ import { AlbumControls } from '@/components/items/AlbumControls';
 import { HandbookProgress, ProgressGrid } from '@/components/items/HandbookProgress';
 import { FlowerHandbookDetail } from './FlowerHandbookDetail';
 import { HandbookBack, HandbookSection, WorkbenchNavigationBack, handbookSelected } from '@/components/ui/HandbookUI';
-import { AccountPicker } from '@/components/ui/AccountPicker';
 import { PageNotices } from '@/components/ui/PageNotices';
 import { stockFromTrial } from '@/records/flowerInventory';
 import { useFlowerInventory } from '@/records/flowerInventory/store';
@@ -112,7 +111,7 @@ export function FlowerWorkbenchModal({
     onEscape: detail ? () => setDetail(null) : navigationBack ?? onClose,
   });
 
-  const { owned, batch, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice, otherAccount } = useFlowerMarks(open);
+  const { owned, batch, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice } = useFlowerMarks(open);
   const { inventory, ledger, available, setNote, keepTrial, clear } = useFlowerInventory();
   const planModel = useFlowerPlan(open, tab === 'simulator');
   const {
@@ -202,7 +201,6 @@ export function FlowerWorkbenchModal({
               onSelect={openTab}
             />
           }
-          account={otherAccount && <AccountPicker {...otherAccount} />}
           context={
             <HandbookProgress label={t('handbook.flowerColorPill')} marked={owned} total={flowerIds.length} batch={batch} ids={flowerIds}>
               {(marked) => <ProgressGrid marked={marked} batch={batch} rows={FLOWER_FAMILIES.map(({ id }) => {
