@@ -91,7 +91,7 @@ def scan_neighbors(macros: NeighborMacros, report: NeighborReport, show: ScanPro
             unclear_pages += 1
         detail = f"已扫描 {scanned} 位 · 读出 {identified} 条喜好"
         if unsure:
-            detail += f" · 待核对 {unsure} 条"
+            detail += f"\n待核对 {unsure} 条喜好"
         if unclear_pages:
             detail += f"\n有 {unclear_pages} 位资料未读清"
         name = reading.name if reading.id is not None else "资料核对"
