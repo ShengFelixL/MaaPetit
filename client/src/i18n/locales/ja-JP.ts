@@ -1041,6 +1041,7 @@ export default {
 
   // ウィンドウコントロール
   windowControls: {
+    drag: 'ウィンドウをドラッグ',
     minimize: '最小化',
     maximize: '最大化',
     restore: '元に戻す',

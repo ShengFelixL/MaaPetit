@@ -31,7 +31,6 @@ export default {
   available: '{{label}}可遇',
   only: '{{label}}限定',
   set: '圖鑑分組',
-  recipeHint: '灰色表示未解鎖，點狀態標籤修改，點菜名進詳情標記收集',
   editSelection: '多選與反選…',
   setsComplete: '已集齊 {{complete}} / {{total}} 套',
   moreFilters: "更多篩選",

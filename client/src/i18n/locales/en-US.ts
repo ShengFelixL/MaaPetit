@@ -1041,6 +1041,7 @@ export default {
 
   // Window controls
   windowControls: {
+    drag: 'Drag window',
     minimize: 'Minimize',
     maximize: 'Maximize',
     restore: 'Restore',

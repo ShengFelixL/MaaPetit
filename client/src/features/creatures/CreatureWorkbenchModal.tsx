@@ -33,7 +33,7 @@ import { useOldMarksNotice } from '@/components/items/oldMarksNotice';
 import { countText } from '@/utils/uiText';
 import { handbookCreatureDescription, handbookName, isVietnameseLanguage } from '@/catalog/gameNames';
 import {
-  creatureAreas, creatureById, creatureCatalog, creatureHabitats, creatureSeasons,
+  creatureAreas, creatureById, creatureCatalog, creatureHandbook, creatureHabitats, creatureSeasons,
   creatureSets, creatureStarseaScopes, type Creature,
 } from '@/catalog/handbookCreatures';
 import { isletById, isletsForCreature } from '@/catalog/handbookStarsea';
@@ -548,7 +548,7 @@ export function CreatureWorkbenchModal({
                       order: sortedIslets.map(item => item.id).filter(id => result.counts.islet.has(id)),
                       label: id => handbookName(isletById.get(id)!.names, language), hidden: !starsea },
                     { key: 'habitat', title: label('habitat'), order: creatureHabitats.filter(id => result.counts.habitat.has(id)),
-                      label: id => id === 'river' ? label('riverChannel') : label(id),
+                      label,
                       hidden: oneOf(selection, 'category') === 'shore' && !selection.tags.habitat },
                     { key: 'time', title: label('time'), presets: presets('time'), hidden: now && !selection.tags.time, order: ['all', 'day', 'night'],
                       label: id => id === 'all' ? label('allDay') : t('filters.only', { label: label(id) }) },

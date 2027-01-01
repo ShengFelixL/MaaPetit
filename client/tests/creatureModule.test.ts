@@ -90,11 +90,13 @@ describe('creature module helpers', () => {
 describe('creature workbench pagination, batch scope and deep-link navigation', () => {
   it('ignores a link to an off-season creature without narrowing the catalog to its area', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
+    marksHost.mark(creatureHandbook.id, ['41058']);
     await render(React.createElement(CreatureWorkbenchModal, {
       open: true, variant: 'page', onClose: vi.fn(), initialCreatureId: '41058', jumpSeq: 1,
     }));
     expect(dom.document.body.textContent).not.toContain(creatureById.get('41058')!.names['zh-CN']);
     expect(dom.document.body.textContent).toContain('当前池子共 255 种');
+    expect(elements().some(el => el.getAttribute('aria-label')?.endsWith(' 1/317'))).toBe(true);
   });
 
   it('applies batch mark to the entire filtered set across pages rather than only page 1', async () => {
