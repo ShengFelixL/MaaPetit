@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { lastRead } from '@/records/account';
 import { isMarked, matchesProgress } from '@/records/marks';
-import { useHandbookMarks, useMarks } from '@/records/marks/store';
+import { useHandbookMarks } from '@/records/marks/store';
 import { handbookName } from '@/catalog/gameNames';
 import { filterNeighbors, neighborById, neighborHandbook } from '@/catalog/handbookNeighbors';
 import { metNeighbors } from '@/records/neighbors';
@@ -11,19 +12,12 @@ import type { ProgressFilter } from '@/components/ui/HandbookUI';
 export function useNeighborBrowser(
   open: boolean, isPage: boolean, language: string, initialNeighborId?: string | null, jumpSeq?: number,
 ) {
+  const { t } = useTranslation();
   const [id, setId] = useState(initialNeighborId);
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<ProgressFilter>('all');
-  const { marked, notice, toggle, mark, accountKey } = useHandbookMarks(
-    neighborHandbook,
-    open,
-    (neighborId) => {
-      const neighbor = neighborById.get(neighborId);
-      return neighbor ? handbookName(neighbor.names, language) : undefined;
-    },
-  );
+  const { marked, unmarked, notice, toggle, markWithUndo: mark, accountKey } = useHandbookMarks(neighborHandbook, open);
 
-  const unmarked = useMarks(open ? neighborHandbook.unmarked : undefined);
   const record = useNeighborRecord(lastRead);
   const loadRecord = useNeighborRecord((state) => state.load);
   useEffect(() => {
@@ -52,7 +46,10 @@ export function useNeighborBrowser(
   const visible = filterNeighbors(query).filter((item) => matchesProgress(mode, known.certain.has(item.id) || isMarked(known.met, item.id)));
   function toggleNeighbor(neighborId: string) {
     const item = neighborById.get(neighborId);
-    if (item) toggle(neighborId, handbookName(item.names, language));
+    if (item) void toggle(neighborId, {
+      inferred: known.certain.has(neighborId),
+      message: t('handbook.metChangedItem', { name: handbookName(item.names, language) }),
+    });
   }
   return { neighbor, select: setId, query, setQuery, mode, setMode, visible, known, record, notice, mark, accountKey: unmarked ? accountKey : undefined, toggleNeighbor };
 }

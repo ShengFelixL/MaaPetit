@@ -293,7 +293,6 @@ export default {
     recipeCollectionPill: "食谱收集",
     progressRemaining: '还差 {{count}}',
     matchCount: '匹配 {{count}} / {{total}}',
-    recipeStatusHint: '点菜名查看详情，点状态标签修改解锁与熟练度',
     creatureCollectionPill: "生物收集",
     isletVisitPill: "星屿探访",
     starseaColStatus: "探访状态",
@@ -395,6 +394,8 @@ export default {
     "unmet": "未结识",
     "met": "已结识",
     "markMet": "标记已结识",
+    "metChangedItem": "已更新「{{name}}」的结识状态",
+    "unmarkMetMessage": "取消这 {{count}} 位友邻的「已结识」标记后，每日清单和礼物推荐将暂时隐藏他们。喜好、入住和送礼记录会保留。可在操作后撤销。",
     "gifts": "送礼偏好",
     "giftFound": "已解锁",
     "giftLocked": "未解锁",
@@ -1032,6 +1033,7 @@ export default {
 
   // 窗口控制按钮
   windowControls: {
+    drag: '拖动窗口',
     minimize: '最小化',
     maximize: '最大化',
     restore: '还原',
@@ -3905,9 +3907,6 @@ export default {
     statusUncooked: "未烹饪",
     statusUncookedFilterTooltip: "只看未烹饪的菜：熟练度是「待掌握」，或图鉴（万象收藏）里还是黑白的。不烹饪也能得到菜（图鉴会变彩色），所以可能漏掉极少数。",
     statusUncookedFilterNoAlbumTooltip: "只看未烹饪的菜。这个账号还没有图鉴数据，目前只按熟练度「待掌握」判断；同步万象收藏后，图鉴里黑白的菜也会算进来。",
-    statusUncookedPendingTooltip: "未烹饪：熟练度是「待掌握」，还没做过。",
-    statusUncookedAlbumTooltip: "未烹饪：图鉴（万象收藏）里还是黑白的，还没做过。",
-    statusUncookedBothTooltip: "未烹饪：熟练度是「待掌握」，图鉴（万象收藏）里也还是黑白的。",
     statusMenuAria: "修改菜谱状态",
     statusAuto: "自动判断（按图鉴和烹饪等级）",
     statusUnlockedNoTier: "已解锁（熟练度未填）",

@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { lastRead } from '@/records/account';
 import { useOtherAccount, useRecordNotice } from '@/records/account/store';
 import { changedMarkIds, differenceOf, marksOf, type Handbook, type Marked, type MarkId } from './handbookMarks';
-import { loadMarks, tick, useMarksStore } from './handbookMarksStore';
+import { loadMarks, rememberOverrides, tick, useMarksStore } from './handbookMarksStore';
 
 function useMarksRecord(open: boolean) {
   useEffect(() => { if (open) void loadMarks(); }, [open]);
@@ -43,7 +43,9 @@ export function useEditableMarks<Id extends MarkId>(handbook: Handbook<Id>, open
     const saved = await tick(handbook, on ? { add: changed, remove: [] } : { add: [], remove: changed }, accountKey);
     return saved ? changed : null;
   }, [accountKey, handbook]);
-  return { marked, setMarked, mark, accountKey, notice, otherAccount };
+  const unmarked = useMemo(() => record && handbook.unmarked
+    ? marksOf(record, handbook.unmarked).marked : null, [handbook, record]);
+  return { marked, unmarked, setMarked, mark, accountKey, notice, otherAccount };
 }
 
 /** `marked` with these ticked, or unticked */
@@ -59,7 +61,7 @@ export function ticked<Id extends MarkId>(marked: ReadonlySet<Id>, ids: Iterable
 /** The ticks on the page of a handbook. A single one can be undone in the message about it, where `getLabel` names the thing. `marked`, `notice` and `otherAccount`: as above */
 export function useHandbookMarks(handbook: Handbook, open: boolean, getLabel?: (id: string) => string | undefined) {
   const { t } = useTranslation();
-  const { marked, notice, otherAccount, mark: markBatch, accountKey } = useEditableMarks(handbook, open);
+  const { marked, unmarked, notice, otherAccount, mark: markBatch, accountKey } = useEditableMarks(handbook, open);
   const openRef = useRef(false);
   const toastId = `workbench-progress-${handbook.id}`;
   const toastActive = useRef(false);
@@ -81,13 +83,21 @@ export function useHandbookMarks(handbook: Handbook, open: boolean, getLabel?: (
   const mark = useCallback((ids: readonly string[], on: boolean): Promise<boolean> =>
     tick(handbook, { add: on ? ids : [], remove: on ? [] : ids }, accountKey), [handbook, accountKey]);
 
-  const toggle = useCallback(async (id: string, label?: string) => {
+  const markWithUndo = useCallback(async (ids: readonly string[], on: boolean): Promise<false | (() => Promise<boolean>)> => {
+    const undo = handbook.unmarked ? rememberOverrides(handbook, ids, accountKey) : () => mark(ids, !on);
+    if (!undo || !(await mark(ids, on))) return false;
+    return undo;
+  }, [handbook, mark, accountKey]);
+
+  /** Some handbooks also infer a mark from other records and have their own wording for a change. */
+  const toggle = useCallback(async (id: string, item?: string | { inferred: boolean; message: string }) => {
     const now = lastRead(useMarksStore.getState());
-    const was = now !== null && marksOf(now, handbook).marked.has(id);
-    if (!(await mark([id], !was)) || !openRef.current) return;
-    const itemLabel = label ?? getLabel?.(id);
+    const was = (typeof item === 'object' && item.inferred) || (now !== null && marksOf(now, handbook).marked.has(id));
+    const undo = await markWithUndo([id], !was);
+    if (!undo || !openRef.current) return;
+    const itemLabel = typeof item === 'string' ? item : getLabel?.(id);
     toastActive.current = true;
-    toast(itemLabel
+    toast(typeof item === 'object' ? item.message : itemLabel
       ? t('common.workbenchProgressChangedItem', { name: itemLabel, defaultValue: `已更新「${itemLabel}」的收集状态` })
       : t('common.workbenchProgressChanged', '已更新收集状态'), {
         id: toastId,
@@ -95,11 +105,11 @@ export function useHandbookMarks(handbook: Handbook, open: boolean, getLabel?: (
         action: {
           label: t('common.undo', '撤销'),
           onClick: () => {
-            if (openRef.current) void mark([id], was);
+            if (openRef.current) void undo();
           },
         },
       });
-  }, [getLabel, handbook, mark, t, toastId]);
+  }, [getLabel, handbook, markWithUndo, t, toastId]);
 
-  return { marked, notice, toggle, mark, accountKey, markBatch, otherAccount };
+  return { marked, unmarked, notice, toggle, mark, markWithUndo, accountKey, markBatch, otherAccount };
 }
