@@ -40,7 +40,7 @@ vi.mock('@/services/aggregatorService', async (importOriginal) => {
   };
 });
 
-import i18n, { setLanguage } from '@/i18n';
+import i18n from '@/i18n';
 import AggregatorPage from '@/features/aggregator/AggregatorPage';
 import { gameItemName } from '@/catalog/itemNames';
 import { fallbackChannelForSource, resolveInitialExactShopTarget } from '@/features/aggregator/channelState';
@@ -100,13 +100,16 @@ const renderPage = () => React.act(async () => root.render(React.createElement(A
 const elements = () => dom.document.body.elements() as WorkbenchElement[];
 const searchInput = () => elements().find((element) => element.localName === 'input')!;
 
+const submit = () => React.act(async () => {
+  elements().find(el => el.getAttribute('role') === 'search')!.dispatchEvent(new WorkbenchEvent('submit'));
+});
+
 describe('aggregator channel and source transitions', () => {
-  it('keeps an explicit server search on submit and returns to pinyin after editing the query', async () => {
-    setLanguage('zh-CN');
+  it('keeps an explicit server search on submit and returns to pinyin after editing the query', async ({ onTestFinished }) => {
+    const language = i18n.language;
+    onTestFinished(() => { void i18n.changeLanguage(language); });
+    await i18n.changeLanguage('zh-CN');
     const fallback = () => elements().find(el => el.localName === 'button' && el.textContent === i18n.t('aggregator.searchTextFallback'));
-    const submit = () => React.act(async () => {
-      elements().find(el => el.getAttribute('role') === 'search')!.dispatchEvent(new WorkbenchEvent('submit'));
-    });
     await renderPage();
     await React.act(async () => searchInput().input('xm'));
     await submit();
@@ -114,14 +117,22 @@ describe('aggregator channel and source transitions', () => {
     await React.act(async () => fallback()!.click());
     await React.act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(network.fetch.mock.calls.at(-1)?.[0]).toMatchObject({ endpoint: 'shop_items', search: 'xm' });
-    expect(fallback()?.textContent).toBeUndefined();
+    expect(fallback()).toBeUndefined();
 
     await submit();
+    await submit();
     await React.act(async () => { await vi.advanceTimersByTimeAsync(350); });
-    expect(fallback()?.textContent).toBeUndefined();
+    expect(fallback()).toBeUndefined();
     expect(network.fetch.mock.calls.at(-1)?.[0].search).toBe('xm');
 
     await React.act(async () => searchInput().input('huanggua'));
+    await submit();
+    expect(fallback()).toBeDefined();
+    await React.act(async () => searchInput().input(''));
+    await submit();
+    expect(searchInput().value).toBe('');
+    expect(fallback()).toBeUndefined();
+    await React.act(async () => searchInput().input('xm'));
     await submit();
     expect(fallback()).toBeDefined();
   });
@@ -232,8 +243,11 @@ describe('aggregator channel and source transitions', () => {
 
     expect(elements().some((element) => element.getAttribute('role') === 'dialog')).toBe(false);
     expect(searchInput().value).toBe(gameItemName('布艺小方凳', i18n.language));
+    await submit();
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(searchInput().value).toBe(gameItemName('布艺小方凳', i18n.language));
     const searched = network.fetch.mock.calls.map(([req]) => req as AggregatorFetchRequest);
-    expect(searched.some((req) => req.endpoint === 'shop_items' && req.search === '布艺小方凳')).toBe(true);
+    expect(searched.at(-1)).toMatchObject({ endpoint: 'shop_items', search: '布艺小方凳' });
   });
 
   it('does not pull the user back to shop when switching channels while the search it was opened with is still handed over', async () => {
