@@ -1,3 +1,7 @@
+import { RECIPES, isZeroRareRecipe } from '@/catalog/recipes';
+import { giftReactions, handbookReactions } from '@/catalog/giftReactions';
+import { recipeTags } from '@/catalog/handbookCooking';
+import { GIFT_REACTIONS } from '@/catalog/neighborGifts';
 import { describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
@@ -89,4 +93,37 @@ it('registers the whole filter section in all six locales without using fallback
   for (const lng of ['zh-CN', 'zh-TW', 'en-US', 'ko-KR', 'vi-VN', 'ja-JP']) {
     expect(keys.filter(k => !i18n.exists('filters.' + k, { lng, fallbackLng: false })), lng).toEqual([]);
   }
+});
+
+const recipe = (name: string) => RECIPES.find((entry) => entry.name === name)!;
+
+describe('cooking handbook filter by neighbor', () => {
+  it('reads reactions by tag and by name, one each, in a fixed order', () => {
+    // 哈佩诺: 卡拉红汁炖肉 is a stew (liked by tag) and named among the loved gifts.
+    expect(giftReactions(recipe('卡拉红汁炖肉'), 'harpeno')).toEqual(['love', 'like']);
+    expect(giftReactions(recipe('轰炸大菇肉'), 'rebella')).toContain('love');
+    expect(giftReactions(recipe('果蔬沙拉'), 'msafiri')).toContain('dislike');
+  });
+
+  it('keeps every dish without a neighbor, any reaction with no reaction chosen, and the chosen ones otherwise', () => {
+    const stew = recipe('卡拉红汁炖肉');
+    const salad = recipe('果蔬沙拉');
+    const rows = RECIPES.map(item => ({
+      item, tags: recipeTags(item), gifts: handbookReactions(item, id => giftReactions(item, id)),
+    }));
+    const found = (key: string, values: readonly string[]) =>
+      browse(rows, replaceRow(emptySelection(), key, values), () => true).found;
+    expect(found('gift:harpeno', [])).toContain(salad);
+    expect(found('gift:harpeno', GIFT_REACTIONS)).toContain(stew);
+    expect(found('gift:harpeno', ['dislike'])).not.toContain(stew);
+    expect(found('gift:harpeno', ['love'])).toContain(stew);
+    expect(found('gift:msafiri', ['love', 'like'])).not.toContain(salad);
+    const any = found('gift:msafiri', GIFT_REACTIONS);
+    expect(any.length).toBeGreaterThan(0);
+    expect(any.every(item => giftReactions(item, 'msafiri').length > 0)).toBe(true);
+    for (const key of ['appliance', 'category', 'quality', 'buffFamily'] as const) {
+      expect(found(key === 'buffFamily' ? 'buff' : key, [stew[key]])).toEqual(RECIPES.filter(r => r[key] === stew[key]));
+    }
+    expect(found('ordinary', ['yes'])).toEqual(RECIPES.filter(isZeroRareRecipe));
+  });
 });

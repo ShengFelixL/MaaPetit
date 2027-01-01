@@ -1,3 +1,4 @@
+import { craftProfit } from '@/catalog/craftProfit';
 import { handbookReactions, livingGiftReactions } from '@/catalog/giftReactions';
 import { flag } from '@/catalog/handbookFilters';
 import type { LivingCatalog, LivingItem } from '@/catalog/livingCatalog';
@@ -8,8 +9,40 @@ import {
   browse, hasGifts, limitChildren, progressOf, replaceRow, type HandbookRow, type Selection,
 } from '@/records/handbookFilters';
 import { entryOf, type Inventory } from '@/records/inventory';
-import { countMarked, isMarked, type Marked } from '@/records/marks';
-import { sortLiving, type LivingSort } from './livingFilters';
+import { countMarked, isMarked, missingFirst, type Marked } from '@/records/marks';
+
+export type LivingSort = 'default' | 'missingFirst' | 'qualityDesc' | 'priceAsc' | 'profitDesc';
+
+/** 这份图鉴能用的排序：都不能自己做的（服饰）没有制作收益 */
+export function livingSorts(catalog: LivingCatalog): LivingSort[] {
+  const profit = catalog.items.some((item) => item.craft) ? ['profitDesc' as const] : [];
+  return ['default', 'missingFirst', 'qualityDesc', 'priceAsc', ...profit];
+}
+
+/** 做一件多得多少碎钱；算不出的放最后 */
+function profit(item: LivingItem): number {
+  const crafted = craftProfit(item);
+  return crafted ? crafted.sell - crafted.materials : Number.NEGATIVE_INFINITY;
+}
+
+/** 只排序本次筛出的数组。 */
+function sortLiving(found: LivingItem[], sortBy: LivingSort, owned: Marked, neighborVersion: boolean): LivingItem[] {
+  // 各处的货币不一样，比不了；只按格连商店的价格排，不在那里卖的放最后
+  const price = neighborVersion ? 'neighborPrice' : 'glenn';
+  const coins = (item: LivingItem) => item[price] ?? Number.POSITIVE_INFINITY;
+  switch (sortBy) {
+    case 'missingFirst':
+      return found.sort((a, b) => missingFirst(isMarked(owned, String(a.id)), isMarked(owned, String(b.id))));
+    case 'qualityDesc':
+      return found.sort((a, b) => b.quality - a.quality);
+    case 'priceAsc':
+      return found.sort((a, b) => (coins(a) === coins(b) ? 0 : coins(a) - coins(b)));
+    case 'profitDesc':
+      return found.sort((a, b) => (profit(a) === profit(b) ? 0 : profit(b) - profit(a)));
+    default:
+      return found;
+  }
+}
 
 const children = { category: ['kind', 'sub'], kind: ['sub'], wayGroup: ['way'] };
 

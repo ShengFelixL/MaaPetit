@@ -49,12 +49,12 @@ const iconStates = {
   owned: 'handbook.labels.owned', planted: 'handbook.planted', met: 'handbook.met', visited: 'handbook.visited',
 } as const;
 
-/** 列表紧上方，左侧放统计或本页说明，右侧说明图标。料理图标表示解锁状态，收集另在详情里改。 */
+/** 列表紧上方，左侧放统计或本页说明，右侧说明图标。 */
 export function CollectIconHint({ known, count, total, kind = 'owned', children }: {
   known: boolean;
   count?: number;
   total?: number;
-  kind?: keyof typeof iconStates | 'recipe';
+  kind?: keyof typeof iconStates;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -67,7 +67,7 @@ export function CollectIconHint({ known, count, total, kind = 'owned', children 
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-text-secondary tabular-nums" data-handbook-caption>
       {summary}
       {showHint && <span className="ml-auto text-right" data-collect-icon-hint>
-        {kind === 'recipe' ? t('filters.recipeHint') : t('handbook.collectIconHint', { state: t(iconStates[kind]) })}
+        {t('handbook.collectIconHint', { state: t(iconStates[kind]) })}
       </span>}
     </div>
   );

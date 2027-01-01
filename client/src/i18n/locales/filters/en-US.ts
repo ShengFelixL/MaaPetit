@@ -31,7 +31,6 @@ export default {
   available: 'Available in {{label}}',
   only: '{{label}} only',
   set: 'Album groups',
-  recipeHint: 'Gray means locked. Click the status to edit it, or the dish name to mark it collected.',
   editSelection: 'Include or exclude multiple…',
   setsComplete: 'Sets completed {{complete}} / {{total}}',
   moreFilters: "More filters",

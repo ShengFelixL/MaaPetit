@@ -31,7 +31,6 @@ export default {
   available: '{{label}} 출현',
   only: '{{label}} 한정',
   set: '도감 그룹',
-  recipeHint: '회색은 잠금 상태입니다. 상태는 라벨을 눌러 변경하고, 수집 여부는 요리 이름을 눌러 상세 화면에서 표시하세요.',
   editSelection: '여러 항목 선택 및 제외…',
   setsComplete: '세트 완성 {{complete}} / {{total}}',
   moreFilters: "추가 필터",

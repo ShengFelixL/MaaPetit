@@ -39,11 +39,12 @@ function ExploreAllButton({ recipes }: { recipes: readonly Recipe[] }) {
   );
 }
 
-export function CookingHandbook({ filterState, statuses, known, onOpen }: {
+export function CookingHandbook({ filterState, statuses, known, onOpen, onToggleOwned }: {
   filterState: RecipeFilterState;
   statuses: RecipeStatuses;
   known: boolean;
   onOpen: (recipeId: string) => void;
+  onToggleOwned: (recipeId: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const { filters, layout } = filterState;
@@ -51,8 +52,7 @@ export function CookingHandbook({ filterState, statuses, known, onOpen }: {
   const recipes = result.found;
   const gifts = (item: Recipe) => <GiftMatches selection={filters.value} gifts={handbookReactions(item, id => giftReactions(item, id))} />;
   const highlight = HIGHLIGHTS[filters.sortBy] ?? null;
-  // 「待确认」的菜不算未解锁：工具还不知道，图标照常亮着
-  const isLocked = (recipeId: string) => statuses.of(recipeId).info.status === 'locked';
+  const collection = { owned: known ? statuses.owned : null, onToggle: onToggleOwned };
   const statusControl = (recipeId: string) => <RecipeStatusControl recipeId={recipeId} {...statuses.of(recipeId)} compact />;
   const planButton = (recipe: Recipe) => known && <PlanButton recipe={recipe} info={statuses.of(recipe.id).info} />;
 
@@ -62,7 +62,7 @@ export function CookingHandbook({ filterState, statuses, known, onOpen }: {
 
       {known && filters.value.tags.explore?.include.includes('yes') && recipes.length > 0 && <ExploreAllButton recipes={recipes} />}
 
-      {!result.waiting?.length && <CollectIconHint kind="recipe" known={known} count={recipes.length} total={RECIPES.length} />}
+      {!result.waiting?.length && <CollectIconHint known={known} count={recipes.length} total={RECIPES.length} />}
       {result.waiting?.length ? null : recipes.length === 0 ? (
         <div className="flex-1 min-h-[220px] flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border bg-bg-elevated p-8 text-center">
           <p className="text-sm font-medium text-text-secondary">
@@ -79,7 +79,7 @@ export function CookingHandbook({ filterState, statuses, known, onOpen }: {
               key={recipe.id}
               recipe={recipe}
               onOpen={() => onOpen(recipe.id)}
-              locked={isLocked(recipe.id)}
+              collection={collection}
               statusSlot={statusControl(recipe.id)}
               giftSlot={gifts(recipe)}
               actionSlot={planButton(recipe)}
@@ -92,7 +92,7 @@ export function CookingHandbook({ filterState, statuses, known, onOpen }: {
           recipes={recipes}
           highlight={highlight}
           onOpen={onOpen}
-          isLocked={isLocked}
+          collection={collection}
           renderStatus={(recipeId) => (
             <>
               {statusControl(recipeId)}
