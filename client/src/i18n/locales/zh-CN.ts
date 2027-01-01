@@ -5536,6 +5536,7 @@ export default {
     reviewImage: '游戏原图，含图标和名称',
     reviewRead: '识别原文',
     reviewCopy: '复制识别原文',
+    reviewMax: '此格有 MAX，已预填上次更正。确认后补记焕彩，清空可跳过。',
     reviewEnter: '输入正确的图鉴名称',
     reviewUnknownCreature: '{{tab}}图鉴里没有这种生物，请检查名称。',
     reviewUnknown: '当前分类的图鉴里没有这个名称。',

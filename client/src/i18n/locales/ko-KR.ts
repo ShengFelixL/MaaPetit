@@ -5555,6 +5555,7 @@ export default {
     reviewImage: '게임 내 아이콘 및 이름',
     reviewRead: '인식 결과',
     reviewCopy: '인식한 원문 복사',
+    reviewMax: 'MAX 감지. 이전에 수정한 이름을 확인한 후 적용하거나 비워 두세요.',
     reviewEnter: '올바른 도감 이름 입력',
     reviewUnknownCreature: '{{tab}} 도감에 해당 생물이 없습니다. 이름을 확인하세요.',
     reviewUnknown: '이 분류의 도감에 없는 이름입니다.',

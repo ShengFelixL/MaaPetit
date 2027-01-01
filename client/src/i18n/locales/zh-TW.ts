@@ -5523,6 +5523,7 @@ export default {
     reviewImage: '遊戲原圖，含圖示和名稱',
     reviewRead: '辨識原文',
     reviewCopy: '複製辨識原文',
+    reviewMax: '此格有 MAX，已帶入上次更正。確認後補記煥彩，清空可略過。',
     reviewEnter: '輸入正確的圖鑑名稱',
     reviewUnknownCreature: '{{tab}}圖鑑裡沒有這種生物，請檢查名稱。',
     reviewUnknown: '目前分類的圖鑑裡沒有這個名稱。',

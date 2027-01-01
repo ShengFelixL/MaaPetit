@@ -5600,6 +5600,7 @@ export default {
     reviewImage: 'In-game icon and name',
     reviewRead: 'Scanned',
     reviewCopy: 'Copy scanned text',
+    reviewMax: 'MAX detected. Check the previous correction before applying Radiant, or clear the field to skip.',
     reviewEnter: 'Enter the correct handbook name',
     reviewUnknownCreature: 'No such creature in {{tab}}. Check the name.',
     reviewUnknown: 'No such name in this handbook category.',

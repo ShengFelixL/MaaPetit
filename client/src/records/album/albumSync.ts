@@ -78,6 +78,8 @@ export interface AlbumSuggestion {
   raw: string;
   candidates: string[];
   image?: string;
+  /** 有 MAX 时，历史更正只用于预填。 */
+  prefill?: string;
 }
 
 export interface AlbumTabSummary {
@@ -145,17 +147,28 @@ export interface AlbumStale {
 }
 
 /** 已焕彩的生物不能取消收集。确认期间别的页面也可能刚刚标上。 */
-export function removableMarks(stale: readonly AlbumStale[], radiant: ReadonlySet<string>): AlbumStale[] {
+export function removableMarks(stale: readonly AlbumStale[], radiant: ReadonlySet<string>,
+  eligible?: (group: AlbumGroup) => ReadonlySet<MarkId>): AlbumStale[] {
   return stale.flatMap(entry => {
-    if (entry.group !== 'creature') return [entry];
+    const allowed = eligible?.(entry.group);
     const ids: MarkId[] = [], names: string[] = [];
     entry.ids.forEach((id, index) => {
-      if (!radiant.has(String(id))) {
+      if ((!allowed || allowed.has(id)) && (entry.group !== 'creature' || !radiant.has(String(id)))) {
         ids.push(id);
         names.push(entry.names[index]);
       }
     });
     return ids.length ? [{ ...entry, ids, names }] : [];
+  });
+}
+
+/** 写入期间又被标记的条目不能算作已取消。 */
+export function removedMarks(requested: readonly AlbumStale[], remaining: (group: AlbumGroup) => ReadonlySet<MarkId>): AlbumStale[] {
+  return requested.flatMap(entry => {
+    const keep = remaining(entry.group);
+    const ids = entry.ids.filter(id => !keep.has(id));
+    if (!ids.length) return [];
+    return [{ ...entry, ids, names: entry.names.filter((_, i) => !keep.has(entry.ids[i])) }];
   });
 }
 
@@ -449,7 +462,9 @@ export function creatureCounts(owned: ReadonlySet<string>) {
 function catalogEntriesForTab(tab: AlbumTab): [string, MarkId][] {
   const living = livingSectionOf(tab);
   // 游戏的页签和图鉴的分类不是一一对应，而每边的名字都不重复，所以在整份图鉴里找
-  if (living) return livingCatalog(living).items.map((item) => [item.name, String(item.id)]);
+  if (living) return livingCatalog(living).items
+    .filter(item => item.kind !== 'skin-tone') // 万象收藏没有肤色页
+    .map((item) => [item.name, String(item.id)]);
   const own = tab as Exclude<AlbumTab, LivingTab>;
   switch (own) {
     case 'fish': case 'land': case 'star':
@@ -473,8 +488,6 @@ function catalogEntriesForTab(tab: AlbumTab): [string, MarkId][] {
 
 /** 图鉴里应该在这几页上的物品。肤色没有页签，游戏里看不到收没收集 */
 function itemsOnTabs(tabs: readonly AlbumTab[]): MarkId[] {
-  const clothes = livingSectionOf(tabs[0]) === 'clothing' ? livingCatalog('clothing') : undefined;
-  if (clothes) return clothes.items.filter(({ kind }) => kind !== 'skin-tone').map(({ id }) => String(id));
   return [...new Set(catalogEntriesForTab(tabs[0]).map(([, id]) => id))];
 }
 
@@ -539,6 +552,44 @@ export function albumReviewChecker(results: AlbumResults, rows: readonly AlbumSu
     }
     return { labels, errors };
   };
+}
+
+type Correction = Pick<AlbumSuggestion, 'tab' | 'index' | 'raw'> & { label: string };
+
+/** 原始报告不变。历史更正只能补收集，不能证明清单完整，也不能代替当次 MAX 核对。 */
+export function correctAlbum(results: AlbumResults, corrections: readonly Correction[], origin: 'memory' | 'manual' | 'partial') {
+  const updated = { ...results };
+  const picked: AlbumResults = {};
+  const pending: Correction[] = [];
+  let applied = 0;
+  for (const correction of corrections) {
+    const { tab, index, raw, label } = correction;
+    const source = updated[tab];
+    if (!source || source.names[index] !== raw) continue;
+    if (origin === 'memory' && CREATURE_TABS.some(t => t === tab) &&
+      Array.isArray(source.radiant_indices) && source.radiant_indices.includes(index)) {
+      pending.push(correction);
+      continue;
+    }
+    if (origin === 'partial') {
+      const part = picked[tab] ??= { count: 0, names: [], picked: true };
+      part.names.push(label);
+      part.count++;
+    }
+    const target = source === results[tab] ? { ...source, names: [...source.names] } : source;
+    target.names[index] = label;
+    if (origin === 'memory') target.whole = false;
+    updated[tab] = target;
+    applied++;
+  }
+  return { updated, picked, pending, applied };
+}
+
+export function reviewRows(plan: AlbumSyncPlan, pending: readonly Correction[] = []): AlbumSuggestion[] {
+  return plan.summaries.flatMap(summary => summary.suggestions.map(row => {
+    const hit = pending.find(c => c.tab === row.tab && c.index === row.index && c.raw === row.raw);
+    return hit ? { ...row, prefill: hit.label } : row;
+  }));
 }
 
 /** Resolve a catalog label (or variant alias) on a tab to its canonical item ID. */

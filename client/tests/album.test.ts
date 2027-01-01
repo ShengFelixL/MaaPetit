@@ -132,6 +132,7 @@ import {
   useAlbum,
 } from '@/flows/album';
 import { clearCorrections, correctionCount, recallChoices } from '@/records/album/albumCorrectionsStore';
+import { albumRights } from '@/records/album';
 import { CLOTHING_TABS, FURNITURE_TABS } from '@/records/album/albumSync';
 import { planAlbumSync, readCreatureCounts } from '@/flows/albumMarks';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
@@ -956,7 +957,7 @@ describe('album sync writes into the scanned account', () => {
     marksHost.mark('crop', [30215]);
     const { account, plan } = await planAlbumSync({ dishes: page(dishA.name), crop: page() }, MINE);
     expect(plan.stale.map(({ group }) => group)).toEqual(['crop', 'cuisine']);
-    useAlbum.setState({ pendingStale: { stale: plan.stale, account } });
+    useAlbum.setState({ pendingStale: { stale: plan.stale, account, rights: albumRights(MINE) } });
 
     dishes.unwritable = 'record write failed';
     await confirmStale();

@@ -139,6 +139,58 @@ afterEach(() => {
 });
 
 describe('MAX on creature cards', () => {
+  it('correcting the three-star grass carp adds only the collection, including on replay', async () => {
+    await sync(report({ fish: { ...page('2草鱼'), radiant_indices: [] } }));
+    await applyAlbumChoices(useAlbum.getState().review!, new Map([[0, '草鱼']]), true);
+    expect(marked()).toEqual(['41002']);
+    await retryAlbum();
+    expect(marked(ME, 'creatureRadiant')).toEqual([]);
+    expect(useAlbum.getState().review).toBeNull();
+    expect(useAlbum.getState().lastPlan?.whole['creature/fish']).not.toBe(true);
+  });
+
+  it('prefills a remembered name on a new MAX without consuming the row, image or index', async () => {
+    const raw = '2写鲤';
+    const label = '写鲤';
+    const id = resolveAlbumItemId('fish', label)!;
+    caught(eel);
+    await sync(report({ fish: { ...page(raw), radiant_indices: [] } }));
+    await applyAlbumChoices(useAlbum.getState().review!, new Map([[0, label]]), true);
+    keepStale();
+    caught(trout);
+    await sync(report({ fish: { ...page(raw), radiant_indices: [] } }));
+    expect(asked()).toBeNull();
+    expect(marked()).toContain(id);
+    const fish = { ...page('', raw), radiant_indices: [1], review_images: { 1: '/9j/AQID' } };
+    await sync(report({ fish }));
+    const review = useAlbum.getState().review!;
+    expect(review.rows).toMatchObject([{ raw, index: 1, prefill: label, image: 'data:image/jpeg;base64,/9j/AQID' }]);
+    expect(asked()).toBeNull();
+    expect(marked(ME, 'creatureRadiant')).toEqual([]);
+    await applyAlbumChoices(review, new Map([[0, label]]));
+    expect(marked(ME, 'creatureRadiant')).toEqual([id]);
+    expect(fish.names).toEqual(['', raw]);
+    expect(fish.radiant_indices).toEqual([1]);
+  });
+
+  it('protects marks renewed in the original account while a removal is pending', async () => {
+    cook(ME, soup, stew);
+    caught(carp, eel, trout);
+    await sync(report({ fish: page(fishName(carp)), dishes: page(soup.name) }));
+    expect(asked()).toHaveLength(3);
+    marksHost.mark('creature', idsOf(carp, trout), { account: ME });
+    marksHost.also('creature', [eel.id], { account: ME, since: SINCE });
+    host.records.get(ME)!.collected_recipes!.since = { [stew.id]: BEGAN };
+    signIn(OTHER);
+    await confirmStale();
+    expect(marked()).toEqual(idsOf(carp, eel));
+    expect(dishesOf(ME)).toEqual([soup.id, stew.id]);
+    expect(marked(OTHER)).toEqual([]);
+    expect(lines().at(-1)).toContain(fishName(trout));
+    expect(lines().at(-1)).not.toContain(fishName(eel));
+    expect(marksHost.asked.at(-1)?.changes).toMatchObject({ unmark_before: BEGAN });
+  });
+
   it('adds just the new radiant mark to an already collected species and replays without toggling', async () => {
     caught(carp);
     const result = report({ fish: { ...page(fishName(carp)), radiant_indices: [0] } });
@@ -455,6 +507,16 @@ describe('what was marked when the scan started', () => {
 });
 
 describe('what the album cannot settle', () => {
+  it('does not accept a skin tone as a manual correction in an outfit tab', async () => {
+    const skin = clothingCatalog.items.find(item => item.kind === 'skin-tone')!;
+    await sync(report({ 'clothing-shoes': page('无关原文XYZ') }));
+    const review = useAlbum.getState().review!;
+    expect(review.rows[0].candidates).not.toContain(skin.name);
+    await applyAlbumChoices(review, new Map([[0, skin.name]]), true);
+    expect(useAlbum.getState().review).toBe(review);
+    expect(marked(ME, 'clothing')).toEqual([]);
+  });
+
   it('does not take the skin tones, which have no page, for not collected', async () => {
     const skins = clothingCatalog.items.filter(({ kind }) => kind === 'skin-tone').map(({ id }) => String(id));
     expect(skins).toHaveLength(7);

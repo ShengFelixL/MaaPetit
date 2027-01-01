@@ -424,7 +424,7 @@ function AlbumReviewPanel({ review }: { review: AlbumReview }) {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setRemember(false);
-    setInputs(new Map());
+    setInputs(new Map(review.rows.map((row, i) => [i, row.prefill ?? ''])));
     setComposing(null);
     panel.current?.scrollIntoView?.({ block: 'nearest' });
   }, [review]);
@@ -451,7 +451,7 @@ function AlbumReviewPanel({ review }: { review: AlbumReview }) {
         </label>
       )}
       <div className="max-h-72 overflow-y-auto divide-y divide-border">
-        {review.rows.map(({ tab, raw, index, candidates, image }, i) => {
+        {review.rows.map(({ tab, raw, index, candidates, image, prefill }, i) => {
           const error = composing === i ? undefined : errors.get(i);
           const selected = labels.get(i);
           const inputId = `${prefix}-name-${i}`;
@@ -477,6 +477,7 @@ function AlbumReviewPanel({ review }: { review: AlbumReview }) {
                       <Copy size={14} />
                     </button>
                   </div>
+                  {prefill && <p className="text-warning">{t('album.reviewMax')}</p>}
                   <input id={inputId} type="text" autoComplete="off" spellCheck={false} disabled={saving}
                     className={clsx('mp-input mp-control-sm w-full min-w-0', error && 'border-error')}
                     placeholder={t('album.reviewEnter')} aria-label={t('album.reviewEnter')}

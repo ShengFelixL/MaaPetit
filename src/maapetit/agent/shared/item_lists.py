@@ -164,11 +164,9 @@ def listed_items(path: Path) -> tuple[tuple[int, str, int, int], ...]:
 
 
 @cache
-def listed_names(section: str) -> frozenset[str]:
-    """Exact labels only, without opening the icon packs or guessing an item from OCR."""
-    if section in LIVING_SECTIONS:
-        return frozenset(_living_list(LIVING_LIST)[section][1])
-    return frozenset(name for _, name, _, _ in listed_items(BAG_LIST))
+def living_names(section: str) -> frozenset[str]:
+    """Furniture or clothing labels without opening their icon packs."""
+    return frozenset(_living_list(LIVING_LIST)[section][1])
 
 
 def goods_icons(pack: Path | None = None, icons: Path | None = None) -> dict[str, bytes | Path]:

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatAlbumSyncMessage, resolveAlbumItemId, type AlbumResults } from '@/records/album/albumSync';
-import type { AlbumOwner } from '@/records/album/albumRights';
+import { albumRights, type AlbumOwner } from '@/records/album/albumRights';
 import { commitAlbumSync, planAlbumSync, unmarkStale } from '@/flows/albumMarks';
 import { readMarks } from '@/records/marks/handbookMarksStore';
 import { creatureHandbook, creatures } from '@/catalog/handbookCreatures';
@@ -232,7 +232,7 @@ describe('albumProgress', () => {
     // Marked by hand in the meantime: that was not asked about.
     dishes.mark(ACCOUNT, [first.id, second.id, third.id]);
     for (const _ of ['once', 'twice']) {
-      await unmarkStale(ACCOUNT, stale);
+      await unmarkStale(ACCOUNT, stale, albumRights(OWNER));
       expect(dishes.marked(ACCOUNT)).toEqual([first.id, third.id]);
     }
     expect(marksHost.asked).toEqual([]);
@@ -345,7 +345,7 @@ describe('albumProgress', () => {
       dishes.meanwhile = () => marksHost.mark('crop', [crops[1], crops[2], crops[3]]);
       await unmarkStale(ACCOUNT, [
         { group: 'crop', ids: [Number(crops[1])], names: [] }, { group: 'cuisine', ids: [sampleDish[1].id], names: [] },
-      ]);
+      ], albumRights(OWNER));
       expect([dishes.marked(ACCOUNT), marked().crops]).toEqual([[sampleDish[0].id], [crops[2], crops[3]].sort()]);
     });
 

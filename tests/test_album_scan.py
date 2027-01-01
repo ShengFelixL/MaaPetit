@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 import pytest
 
+from maapetit.agent.album.catalog import listed_names
 from maapetit.agent.album.l2 import album
 from maapetit.agent.album.l2.album import ALBUM_SECTIONS, AlbumStrip, AlbumTitle, AlbumVision
 from maapetit.agent.album.l3.album import AlbumMacros
@@ -29,7 +30,6 @@ from maapetit.agent.layers.l2.closed_loop import DetectionFailed
 from maapetit.agent.layers.l4 import task_report
 from maapetit.agent.navigation.models import GameWindowClosed
 from maapetit.agent.shared import current_account, kept_pictures
-from maapetit.agent.shared.item_lists import listed_names
 from maapetit.agent.shared.kept_pictures import load_pictures, pictures_for
 from maapetit.agent.shared.l4 import reading
 from maapetit.agent.stats_accounts import compute_uid_ocr_roi
@@ -376,8 +376,9 @@ def test_reads_every_kind_of_list_on_every_screen(report, view):
 def test_review_keeps_only_the_unlisted_cell_at_its_original_index(report, tab):
     game = Album({tab: items(23, {0, 7, 20})})
     names = collected(game, tab)
-    vision = AlbumVision(RuntimeOps(game), lambda section: frozenset([names[0], names[2]]))
-    assert album_scan_task(AlbumMacros(vision), {"session": SESSION, "tabs": [tab]})
+    vision = AlbumVision(RuntimeOps(game))
+    assert album_scan_task(AlbumMacros(vision), {"session": SESSION, "tabs": [tab]},
+                           listed=lambda key: frozenset([names[0], names[2]]))
     page = report()["results"][tab]
     assert page["names"] == names and list(page["review_images"]) == ["1"]
     data = base64.b64decode(page["review_images"]["1"], validate=True)
@@ -386,13 +387,42 @@ def test_review_keeps_only_the_unlisted_cell_at_its_original_index(report, tab):
     assert game._read_name(cv2.resize(cell[123:158], None, fx=3, fy=3))[0].text == names[1]
 
 
+def test_review_uses_the_tab_and_limits_only_the_pictures(report, monkeypatch):
+    assert "肤色 #1" not in listed_names("clothing-shoes")
+    assert "草莓" in listed_names("crop") and "草莓" not in listed_names("fish")
+    assert "海胆" in listed_names("star") and "海胆" not in listed_names("fish")
+    assert "白雏菊" in listed_names("flower") and "时鱼汤" in listed_names("dishes")
+    names = ["草鱼", "草莓", "海胆"] + ["未读清"] * 34
+    game = Album({"fish": items(len(names), set(range(len(names))))})
+    it = iter(names)
+    monkeypatch.setattr(AlbumVision, "read_name", lambda *args: next(it))
+    assert album_scan_task(AlbumMacros(AlbumVision(RuntimeOps(game))), {"session": SESSION, "tabs": ["fish"]}, listed=listed_names)
+    result = report()["results"]["fish"]
+    assert result["names"] == names
+    assert set(result["review_images"]) == {str(i) for i in range(1, 33)}
+    assert not result["radiant_indices"]
+
+
+def test_preview_budget_is_shared_between_tabs_without_losing_the_names(report, monkeypatch):
+    monkeypatch.setattr(album_scan, "MAX_ENCODED_PREVIEWS", 4)
+    monkeypatch.setattr(album_scan, "review_jpeg", lambda cell: b"abc")
+    game = Album({"fish": items(4, {1, 2}), "star": items(4, {0}, 5)})
+    assert album_scan_task(AlbumMacros(AlbumVision(RuntimeOps(game))), {"session": SESSION, "tabs": ["fish", "star"]},
+                           listed=lambda tab: frozenset())
+    result = report()["results"]
+    assert result["fish"]["review_images"] == {"0": "YWJj"}
+    assert "review_images" not in result["star"]
+    for tab in ("fish", "star"):
+        assert result[tab]["names"] == collected(game, tab)
+
+
 def test_review_photo_is_optional_and_never_changes_the_name(report, monkeypatch):
-    assert "草鱼" in listed_names("creature") and "2草鱼" not in listed_names("creature")
+    assert "草鱼" in listed_names("fish") and "2草鱼" not in listed_names("fish")
     assert "灿烂月亮椅" in listed_names("furniture")
     game = Album({"fish": items(4, {1})})
-    vision = AlbumVision(RuntimeOps(game), listed_names)
+    vision = AlbumVision(RuntimeOps(game))
     monkeypatch.setattr(cv2, "imencode", lambda *args: (False, None))
-    assert album_scan_task(AlbumMacros(vision), {"session": SESSION, "tabs": ["fish"]})
+    assert album_scan_task(AlbumMacros(vision), {"session": SESSION, "tabs": ["fish"]}, listed=listed_names)
     result = report()["results"]["fish"]
     assert result["names"] == [word(1)] and "review_images" not in result
 

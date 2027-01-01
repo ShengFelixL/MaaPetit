@@ -41,7 +41,7 @@ class AlbumReading:
     seen: int | None = None  # every item in the list, collected or not; None when the list hides them
     pictures: dict[str, ItemPicture] = field(default_factory=dict)  # of collected 家具 and 服饰, by name
     radiant_indices: list[int] = field(default_factory=list)  # zero-based positions in names, including blank rows
-    review_images: dict[int, str] = field(default_factory=dict)  # original names index -> JPEG cell
+    cells: dict[int, Frame] = field(default_factory=dict)  # original names index -> cell in this tab
 
     @property
     def overcounted(self) -> bool:
@@ -137,10 +137,8 @@ class AlbumMacros:
             name = self._album.read_name(tab.key, item, page.observation.scales)
             if name and item.radiant:
                 reading.radiant_indices.append(len(reading.names))
-            if len(reading.review_images) < 32:  # bound the report even if OCR fails across a tab
-                preview = self._album.review_image(section, item, name)
-                if preview:
-                    reading.review_images[len(reading.names)] = preview
+            if name and item.icon is not None:
+                reading.cells[len(reading.names)] = item.icon
             reading.names.append(name)
             if not section.grouped and name and item.icon is not None:
                 reading.pictures[name] = album_picture(item.icon)

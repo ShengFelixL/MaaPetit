@@ -5567,6 +5567,7 @@ export default {
     reviewImage: 'ゲーム内のアイコンと名前',
     reviewRead: '認識結果',
     reviewCopy: '認識結果をコピー',
+    reviewMax: 'MAX を検出。前回の修正を確認して適用するか、空欄にしてスキップしてください。',
     reviewEnter: '図鑑の正しい名前を入力',
     reviewUnknownCreature: '「{{tab}}」の図鑑にこの生物はいません。名前を確認してください。',
     reviewUnknown: 'この分類の図鑑に該当する名前がありません。',

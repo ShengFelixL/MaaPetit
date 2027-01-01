@@ -18,9 +18,8 @@ lists keep their 16:9 distances from the top left on it; wider screens show more
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-import base64
 import re
 
 import cv2
@@ -482,10 +481,9 @@ MOST_LOOKS, RESTLESS = 18, 13
 
 
 class AlbumVision:
-    """L2 for 万象收藏. The optional exact-name list only limits which cell previews to keep."""
+    """L2 for 万象收藏. Holds only an L1 ``BasicOps``."""
 
-    def __init__(self, ops: BasicOps, listed: Callable[[str], frozenset[str]] | None = None):
-        self._listed = listed
+    def __init__(self, ops: BasicOps):
         self._ops = ops
         self.task: Task = ops
 
@@ -728,20 +726,6 @@ class AlbumVision:
                 best, chosen = delta, current
             previous = current
         return Settled(chosen, False, MOST_LOOKS)
-
-    def review_image(self, section: AlbumSection, item: AlbumItem, name: str) -> str | None:
-        """A single cell from the list body, away from the UID/footer. Never a screenshot of the window."""
-        if self._listed is None or item.icon is None or not name:
-            return None
-        try:
-            if name in self._listed(section.key):
-                return None
-            ok, data = cv2.imencode(".jpg", item.icon, [cv2.IMWRITE_JPEG_QUALITY, 90])
-        except TaskStopped:
-            raise
-        except (cv2.error, OSError, ValueError, KeyError):
-            return None  # previews are optional, even when a catalog is unavailable
-        return base64.b64encode(data.tobytes()).decode("ascii") if ok and data.size <= 24576 else None
 
     def read_name(self, tab: str, item: AlbumItem, scales: tuple[float, float]) -> str:
         """The name on ``item``'s picture, in simplified characters; empty when nothing was read."""

@@ -3,8 +3,8 @@
  * 也往那里加。存给谁、该补哪些、能问哪些都在 `records/album` 里算。
  */
 import {
-  albumRights, CREATURE_KINDS, CREATURE_TABS, creatureCounts, formatAlbumSyncMessage, handbookOf, inHandbook, planOfSync, removableMarks,
-  type AlbumGroup, type AlbumOwner, type AlbumResults, type AlbumStale, type AlbumSyncPlan,
+  albumRights, CREATURE_KINDS, CREATURE_TABS, creatureCounts, formatAlbumSyncMessage, handbookOf, inHandbook, planOfSync, removedMarks, removableMarks,
+  type AlbumGroup, type AlbumOwner, type AlbumResults, type AlbumRights, type AlbumStale, type AlbumSyncPlan,
 } from '@/records/album';
 import { askableMarks } from '@/records/album/store';
 import { readDishMarks, saveDishMarks } from '@/records/cooking/store';
@@ -41,13 +41,13 @@ export function readCreatureCounts() {
 
 /** 标上或者取消。菜品先写：它没写进去，别的也不写；几本图鉴的没写进去，再来一次只补没写的那些 */
 async function save(account: string, groups: readonly { group: AlbumGroup; ids: readonly MarkId[] }[], on: boolean,
-  whole: MarksToSave['whole'] = {}, radiant: readonly string[] = []): Promise<AccountMarks> {
+  whole: MarksToSave['whole'] = {}, radiant: readonly string[] = [], unmarkBefore?: string): Promise<AccountMarks> {
   const dishes = groups.flatMap(({ group, ids }) => (inHandbook(group) ? [] : ids.map(String)));
-  if (dishes.length) await saveDishMarks(account, { add: on ? dishes : [], remove: on ? [] : dishes });
+  if (dishes.length) await saveDishMarks(account, { add: on ? dishes : [], remove: on ? [] : dishes }, unmarkBefore);
   const books = groups.flatMap(({ group, ids }) => (inHandbook(group) ? [{ handbook: handbookOf(group), ids }] : []));
   if (on && radiant.length) books.push({ handbook: creatureRadiantHandbook, ids: radiant });
   try {
-    return await saveMarks(account, on ? { seen: books, whole } : { ticked: books.map(({ handbook, ids }) => ({ handbook, add: [], remove: ids })) });
+    return await saveMarks(account, on ? { seen: books, whole } : { unmarkBefore, ticked: books.map(({ handbook, ids }) => ({ handbook, add: [], remove: ids })) });
   } catch (error) {
     if (!dishes.length) throw error;
     throw new Error(i18n.t('album.onlyDishesSaved', { error: error instanceof Error ? error.message : String(error) }));
@@ -61,10 +61,16 @@ export async function commitAlbumSync(account: string, plan: AlbumSyncPlan): Pro
 }
 
 /** 取消这些标记，没存下就 reject。确认之前手动改过的其他标记不受影响 */
-export async function unmarkStale(account: string, stale: readonly AlbumStale[]): Promise<readonly AlbumStale[]> {
-  const removable = stale.some(entry => entry.group === 'creature')
-    ? removableMarks(stale, (await readMarks(account)).of(creatureRadiantHandbook).marked)
-    : stale;
-  if (removable.length) await save(account, removable, false);
-  return removable;
+export async function unmarkStale(account: string, stale: readonly AlbumStale[], rights: AlbumRights): Promise<readonly AlbumStale[]> {
+  if (rights.savesTo !== account || !rights.unmarksBefore) return [];
+  const hasDishes = stale.some(entry => entry.group === 'cuisine');
+  const marks = await readMarks(account);
+  const dishes = hasDishes ? await readDishMarks(account) : null;
+  const removable = removableMarks(stale, marks.of(creatureRadiantHandbook).marked, group =>
+    askableMarks(rights, group, inHandbook(group) ? marks.of(handbookOf(group)) : dishes!));
+  if (!removable.length) return [];
+  const after = await save(account, removable, false, {}, [], rights.unmarksBefore);
+  // The host checks again under the write lock. Only report items no longer marked.
+  const remaining = hasDishes ? await readDishMarks(account) : null;
+  return removedMarks(removable, group => inHandbook(group) ? after.of(handbookOf(group)).marked : remaining!.marked);
 }

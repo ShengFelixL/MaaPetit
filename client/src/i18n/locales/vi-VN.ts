@@ -5473,6 +5473,7 @@ export default {
     reviewImage: 'Biểu tượng và tên trong trò chơi',
     reviewRead: 'Đã đọc',
     reviewCopy: 'Sao chép văn bản đã đọc',
+    reviewMax: 'Có MAX. Kiểm tra tên đã sửa trước khi áp dụng hoặc xóa để bỏ qua.',
     reviewEnter: 'Nhập đúng tên trong sổ tay',
     reviewUnknownCreature: 'Không có sinh vật này trong {{tab}}. Hãy kiểm tra tên.',
     reviewUnknown: 'Tên này không có trong mục hiện tại.',
