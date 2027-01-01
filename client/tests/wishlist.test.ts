@@ -116,6 +116,19 @@ describe('the sums of the wishlist', () => {
     }
   });
 
+  it('counts unpriced pieces separately and never treats a random box as a unit price', () => {
+    const boxes = clothingCatalog.items.filter(item => item.sources?.includes('络米电视购盲盒'));
+    expect(boxes).toHaveLength(29);
+    const priced = clothingCatalog.items.find(item => item.sources?.[0] === '络米电视购' && item.price)!;
+    const wishes = { [boxes[0].id]: { count: 3 }, [boxes[1].id]: { count: 2 }, [priced.id]: { count: 2 } };
+    const groups = groupWishes(clothingCatalog, wishes);
+    const tv = wishGroups(clothingCatalog, groups).find(group => group.source === '络米电视购')!;
+    expect(tv.unpriced).toBe(5);
+    expect(tv.subtotals).toEqual([{ currency: priced.currency, amount: priced.price! * 2 }]);
+    const box = { ...boxes[0], price: 3000, currency: '络米足迹' };
+    expect(wishPrices('other', [{ id: String(box.id), item: box, count: 3 }])).toEqual([]);
+  });
+
   it('counts only current, readable finished pieces', () => {
     const row = { id: id(POST), count: 3 };
     expect(livingShortfall(inventoryOf({ [row.id]: [4] }), row)).toBe(0);

@@ -74,6 +74,8 @@
 
 `GET /scan-report` 返回一次扫描的进度和结果。`report` 是 `album-sync`、`bag-scan`、`craft-queue`、`inventory-scan`、`neighbor-scan` 或 `recipe-scan`，`session` 是发起扫描时给的编号，还没有这一次的报告时返回 `null`；不写时是最近一次的，可能是更早的那一次。没有发起扫描的页面要接着显示，就用 `GET /maa/state` 里这个实例的 `session`：它是正在跑的这一次的编号，还在找游戏窗口、还在连接时是 `null`。由主机端存的报告里有 `kept`：存好以前是 `null`，之后的 `outcome` 是 `saved`（另有存给谁的 `account`，和页面现在显示的是不是它 `in_use`；`unsaved` 是没存下的部分，例如 `ingredients`）、`mismatch`（是别人的游戏）、`unsure`（没读到 UID，说不准是谁的）、`outdated`（主机端没赶上，记录在那以后改过）、`nothing`（什么都没读到，或者没有成功，而这种扫描只有成功才存）、`stopped`，或 `failed`（另有原因 `reason`）。`GET /album-sync` 和 `GET /bag-scan` 是早先发布的名字，读的是同一份报告；新的报告不再另起。
 
+`craft-queue` 报告的 `batches` 按顺序累计已确认批次，含家具 `id`、本批 `made`、`materials`（材料名和单件用量的二元组列表）、`start_us` 和 `end_us`（UTC 微秒）。中止后仍结算已确认的批次。主机端在账号锁内保存背包和已处理批次位置。`kept.unsaved` 包含 `materials` 时，请重扫背包核对余量。旧报告不补扣。
+
 ### 项目与媒体
 
 - `GET /interface`、`GET /assets/project`、`GET /music/bugu-tunes/songs`

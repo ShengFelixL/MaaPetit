@@ -26,8 +26,10 @@ use super::marks;
 use super::materials::{lists_all_of, tabs, valid_material_id, Material, MATERIALS};
 use super::reading::{Found, Kept, NotKept, Unsaved};
 
+mod craft;
 mod earlier;
 pub(crate) use earlier::PLACE as EARLIER_PLACE;
+pub(super) use craft::keep_crafts;
 use maapetit_inventory::{Ingredients, Inventory, Reading, Seen, Touched, INGREDIENTS, MAX_COUNT};
 
 pub(super) const FORM: Form = Form { version: 1, parts: &[SECTIONS], whole: false, from_earlier: |file| file, told };
@@ -1511,6 +1513,106 @@ mod tests {
 
     fn saved() -> Result<Kept, NotKept> {
         Ok(Kept::whole(ACCOUNT, true))
+    }
+
+    fn workbench(session: &str, rounds: &[u64]) -> Found {
+        let batches: Vec<_> = rounds.iter().map(|start| json!({
+            "id": "1101", "made": 1, "start_us": start, "end_us": start + 1,
+            "materials": [["碎木", 5]]
+        })).collect();
+        let fields = json!({
+            "queue": [{"id":"1101","name":"手工图桌","made":rounds.len(),"count":3,"state":"failed"}],
+            "crafted": [], "carried": [], "batches": batches
+        });
+        let mut found = Found::now(ACCOUNT, true, fields.as_object().unwrap().clone());
+        found.session = session.into();
+        found
+    }
+
+    #[test]
+    fn confirmed_batches_survive_replay_recalibration_and_account_switches() {
+        let root = make_temp_root("craft_batches");
+        let other = "CN:500000002";
+        edit(&root, json!({"30104":[25]})).unwrap();
+        edit_of(&root, other, json!({"30104":[77]})).unwrap();
+        let balance = || stored(&root, "balances")["calibrated_us"]["30104"][0].as_u64().unwrap();
+        let count = || held(&told_of(&root, ACCOUNT).unwrap(), "30104");
+        let at = balance() + 5;
+        let keep = |times: &[u64]| keep_crafts(&root, workbench("first", times)).unwrap();
+        assert!(keep(&[1, at]).lost().is_none()); // the hand count includes round 1
+        assert_eq!(count(), json!([20]));
+        assert!(give(&root, "tika", json!({"30104": 1})));
+        keep(&[1, at, at + 2]);
+        assert_eq!(count(), json!([14]));
+        take_back(&root, "tika");
+        assert_eq!(count(), json!([15]));
+        assert_eq!(balance() + 5, at);
+        assert_eq!(held(&told_of(&root, other).unwrap(), "30104"), json!([77]));
+        let mut uncertain = workbench("other", &[at + 4]);
+        uncertain.certain = false;
+        assert_eq!(keep_crafts(&root, uncertain), Err(NotKept::Unsure));
+        save(&root, json!({"planting":{"unknown":0,"items":{"30104":12}}})).unwrap();
+        assert!(balance() > at);
+        keep(&[1, at, at + 2]);
+        assert_eq!(count(), json!([12]));
+        let now = balance();
+        assert!(keep_crafts(&root, workbench("later", &[now, now + 2])).unwrap().lost().is_some());
+        assert_eq!(count(), json!([7])); // overlap left for review; later round spent five
+        assert_eq!(keep_crafts(&root, workbench("first", &[1, at])), Err(NotKept::Outdated));
+        edit(&root, json!({"30104":null})).unwrap();
+        assert!(balance() > now);
+        assert!(keep_crafts(&root, workbench("deleted", &[now + 6])).unwrap().lost().is_none());
+        assert_eq!(count(), json!([]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn mismatched_recipe_or_count_never_debits_and_earlier_scans_cannot_restore_units() {
+        let root = make_temp_root("craft_review");
+        edit(&root, json!({"30104":[10]})).unwrap();
+        let at = stored(&root, "balances")["calibrated_us"]["30104"][0].as_u64().unwrap() + 10;
+        let mut wrong = workbench("bad", &[at]);
+        wrong.fields["batches"][0]["materials"][0][1] = json!(4);
+        assert!(keep_crafts(&root, wrong).unwrap().lost().is_some());
+        let mut malformed = workbench("bad_count", &[at + 2]);
+        malformed.fields["queue"][0]["made"] = json!(2);
+        assert!(keep_crafts(&root, malformed).is_err());
+        assert_eq!(held(&told_of(&root, ACCOUNT).unwrap(), "30104"), json!([10]));
+        keep_crafts(&root, workbench("good", &[at + 4])).unwrap();
+        let fields = json!({"results":{"planting":{"cells":1,"unknown":0,"items":[cell("30104", Some(10), 0)]}}});
+        let mut scan = Found::now(ACCOUNT, true, fields.as_object().unwrap().clone());
+        scan.since = BEFORE.into();
+        keep_scan(&root, scan).unwrap();
+        assert_eq!(held(&told_of(&root, ACCOUNT).unwrap(), "30104"), json!([5]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_unambiguous_stacks_are_debited_in_a_mixed_recipe() {
+        let root = make_temp_root("craft_levels");
+        edit(&root, json!({"30104":[20],"30128":[15],"41006":[1,2,0]})).unwrap();
+        let fish = |session: &str| {
+            let start = chrono::Utc::now().timestamp_micros() + 10;
+            let fields = json!({
+                "queue":[{"id":"1977","name":"鱼形沙包","made":1,"count":1,"state":"done"}],
+                "crafted":[], "carried":[],
+                "batches":[{"id":"1977","made":1,"start_us":start,"end_us":start+1,
+                    "materials":[["碎木",5],["碎石",5],["食蚊鱼",1]]}]
+            });
+            let mut scan = Found::now(ACCOUNT, true, fields.as_object().unwrap().clone());
+            scan.session = session.into();
+            keep_crafts(&root, scan).unwrap()
+        };
+        assert!(fish("mixed").lost().is_some());
+        let now = told_of(&root, ACCOUNT).unwrap();
+        assert_eq!(held(&now, "41006"), json!([1,2,0]));
+        assert_eq!(held(&now, "30104"), json!([15]));
+        edit(&root, json!({"41006":[0,2,0]})).unwrap();
+        assert!(fish("known").lost().is_none());
+        let now = told_of(&root, ACCOUNT).unwrap();
+        assert_eq!(held(&now, "41006"), json!([0,1,0]));
+        assert_eq!(held(&now, "30128"), json!([5]));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

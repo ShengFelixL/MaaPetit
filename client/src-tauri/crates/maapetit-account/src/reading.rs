@@ -75,9 +75,25 @@ impl Opened<'_> {
 impl Found {
     /// Open the record of the account whose game it was, unless something speaks against taking it in there.
     pub fn open<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form) -> Result<Opened<'a>, NotKept> {
+        self.open_for(root, files, form, false)
+    }
+
+    /// Deltas carry their own batch receipts and are checked against per-item balances.
+    /// They never replace the scan receipt or expire protection against concurrent scans.
+    pub fn open_changes<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form) -> Result<Opened<'a>, NotKept> {
+        self.open_for(root, files, form, true)
+    }
+
+    fn open_for<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form, changes: bool) -> Result<Opened<'a>, NotKept> {
         let locked = files.lock(root)?;
         let account = files.changed_key(root, &self.account)?;
         let mut entries = files.open(&locked, &account, form)?;
+        if changes {
+            if !self.certain || self.account == DEFAULT_KEY || account == DEFAULT_KEY {
+                return Err(NotKept::Unsure);
+            }
+            return Ok(Opened { account, entries, at: now(), unsaved: Vec::new(), marked: 0, new: true, locked, files });
+        }
         let new = entries.last_scan.as_ref() != Some(&self.session);
         if new {
             self.may_go_in(root, entries.updated_at.as_deref())?;
@@ -148,6 +164,7 @@ pub(super) struct Kept {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Unsaved {
+    Materials,
     /// What is known of them already does not read.
     Ingredients,
     /// The marks of what was seen do not read, or could not be saved.
@@ -158,6 +175,7 @@ impl Unsaved {
     /// The same for the log of a run that no page watches.
     fn lost(self) -> &'static str {
         match self {
+            Self::Materials => "部分耗材或制作结果无法确认，请重新扫描背包核对余量",
             Self::Ingredients => "食材没有存下来，原来的库存记录读不出来，在灶台完整扫描一次库存可以恢复",
             Self::Marks => "看到的没有在图鉴里标成已收集，这个账号的收集标记读不出来或者存不下",
         }

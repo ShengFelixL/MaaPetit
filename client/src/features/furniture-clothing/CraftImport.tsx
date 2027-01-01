@@ -105,6 +105,9 @@ export function BatchDialog({ catalog, source, onClose, onImported }: {
             {t('craftQueue.deduct')}
           </button>
         )}
+        {deduct && !rows.length && (
+          <p role="status" className="text-text-secondary" data-craft-covered>{t('craftQueue.covered')}</p>
+        )}
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 tabular-nums">
             <strong data-craft-selected>

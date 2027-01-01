@@ -6,7 +6,7 @@ import { removeWishes, useWishlistStore } from '@/records/wishlist/store';
 import { isMarked, type Marked } from '@/records/marks';
 import { livingShortfall, livingSummary } from '@/records/living';
 import { COINS, groupWishes, hasTwoWays, MAX_WISH_COUNT, wishGroups, wishMaterials, wishPrice, type Wishes, type WishPrice, type WishRow, type WishSection } from '@/records/wishlist';
-import { livingItemName, livingLabel, livingWays, type LivingCatalog } from '@/catalog/livingCatalog';
+import { TV_BOX_PRICE, fromTvBox, livingItemName, livingLabel, livingWays, type LivingCatalog } from '@/catalog/livingCatalog';
 import { ShopSearchButton } from '@/components/items/ShopSearchButton';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookSection } from '@/components/ui/HandbookUI';
@@ -62,7 +62,8 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
     const enough = livingShortfall(inventory, entry) === 0;
     const name = livingItemName(item, language);
     const set = (next: number) => void change({ [id]: { ...wishes[id], count: next } });
-    const note = section === 'craft'
+    const note = section === 'other' && fromTvBox(item) ? t('handbook.living.tvBox', { price: TV_BOX_PRICE })
+      : section === 'craft'
       ? materialText(catalog, id, count, language)
       : section === 'other'
         ? livingWays(item).filter(way => way !== source).map(way => livingWayLabel(way, language, t)).join(' · ')
@@ -140,20 +141,23 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
           {t('handbook.living.wishEmpty', { tab: browseLabel })}
         </div>
       )}
-      {sections.map(({ section, source, rows: items, subtotals }) => {
+      {sections.map(({ section, source, rows: items, subtotals, unpriced }) => {
         const title = section !== 'other' ? titles[section]
           : source === '星海唤舟' ? t('handbook.living.wishStar')
             : source === 'other' ? t('handbook.living.wishOther') : livingWayLabel(source, language, t);
         return (
           <HandbookSection key={source} title={title} actions={section === 'craft' && onCraft ? (
             <WishImport catalog={catalog} onImported={onCraft} />
-          ) : subtotals.length > 0 && (
+          ) : (subtotals.length > 0 || unpriced > 0) && (
             <div className={`ml-auto flex flex-col items-end text-sm font-bold tabular-nums ${GOLD_CLASS}`} data-wish-subtotal={source}>
               {subtotals.map(price => (
                 <span key={price.currency} data-wish-currency={price.currency}>
-                  {t('handbook.living.wishTotal', { amount: amountOf(price) })}
+                  {t(unpriced ? 'handbook.living.wishKnown' : 'handbook.living.wishTotal', { amount: amountOf(price) })}
                 </span>
               ))}
+              {unpriced > 0 && <span className="text-caption font-normal text-text-secondary" data-wish-unpriced>
+                {t('handbook.living.wishUnpriced', { count: unpriced })}
+              </span>}
             </div>
           )}>
             {section === 'craft' && materials.length > 0 && (

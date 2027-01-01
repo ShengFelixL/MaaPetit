@@ -55,7 +55,7 @@ macro_rules! scan_reports {
 scan_reports! {
     AlbumSync => ("album-sync.json", "图鉴同步", None),
     BagScan => ("bag-scan.json", "背包扫描", Some((backpack::keep_scan, Counts::InPart))),
-    CraftQueue => ("craft-queue.json", "家具制作", None),
+    CraftQueue => ("craft-queue.json", "家具制作", Some((backpack::keep_crafts, Counts::Confirmed))),
     InventoryScan => ("inventory-scan.json", "库存扫描", Some((backpack::keep_ingredients, Counts::InPart))),
     NeighborScan => ("neighbor-scan.json", "友邻喜好扫描", Some((neighbors::keep_scan, Counts::Whole))),
     RecipeScan => ("recipe-scan.json", "菜谱扫描", Some((cooking::keep_recipes, Counts::InPart))),
@@ -66,6 +66,8 @@ type Keep = fn(&Path, Found) -> Result<Kept, NotKept>;
 /// What a scan that failed, or whose agent went down with it, has read until then.
 #[derive(Clone, Copy, PartialEq)]
 enum Counts {
+    /// Confirmed operations still happened when the player stopped the task.
+    Confirmed,
     /// It is saved, as long as the game showed whose it was.
     InPart,
     /// It is not: nothing is, unless the scan succeeded.
@@ -202,7 +204,7 @@ impl ScanReport {
                 if let ScanReportError::Io(_) = error {
                     unwritten.needed = true;
                     // It may be the one of this task, and a host that can read it is to know then that the player stopped that.
-                    if let Some((session, true)) = end {
+                    if let Some((session, true)) = end.filter(|_| counts != Counts::Confirmed) {
                         unwritten.left.insert(session.to_string(), json!(NotKept::Stopped));
                     }
                 }
@@ -240,7 +242,7 @@ impl ScanReport {
 /// The host runs one task at a time, so no scan is under way when a report that still says so gets here: the agent went down with it.
 fn keep_report(root: &Path, path: &Path, written: Value, (keep, counts): (Keep, Counts), end: Option<End>) -> Result<Kept, NotKept> {
     let mut report: Report = serde_json::from_value(written).map_err(|_| BAD_REPORT)?;
-    if end.is_some_and(|(_, stopped)| stopped) || report.status == "stopped" {
+    if counts != Counts::Confirmed && (end.is_some_and(|(_, stopped)| stopped) || report.status == "stopped") {
         return Err(NotKept::Stopped);
     }
     let Some(account) = report.account else {
@@ -567,7 +569,11 @@ mod tests {
                     AccountRecord::neighbors, json!({ "results": found(json!({ "2010075": true })), "settled": {} }), json!({ "found": found(json!({ "2010075": null })) }),
                 ),
                 ScanReport::RecipeScan => (AccountRecord::cooking, json!({ "cooking_level": 5, "unlocked": { "时鱼汤": 2 }, "locked": [] }), json!({ "recipes": { "时鱼汤": null } })),
-                ScanReport::AlbumSync | ScanReport::CraftQueue => {
+                ScanReport::CraftQueue => {
+                    assert!(matches!(report.source().2, Some((_, Counts::Confirmed))));
+                    continue; // consumption is tested with a pre-existing balance below
+                }
+                ScanReport::AlbumSync => {
                     assert!(report.source().2.is_none(), "{report:?} is kept: say here what it finds");
                     continue;
                 }
@@ -598,6 +604,31 @@ mod tests {
             assert_eq!(held(ACCOUNT), changed, "{report:?}");
             std::fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    #[test]
+    fn stopping_keeps_confirmed_operations_and_restarting_cannot_duplicate_them() {
+        let root = make_temp_root("stopped_crafts");
+        sign_in(&root, ACCOUNT);
+        let stock = AccountRecord::backpack;
+        stock.update(&root, ACCOUNT, json!({"50195":[15]}).as_object().unwrap()).unwrap();
+        let start = chrono::Utc::now().timestamp_micros() + 100;
+        let session = "0123456789abcdef0123456789abcdef";
+        let report = json!({
+            "session":session, "status":"stopped", "account":ACCOUNT, "account_certain":true,
+            "started_at":"2026-12-24T09:59:00Z", "kept":null, "lines":[], "crafted":[], "carried":[],
+            "queue":[{"id":"1742","name":"百合盆栽","made":1,"count":2,"state":"unknown"}],
+            "batches":[{"id":"1742","made":1,"start_us":start,"end_us":start+1,"materials":[["白百合",5]]}]
+        });
+        let path = root.join("cache/craft-queue.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for end in [Some((session, true)), None] {
+            std::fs::write(&path, report.to_string()).unwrap();
+            assert!(keep_in(&root, end).lost.unwrap().contains("重新扫描背包"));
+            let view = stock.read(&root, Some(ACCOUNT)).unwrap();
+            assert_eq!(view["inventory"]["items"]["50195"]["levels"][0]["count"], 10);
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

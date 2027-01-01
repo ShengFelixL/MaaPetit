@@ -272,6 +272,9 @@ def test_more_than_the_game_makes_at_once_takes_several_rounds(report):
     done, result = run(table, report, ("家具甲一", 210))
     assert done and states(result) == [("家具甲一", 210, "done")]
     assert table.confirms == 3 and table.made == {"家具甲一": 210}
+    assert [batch["made"] for batch in result["batches"]] == [99, 99, 12]
+    assert all(batch["materials"] == [["碎木", 5]] and 0 < batch["start_us"] <= batch["end_us"]
+               for batch in result["batches"])
 
 
 @pytest.mark.parametrize("want, enough, rounds", [(200, 150, 2), (105, 102, 2), (200, 250, 3), (99, 99, 1), (100, 99, 1)])
@@ -473,6 +476,7 @@ def test_a_stop_during_the_animation_leaves_the_line_open(report):
         run(table, report, ("家具甲一", 2))
     result = json.loads(report.read_text(encoding="utf-8"))
     assert result["status"] == "stopped" and states(result) == [("家具甲一", 0, "unknown")]
+    assert result["batches"] == []
 
 
 @pytest.mark.parametrize("want, made, state", [(3, 3, "done"), (101, 99, "failed")])
@@ -487,7 +491,9 @@ def test_a_stop_on_the_way_back_leaves_a_finished_piece_finished(want, made, sta
     table.click = click_and_stop
     with pytest.raises(TaskStopped):
         run(table, report, ("家具甲一", want))
-    assert states(json.loads(report.read_text(encoding="utf-8"))) == [("家具甲一", made, state)]
+    result = json.loads(report.read_text(encoding="utf-8"))
+    assert states(result) == [("家具甲一", made, state)]
+    assert sum(batch["made"] for batch in result["batches"]) == made
 
 
 def test_another_piece_than_the_wanted_one_is_not_made(report):
