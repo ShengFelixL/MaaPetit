@@ -1023,6 +1023,7 @@ export default {
 
   // 窗口控制按钮
   windowControls: {
+    drag: '拖动窗口',
     minimize: '最小化',
     maximize: '最大化',
     restore: '还原',
