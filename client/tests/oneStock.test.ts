@@ -100,7 +100,7 @@ it('is not known before anybody looked, and the level and the dishes do not depe
   expect([useCookingRecordStore.getState().record?.cooking_level, kitchen.statusById.size > 0]).toEqual([7, true]);
 });
 
-const recipeToolbar = () => dom.document.body.elements('div').find((element) => element.getAttribute('data-cooking-recipes-toolbar') !== null)!;
+const recipeToolbar = () => dom.document.body.elements('div').find((element) => element.getAttribute('data-handbook-toolbar') !== null)!;
 
 it.each(['page', 'modal'] as const)('keeps the level and hides the only account on recipes (%s)', async (variant) => {
   await React.act(async () => root.render(React.createElement(CookingWorkbenchModal, { open: true, onClose: () => undefined, variant })));
