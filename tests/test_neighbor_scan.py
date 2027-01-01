@@ -746,3 +746,16 @@ def test_a_missing_header_is_not_read_twice_from_the_same_frame():
                           wait=lambda _: None, read=Mock(return_value=[]))
     assert NeighborVision(ops, {}).read(looks=2) is None
     assert ops.read.call_count == 2
+
+
+def test_profile_progress_counts_neighbors_and_has_no_account_identifier(report):
+    from contextlib import nullcontext
+
+    game = Stars([Person(f"友{name}") for name in NAMES])
+    ops = RuntimeOps(game)
+    shown = []
+    ops.overlay = lambda: nullcontext(lambda text, images: shown.append(text))
+    assert scan(game, ops=ops)
+    assert f"已扫描 {len(NAMES)} 位" in shown[-1]
+    assert all("500000001" not in text for text in shown)
+    assert len(report()["results"]) == len(NAMES)
