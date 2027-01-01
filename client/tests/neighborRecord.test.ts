@@ -258,7 +258,7 @@ describe('who has been met', () => {
     await click(icon('heyu')!);
     expect(icon('heyu')?.getAttribute('aria-pressed')).toBe(String(!first));
     const undo = toast.mock.lastCall![1].action.onClick;
-    await click(marked('data-option', OTHER)!);
+    await React.act(async () => showAccount(OTHER));
     marksHost.also('neighbor', ['yunguo'], { account: ACCOUNT });
     await React.act(async () => undo());
     expect(marksHost.asked.map(({ account }) => account)).toEqual([ACCOUNT, ACCOUNT]);
@@ -267,7 +267,7 @@ describe('who has been met', () => {
     expect(met().sort()).toEqual(manual === 'neighbor' ? ['heyu', 'yunguo'] : ['yunguo']);
     expect(marksHost.marked('neighbor-unmet')).toEqual(manual === 'neighbor-unmet' ? ['heyu'] : []);
     host.records[ACCOUNT] = inferred ? {} : found;
-    await click(marked('data-option', ACCOUNT)!);
+    await React.act(async () => showAccount(ACCOUNT));
     expect(icon('heyu')?.getAttribute('aria-pressed')).toBe(String(manual ? first : !inferred));
   });
 
@@ -284,7 +284,7 @@ describe('who has been met', () => {
     }
     expect(met()).toHaveLength(clearing ? 0 : neighborById.size - 1);
     const undo = toast.success.mock.lastCall![1].action.onClick;
-    await click(marked('data-option', OTHER)!);
+    await React.act(async () => showAccount(OTHER));
     await React.act(async () => undo());
     expect(marksHost.asked.map(({ account }) => account)).toEqual([ACCOUNT, ACCOUNT]);
     expect(met()).toEqual(['tika']);
