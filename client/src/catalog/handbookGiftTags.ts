@@ -5,7 +5,7 @@
  * - 水生生物（就是鱼）、海岸生物、鲜花、料理类、作物（辣椒）标签：直接用本地图鉴数据归类。
  * - 「含水果」「含番茄」「含海鲜」：食谱里有一格写明就是这类食材的菜。用龙虾、草莓的菜在游戏里标的是
  *   「含龙虾」「含草莓」，「水果类/鲜花」二选一的格子和什锦类都不标。结果和 BWIKI 菜肴页的标签一致。
- * - 甲虫、树生水果、肥料袋：来自 BWIKI 玩家整理的分类（neighborGiftTags.json 的 source 字段记录出处），可能不全。
+ * - 甲虫、树生水果、肥料：来自 BWIKI 玩家整理的分类（neighborGiftTags.json 的 source 字段记录出处），可能不全。
  * - 家具和服饰的颜色、材质、风格、种类：见 hasGiftTag。两份图鉴比较大，由调用方加载好了传进来。
  *   服饰只列可以赠送的友邻版；无法赠送的家具单独列在 refused 中，避免误认为遗漏。
  * 颜色标签另外按花色推测出一组花（只认白、黄、红、青、橙、蓝、绿这几种和标签同名的花色），
@@ -137,7 +137,7 @@ const fitsTag = ({ catalog, item }: LivingEntry, tag: string): boolean =>
 export const hasGiftTag = (entry: LivingEntry, tag: string, neighborId: string): boolean => isGiftable(entry, neighborId) && fitsTag(entry, tag);
 
 /** 清单里没有家具和服饰的玩家整理的标签 */
-const OTHER_WIKI_TAGS: ReadonlySet<string> = new Set(['甲虫', '树生水果', '肥料袋']);
+const OTHER_WIKI_TAGS: ReadonlySet<string> = new Set(['甲虫', '树生水果', '肥料']);
 
 const FLOWER_COLOR_TAGS: Readonly<Record<string, string>> = {
   白: '白色',

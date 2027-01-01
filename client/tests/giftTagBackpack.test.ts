@@ -88,9 +88,11 @@ describe('the item list of a gift tag', () => {
   });
 
   it('keeps a locked tag without competing matches free of the asterisk note', async () => {
+    const gift = neighbors.find(n => n.id === 'yunguo')!.gifts.like.find(g => g.name === '肥料')!;
+    expect(giftTagItems(gift.name)?.items).toEqual(['速生促根肥', '精品提质肥', '硕果累累肥']);
     await React.act(async () => {
       root.render(React.createElement(GiftTagPeek, {
-        ...peek('肥料袋').props, neighborId: 'yunguo', found: 'locked',
+        ...peek(gift.name).props, tag: { ...gift, reaction: 'like' }, neighborId: 'yunguo', found: 'locked',
       }));
       await loadBackpackItemIds();
     });
