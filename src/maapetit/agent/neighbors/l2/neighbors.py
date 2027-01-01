@@ -77,6 +77,7 @@ class Profile:
     name: str
     marks: Mapping[str, tuple[Mark, ...]]  # by ``REACTIONS``; empty when the page is not clear
     left: float = field(default=0.0, compare=False)  # where its headings are: it slides in
+    observation: Observation | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -157,6 +158,7 @@ class NeighborVision:
         self._ops = ops
         self.task: Task = ops
         self.faces = FaceRow(ops)
+        self._last_header: tuple[int, str | None] | None = None
         self._icons = {name: picture for name, icon in icons.items() if (picture := icon_picture(icon)) is not None}
 
     def check(self) -> None:
@@ -182,9 +184,12 @@ class NeighborVision:
     def _header(self, observation: Observation) -> str | None:
         """The neighbor the upper left corner names, or None on any other page of the game. The star in
         front of 星湾 may be read as some character."""
+        if self._last_header is not None and observation.seq == self._last_header[0]:
+            return self._last_header[1]
         texts = sorted(self._read(observation, HEADER), key=lambda text: text.left)
         _, page, name = text_key("".join(text.text for text in texts)).partition(PAGE)
-        return name if page else None
+        self._last_header = observation.seq, name if page else None
+        return self._last_header[1]
 
     def look(self, observation: Observation) -> Profile | None:
         """What 资料 says about the neighbor in the corner, or None when it is not open. Without marks
@@ -202,7 +207,7 @@ class NeighborVision:
         if not name or not says(header, name):  # the page may still show the neighbor before
             return Profile(header or name, {}) if header or name else None
         marks = self._marks(observation.uniform(), texts, headings) if len(shown) == len(HEADINGS) else {}
-        return Profile(name, marks, shown[0].left)
+        return Profile(name, marks, shown[0].left, observation)
 
     def _marks(self, picture: Frame, texts: list[_Text],
                headings: Mapping[str, _Text]) -> dict[str, tuple[Mark, ...]]:
@@ -320,20 +325,21 @@ class NeighborVision:
             seen = self.look(observation)
             if seen is None and (name := self._header(observation)):
                 seen = Profile(name, {})
-            if seen is not None:
-                if same_name(seen.name, before):
-                    last = None
-                elif seen.marks and seen == last and abs(seen.left - last.left) <= 2:
-                    return seen
-                else:
-                    last = seen
+            if seen is None or same_name(seen.name, before):
+                last = None
+            elif seen.marks and seen == last and abs(seen.left - last.left) <= 2:
+                return seen
+            else:
+                last = seen
             self._ops.wait(LOOK_AGAIN)
         return replace(last, marks={}) if last else None
 
-    def settled(self) -> bool | None:
-        """Whether the neighbor on the page moved in: only then they take gifts. None when neither shows."""
+    def settled(self, profile: Profile) -> bool | None:
+        """Read the status on the same confirmed page, never on a fresh frame of another neighbor."""
         self.check()
-        observation = self._ops.observe()
+        observation = profile.observation
+        if observation is None:
+            return None
         if any(DIARY in text.text for text in self._read(observation, MENU)):
             return True
         x, *rest = STATUS

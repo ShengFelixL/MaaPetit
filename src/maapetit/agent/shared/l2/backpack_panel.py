@@ -35,6 +35,7 @@ from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget
 from maapetit.agent.layers.l2.paging import Move, RowList, Settled, Way, push, until_still
 from maapetit.agent.layers.task import Task
 from maapetit.agent.shared import item_cell
+from maapetit.agent.shared.readings import agreed
 from maapetit.agent.shared.backpack_grid import (
     REST_FOOT,
     REST_TOP,
@@ -134,10 +135,12 @@ class BackpackPanel(RowList[BackpackRow]):
         taken of the cell, have to agree. One that shows a number counts more than one that shows
         none, where the cursor may cover it; two must show none for a single item, or ``cell`` itself."""
         own = self._number(cell)
-        said = [own] if not views else [number for number in map(self._number, views) if number is not None]
-        numbers = {number for number in said if number is not None and number > 1}
+        # BackpackCells picks the representative from views, not necessarily the first one.
+        readings = (own if view is cell else self._number(view) for view in views)
+        said = [own] if not views else [number for number in readings if number is not None]
+        numbers = [number for number in said if number is not None and number > 1]
         if numbers:
-            return numbers.pop() if len(numbers) == 1 else None
+            return agreed(numbers)
         return 1 if own == 1 or len(said) > 1 else None
 
     def _number(self, cell: Frame) -> int | None:

@@ -146,7 +146,7 @@ class NeighborMacros:
             self._vision.keep(f"{profile.name}的资料里有没认准的喜好")
         found = {kind: known for kind, (known, _) in told.items() if known}
         listed = sum(len(gifts.items) + len(gifts.tags) for gifts in neighbor.gifts.values())
-        return NeighborReading(profile.name, neighbor.id, found, self._vision.settled(), odd,
+        return NeighborReading(profile.name, neighbor.id, found, self._vision.settled(profile), odd,
                                listed - sum(map(len, found.values())))
 
 

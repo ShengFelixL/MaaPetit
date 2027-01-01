@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from maapetit.agent.img_types import Frame
 from maapetit.agent.shared.backpack_grid import for_neighbor
 from maapetit.agent.shared.item_lists import ListedItems
-from maapetit.agent.shared.item_matching import ItemMatcher, Look
+from maapetit.agent.shared.item_matching import MIN_MARGIN, MIN_SCORE, RIVAL_SCORE, ItemMatcher, Look, Match
 from maapetit.agent.shared.item_names import name_on_card, unlisted_name
 from maapetit.agent.shared.item_pictures import cell_disc, cell_picture
 from maapetit.agent.shared.kept_pictures import ItemPicture
@@ -51,7 +51,8 @@ class BackpackNames:
         self._before = SeenCells(before)
         self._now = SeenCells()
 
-    def name(self, cells: Mapping[Place, Frame], check: Callable[[], None]) -> tuple[dict[Place, str], dict[Place, str]]:
+    def name(self, cells: Mapping[Place, Frame], check: Callable[[], None], *,
+             other_views: Callable[[Place], Sequence[Frame]] | None = None) -> tuple[dict[Place, str], dict[Place, str]]:
         """The names of the cells that are certain, and for the others the best guess with its score
         and margin. ``cells`` is the whole list, from its top. ``check`` is called between the cells."""
         looks: dict[bool, dict[Place, Look]] = {False: {}, True: {}}  # those for neighbors apart
@@ -68,9 +69,38 @@ class BackpackNames:
             said = {name for name in (match.name if match and match.sure else None, self._before.name(cell)) if name}
             if len(said) == 1:
                 names[place] = said.pop()
+            elif not said and other_views and match and match.name in self._by_look and self._confirmed(
+                cell, match, other_views(place), check
+            ):
+                names[place] = match.name
             else:
                 guesses[place] = f"{match.name} {match.score:.2f} {match.margin:.2f}" if match else "-"
         return names, guesses
+
+    def _confirmed(self, first: Frame, guess: Match, views: Sequence[Frame], check: Callable[[], None]) -> bool:
+        """Recheck only uncertain creatures. Conflicting evidence goes to the card as before."""
+        if guess.margin < MIN_MARGIN or guess.score < RIVAL_SCORE:
+            return False
+        confirmed = False
+        quality = cell_disc(first)[0]
+        for cell in views:
+            if cell is first:
+                continue
+            check()
+            if cell_disc(cell)[0] != quality:
+                return False
+            match, = self._matcher.name([self._matcher.look(cell)])
+            if not match or match.name != guess.name or match.margin < MIN_MARGIN or match.score < RIVAL_SCORE:
+                return False
+            cached = self._before.name(cell)
+            if cached and cached != guess.name:
+                return False
+            if match.sure or cached == guess.name:
+                confirmed = True
+            elif (not confirmed and self._items.complete and max(match.score, guess.score) >= MIN_SCORE
+                  and self._before.corroborates(first, cell, guess.name)):
+                confirmed = True
+        return confirmed
 
     def opened_now(self, cell: Frame) -> str | None:
         """The name of a cell that looks like one opened in this scan: goods fill several cells."""

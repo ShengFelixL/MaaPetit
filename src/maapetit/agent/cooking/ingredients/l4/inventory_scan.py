@@ -30,6 +30,7 @@ from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
 from maapetit.agent.layers.l4.task_report import run_task
 from maapetit.agent.runtime_paths import cache_path, data_directory
 from maapetit.agent.shared.l4.reading import KeptReport
+from maapetit.agent.shared.readings import agreed
 from maapetit.paths import app_root
 
 LABEL = "库存扫描"
@@ -114,6 +115,7 @@ class InventoryTally:
 
     stacks: dict[tuple[int, int], Stack] = field(default_factory=dict)
     pictures: dict[tuple[int, int], Frame] = field(default_factory=dict)
+    alternate: dict[tuple[int, int], Frame] = field(default_factory=dict)
     reported: set[tuple[int, int]] = field(default_factory=set)
     pages: int = 0
 
@@ -129,6 +131,10 @@ class InventoryTally:
                 stack.merge(cell)
             if cell.image is not None and slot not in self.pictures:
                 self.pictures[slot] = cell.image
+            elif (cell.image is not None and stack.count is None and not stack.conflict
+                  and cell.image is not self.pictures[slot]):
+                # Keep at most one more crop. Only unread counts go through the digit reader.
+                self.alternate[slot] = cell.image
             if stack.read or slot in self.reported:
                 continue
             self.reported.add(slot)
@@ -185,7 +191,8 @@ class InventoryTally:
             if stack.conflict or stack.name is None or stack.count is not None:
                 continue
             image = self.pictures.get(slot)
-            value = read(image) if image is not None else None
+            candidates = (image, self.alternate.get(slot))
+            value = agreed(read(crop) for crop in candidates if crop is not None)
             if value is not None:
                 stack.count = value
                 resolved.append((stack.name, stack.stars, value))
@@ -215,7 +222,8 @@ class InventoryTally:
                 read.setdefault(str(material), []).append(stack)
         items: dict[str, list[int]] = {}
         for key, stacks in read.items():
-            if not any(stack.stars for stack in stacks):
+            # Even if every star was hidden, the material still has distinct levels.
+            if not any(stack.stars for stack in stacks) and not materials.has_stars(int(key)):
                 items[key] = [sum(stack.count or 0 for stack in stacks)]
                 continue
             counts = [0, 0, 0]
@@ -224,7 +232,8 @@ class InventoryTally:
                     counts[min(stack.stars, 3) - 1] += stack.count or 0
                 else:
                     unresolved.append({"rank": stack.rank, "stars": 0, "count": stack.count, "material": key})
-            items[key] = counts
+            if any(counts):
+                items[key] = counts
         unresolved += [{"rank": None, "stars": 0, "count": None} for _ in self.gaps()]
         return items, unresolved, unknown
 
@@ -338,7 +347,11 @@ def _read_list(macros: IngredientListMacros, show: Callable[..., None], material
     for line in explain_gaps(tally.gaps(), spans):
         macros.task.log(line)
     items, unresolved, unknown = tally.items(materials)
-    return walk.of(InventoryScan(items, unresolved, _warnings(tally, unknown)))
+    warnings = _warnings(tally, unknown)
+    unclear = sum(1 for stack in unresolved if not stack["stars"] and stack["count"] is not None and "material" in stack)
+    if unclear:
+        warnings.append(f"{unclear} 格食材的星级没读清，保留数量，未分配到具体星级")
+    return walk.of(InventoryScan(items, unresolved, warnings))
 
 
 def _warnings(tally: InventoryTally, unknown: Iterable[str]) -> list[str]:

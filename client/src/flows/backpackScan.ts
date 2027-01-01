@@ -1,5 +1,6 @@
 /** 「扫描背包」：读游戏背包的各个页签。件数由宿主存进扫描时登录的账号，其中的食材更新料理「库存」，看到的在它的图鉴里标为已收集 */
 import { create } from 'zustand';
+import { useAppStore } from '@/stores/appStore';
 import i18n from '@/i18n';
 import { BACKPACK_SECTIONS, type BackpackSectionId } from '@/catalog/backpackTabs';
 import { createScanRun, type RunProgress } from '@/runs';
@@ -39,4 +40,7 @@ const scan = createScanRun({
 export const stopBackpackScan = scan.stop;
 /** 页面打开时：扫描还没完，就接着显示 */
 export const resumeBackpackScan = scan.resume;
-export const startBackpackScan = (): Promise<void> => scan.start({ tabs: useBackpackScan.getState().sections });
+export const startBackpackScan = (): Promise<void> => scan.start({
+  tabs: useBackpackScan.getState().sections,
+  ...(useAppStore.getState().scanMultiFrame === false && { multi_frame: false }),
+});
