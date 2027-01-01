@@ -1549,7 +1549,7 @@ describe('crop codex batches', () => {
   const forms = () => buttons().find((entry) => entry.getAttribute('data-crop-forms-toggle') !== null)!;
   const batch = (name: string) => buttons().find((entry) => entry.getAttribute('data-progress-batch') === name)!;
 
-  it('only offers to undo a clear on the account that made it', async () => {
+  it('expires the old clear when leaving an account and starts a fresh undo on return', async () => {
     const first = marksHost.inUse();
     const other = 'CN:500000002';
     marksHost.mark('crop', [CROP_CATALOG[0].fruits[0].id]);
@@ -1566,10 +1566,13 @@ describe('crop codex batches', () => {
     expect(marksHost.marked('crop', other)).toEqual([String(CROP_CATALOG[1].fruits[0].id)]);
     await React.act(async () => showAccount(first));
     await click(fruitProgress());
+    expect(wholeBook().getAttribute('data-batch-action')).toBe('select');
+    expect(marksHost.marked('crop', first)).toEqual([]);
+    await click(wholeBook());
     expect(wholeBook().getAttribute('data-batch-action')).toBe('undo');
     await click(wholeBook());
-    expect(marksHost.marked('crop', first)).toEqual([String(CROP_CATALOG[0].fruits[0].id)]);
-    expect(marksHost.asked.map(({ account }) => account)).toEqual([first, first]);
+    expect(marksHost.marked('crop', first)).toEqual([]);
+    expect(marksHost.asked.map(({ account }) => account)).toEqual([first, first, first]);
   });
 
   it('disables form batches and keeps the progress dialog unavailable without a readable account', async () => {

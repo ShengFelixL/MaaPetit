@@ -117,13 +117,11 @@ describe('batch changes in the recipe progress dialog', () => {
     await open();
   };
 
-  it('selects only missing dishes and restores the original group at the same button, even after reopening', async () => {
+  it('selects only missing dishes and restores the original group at the same button in the open dialog', async () => {
     await init();
     expect(category().getAttribute('data-batch-action')).toBe('select');
     await click(category());
     expect(items()).toEqual(new Set([...previous, ...group]));
-    await React.act(async () => dom.document.escape());
-    await open();
     expect(category().getAttribute('data-batch-action')).toBe('undo');
     await click(category());
     expect(items()).toEqual(new Set(previous));
@@ -189,6 +187,18 @@ describe('batch changes in the recipe progress dialog', () => {
     expect(items()).toEqual(new Set(previous));
   });
 
+  it('forgets a previous undo after closing so a right click clears the group', async () => {
+    await init();
+    await click(category());
+    await React.act(async () => dom.document.escape());
+    await open();
+    expect(category().getAttribute('data-batch-action')).toBe('select');
+    await clear(category());
+    expect(items()).toEqual(new Set(previous.filter(id => !group.includes(id))));
+    await click(category());
+    expect(items()).toEqual(new Set([...previous, ...group]));
+  });
+
   it('never offers another account the undo action', async () => {
     await init();
     await click(category());
@@ -197,9 +207,12 @@ describe('batch changes in the recipe progress dialog', () => {
     expect(undo()).toBeUndefined();
     await React.act(async () => showAccount(account));
     await open();
+    expect(undo()).toBeUndefined();
+    expect(items()).toEqual(new Set([...previous, ...group]));
+    await clear(category());
     await click(undo()!);
-    expect(items()).toEqual(new Set(previous));
-    expect(host.change.mock.calls.map(([, key]) => key)).toEqual([account, account]);
+    expect(items()).toEqual(new Set([...previous, ...group]));
+    expect(host.change.mock.calls.map(([, key]) => key)).toEqual([account, account, account]);
   });
 });
 
