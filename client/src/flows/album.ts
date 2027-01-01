@@ -6,14 +6,13 @@
  * 不自己弹出来。
  */
 import { create } from 'zustand';
-import { useAppStore } from '@/stores/appStore';
 import { accountName } from '@/records/account';
 import {
   ALBUM_SECTIONS, albumRights, CREATURE_TABS, formatAlbumSyncMessage, livingSectionOf, loadLivingNames, readNothing, albumReviewChecker, correctAlbum, reviewRows, suggestionsIn,
   type AlbumOwner, type AlbumResults, type AlbumRights, type AlbumSectionKey, type AlbumStale, type AlbumSuggestion, type AlbumSyncPlan, type AlbumTab, type CreatureTab,
 } from '@/records/album';
 import { keepMarks, rememberChoices } from '@/records/album/store';
-import { createReportRun, linesOf, reportReader, type TaskReport } from '@/runs';
+import { createReportRun, linesOf, reportReader, scanChecks, type TaskReport } from '@/runs';
 import i18n from '@/i18n';
 import { loggers } from '@/utils/logger';
 import { notifyToast } from '@/utils/notifyToast';
@@ -358,7 +357,7 @@ export async function startAlbum(): Promise<void> {
   await sync.start({
     params: {
       speed, tabs, ...(known && { known_counts: known }),
-      multi_frame: useAppStore.getState().scanMultiFrame !== false,
+      ...scanChecks(),
     },
     succeeded: async (report) => {
       if (!report.results) throw new Error(i18n.t('album.failed'));

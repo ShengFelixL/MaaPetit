@@ -33,6 +33,7 @@ from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget, t
 from maapetit.agent.layers.l2.paging import Fit, Move, PagedList, Settled, Sign, Way, picture_change, push
 from maapetit.agent.layers.task import Task
 from maapetit.agent.shared.reward_page import shows_reward
+from maapetit.agent.shared.scan_views import Alternate
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.zh_text import normalize_zh_ocr, normalize_zh_recipe_name, to_simplified
 
@@ -274,7 +275,7 @@ class AlbumStrip:
         """
         if not self._pages or first.icon is None:
             return None
-        fallback = None
+        views = Alternate(first)
         for index in range(1, len(self._pages)):
             offset, page = self._pages[index]
             local = y - offset
@@ -295,11 +296,12 @@ class AlbumStrip:
             if cv2.norm(original, icon, cv2.NORM_L1) > original.size * 8:
                 continue
             radiant = has_max_badge(page, x, local) if changed else first.radiant
-            if radiant and not first.radiant:
-                return AlbumItem(name.copy(), True, album_crop(page, x, local), True)
-            if fallback is None and not np.array_equal(name, first.name):
-                fallback = AlbumItem(name.copy(), True, album_crop(page, x, local), radiant)
-        return fallback
+            better_badge = radiant and not first.radiant
+            if better_badge or (views.other is None and not np.array_equal(name, first.name)):
+                views.offer(AlbumItem(name.copy(), True, album_crop(page, x, local), radiant), int(better_badge))
+            if better_badge:
+                break
+        return views.other
 
     def image(self) -> Frame:
         """The whole list, with the covered foot of the last page below it."""
@@ -547,7 +549,7 @@ class AlbumVision:
     def _heading(self, observation: Observation, roi: tuple[int, int, int, int]) -> str:
         x, y, w, h = roi
         roi = (x, y, w, max(1, round(h * observation.scales[1])))
-        hits = self._ops.read(observation.frame, roi, min_score=0.0, anchor="hud")
+        hits = observation.ocr(self._ops).read(roi, min_score=0.0, anchor="hud")
         return normalize_zh_ocr(" ".join(hit.text.strip() for hit in hits if hit.text.strip()))
 
     def is_home(self, observation: Observation) -> bool:
@@ -581,7 +583,7 @@ class AlbumVision:
         observation = self._ops.observe()
         for _ in range(4):
             self.check()
-            if not shows_reward(observation.frame, observation.scales, self._ops.read):
+            if not shows_reward(observation.frame, observation.scales, observation.ocr(self._ops)):
                 break
             x, y = observation.uniform_point(*self._centred(observation, *POPUP_CLOSE))
             self._ops.click(x, y, post_delay=0.65, basis=observation)

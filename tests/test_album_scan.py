@@ -908,7 +908,8 @@ def test_only_a_complete_view_of_the_same_creature_can_restore_max(enabled, expe
 
 
 @pytest.mark.parametrize("first,second,accepted", [("草鱼", "赤魟", False), ("赤魟", "赤魟", True), ("", "赤魟", True), ("赤魟", "", False)])
-def test_another_view_supplies_its_own_name_badge_and_preview_together(first, second, accepted):
+def test_another_view_supplies_its_own_name_badge_and_preview_together(first, second, accepted, tmp_path):
+    from maapetit.agent import performance
     from unittest.mock import Mock
     from maapetit.agent.album.l3.album import AlbumMacros
 
@@ -916,6 +917,15 @@ def test_another_view_supplies_its_own_name_badge_and_preview_together(first, se
     vision.read_name.side_effect = [first, second]
     cell = album.AlbumItem(blank(35, 170, PAPER), True, radiant=True)
     primary = album.AlbumItem(blank(35, 170, PAPER), True, other=cell)
-    name, chosen = AlbumMacros(vision)._read_cell("fish", primary, (1., 1.))
+    profile = performance.Performance("test", tmp_path)
+    token = performance._ACTIVE.set(profile)
+    try:
+        name, chosen = AlbumMacros(vision)._read_cell("fish", primary, (1., 1.))
+    finally:
+        performance._ACTIVE.reset(token)
+    outcome = "conflict" if first and second and first != second else "direct" if first else "recovered"
+    assert profile.counters["scan.album.name." + outcome] == 1
+    assert profile.counters["scan.album.name.rechecked"] == 1
+    assert profile.counters.get("scan.album.max.recovered", 0) == int(accepted)
     assert chosen is (cell if accepted else primary)
     assert name == (second if accepted else first)

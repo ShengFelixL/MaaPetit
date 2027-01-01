@@ -23,6 +23,8 @@ from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l2 import Observation
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed
 from maapetit.agent.layers.l3.coverage import Coverage, Covered, Walk
+from maapetit.agent.performance import count
+from maapetit.agent.shared.scan_views import record
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.shared.kept_pictures import ItemPicture
 
@@ -152,11 +154,18 @@ class AlbumMacros:
         """A new MAX needs its own name. Never transfer evidence between different names."""
         name = self._album.read_name(tab, item, scales)
         other = item.other
-        if other is not None and (not name or (other.radiant and not item.radiant)):
+        recheck = other is not None and (not name or (other.radiant and not item.radiant))
+        initial = bool(name)
+        conflict = False
+        if recheck and other is not None:
             self._album.check()
             second = self._album.read_name(tab, other, scales)
-            if second and (not name or name == second):
-                return second, other
+            conflict = bool(name and second and name != second)
+            if second and not conflict:
+                if other.radiant and not item.radiant:
+                    count("scan.album.max.recovered")
+                name, item = second, other
+        record("album.name", initial=initial, resolved=bool(name), conflict=conflict, rechecked=recheck)
         return name, item
 
     def _go_through(self, page: _Page, tab: AlbumTab, speed: int, note: Callable[[str], None],
