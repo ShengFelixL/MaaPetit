@@ -78,7 +78,7 @@ export interface AlbumSuggestion {
   raw: string;
   candidates: string[];
   image?: string;
-  /** 有 MAX 时，历史更正只用于预填。 */
+  /** 本账号尚未确认的 MAX，历史更正只用于预填。 */
   prefill?: string;
 }
 
@@ -528,7 +528,7 @@ export function albumReviewChecker(results: AlbumResults, rows: readonly AlbumSu
   }
 
   return (inputs: ReadonlyMap<number, string>) => {
-    const labels = new Map<number, string>();
+    const edits = new Map<number, Correction>();
     const errors = new Map<number, 'unknown' | 'duplicate'>();
     const used = new Map<string, number>();
     for (const [i, value] of inputs) {
@@ -543,30 +543,35 @@ export function albumReviewChecker(results: AlbumResults, rows: readonly AlbumSu
       const item = key(row.tab, id);
       const other = used.get(item);
       if (other !== undefined) {
-        labels.delete(other);
+        edits.delete(other);
         errors.set(other, 'duplicate');
       }
       if (other !== undefined || occupied.has(item)) errors.set(i, 'duplicate');
-      else labels.set(i, label);
+      else edits.set(i, { tab: row.tab, index: row.index, raw: row.raw, label, id });
       used.set(item, i);
     }
-    return { labels, errors };
+    const labels = new Map([...edits].map(([i, edit]) => [i, edit.label]));
+    return { labels, errors, corrections: [...edits.values()] };
   };
 }
 
-type Correction = Pick<AlbumSuggestion, 'tab' | 'index' | 'raw'> & { label: string };
+type Correction = Pick<AlbumSuggestion, 'tab' | 'index' | 'raw'> & { label: string; id: MarkId };
 
-/** 原始报告不变。历史更正只能补收集，不能证明清单完整，也不能代替当次 MAX 核对。 */
-export function correctAlbum(results: AlbumResults, corrections: readonly Correction[], origin: 'memory' | 'manual' | 'partial') {
+/** 历史更正不能证明整页读全，也不能替玩家确认新的 MAX。只看确定能保存到的账号在这次同步前的标记。 */
+export function correctAlbum(
+  results: AlbumResults, corrections: readonly Correction[], origin: 'memory' | 'manual' | 'partial',
+  prior?: { collected: ReadonlySet<string>; radiant: ReadonlySet<string> },
+) {
   const updated = { ...results };
   const picked: AlbumResults = {};
   const pending: Correction[] = [];
   let applied = 0;
   for (const correction of corrections) {
-    const { tab, index, raw, label } = correction;
+    const { tab, index, raw, label, id } = correction;
     const source = updated[tab];
     if (!source || source.names[index] !== raw) continue;
-    if (origin === 'memory' && CREATURE_TABS.some(t => t === tab) &&
+    const knownMax = typeof id === 'string' && prior?.collected.has(id) && prior.radiant.has(id);
+    if (origin === 'memory' && !knownMax && CREATURE_TABS.some(t => t === tab) &&
       Array.isArray(source.radiant_indices) && source.radiant_indices.includes(index)) {
       pending.push(correction);
       continue;
@@ -590,22 +595,6 @@ export function reviewRows(plan: AlbumSyncPlan, pending: readonly Correction[] =
     const hit = pending.find(c => c.tab === row.tab && c.index === row.index && c.raw === row.raw);
     return hit ? { ...row, prefill: hit.label } : row;
   }));
-}
-
-/** Resolve a catalog label (or variant alias) on a tab to its canonical item ID. */
-export function resolveAlbumItemId(tab: AlbumTab, label: string): MarkId | null {
-  const clean = normalizeName(label);
-  if (!clean) return null;
-  const folded = foldVariants(clean);
-  const alias = OCR_ALIASES.get(clean) ?? OCR_ALIASES.get(folded);
-  const aliasFolded = alias ? foldVariants(alias) : null;
-  for (const [entryLabel, id] of catalogEntriesForTab(tab)) {
-    const norm = normalizeName(entryLabel);
-    if (norm === clean || (alias && norm === alias)) return id;
-    const entryFolded = foldVariants(norm);
-    if (entryFolded === folded || (aliasFolded && entryFolded === aliasFolded)) return id;
-  }
-  return null;
 }
 
 /**

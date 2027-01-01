@@ -11,7 +11,7 @@ import {
   ALBUM_SECTIONS, albumRights, CREATURE_TABS, formatAlbumSyncMessage, livingSectionOf, loadLivingNames, readNothing, albumReviewChecker, correctAlbum, reviewRows, suggestionsIn,
   type AlbumOwner, type AlbumResults, type AlbumRights, type AlbumSectionKey, type AlbumStale, type AlbumSuggestion, type AlbumSyncPlan, type AlbumTab, type CreatureTab,
 } from '@/records/album';
-import { keepMarks, recallChoices, rememberChoices } from '@/records/album/store';
+import { keepMarks, rememberChoices } from '@/records/album/store';
 import { createReportRun, linesOf, reportReader, type TaskReport } from '@/runs';
 import i18n from '@/i18n';
 import { loggers } from '@/utils/logger';
@@ -170,11 +170,8 @@ async function applyReport(report: AlbumSyncReport, { sourceResults, answer = nu
     notifyToast('success', message);
     return;
   }
-  let { account, plan } = await planAlbumSync(report.results, report, answer);
-  const hits = report.status === 'succeeded' && plan.totalUnmatched ? recallChoices(report.results, reviewRows(plan)) : [];
-  const { updated, applied, pending } = correctAlbum(report.results, hits, 'memory');
+  const { account, plan, updated, applied, pending } = await planAlbumSync(report.results, report, answer, report.status === 'succeeded');
   if (applied) {
-    ({ account, plan } = await planAlbumSync(updated, report, answer));
     const message = i18n.t('album.recalled', { count: applied });
     report = { ...report, results: updated, lines: [...reportLines, message] };
   }
@@ -196,10 +193,9 @@ export async function applyAlbumChoices(
   if (stale() || saving || unanswered || !choices.size) return;
   const source = review.report.results;
   if (!source) return;
-  const { labels, errors } = albumReviewChecker(source, review.rows)(choices);
+  const { labels, errors, corrections } = albumReviewChecker(source, review.rows)(choices);
   if (errors.size || !labels.size) return;
-  const edits = [...labels].map(([i, label]) => ({ ...review.rows[i], label }));
-  const { updated: results, picked: selected } = correctAlbum(source, edits, review.report.status === 'failed' ? 'partial' : 'manual');
+  const { updated: results, picked: selected } = correctAlbum(source, corrections, review.report.status === 'failed' ? 'partial' : 'manual');
   const { answer = null } = review;
   useAlbum.setState({ saving: true });
   try {

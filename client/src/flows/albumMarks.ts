@@ -3,10 +3,10 @@
  * 也往那里加。存给谁、该补哪些、能问哪些都在 `records/album` 里算。
  */
 import {
-  albumRights, CREATURE_KINDS, CREATURE_TABS, creatureCounts, formatAlbumSyncMessage, handbookOf, inHandbook, planOfSync, removedMarks, removableMarks,
+  albumRights, correctAlbum, reviewRows, CREATURE_KINDS, CREATURE_TABS, creatureCounts, formatAlbumSyncMessage, handbookOf, inHandbook, planOfSync, removedMarks, removableMarks,
   type AlbumGroup, type AlbumOwner, type AlbumResults, type AlbumRights, type AlbumStale, type AlbumSyncPlan,
 } from '@/records/album';
-import { askableMarks } from '@/records/album/store';
+import { askableMarks, recallChoices } from '@/records/album/store';
 import { readDishMarks, saveDishMarks } from '@/records/cooking/store';
 import type { MarkId, Marks, MarksToSave } from '@/records/marks';
 import { allMarked, marked, readMarks, saveMarks, type AccountMarks } from '@/records/marks/store';
@@ -15,9 +15,9 @@ import i18n from '@/i18n';
 
 /**
  * 照这个账号现在的标记算，一样也不改：要存给的那个，说不准时是要拿去问玩家的那个（`albumRights`）。`answer`：问过的，玩家说存给谁。读不出来就
- * reject。先调用 `loadLivingNames(results)`
+ * reject。先调用 `loadLivingNames(results)`。只有成功的扫描和重放才传入 recall，按本次账号复核历史更正。
  */
-export async function planAlbumSync(results: AlbumResults, owner: AlbumOwner, answer: string | null = null): Promise<{ account: string; plan: AlbumSyncPlan }> {
+export async function planAlbumSync(results: AlbumResults, owner: AlbumOwner, answer: string | null = null, recall = false) {
   const named = owner.account ?? null;
   let marks = await readMarks(named);
   const rights = albumRights(owner, answer);
@@ -25,11 +25,19 @@ export async function planAlbumSync(results: AlbumResults, owner: AlbumOwner, an
   if (whose !== named) marks = await readMarks(whose);
   const { account, of } = marks;
   const dishes = results.dishes && await readDishMarks(account);
-  const plan = planOfSync(results, (group) => {
+  const radiant = of(creatureRadiantHandbook).marked;
+  const build = (input: AlbumResults) => planOfSync(input, (group) => {
     const marks: Marks = inHandbook(group) ? of(handbookOf(group)) : dishes!;
     return { ...marks, askable: askableMarks(rights, group, marks) };
-  }, of(creatureRadiantHandbook).marked);
-  return { account, plan: rights.whole ? plan : { ...plan, whole: {} } };
+  }, radiant);
+
+  // 更正前后用同一份账号快照，不能用这次刚补的标记替历史纠错作证。
+  const initial = build(results);
+  const hits = recall && initial.totalUnmatched ? recallChoices(results, reviewRows(initial)) : [];
+  const prior = hits.length && rights.savesTo === account ? { collected: of(creatureHandbook).marked, radiant } : undefined;
+  const { updated, applied, pending } = correctAlbum(results, hits, 'memory', prior);
+  const plan = applied ? build(updated) : initial;
+  return { account, plan: rights.whole ? plan : { ...plan, whole: {} }, updated, applied, pending };
 }
 
 /** 生物图鉴各页现在收集了几种，给扫描跳过没变的页。说不准标全了没有的页不在里面，那样的要再读一遍；还没读到时是 null */

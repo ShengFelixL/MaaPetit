@@ -52,7 +52,7 @@ import i18n, { setLanguage } from '@/i18n';
 import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
 import { applyAlbumChoices, confirmAccount, confirmStale, declineAccount, keepStale, retryAlbum, startAlbum, useAlbum, type AlbumSyncReport } from '@/flows/album';
 import { accountName } from '@/records/account';
-import { CLOTHING_TABS, FURNITURE_TABS, resolveAlbumItemId, type AlbumResults } from '@/records/album/albumSync';
+import { CLOTHING_TABS, FURNITURE_TABS, type AlbumResults } from '@/records/album/albumSync';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { RECIPES } from '@/catalog/recipes';
 import { getAllBaseFlowerKeys } from '@/catalog/flowerHybrid';
@@ -152,7 +152,7 @@ describe('MAX on creature cards', () => {
   it('prefills a remembered name on a new MAX without consuming the row, image or index', async () => {
     const raw = '2写鲤';
     const label = '写鲤';
-    const id = resolveAlbumItemId('fish', label)!;
+    const id = creatures.find(c => fishName(c) === label)!.id;
     caught(eel);
     await sync(report({ fish: { ...page(raw), radiant_indices: [] } }));
     await applyAlbumChoices(useAlbum.getState().review!, new Map([[0, label]]), true);
@@ -171,6 +171,66 @@ describe('MAX on creature cards', () => {
     expect(marked(ME, 'creatureRadiant')).toEqual([id]);
     expect(fish.names).toEqual(['', raw]);
     expect(fish.radiant_indices).toEqual([1]);
+  });
+
+  it('reuses a confirmed MAX only on its own account, without making the tab whole or changing the report', async () => {
+    const fish = { ...page('2写鲤'), radiant_indices: [0] };
+    const result = report({ fish });
+    await sync(result);
+    await applyAlbumChoices(useAlbum.getState().review!, new Map([[0, '写鲤']]), true);
+    expect(marked(ME, 'creatureRadiant')).toEqual(['41102']);
+    marksHost.also('creature', [eel.id], { account: ME });
+    signIn(OTHER);
+    const before = written();
+    await retryAlbum();
+    expect(useAlbum.getState().review).toBeNull();
+    expect(useAlbum.getState().lastPlan).toMatchObject({ totalMatched: 1, totalAdded: 0, radiant: [], stale: [] });
+    expect(useAlbum.getState().lastPlan?.whole['creature/fish']).not.toBe(true);
+    expect(asked()).toBeNull();
+    expect(written()).toEqual(before);
+    expect(fish.names).toEqual(['2写鲤']);
+    expect(fish.whole).toBe(true);
+    expect(marked(ME)).toContain(eel.id);
+    expect(marked(OTHER)).toEqual([]);
+
+    signIn(ME);
+    await sync(report({ fish }, { account: OTHER }));
+    expect(useAlbum.getState().review?.rows).toMatchObject([{ prefill: '写鲤' }]);
+    expect(marked(OTHER, 'creatureRadiant')).toEqual([]);
+    expect(marked(OTHER)).toEqual([]);
+  });
+
+  it.each([
+    { certain: false, collected: true, radiant: true },
+    { certain: true, collected: false, radiant: true },
+    { certain: true, collected: true, radiant: false },
+  ])('keeps MAX pending when either the owner or a mark is missing ($certain, $collected, $radiant)', async ({ certain, collected, radiant }) => {
+    local.set('maapetit-album-corrections-v1', JSON.stringify([{ tab: 'fish', raw: '2写鲤', label: '写鲤' }]));
+    if (collected) marksHost.mark('creature', ['41102']);
+    if (radiant) marksHost.mark('creatureRadiant', ['41102']);
+    await sync(report({ fish: { ...page('2写鲤'), radiant_indices: [0] } }, { account_certain: certain }));
+    expect(useAlbum.getState().review?.rows).toMatchObject([{ prefill: '写鲤' }]);
+    expect(written()).toEqual([]);
+  });
+
+  it('keeps the unconfirmed MAX at its original index when another remembered MAX is already marked', async () => {
+    local.set('maapetit-album-corrections-v1', JSON.stringify([
+      { tab: 'fish', raw: '2写鲤', label: '写鲤' },
+      { tab: 'fish', raw: '巨骨口口', label: '巨骨舌鱼' },
+    ]));
+    marksHost.mark('creature', ['41102', '41079', eel.id]);
+    marksHost.mark('creatureRadiant', ['41102']);
+    const fish = { ...page('2写鲤', '巨骨口口'), radiant_indices: [0, 1], review_images: { 1: '/9j/AQID' } };
+    await sync(report({ fish }));
+    const review = useAlbum.getState().review!;
+    expect(review.rows).toMatchObject([{ raw: '巨骨口口', index: 1, prefill: '巨骨舌鱼', image: 'data:image/jpeg;base64,/9j/AQID' }]);
+    expect(marked(ME, 'creatureRadiant')).toEqual(['41102']);
+    expect(written()).toEqual([]);
+    await applyAlbumChoices(review, new Map([[0, '巨骨舌鱼']]));
+    expect(marked(ME, 'creatureRadiant')).toEqual(['41079', '41102']);
+    expect(useAlbum.getState().lastPlan?.radiant).toEqual(['41079']);
+    expect(asked()).toBeNull();
+    expect(fish.names).toEqual(['2写鲤', '巨骨口口']);
   });
 
   it('protects marks renewed in the original account while a removal is pending', async () => {
@@ -570,7 +630,7 @@ describe('names picked after a scan broke off', () => {
   it('do not stand for a page that was read: the default flowers stay and nothing is asked', async () => {
     await sync(report({ flower: { count: 1, total: 2000, names: ['某粉风铃草'] } }, { status: 'failed' }));
     await applyAlbumChoices(useAlbum.getState().review!, new Map([[0, '浅粉风铃草']]));
-    expect(marked(ME, 'flower')).toEqual([...getAllBaseFlowerKeys(), resolveAlbumItemId('flower', '浅粉风铃草')].sort());
+    expect(marked(ME, 'flower')).toEqual([...getAllBaseFlowerKeys(), 'bellflower:coral'].sort());
     expect(asked()).toBeNull();
   });
 });

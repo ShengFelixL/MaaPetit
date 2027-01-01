@@ -42,9 +42,5 @@ export function recallChoices(results: AlbumResults, rows: AlbumSuggestion[]) {
       inputs.set(i, matches[0].label);
     }
   });
-  const { labels } = albumReviewChecker(results, rows)(inputs);
-  return [...labels].map(([i, label]) => {
-    const { tab, index, raw } = rows[i];
-    return { tab, index, raw, label };
-  });
+  return albumReviewChecker(results, rows)(inputs).corrections;
 }
