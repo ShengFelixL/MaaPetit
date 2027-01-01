@@ -102,7 +102,6 @@ export function HandbookModal({
   variant = 'modal',
   navigation,
   context,
-  account,
   actions,
   tabKey,
   noBodyPadding = false,
@@ -118,8 +117,6 @@ export function HandbookModal({
   variant?: 'modal' | 'page';
   navigation?: ReactNode;
   context?: ReactNode;
-  /** See `PageHeader` */
-  account?: ReactNode;
   actions?: ReactNode;
   tabKey?: string;
   noBodyPadding?: boolean;
@@ -144,7 +141,6 @@ export function HandbookModal({
           title={title}
           navigation={navigation}
           context={context}
-          account={account}
           actions={actions}
         />
         <PageNotices notices={notices} />

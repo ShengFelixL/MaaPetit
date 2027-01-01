@@ -4,7 +4,7 @@ import { isKnown, selectListed, watchRecordDirectory, type RecordDirectory } fro
 import { showAccount, useAccounts, type RecordAccount } from './shownAccount';
 
 /** Account choice used by the migration of marks saved before they belonged to an account. */
-export interface AccountChoice {
+interface AccountChoice {
   accounts: readonly RecordAccount[];
   selected: string;
   onSelect: (account: string) => void;
