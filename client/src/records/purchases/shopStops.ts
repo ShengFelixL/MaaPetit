@@ -1,10 +1,10 @@
 /**
- * 愿望单「去哪几家买」：在别人的格连商店里每天一共只能买几件，挑出跑得最少的几家。
+ * 购物清单与愿望单「去哪几家买」：在别人的格连商店里每天一共只能买几件，挑出跑得最少的几家。
  * 店里的东西不会卖完，所以想要 3 件的可以在同一家买 3 件。
  */
 
-/** 一次最多算几件物品（下面用一个整数的每一位表示一件） */
-export const MAX_SHOP_WISHES = 30;
+/** 一次最多算几种物品（下面用一个整数的每一位表示一种） */
+export const MAX_SHOP_ITEMS = 30;
 /** 先试这么多家以内的全部组合，还不够再逐家挑 */
 const EXACT_STOPS = 3;
 
@@ -17,12 +17,32 @@ export interface ShopStop {
   items: { id: string; count: number }[];
 }
 
+export interface ShopAvailability {
+  offers: ShopOffers;
+  failed: readonly string[];
+}
+
+/** 愿望单用编号，购物清单用规范化名称。区分无人出售、查询失败和玩家跳过的卖家。 */
+export function chooseShops(wants: ReadonlyMap<string, number>, { offers, failed }: ShopAvailability,
+  skipped: ReadonlySet<string>, left: number) {
+  const available = new Map([...offers].filter(([star]) => !skipped.has(star)));
+  const sold = new Set([...offers.values()].flatMap(ids => [...ids]));
+  const remaining = new Set([...available.values()].flatMap(ids => [...ids]));
+  const unknown = new Set(failed.filter(id => wants.has(id)));
+  return {
+    stops: planShopStops(wants, available, left),
+    unsold: [...wants.keys()].filter(id => !sold.has(id) && !unknown.has(id)),
+    skippedOnly: [...wants.keys()].filter(id => sold.has(id) && !remaining.has(id)),
+    failed: [...unknown],
+  };
+}
+
 /**
- * 今天去哪几家：买够 `limit` 件（想要的不够就全买），家数最少。
+ * 今天去哪几家：买够 `limit` 件（想要的不够就全买），三家内选最少的店，更多时逐家补齐。
  * `wants` 是物品 id → 想要几件；都没人卖时返回空的
  */
 export function planShopStops(wants: ReadonlyMap<string, number>, offers: ShopOffers, limit: number): ShopStop[] {
-  const ids = [...wants.keys()].slice(0, MAX_SHOP_WISHES);
+  const ids = [...wants.keys()].slice(0, MAX_SHOP_ITEMS);
   const counts = ids.map((id) => Math.max(0, wants.get(id) ?? 0));
   const piecesOf = (mask: number) => {
     let sum = 0;

@@ -13,6 +13,12 @@ On the outfit page, **Neighbor outfits** shows only clothes with a version for N
 
 To fill the gaps in your collection, click **Uncollected only** in the filter bar of the aggregator's Glenn's Goods channel. Only furniture and outfits on sale that are not yet marked as collected in the handbooks stay listed. Like the other filters, it covers only the most recent listings, and you can add a keyword to narrow them down. Seeds, groceries, and items that are in neither handbook are hidden.
 
+In **Community market → Shopping list**, use **Find shops to visit** to check today's sellers on the current server. Each query covers the first 30 products you want. Changing quantities or the remaining allowance recalculates the route. Search again after adding new items. Each stop shows a star code, items and quantities. Skip a shop to try another one. The list distinguishes unchecked products, failed searches, missing sellers and purchases beyond the daily allowance.
+
+- Items with only a reminder are excluded until you add them to the cart. Previously saved quantities are kept.
+- The shopping list is stored on this device. After buying in the game, click **Bought** for that shop. This reduces the shopping list and the shared daily allowance, keeping reminders and wishlist quantities intact. The allowance also covers wishlist purchases and gifts bought for neighbors. Follow any separate in-game limits for products such as seeds.
+- You can undo the latest stop before leaving the shopping list. Switching accounts, servers or game days requires a new search. Undo will not overwrite a changed list or allowance.
+
 The background of an icon is the quality: grey for Common, blue for Uncommon, purple for Rare, gold for Stellar, and a color gradient for Miracle. Point at the icon to see its name. The type and the set are in the details; a card names only the few types whose place the picture does not tell, such as ceiling decor and back accessories.
 
 Cards have their own buttons. **Want** adds the item to the wishlist; click it again to remove the item. **Community market**, on items Glenn's Goods sells, searches for whose shop has the item. Furniture you can craft also has **+ Auto-Craft**, which adds it to the crafting queue described below; click it again to take it out. It adds as many as the wishlist asks for, or one.
