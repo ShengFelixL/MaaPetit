@@ -43,7 +43,7 @@
 
 `records/` 里一个文件夹是一个模块，文件都放在说的是它的那个模块里，不直接放在 `records/` 下；哪个模块的事都不是，就自成一个。`flows/` 在 `records/` 和 `runs/` 前面问，因为接起来的一件事，只看其中一半都像是那一半的：扫描背包既要跑任务，又要动背包的记录。
 
-筛选和计算也照这几问放，哪怕只有一个页面在用。条件只说东西是什么样的，在 `catalog/`，例如 `catalog/recipes.ts` 的 `filterRecipes`；要看玩家学会没有、食材够不够的，在 `records/`，例如 `records/recipeFilters/recipeFilters.ts`。还要用到任务扫到的、网上查到的也一样：查在 `services/`，算在 `records/`，例如 `records/wishlist/wishShops.ts`。拿不准是 `components/items/` 还是页面自己的，先放页面，第二个页面要用时再搬下来。
+筛选和计算也照这几问放，哪怕只有一个页面在用。条件只说东西是什么样的，在 `catalog/`，例如 `catalog/recipes.ts` 的 `searchRecipes`；要看玩家学会没有、食材够不够的，在 `records/`，例如 `records/recipeFilters/recipeFilters.ts`。还要用到任务扫到的、网上查到的也一样：查在 `services/`，算在 `records/`，例如 `records/wishlist/wishShops.ts`。拿不准是 `components/items/` 还是页面自己的，先放页面，第二个页面要用时再搬下来。
 
 `records/` 的一个模块，别处只走它的两个口子：`index` 是给它值、它给答案的，和类型；`store` 是读和存的，引用了它，一眼看得出会动存档。`tasks/`、`runs/` 和 `catalog/flowerLayout/` 各是一个模块，只有 `index` 一个口子。这个 `tasks/` 在 `client/src/` 里，不是仓库根目录写任务清单的那个。模块之间只往一个方向用，绕过第三个也不行。会写的口子自己说清三样：改成什么，再叫一次会怎样，没存下时留下什么；看名字就知道的不用写。改的都从现在存着的改起，只说怎么改，不把页面上拿着的整份存回去：别的页面刚改的，这一页可能还没看到，一存就盖掉了。
 
