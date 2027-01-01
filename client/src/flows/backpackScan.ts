@@ -42,5 +42,5 @@ export const stopBackpackScan = scan.stop;
 export const resumeBackpackScan = scan.resume;
 export const startBackpackScan = (): Promise<void> => scan.start({
   tabs: useBackpackScan.getState().sections,
-  ...(useAppStore.getState().scanMultiFrame === false && { multi_frame: false }),
+  multi_frame: useAppStore.getState().scanMultiFrame !== false,
 });
