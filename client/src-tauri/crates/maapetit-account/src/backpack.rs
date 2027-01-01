@@ -10,7 +10,7 @@
 //! drops it. What gifts took stands in the section with the number it was taken of (`given`): it says what comes back when a gift is
 //! undone, however much later, and is gone once that number was read or typed in anew.
 //!
-//! The agent (`shared/backpack_record.py`) reads and writes the same file, but only the ingredients: cooking takes them off as it goes.
+//! The agent uses the same inventory crate in-process, persisting the ingredients and their write guards after each round.
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -27,18 +27,11 @@ use super::materials::{lists_all_of, tabs, valid_material_id, Material, MATERIAL
 use super::reading::{Found, Kept, NotKept, Unsaved};
 
 mod earlier;
-mod given;
-mod ingredients;
-mod inventory;
-mod number;
-mod tab;
 pub(crate) use earlier::PLACE as EARLIER_PLACE;
-use ingredients::{Ingredients, Reading};
-use inventory::{Inventory, Seen, INGREDIENTS};
-use number::{Touched, MAX_COUNT};
+use maapetit_inventory::{Ingredients, Inventory, Reading, Seen, Touched, INGREDIENTS, MAX_COUNT};
 
 pub(super) const FORM: Form = Form { version: 1, parts: &[SECTIONS], whole: false, from_earlier: |file| file, told };
-/// `{"<tab>" | "ingredients": section}`. What a section says is for `inventory` to tell: one that makes no sense stays as it is.
+/// Tab counts, ingredients and balance metadata. Inventory alone interprets each section.
 const SECTIONS: Part = Part { name: "sections", depth: 1, read: |_, section| Some(section.clone()) };
 const MAX_CELLS: usize = 4096;
 const BAD_SCAN: &str = "背包扫描结果格式无效。";
@@ -124,7 +117,7 @@ pub(crate) fn bring_in_ingredients(locked: &LockedFiles, key: &str) -> Result<()
     }
     let mut entries = FILES.read(locked.root, key, &FORM)?;
     let mut inventory = inventory_in(locked.root, key, &entries);
-    inventory.ingredients_mut()?;
+    inventory.migrate_ingredients()?;
     save(locked, key, &mut entries, &inventory, &now())
 }
 
@@ -215,7 +208,9 @@ pub(super) fn keep_scan(root: &Path, mut scan: Found) -> Result<Kept, NotKept> {
     let mut record = scan.open(root, &FILES, &FORM)?;
     let things = seen.values().flat_map(|tab| tab.things.keys().cloned()).collect();
     let mut inventory = inventory_in(root, &record.account, &record.entries);
-    record.unsaved = inventory.scan(seen, &touched(&record.entries), &record.at);
+    if !inventory.scan(seen, &touched(&record.entries), &record.at) {
+        record.unsaved.push(Unsaved::Ingredients);
+    }
     record.put(|locked, key, entries, at| save(locked, key, entries, &inventory, at))?;
     match marks::see(root, &scan, things) {
         Ok(new) => record.marked = new,

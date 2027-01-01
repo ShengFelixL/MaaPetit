@@ -12,21 +12,15 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from time import time_ns
 
 from maapetit.agent.cooking.catalog import load_catalog
 from maapetit.agent.cooking.names import MaterialIndex
 from maapetit.agent.cooking.stock import refill
 from maapetit.agent.cooking.stock.allowance import Allowance
 from maapetit.agent.cooking.stock.units import NO_STARS, STAR_LEVELS, Stack, StackKey, Used, units_in
-from maapetit.agent.shared.inventory import Inventory, Level
+from maapetit.agent.shared.inventory import Inventory, Level, stock_time
 
 Levels = dict[str, dict[int, int]]  # units as the record has them: by material id and star level
-
-
-def stock_time() -> int:
-    """UTC microseconds, shared with the host's per-level calibration markers."""
-    return time_ns() // 1000
 
 
 @dataclass(frozen=True)
@@ -137,7 +131,7 @@ class Ledger:
             return
         inventory = self._inventory()
         for name, survey in list(self._seen.items()):
-            if survey.observed and any(inventory.order(str(material), 0, *survey.observed) != "apply"
+            if survey.observed and any(inventory.order(str(material), 0, *survey.observed, cached=True) != "apply"
                                        for material, _ in self._materials.materials(name)):
                 self._seen.pop(name)
 
@@ -202,7 +196,7 @@ class Ledger:
     def _whole_record(self) -> Inventory | None:
         """The ingredients on record when it leaves nothing open: only then does it say more than a look at the game."""
         inventory = self._inventory()
-        return inventory if inventory.complete and inventory.numbers else None
+        return inventory if inventory.complete and inventory.has_numbers else None
 
     def _on_record(self, inventory: Inventory, name: str, ranks: Collection[int], allowed: Allowance) -> tuple[dict[int, int], bool]:
         stacks = [(key, level) for key, level in self._stacks(inventory, name) if key.rank in ranks]

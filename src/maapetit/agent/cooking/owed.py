@@ -15,8 +15,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from maapetit.agent.cooking import record
-from maapetit.agent.cooking.stock.ledger import stock_time
-from maapetit.agent.shared.inventory import Inventory
+from maapetit.agent.shared.inventory import Applied, Inventory, Observation, stock_time
 
 Log = Callable[[str], None]
 # What the player hears when the stock cannot be written, by what was done last.
@@ -29,17 +28,6 @@ def taken_off(what: str, units: Mapping[str, int]) -> str:
 
 
 @dataclass
-class _Applied:
-    done: dict[str, int] = field(default_factory=dict)
-    left_out: list[str] = field(default_factory=list)
-    covered: set[str] = field(default_factory=set)
-    review: set[str] = field(default_factory=set)
-
-    def invalidated(self, names: Mapping[str, str]) -> set[str]:
-        return {names[key] for key in self.covered | self.review}
-
-
-@dataclass
 class StockChange:
     """What the run read of the stock, used of it or, when nobody saw the end of a cook, may have used, in the words of the record: units
     by material and star level. ``names`` says how the materials are called."""
@@ -49,29 +37,16 @@ class StockChange:
     names: Mapping[str, str]
     observed: Mapping[str, tuple[int, int]] = field(default_factory=dict)
     noted_us: int = field(default_factory=stock_time, init=False)
-    applied: _Applied = field(default_factory=_Applied, init=False)
+    applied: Applied = field(default_factory=Applied, init=False)
 
-    def make(self, inventory: Inventory) -> _Applied:
+    def make(self, inventory: Inventory) -> Applied:
         """Evaluate against this snapshot, never against the result of a previous attempt."""
-        result = _Applied()
-        current: dict[str, dict[int, int]] = {}
-        for material, levels in self.levels.items():
-            start, end = self.observed.get(material, (self.noted_us, self.noted_us))
-            for stars, count in levels.items():
-                order = inventory.order(material, stars, start, end)
-                if order == "apply":
-                    current.setdefault(material, {})[stars] = count
-                elif order == "covered":
-                    result.covered.add(material)
-                else:
-                    result.review.add(material)
-        if current:
-            if self.how == "read":
-                result.left_out = record.merge_inventory_levels(inventory, current)
-            else:
-                result.left_out = record.consume_inventory(inventory, current, seen=self.how == "used")
-            result.done = {key: sum(row.values()) for key, row in current.items() if key not in result.left_out}
-        return result
+        observation = Observation(self.observed, self.noted_us)
+        if self.how == "read":
+            record.merge_inventory_levels(inventory, self.levels, observation=observation)
+        else:
+            record.consume_inventory(inventory, self.levels, seen=self.how == "used", observation=observation)
+        return observation.result
 
     @property
     def written(self) -> Counter[str]:

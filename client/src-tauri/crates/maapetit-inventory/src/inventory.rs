@@ -10,18 +10,21 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
+use super::balance::{calibrate, decide, Balances, Cursor, Order};
 use super::ingredients::{Ingredients, Item, Reading};
 use super::number::{which_tab_counts, Level, Number, Shown, Summary, Touched, MAX_COUNT};
 use super::tab::{number_of, things, Tab, Tabs};
 use crate::materials::{tabs, valid_material_id, Material, MATERIALS};
-use crate::reading::Unsaved;
+
 
 /// The part that has the ingredients. The others have the names of the `tabs`.
-pub(super) const INGREDIENTS: &str = "ingredients";
+pub const INGREDIENTS: &str = "ingredients";
+const BALANCES: &str = "balances";
 const BAD_CHANGE: &str = "背包修改格式无效。";
 const BAD_TAB: &str = "背包里这一栏的记录读不出来，没有改。再扫描一次这一栏就能恢复。";
 
-pub(super) struct Inventory {
+pub struct Inventory {
+    balances: Option<Balances>,
     tabs: Tabs,
     /// The tabs whose record makes no sense: nobody knows what is on them until they are scanned again.
     broken: Vec<&'static str>,
@@ -34,7 +37,7 @@ pub(super) struct Inventory {
 }
 
 /// What a scan saw on one tab.
-pub(super) struct Seen {
+pub struct Seen {
     /// What was recognized, by id.
     pub things: BTreeMap<String, Reading>,
     /// How many cells may be something that was counted before.
@@ -60,8 +63,78 @@ fn touch(touched: &mut Touched, id: &str, levels: BTreeSet<usize>) {
 }
 
 impl Inventory {
+    /// A gift, its undo and confirmed spending all invalidate earlier observations.
+    /// Unlike a replacement these must not cancel other spending.
+    fn adjust(&mut self, id: &str, levels: BTreeSet<usize>) {
+        if !levels.is_empty() {
+            self.changed.insert(BALANCES);
+            if let Some(balances) = &mut self.balances {
+                calibrate(&mut balances.adjusted_us, BTreeMap::from([(id.to_owned(), levels.clone())]), calibration_time());
+            }
+        }
+        touch(&mut self.touched, id, levels);
+    }
+
+    fn replace_counts(&mut self, replaced: Touched) {
+        if replaced.is_empty() {
+            return;
+        }
+        self.changed.insert(BALANCES);
+        if let Some(balances) = &mut self.balances {
+            calibrate(&mut balances.calibrated_us, replaced, calibration_time());
+        }
+    }
+
+    /// The cursor and all debits go through the same locked save. A scan can replace
+    /// counts, but cannot make a previously applied run eligible for replay.
+    pub(crate) fn cursor(&self, source: &str) -> Result<Option<&Cursor>, String> {
+        Ok(self.balances.as_ref().ok_or(BAD_TAB)?.applied.get(source))
+    }
+
+    pub(crate) fn applied(&mut self, source: &str, cursor: Cursor) -> Result<(), String> {
+        self.balances.as_mut().ok_or(BAD_TAB)?.applied.insert(source.into(), cursor);
+        self.changed.insert(BALANCES);
+        Ok(())
+    }
+
+    /// Apply an observed consumption once. An uncertain quantity stays unknown,
+    /// and a later replacement already includes the operation.
+    pub(crate) fn consume(&mut self, id: &str, units: u64, start: u64, end: u64, at: &str) -> Order {
+        let material = MATERIALS.get(id);
+        let ingredient = material.is_some_and(Material::is_ingredient);
+        let marks = if ingredient {
+            self.ingredients.as_ref().ok().and_then(Option::as_ref).map(|stock| &stock.calibrated_us)
+        } else {
+            self.balances.as_ref().map(|balances| &balances.calibrated_us)
+        };
+        let Some(marks) = marks else { return Order::Review };
+        let levels = material.map_or(1, Material::levels);
+        let decision = decide(marks, None, id, 0..levels, start, end, false);
+        if decision != Order::Apply {
+            return decision;
+        }
+        let level = if ingredient {
+            let Ok(Some(stock)) = &mut self.ingredients else { return Order::Review };
+            let Some(level) = stock.consume(id, units) else { return Order::Review };
+            self.changed.insert(INGREDIENTS);
+            level
+        } else {
+            let Some((name, held)) = number_of(&self.tabs, id) else { return Order::Review };
+            let mut number = held.clone();
+            if !number.consume(units) {
+                return Order::Review;
+            }
+            number.typed = true;
+            number.at = Some(at.into());
+            self.put_on_tab(name, id, number);
+            0
+        };
+        self.adjust(id, BTreeSet::from([level]));
+        Order::Apply
+    }
+
     /// What is recorded under the names of the tabs, and the ingredients. One part that makes no sense costs nobody the others.
-    pub(super) fn read(recorded: &Map<String, Value>, ingredients: Result<Option<Ingredients>, String>) -> Self {
+    pub fn read(recorded: &Map<String, Value>, ingredients: Result<Option<Ingredients>, String>) -> Self {
         let (mut read, mut broken) = (Tabs::new(), Vec::new());
         for name in tabs() {
             match recorded.get(name).filter(|part| !part.is_null()).map(Tab::parse) {
@@ -70,31 +143,44 @@ impl Inventory {
                 None => {}
             }
         }
-        Self { tabs: read, broken, ingredients, changed: BTreeSet::new(), touched: Touched::new() }
+        let balances = recorded.get(BALANCES).map_or_else(|| Some(Balances::default()), Balances::parse);
+        Self { balances, tabs: read, broken, ingredients, changed: BTreeSet::new(), touched: Touched::new() }
     }
 
-    pub(super) fn ingredients_mut(&mut self) -> Result<&mut Option<Ingredients>, String> {
+    pub(crate) fn ingredients_mut(&mut self) -> Result<&mut Option<Ingredients>, String> {
         let ingredients = self.ingredients.as_mut().map_err(|reason| reason.clone())?;
         self.changed.insert(INGREDIENTS);
         Ok(ingredients)
     }
 
+    /// Move a legacy ingredient section under the caller's existing account lock.
+    pub fn migrate_ingredients(&mut self) -> Result<(), String> {
+        self.ingredients_mut().map(|_| ())
+    }
+
     /// Whether this can be read again when it is recorded as that part.
-    pub(super) fn reads(name: &str, section: &Value) -> bool {
+    pub fn reads(name: &str, section: &Value) -> bool {
+        if name == BALANCES {
+            return Balances::parse(section).is_some();
+        }
         section.is_null() || if name == INGREDIENTS { Ingredients::parse(section).is_some() } else { Tab::parse(section).is_some() }
     }
 
     /// The parts that changed, as they are recorded. The others are to stay as they stand in the file.
-    pub(super) fn changed(&self) -> BTreeMap<&'static str, Value> {
+    pub fn changed(&self) -> BTreeMap<&'static str, Value> {
         let ingredients = || self.ingredients.as_ref().ok()?.as_ref().map(Ingredients::section);
-        let part = |name: &str| if name == INGREDIENTS { ingredients() } else { self.tabs.get(name).map(Tab::section) };
+        let part = |name: &str| match name {
+            INGREDIENTS => ingredients(),
+            BALANCES => Some(json!(self.balances)),
+            _ => self.tabs.get(name).map(Tab::section),
+        };
         self.changed.iter().map(|name| (*name, part(name).unwrap_or(Value::Null))).collect()
     }
 
     /// What a client is told: the ingredients (`Ingredients::view`) with everything else, and under `"looks"` the last scan
     /// of each tab, and of the ingredients wherever they were seen. A tab that is missing there was never scanned, or is one of
     /// those that could not be read, `"unreadable"`.
-    pub(super) fn view(&self) -> Value {
+    pub fn view(&self) -> Value {
         let nothing = Ingredients::default();
         let ingredients = self.ingredients.as_ref().ok().and_then(Option::as_ref).unwrap_or(&nothing);
         let mut view = ingredients.view();
@@ -118,13 +204,15 @@ impl Inventory {
 
     /// Put in what the player typed, `{"<id>": [count per star level] | null}`. A null in the place of a count is a level that was
     /// not touched. Null instead of all forgets what is recorded of the thing: to say that there is none, the counts are 0.
-    pub(super) fn type_in(&mut self, changes: &Map<String, Value>, at: &str) -> Result<(), String> {
+    pub fn type_in(&mut self, changes: &Map<String, Value>, at: &str) -> Result<(), String> {
         for (id, change) in changes {
             let entered = |counts: &Vec<Value>| (0..).zip(counts).filter(|(_, count)| !count.is_null()).map(|(level, _)| level).collect();
             let all = || (0..MATERIALS.get(id).map_or(1, Material::levels)).collect();
             touch(&mut self.touched, id, change.as_array().map_or_else(all, entered));
         }
         let (ingredients, others) = apart(changes.clone());
+        let replaced = others.iter().map(|(id, _)| (id.clone(), BTreeSet::from([0]))).collect();
+        self.replace_counts(replaced);
         for (id, change) in others {
             if !valid_material_id(&id) {
                 return Err(BAD_CHANGE.into());
@@ -144,7 +232,7 @@ impl Inventory {
             let replaced = ingredients.iter().map(|(id, _)| (id.clone(), self.touched[id].clone())).collect();
             let stock = self.ingredients_mut()?.get_or_insert_default();
             stock.type_in(&Value::Object(ingredients.into_iter().collect()), at)?;
-            stock.calibrate(replaced, calibration_time());
+            calibrate(&mut stock.calibrated_us, replaced, calibration_time());
         }
         Ok(())
     }
@@ -168,22 +256,34 @@ impl Inventory {
     }
 
     /// Take in what a scan saw on these tabs. The others stay as they are, and so does what was `touched` since it began: that is newer
-    /// than anything it read, on whatever tab. Returns the parts that could not take in what was seen, because what is known of them
-    /// already does not read.
-    pub(super) fn scan(&mut self, seen: BTreeMap<&'static str, Seen>, touched: &Touched, at: &str) -> Vec<Unsaved> {
+    /// than anything it read, on whatever tab. Returns false when only the non-ingredient tabs could be saved.
+    pub fn scan(&mut self, seen: BTreeMap<&'static str, Seen>, touched: &Touched, at: &str) -> bool {
         let stand = touched.keys().filter_map(|id| number_of(&self.tabs, id).map(|(name, number)| (id, name, number.clone())));
         let stand: Vec<(&String, &'static str, Number)> = stand.collect();
         let scanned: Vec<&str> = seen.keys().copied().collect();
         // The tabs that show all of a category of ingredients, each with whether nothing stayed open there.
         let mut looks: Vec<(&str, bool)> = Vec::new();
         let mut shown: BTreeMap<String, Vec<(&str, Reading, Number)>> = BTreeMap::new();
+        let mut replaced = Touched::new();
         for (name, Seen { things, doubt, to_its_end }) in seen {
             if MATERIALS.values().any(|material| material.is_ingredient() && material.shown_at(name)) {
                 looks.push((name, to_its_end && doubt == 0));
             }
             let (ingredients, others) = apart(things);
             let others = others.into_iter().filter(|(id, _)| !touched.contains_key(id));
-            let others = others.map(|(id, reading)| (id, reading.total())).collect();
+            let others: BTreeMap<_, _> = others.map(|(id, reading)| (id, reading.total())).collect();
+            for (id, count) in &others {
+                if count.is_some() {
+                    replaced.insert(id.clone(), BTreeSet::from([0]));
+                }
+            }
+            if to_its_end && doubt == 0 {
+                for (id, material) in MATERIALS.iter() {
+                    if !material.is_ingredient() && material.shown_at(name) && !touched.contains_key(id) && !others.contains_key(id) {
+                        replaced.insert(id.clone(), BTreeSet::from([0]));
+                    }
+                }
+            }
             let before = self.tabs.remove(name);
             self.tabs.insert(name, Tab::scanned(before, others, doubt, to_its_end, at));
             self.broken.retain(|broken| *broken != name);
@@ -193,6 +293,7 @@ impl Inventory {
                 shown.entry(id).or_default().push((name, reading, number));
             }
         }
+        self.replace_counts(replaced);
         for (id, name, number) in stand {
             // A look at the tab that shows all of its kind says more than any other tab, so it has to stand there.
             let home = MATERIALS.get(id).and_then(Material::tab).filter(|home| scanned.contains(home));
@@ -206,34 +307,34 @@ impl Inventory {
         });
         let found: BTreeMap<String, Reading> = found.collect();
         if looks.is_empty() && found.is_empty() {
-            return Vec::new();
+            return true;
         }
         match self.ingredients_mut() {
             Ok(ingredients) => {
                 let stock = ingredients.get_or_insert_default();
                 let replaced = stock.scan(&looks, found, touched, at);
-                stock.calibrate(replaced, calibration_time());
+                calibrate(&mut stock.calibrated_us, replaced, calibration_time());
             }
-            Err(_) => return vec![Unsaved::Ingredients],
+            Err(_) => return false,
         }
-        Vec::new()
+        true
     }
 
     /// Take in what a scan of the list of all ingredients at the stove saw (`Ingredients::scan_stove`). Of the `whole` list nothing is left
     /// open that was known before, so it puts right a record of them that makes no sense.
-    pub(super) fn scan_stove(&mut self, whole: bool, items: Map<String, Value>, unresolved: Vec<Value>, touched: &Touched, at: &str) -> Result<(), String> {
+    pub fn scan_stove(&mut self, whole: bool, items: Map<String, Value>, unresolved: Vec<Value>, touched: &Touched, at: &str) -> Result<(), String> {
         if whole && self.ingredients.is_err() {
             self.ingredients = Ok(None);
         }
         let stock = self.ingredients_mut()?.get_or_insert_default();
         let replaced = stock.scan_stove(whole, items, unresolved, touched, at)?;
-        stock.calibrate(replaced, calibration_time());
+        calibrate(&mut stock.calibrated_us, replaced, calibration_time());
         Ok(())
     }
 
     /// Give things to `who`, `{"<id>": n}`: never more than there is, and of a thing that nobody could count as many as were given
     /// (`Number::give`). The gift before this one stays given. Returns whether anything went.
-    pub(super) fn give(&mut self, who: &str, wanted: &Map<String, Value>, at: &str) -> bool {
+    pub fn give(&mut self, who: &str, wanted: &Map<String, Value>, at: &str) -> bool {
         self.each(|number| number.settle(who));
         let wanted = wanted.iter().filter_map(|(id, units)| Some((id.clone(), units.as_u64()?.min(MAX_COUNT))));
         let (ingredients, others) = apart(wanted);
@@ -242,26 +343,25 @@ impl Inventory {
             let Some((name, _)) = number_of(&self.tabs, &id) else { continue };
             if self.tabs.get_mut(name).unwrap().give(who, &id, units, at) {
                 self.changed.insert(name);
-                touch(&mut self.touched, &id, BTreeSet::from([0]));
+                self.adjust(&id, BTreeSet::from([0]));
                 any = true;
             }
         }
-        if let Ok(Some(listed)) = &mut self.ingredients {
-            for (id, units) in ingredients {
-                if let Some(levels) = listed.give(who, &id, units) {
-                    self.changed.insert(INGREDIENTS);
-                    touch(&mut self.touched, &id, levels);
-                    any = true;
-                }
+        for (id, units) in ingredients {
+            if let Ok(Some(listed)) = &mut self.ingredients {
+                let Some(levels) = listed.give(who, &id, units) else { continue };
+                self.changed.insert(INGREDIENTS);
+                self.adjust(&id, levels);
+                any = true;
             }
         }
         any
     }
 
     /// What the last gift to `who` took is there again, but for what was counted anew since (`Number::given`).
-    pub(super) fn take_back(&mut self, who: &str) {
+    pub fn take_back(&mut self, who: &str) {
         for (id, levels) in self.each(|number| number.take_back(who)) {
-            touch(&mut self.touched, &id, levels);
+            self.adjust(&id, levels);
         }
     }
 

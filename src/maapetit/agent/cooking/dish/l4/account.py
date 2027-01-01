@@ -69,7 +69,7 @@ class _Known:
         when it cannot be read."""
         try:
             inventory = record.read_inventory(self.key)
-            self.asked = self.asked or bool(inventory.numbers)
+            self.asked = self.asked or inventory.has_numbers
             self.stock.forget(self._owed.reckon(inventory))
         except TaskStopped:
             raise

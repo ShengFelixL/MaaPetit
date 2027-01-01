@@ -109,7 +109,9 @@ def test_a_dish_that_was_explored_is_added_and_the_rest_stays_as_it_was_saved(fo
 
 
 def test_the_host_finds_in_the_backpack_what_was_counted_at_the_stove(folder):
-    record.merge_inventory_levels(KEY, {"41002": {1: 5, 3: 2}})
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("maapetit.agent.shared.backpack_record.stock_time", lambda: 123)
+        record.merge_inventory_levels(KEY, {"41002": {1: 5, 3: 2}})
     path, content = COUNTED
     assert written(folder, path) == content
 

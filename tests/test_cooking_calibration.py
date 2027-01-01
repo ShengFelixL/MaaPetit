@@ -116,6 +116,21 @@ def test_a_late_uid_uses_the_destination_accounts_calibration(stock):
     assert record.read_inventory(FIRST).section() == SAMPLE
 
 
+def test_a_later_delta_blocks_an_old_picker_read_but_not_a_separate_debit(stock):
+    path = backpack_path(FIRST)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["sections"]["balances"] = {"adjusted_us": {FISH: [350, 0, 0]}}
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    owed = Owed()
+    owed.add(change("read", {1: 12, 2: 7}, (300, 320)))
+    owed.add(change("used", {1: 2}, (330, 340)))
+    owed.write(FIRST, lambda _: None)
+    updated = record.read_inventory(FIRST)
+    assert updated.section()["items"][FISH] == [4, 7, 0]
+    assert updated.calibrated_us[FISH] == [200, 320, 0]
+    assert updated.adjusted_us[FISH][0] >= 350
+
+
 def test_the_time_of_the_read_and_click_survives_the_first_round(stock, monkeypatch):
     said = []
     account = Account(SimpleNamespace(account_key=lambda: FIRST, log=said.append))  # type: ignore[arg-type]
@@ -144,6 +159,8 @@ def test_a_recount_invalidates_a_previously_committed_picker_list(stock):
     saved = Inventory.parse({**SAMPLE, "calibrated_us": {}})
     seen = ledger.Ledger(lambda: saved)
     seen.saw({"草鱼": replace(survey("草鱼", (1, 0, 9)), observed=(100, 110))})
+    assert not seen.unread({"草鱼"})
+    saved.note_balance(FISH, [1], 110)
     assert not seen.unread({"草鱼"})
     saved = stock
     assert seen.unread({"草鱼"}) == {"草鱼"}
