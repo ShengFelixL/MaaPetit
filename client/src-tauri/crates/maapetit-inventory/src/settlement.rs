@@ -62,7 +62,7 @@ impl Changes<'_> {
                 }
             }
             inventory
-                .applied(source, Cursor { session: session.into(), batches: changes.len(), end_us, review })
+                .applied(source, Cursor::new(session, changes.len(), end_us, review))
                 .map_err(SettlementError::Unreadable)?;
         }
         Ok(review)

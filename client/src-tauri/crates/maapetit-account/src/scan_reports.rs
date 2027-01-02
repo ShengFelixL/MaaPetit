@@ -245,9 +245,9 @@ fn keep_report(root: &Path, path: &Path, written: Value, (keep, counts): (Keep, 
     if counts != Counts::Confirmed && (end.is_some_and(|(_, stopped)| stopped) || report.status == "stopped") {
         return Err(NotKept::Stopped);
     }
-    let Some(account) = report.account else {
+    if report.account.is_none() && counts != Counts::Confirmed {
         return Err(NotKept::Nothing); // it ended before anything was looked at
-    };
+    }
     let broke_off = report.status != "succeeded";
     if broke_off && counts == Counts::Whole {
         return Err(NotKept::Nothing);
@@ -257,7 +257,7 @@ fn keep_report(root: &Path, path: &Path, written: Value, (keep, counts): (Keep, 
     let over_at = last_written.map_or_else(|_| report.started_at.clone(), stamp);
     keep(root, Found {
         session: report.session,
-        account,
+        account: report.account,
         certain: report.account_certain,
         since: report.started_at,
         broke_off,
@@ -635,7 +635,8 @@ mod tests {
     #[test]
     fn what_was_crafted_without_a_uid_comes_off_the_only_account_and_off_none_of_several() {
         let (session, other) = ("0123456789abcdef0123456789abcdef", "CN:100000002");
-        for (others, certain, left) in [(false, false, 10), (true, false, 15), (true, true, 10)] {
+        let mine = Some(ACCOUNT);
+        for (whose, others, certain, left) in [(mine, false, false, 10), (mine, true, false, 15), (mine, true, true, 10), (None, true, false, 15)] {
             let root = make_temp_root("crafted_without_uid");
             sign_in(&root, ACCOUNT);
             let stock = AccountRecord::backpack;
@@ -645,7 +646,7 @@ mod tests {
             }
             let start = chrono::Utc::now().timestamp_micros() + 100;
             let report = json!({
-                "session": session, "status": "stopped", "account": ACCOUNT, "account_certain": certain,
+                "session": session, "status": "stopped", "account": whose, "account_certain": certain,
                 "started_at": "2026-12-24T09:59:00Z", "kept": null, "lines": [], "crafted": [], "carried": [],
                 "queue": [{ "id": "1742", "name": "百合盆栽", "made": 1, "count": 2, "state": "failed" }],
                 "batches": [{ "id": "1742", "made": 1, "start_us": start, "end_us": start + 1, "materials": [["白百合", 5]] }]
@@ -655,10 +656,40 @@ mod tests {
             let told = keep_in(&root, Some((session, true))).lost;
             assert_eq!(told.as_deref(), (left == 15).then_some("家具制作的结果没有存下来：没有读到 UID，说不准是哪个账号的。"));
             let view = |key| stock.read(&root, Some(key)).unwrap()["inventory"]["items"]["50195"]["levels"][0]["count"].clone();
-            assert_eq!(view(ACCOUNT), left, "{others}, {certain}");
+            assert_eq!(view(ACCOUNT), left, "{whose:?}, {others}, {certain}");
             assert!(!others || view(other) == 15);
             std::fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    #[test]
+    fn what_was_crafted_after_a_scan_comes_off_what_that_read_when_both_were_left_over() {
+        let root = make_temp_root("scan_and_crafts_left_over");
+        sign_in(&root, ACCOUNT);
+        std::fs::create_dir_all(root.join("cache")).unwrap();
+        let ago = |seconds: u64| std::time::SystemTime::now() - std::time::Duration::from_secs(seconds);
+        let us = |at: std::time::SystemTime| at.duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() as u64;
+        let leave = |file: &str, over: std::time::SystemTime, fields: Value| {
+            let mut report = json!({
+                "session": format!("{:032x}", us(over)), "status": "succeeded", "account": ACCOUNT, "account_certain": true,
+                "started_at": "2026-12-24T09:59:00Z", "kept": null, "lines": []
+            });
+            report.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+            let path = root.join("cache").join(file);
+            std::fs::write(&path, report.to_string()).unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(over).unwrap();
+        };
+        let seen = json!([{ "id": 50195, "name": "白百合", "count": 15, "stars": 0 }]);
+        leave("bag-scan.json", ago(3600), json!({ "results": { "planting": { "cells": 1, "unknown": 0, "items": seen } } }));
+        leave("craft-queue.json", ago(1800), json!({
+            "queue": [{ "id": "1742", "name": "百合盆栽", "made": 1, "count": 1, "state": "done" }], "crafted": [], "carried": [],
+            "batches": [{ "id": "1742", "made": 1, "start_us": us(ago(1810)), "end_us": us(ago(1801)), "materials": [["白百合", 5, 15]] }]
+        }));
+        assert_eq!(keep_in(&root, None), Taken { saved: true, lost: None });
+        let held = AccountRecord::backpack.read(&root, Some(ACCOUNT)).unwrap()["inventory"]["items"].clone();
+        let count = |id: &str| held[id]["levels"][0]["count"].clone();
+        assert_eq!((count("50195"), count("1742")), (json!(10), json!(1)));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

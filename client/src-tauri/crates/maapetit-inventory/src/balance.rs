@@ -65,12 +65,21 @@ impl Balances {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Default, Deserialize, Serialize)]
 pub(super) struct Cursor {
     pub session: String,
     pub batches: usize,
     pub end_us: u64,
     pub review: bool,
+    /// As in `Balances`.
+    #[serde(flatten)]
+    left: Map<String, Value>,
+}
+
+impl Cursor {
+    pub fn new(session: &str, batches: usize, end_us: u64, review: bool) -> Self {
+        Self { session: session.into(), batches, end_us, review, ..Self::default() }
+    }
 }
 
 pub(super) fn calibrate(table: &mut Calibrations, replaced: Touched, at_us: u64) {
@@ -146,7 +155,8 @@ mod tests {
 
     #[test]
     fn what_a_later_version_has_put_there_stays() {
-        let saved = json!({ "calibrated_us": { "41002": [1, 0, 0] }, "later": { "craft": 3 } });
+        let cursor = json!({ "session": "s", "batches": 1, "end_us": 5, "review": false, "steps": [1, 2] });
+        let saved = json!({ "calibrated_us": { "41002": [1, 0, 0] }, "applied": { "cooking": cursor }, "later": { "craft": 3 } });
         assert_eq!(json!(Balances::parse(&saved).unwrap()), saved);
         assert!(Balances::parse(&json!({ "adjusted_us": { "41002": [1] } })).is_none());
     }

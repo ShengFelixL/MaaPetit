@@ -21,8 +21,9 @@ pub(super) const BAD_REPORT: &str = "扫描报告格式无效。";
 pub(super) struct Found {
     /// Tells it from all others.
     pub session: String,
-    /// Whose game it was, settled when the scan started. It goes to nobody else, whatever the client shows by now.
-    pub account: String,
+    /// Whose game it was, settled when the scan started. It goes to nobody else, whatever the client shows by now. Nobody can have said so of
+    /// what a task has done all the same (`open_changes`).
+    pub account: Option<String>,
     /// The game showed that. Else it is the account the client treats as the current one.
     pub certain: bool,
     /// When it began. What the player changed since is newer than what it read (`Entries::touched`).
@@ -95,8 +96,9 @@ impl Found {
     }
 
     fn opened<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form) -> Result<Opened<'a>, NotKept> {
+        let account = self.account.as_deref().ok_or(NotKept::Unsure)?;
         let locked = files.lock(root)?;
-        let account = files.changed_key(root, &self.account)?;
+        let account = files.changed_key(root, account)?;
         let entries = files.open(&locked, &account, form)?;
         Ok(Opened { account, entries, at: now(), unsaved: Vec::new(), marked: 0, new: true, locked, files })
     }
@@ -104,7 +106,7 @@ impl Found {
     /// Whether anybody can say whose it is: the game showed that, or there is no other account it could be. With several the one that the client
     /// goes on with is a guess, and it is known here for no more than that.
     fn is_known(&self, root: &Path) -> bool {
-        let somebody_else = || certain_key(root).as_deref().unwrap_or(DEFAULT_KEY) != self.account;
+        let somebody_else = || Some(certain_key(root).as_deref().unwrap_or(DEFAULT_KEY)) != self.account.as_deref();
         self.certain || !(several_known(root) || self.left_at.is_some() && somebody_else())
     }
 
@@ -138,7 +140,7 @@ impl Found {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let session = format!("{:032x}", NEXT.fetch_add(1, Ordering::Relaxed));
-        Self { session, account: account.to_string(), certain, since: "9999-12-31T00:00:00Z".into(), broke_off: false, left_at: None, fields }
+        Self { session, account: Some(account.to_string()), certain, since: "9999-12-31T00:00:00Z".into(), broke_off: false, left_at: None, fields }
     }
 }
 

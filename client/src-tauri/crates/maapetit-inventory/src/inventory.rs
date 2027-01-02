@@ -20,6 +20,7 @@ use crate::materials::{home_tab, tabs, valid_material_id, Material, LIVING, MATE
 pub const INGREDIENTS: &str = "ingredients";
 const BALANCES: &str = "balances";
 const BAD_CHANGE: &str = "背包修改格式无效。";
+const BAD_BALANCES: &str = "背包里各个数量的确认时间读不出来，这次没有改。完整扫描一次背包就能恢复。";
 const BAD_TAB: &str = "背包里这一栏的记录读不出来，没有改。再扫描一次这一栏就能恢复。";
 
 pub struct Inventory {
@@ -98,11 +99,11 @@ impl Inventory {
     /// The cursor and all stock changes go through the same locked save. A scan can replace
     /// counts, but cannot make a previously applied run eligible for replay.
     pub(crate) fn cursor(&self, source: &str) -> Result<Option<&Cursor>, String> {
-        Ok(self.balances.as_ref().ok_or(BAD_TAB)?.applied.get(source))
+        Ok(self.balances.as_ref().ok_or(BAD_BALANCES)?.applied.get(source))
     }
 
     pub(crate) fn applied(&mut self, source: &str, cursor: Cursor) -> Result<(), String> {
-        self.balances.as_mut().ok_or(BAD_TAB)?.applied.insert(source.into(), cursor);
+        self.balances.as_mut().ok_or(BAD_BALANCES)?.applied.insert(source.into(), cursor);
         self.changed.insert(BALANCES);
         Ok(())
     }
