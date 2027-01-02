@@ -1566,6 +1566,46 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// What was used between the scan and the start of the host that takes it in still has to come off.
+    #[test]
+    fn a_scan_that_was_left_over_counts_from_when_it_looked() {
+        let root = make_temp_root("stock-left-over");
+        let left = |fields: Value, at: &str| Found { since: at.into(), left_at: Some(at.into()), ..Found::now(ACCOUNT, true, fields.as_object().unwrap().clone()) };
+        let us = |at: &str| chrono::DateTime::parse_from_rfc3339(at).unwrap().timestamp_micros();
+        let tabs = json!({
+            "planting": { "cells": 1, "unknown": 0, "items": [cell("30104", Some(15), 0)] },
+            "creatures": { "cells": 1, "unknown": 0, "items": [cell("41002", Some(9), 1)] },
+        });
+        keep_scan(&root, left(json!({ "results": tabs }), BEFORE)).unwrap();
+        assert_eq!(stored(&root, "balances")["calibrated_us"]["30104"], json!([us(BEFORE), 0, 0]));
+        assert_eq!(stored(&root, INGREDIENTS)["calibrated_us"]["41002"], json!(vec![us(BEFORE); 3]));
+        let later = "2026-12-01T09:00:00Z";
+        keep_ingredients(&root, left(json!({ "whole": false, "items": { "41002": [8, 0, 0] }, "unresolved": [] }), later)).unwrap();
+        assert_eq!(stored(&root, INGREDIENTS)["calibrated_us"]["41002"], json!([us(later), us(BEFORE), us(BEFORE)]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn markers_that_make_no_sense_keep_nobody_from_changing_a_number_and_a_whole_look_begins_them_anew() {
+        let root = make_temp_root("stock-bad-markers");
+        let bad = json!({ "calibrated_us": { "30104": [1] } });
+        let break_them = || put_section(&root, ACCOUNT, "balances", &bad, BEFORE);
+        let wood = |count: u64, unknown: u64| json!({ "planting": { "items": { "30104": count }, "unknown": unknown } });
+        save(&root, wood(20, 0)).unwrap();
+        break_them();
+        let view = edit(&root, json!({ "30104": [12], "41002": [6, 0, 0] })).unwrap();
+        assert_eq!((held(&view, "30104"), &view["inventory"]["unreadable"]), (json!([12]), &json!([])));
+        assert!(give(&root, "tika", json!({ "30104": 1, "41002": 1 })));
+        assert_eq!(held(&save(&root, wood(9, 1)).unwrap(), "30104"), json!([9]));
+        assert_eq!(stored(&root, "balances"), bad, "what nobody can read stays as it is");
+        save(&root, wood(7, 0)).unwrap();
+        assert!(stored(&root, "balances")["calibrated_us"]["30104"][0].as_u64().unwrap() > 1);
+        break_them();
+        stove(&root, true, json!({}), json!([])).unwrap();
+        assert_eq!(stored(&root, "balances"), json!({ "calibrated_us": {} }));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn what_a_whole_list_does_not_show_is_gone_and_what_a_part_does_not_show_is_an_old_number() {
         let root = make_temp_root("stove-whole");

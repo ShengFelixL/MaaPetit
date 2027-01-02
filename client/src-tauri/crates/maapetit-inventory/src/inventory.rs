@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
-use super::balance::{calibrate, now_us, Balances};
+use super::balance::{calibrate, now_us, over_us, Balances};
 use super::ingredients::{Ingredients, Item, Reading};
 use super::number::{which_tab_counts, Level, Number, Shown, Summary, Touched, MAX_COUNT};
 use super::tab::{number_of, things, Tab, Tabs};
@@ -23,6 +23,8 @@ const BAD_CHANGE: &str = "背包修改格式无效。";
 const BAD_TAB: &str = "背包里这一栏的记录读不出来，没有改。再扫描一次这一栏就能恢复。";
 
 pub struct Inventory {
+    /// `None` when they make no sense. The numbers beside them still do and can be changed, but nobody can say what was used before which of them:
+    /// that stays so, and they stay in the file, until a whole list is looked at.
     balances: Option<Balances>,
     tabs: Tabs,
     /// The tabs whose record makes no sense: nobody knows what is on them until they are scanned again.
@@ -59,22 +61,25 @@ fn touch(touched: &mut Touched, id: &str, levels: BTreeSet<usize>) {
 impl Inventory {
     /// A gift and its undo invalidate earlier observations. Unlike a replacement these must not cancel other spending.
     fn adjust(&mut self, id: &str, levels: BTreeSet<usize>) {
-        if !levels.is_empty() {
+        if let Some(balances) = self.balances.as_mut().filter(|_| !levels.is_empty()) {
+            calibrate(&mut balances.adjusted_us, BTreeMap::from([(id.to_owned(), levels.clone())]), now_us());
             self.changed.insert(BALANCES);
-            if let Some(balances) = &mut self.balances {
-                calibrate(&mut balances.adjusted_us, BTreeMap::from([(id.to_owned(), levels.clone())]), now_us());
-            }
         }
         touch(&mut self.touched, id, levels);
     }
 
-    fn replace_counts(&mut self, replaced: Touched) {
-        if replaced.is_empty() {
-            return;
+    fn replace_counts(&mut self, replaced: Touched, when: u64) {
+        if let Some(balances) = self.balances.as_mut().filter(|_| !replaced.is_empty()) {
+            calibrate(&mut balances.calibrated_us, replaced, when);
+            self.changed.insert(BALANCES);
         }
-        self.changed.insert(BALANCES);
-        if let Some(balances) = &mut self.balances {
-            calibrate(&mut balances.calibrated_us, replaced, now_us());
+    }
+
+    /// To be called when a list was seen from its top to its end.
+    fn begin_balances_anew(&mut self) {
+        if self.balances.is_none() {
+            self.balances = Some(Balances::default());
+            self.changed.insert(BALANCES);
         }
     }
 
@@ -157,7 +162,7 @@ impl Inventory {
         }
         let (ingredients, others) = apart(changes.clone());
         let replaced = others.iter().map(|(id, _)| (id.clone(), BTreeSet::from([0]))).collect();
-        self.replace_counts(replaced);
+        self.replace_counts(replaced, now_us());
         for (id, change) in others {
             if !valid_material_id(&id) {
                 return Err(BAD_CHANGE.into());
@@ -203,6 +208,10 @@ impl Inventory {
     /// Take in what a scan saw on these tabs. The others stay as they are, and so does what was `touched` since it began: that is newer
     /// than anything it read, on whatever tab. Returns false when only the non-ingredient tabs could be saved.
     pub fn scan(&mut self, seen: BTreeMap<&'static str, Seen>, touched: &Touched, at: &str) -> bool {
+        let over = over_us(at);
+        if seen.values().any(|tab| tab.to_its_end && tab.doubt == 0) {
+            self.begin_balances_anew();
+        }
         let stand = touched.keys().filter_map(|id| number_of(&self.tabs, id).map(|(name, number)| (id, name, number.clone())));
         let stand: Vec<(&String, &'static str, Number)> = stand.collect();
         let scanned: Vec<&str> = seen.keys().copied().collect();
@@ -238,7 +247,7 @@ impl Inventory {
                 shown.entry(id).or_default().push((name, reading, number));
             }
         }
-        self.replace_counts(replaced);
+        self.replace_counts(replaced, over);
         for (id, name, number) in stand {
             // A look at the tab that shows all of its kind says more than any other tab, so it has to stand there.
             let home = MATERIALS.get(id).and_then(Material::tab).filter(|home| scanned.contains(home));
@@ -258,7 +267,7 @@ impl Inventory {
             Ok(ingredients) => {
                 let stock = ingredients.get_or_insert_default();
                 let replaced = stock.scan(&looks, found, touched, at);
-                calibrate(&mut stock.calibrated_us, replaced, now_us());
+                calibrate(&mut stock.calibrated_us, replaced, over);
             }
             Err(_) => return false,
         }
@@ -268,12 +277,15 @@ impl Inventory {
     /// Take in what a scan of the list of all ingredients at the stove saw (`Ingredients::scan_stove`). Of the `whole` list nothing is left
     /// open that was known before, so it puts right a record of them that makes no sense.
     pub fn scan_stove(&mut self, whole: bool, items: Map<String, Value>, unresolved: Vec<Value>, touched: &Touched, at: &str) -> Result<(), String> {
-        if whole && self.ingredients.is_err() {
-            self.ingredients = Ok(None);
+        if whole {
+            self.begin_balances_anew();
+            if self.ingredients.is_err() {
+                self.ingredients = Ok(None);
+            }
         }
         let stock = self.ingredients_mut()?.get_or_insert_default();
         let replaced = stock.scan_stove(whole, items, unresolved, touched, at)?;
-        calibrate(&mut stock.calibrated_us, replaced, now_us());
+        calibrate(&mut stock.calibrated_us, replaced, over_us(at));
         Ok(())
     }
 

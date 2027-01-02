@@ -22,6 +22,14 @@ pub(super) fn now_us() -> u64 {
     *told
 }
 
+/// When a scan was over. `at` says that in seconds: for one that has just ended it is this very second, and now is nearer to it. One that no
+/// host was there to take in was over long ago, and says nothing of what was used since.
+pub(super) fn over_us(at: &str) -> u64 {
+    let now = now_us();
+    let told = chrono::DateTime::parse_from_rfc3339(at).map_or(now, |at| at.timestamp_micros().max(0) as u64);
+    if now.saturating_sub(told) < 1_000_000 { now } else { told }
+}
+
 /// Tab items have one level. Ingredient markers stay in the ingredient section for the agent.
 #[derive(Default, Deserialize, Serialize)]
 pub(super) struct Balances {
@@ -112,5 +120,13 @@ mod tests {
         let saved = json!({ "calibrated_us": { "41002": [1, 0, 0] }, "later": { "craft": 3 } });
         assert_eq!(json!(Balances::parse(&saved).unwrap()), saved);
         assert!(Balances::parse(&json!({ "adjusted_us": { "41002": [1] } })).is_none());
+    }
+
+    #[test]
+    fn a_scan_is_as_old_as_its_look() {
+        let before = now_us();
+        assert!(over_us(&chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)) > before, "it has just ended");
+        assert!(over_us("no time") > before);
+        assert_eq!(over_us("2026-12-25T00:00:01Z"), 1_798_156_801_000_000, "nobody was there to take it in");
     }
 }
