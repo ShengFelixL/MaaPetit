@@ -204,7 +204,7 @@ def count_conflicts(before: Frame, now: Frame) -> bool:
     if (known := _placed(seen)) is not None:
         return known != expected
     text = str(expected)
-    return len(seen) == len(text) and not _fits(text, seen)
+    return len(seen) == len(text) and any(d.plain and d.digit != char for d, char in zip(seen, text))
 
 
 def read_number(cell: Frame, read: Callable[[Frame, tuple[int, int, int, int]], tuple[str, float]]) -> int | None:
