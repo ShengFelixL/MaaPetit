@@ -25,7 +25,7 @@ import { BondBadge } from './GiftBond';
 import type { GiftBond } from '@/catalog/giftBond';
 import { useBackpackItemIds } from './useBackpackItemIds';
 import {
-  dislikeTests, giftBonds, type GiftUnlockHint, giftPieces, giftReceiver, giftSupply, givenName, outfitsToPrepare, planGifts, takenBy, withoutThings, type GiftChoice, type GiftGoal, type GiftSupply, type Receiver,
+  dislikeTests, giftBonds, type GiftUnlockHint, giftPieces, giftReceiver, giftSupply, givenName, outfitsToPrepare, planGifts, takenBy, withoutThings, type GiftChoice, GIFT_GOALS, type GiftSupply, type Receiver,
 } from '@/records/giftPlan';
 import { autoCookServings, worthPlanning, type AutoCookServings } from '@/records/cookingPlan';
 import { useAutoCookSettings } from '@/records/cookingPlan/store';
@@ -44,7 +44,6 @@ import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { RecordLine } from '@/components/items/RecordLine';
 
 type Neighbor = (typeof neighbors)[number];
-const GOALS: readonly GiftGoal[] = ['cost', 'visits'];
 /** 每行一样的几列，各栏各行之间都对齐：友邻、东西、怎么弄到、操作。窄的时候叠起来 */
 const COLUMNS = '@3xl:grid @3xl:grid-cols-[auto_minmax(0,1fr)_auto_auto] @3xl:gap-x-5';
 const LIST = 'mp-surface overflow-hidden @3xl:col-span-full @3xl:grid @3xl:grid-cols-subgrid';
@@ -136,7 +135,7 @@ function GiftPlan({ met, whole, living, record: current, ...labels }: Props & { 
     <div className="flex flex-col gap-3" data-gift-plan>
       <div className="mp-surface flex flex-wrap items-center gap-2 px-3.5 py-3">
         <span className="text-caption text-text-secondary">{t('giftPlan.first')}</span>
-        {GOALS.map((id) => (
+        {GIFT_GOALS.map((id) => (
           <button key={id} type="button" aria-pressed={goal === id} data-gift-goal={id} onClick={() => giftPlanOptions.change((now) => ({ ...now, goal: id }))} className={clsx('mp-btn mp-btn-sm', goal === id && 'mp-btn-selected')}>
             {t(`giftPlan.goals.${id}`)}
           </button>
@@ -148,6 +147,10 @@ function GiftPlan({ met, whole, living, record: current, ...labels }: Props & { 
         {waiting.length > 0 && (
           <span className="ml-auto text-caption tabular-nums text-text-secondary" data-gift-summary>
             {[t('giftPlan.left', { count: waiting.length }), t('giftPlan.fresh', { count: fresh }),
+              ...(goal === 'bond' && gifts.length ? [
+                ...(plan.bond.points ? [t('giftPlan.bondSum', { points: plan.bond.points })] : []),
+                ...(plan.bond.unknown ? [t('giftPlan.bondMissing', { count: plan.bond.unknown })] : []),
+              ] : []),
               plan.visits ? t('giftPlan.visits', { count: plan.visits }) : t('giftPlan.noVisits'),
               t('giftPlan.total', { price: t('handbook.coinsAmount', { price: plan.cost }) })].join(' · ')}
           </span>

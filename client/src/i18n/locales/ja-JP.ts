@@ -5422,7 +5422,9 @@ export default {
   giftPlan: {
     tabs: { browse: 'ご近所さん図鑑', gifts: '贈り物のおすすめ' },
     first: '新しい好みの発見を優先し、次に',
-    goals: { cost: '出費を最小', visits: '訪問を最少' },
+    goals: { cost: '出費を最小', visits: '訪問を最少', bond: '親密度を最大' },
+    bondSum: '推定親密度 +{{points}}',
+    bondMissing: '未集計 {{count}} 件',
     giveLast: '最後の1個も贈る',
     left: '未贈呈 {{count}} 人',
     fresh: '新しい好み {{count}} 人',

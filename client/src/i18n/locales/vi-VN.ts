@@ -5327,7 +5327,9 @@ export default {
   giftPlan: {
     tabs: { browse: 'Sổ tay hàng xóm', gifts: 'Gợi ý quà' },
     first: 'Ưu tiên khám phá sở thích mới, rồi',
-    goals: { cost: 'Tốn ít nhất', visits: 'Đi ít nhất' },
+    goals: { cost: 'Tốn ít nhất', visits: 'Đi ít nhất', bond: 'Thân mật cao nhất' },
+    bondSum: 'Dự kiến +{{points}} thân mật',
+    bondMissing: 'Chưa tính {{count}} món',
     giveLast: 'Tặng cả món cuối',
     left: 'Còn {{count}} người',
     fresh: '{{count}} người có sở thích mới',

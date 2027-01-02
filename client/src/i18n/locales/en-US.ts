@@ -5455,7 +5455,9 @@ export default {
   giftPlan: {
     tabs: { browse: 'Neighbors', gifts: 'Gift ideas' },
     first: 'Discover something new first, then',
-    goals: { cost: 'Spend the least', visits: 'Visit the fewest' },
+    goals: { cost: 'Spend the least', visits: 'Visit the fewest', bond: 'Most Bond' },
+    bondSum: 'Est. Bond +{{points}}',
+    bondMissing: 'Not counted: {{count}}',
     giveLast: 'Give last pieces too',
     left: '{{count}} left to give',
     fresh: '{{count}} discover something new',

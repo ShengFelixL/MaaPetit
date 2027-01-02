@@ -5410,7 +5410,9 @@ export default {
   giftPlan: {
     tabs: { browse: '이웃 도감', gifts: '선물 추천' },
     first: '새 취향 발견을 먼저, 그다음',
-    goals: { cost: '지출 최소', visits: '방문 최소' },
+    goals: { cost: '지출 최소', visits: '방문 최소', bond: '친밀도 최대' },
+    bondSum: '예상 친밀도 +{{points}}',
+    bondMissing: '{{count}}개 미포함',
     giveLast: '마지막 하나도 선물',
     left: '남은 이웃 {{count}}명',
     fresh: '새 취향 {{count}}명',

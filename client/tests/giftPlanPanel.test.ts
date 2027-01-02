@@ -885,6 +885,9 @@ describe('what to give today', () => {
     await show();
     const chosen = () => [marked('data-gift-goal', 'visits')!, marked('data-gift-last')!].map((button) => button.getAttribute('aria-pressed'));
     expect(chosen()).toEqual(['true', 'true']);
+    await click(marked('data-gift-goal', 'bond')!);
+    expect(marked('data-gift-goal', 'bond')?.getAttribute('aria-pressed')).toBe('true');
+    expect(localStorage.getItem('maapetit-gift-plan-v1')).toBe('{"goal":"bond","giveLast":true}');
     await click(marked('data-gift-goal', 'cost')!);
     await click(marked('data-gift-last')!);
     expect(chosen()).toEqual(['false', 'false']);

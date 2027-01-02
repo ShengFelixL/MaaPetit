@@ -5376,7 +5376,9 @@ export default {
   giftPlan: {
     tabs: { browse: '友鄰圖鑑', gifts: '禮物推薦' },
     first: '先發現新喜好，再選',
-    goals: { cost: '花費最少', visits: '跑得最少' },
+    goals: { cost: '花費最少', visits: '跑得最少', bond: '好感度最多' },
+    bondSum: '預估好感度 +{{points}}',
+    bondMissing: '{{count}} 份未計入',
     giveLast: '只剩一件的也送',
     left: '還沒送 {{count}} 位',
     fresh: '{{count}} 位有新喜好',

@@ -29,7 +29,7 @@ function itemsOf(gift: Gift, neighborId: string, living: LivingEntries): Pick<Gi
 }
 
 /** 一位友邻，按资料页的顺序。没有喜好记录的不知道哪些是新的，都当作已解锁，不说成能发现；有记录但这一条没记过的是不一定 */
-export function giftReceiver(neighbor: Neighbor, found: FoundGifts | undefined, living: LivingEntries, skipped: ReadonlySet<string> = NONE): Receiver {
+function preferencesOf(neighbor: Neighbor, found: FoundGifts | undefined, living: LivingEntries, skipped: ReadonlySet<string> = NONE): Receiver {
   const entries = (reaction: GiftReaction) => neighbor.gifts[reaction].map((gift) => {
     const state = found ? foundState(found, reaction, gift) : 'found';
     return { key: giftKey(gift), name: gift.name, found: state === 'found', unsure: state === 'unknown', ...itemsOf(gift, neighbor.id, living) };
@@ -51,7 +51,7 @@ interface GiftEstimates {
 const estimatesByCatalog = new WeakMap<LivingEntries, Map<string, GiftEstimates>>();
 const emptyEstimates: GiftEstimates = { bonds: new Map(), dislikes: new Set() };
 
-function estimates(neighborId: string, living: LivingEntries): GiftEstimates {
+function estimates(neighborId: string, living: LivingEntries, preferences?: Receiver): GiftEstimates {
   const neighbor = neighborById.get(neighborId);
   if (!neighbor || !living.size) return emptyEstimates;
   let cache = estimatesByCatalog.get(living);
@@ -62,7 +62,7 @@ function estimates(neighborId: string, living: LivingEntries): GiftEstimates {
   const previous = cache.get(neighborId);
   if (previous) return previous;
 
-  const receiver = giftReceiver(neighbor, undefined, living);
+  const receiver = preferences ?? preferencesOf(neighbor, undefined, living);
   const bonds = new Map<string, GiftBond>();
   const dislikes = new Set<string>();
   for (const [name, opinion] of opinionsOf(receiver)) {
@@ -75,6 +75,11 @@ function estimates(neighborId: string, living: LivingEntries): GiftEstimates {
   const result = { bonds, dislikes };
   cache.set(neighborId, result);
   return result;
+}
+
+export function giftReceiver(neighbor: Neighbor, found: FoundGifts | undefined, living: LivingEntries, skipped: ReadonlySet<string> = NONE): Receiver {
+  const receiver = preferencesOf(neighbor, found, living, skipped);
+  return { ...receiver, bonds: estimates(neighbor.id, living, receiver).bonds };
 }
 
 export const giftBonds = (neighborId: string, living: LivingEntries) => estimates(neighborId, living).bonds;

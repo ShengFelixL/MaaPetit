@@ -5389,7 +5389,9 @@ export default {
   giftPlan: {
     tabs: { browse: '友邻图鉴', gifts: '礼物推荐' },
     first: '先发现新喜好，再选',
-    goals: { cost: '花费最少', visits: '跑得最少' },
+    goals: { cost: '花费最少', visits: '跑得最少', bond: '好感度最多' },
+    bondSum: '预计好感度 +{{points}}',
+    bondMissing: '{{count}} 份未计入',
     giveLast: '只剩一件的也送',
     left: '还没送 {{count}} 位',
     fresh: '{{count}} 位有新喜好',

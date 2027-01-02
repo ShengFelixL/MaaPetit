@@ -1,7 +1,7 @@
 /**
  * 今天给每位友邻送什么。几位一起算，同一样东西不会重复分。
  *
- * 先后：能发现新喜好的最多 → 有东西送的最多 → 花费最少或跑得最少（选的那个在前，另一个分平手）→ 最喜爱的优先。
+ * 先后：发现新喜好 → 有礼物可送的人数 → 降低不确定性 → 所选目标 → 点名最喜爱 → 有成品。
  *
  * 赠礼规则：
  * - 先按点名最喜爱判断，其次看反感。普通喜欢与反感同时命中时仍不推荐。
@@ -26,7 +26,8 @@ import { observedGiftCredit } from '@/catalog/handbookGiftTags';
 import { opinionOf, type Opinion } from '@/catalog/giftReactions';
 import type { GiftReaction } from '@/catalog/neighborGifts';
 
-export type GiftGoal = 'cost' | 'visits';
+export const GIFT_GOALS = ['cost', 'visits', 'bond'] as const;
+export type GiftGoal = typeof GIFT_GOALS[number];
 export type GiftSource = 'bag' | 'cook' | 'craft' | 'shop';
 
 /** 一位友邻喜欢的一条：点名的礼物或标签 */
@@ -55,6 +56,8 @@ export interface GiftDislike {
 
 export interface Receiver {
   id: string;
+  /** 同一件礼物对这位友邻的未包装估算。缺失时不计入已知总收益。 */
+  bonds?: ReadonlyMap<string, { points: number | null }>;
   likes: readonly GiftLike[];
   dislikes: readonly GiftDislike[];
   /** 点过「换一个」的 */
@@ -123,14 +126,16 @@ export interface GiftPlan {
   cost: number;
   /** 要跑几家店 */
   visits: number;
+  bond: { points: number; unknown: number };
 }
 
-// 大的先比：一位能发现新喜好 > 一位有东西送 > 不一定的 > 选的目标 > 另一个目标 > 最喜爱的 > 现成的。
-// 最多十几位、每件不到十万碎钱，小的加起来超不过大的一份。
-const FRESH = 1e13;
-const GIVEN = 1e12;
-const DOUBT = 6e10;
-const VISIT = { cost: 1e2, visits: 1e10 } as const;
+// 每批最多 12 人。12 件的成本惩罚合计最多 1.2e9，低于一个好感度点。
+// 单件最多 +5、每人最多两次不确定性惩罚。各层合计不跨上一级，整批得分低于安全整数上限。
+const FRESH = 1e14;
+const GIVEN = 6e12;
+const DOUBT = 2e11;
+const BOND = 2e9;
+const VISIT = { cost: 1e2, visits: 1e10, bond: 1e2 } as const;
 const COIN = 1e3;
 const LOVED = 4;
 const HANDY = { bag: 2, cook: 1, craft: 1, shop: 0 } as const;
@@ -253,12 +258,14 @@ export function giftUnlockHints(receiver: Receiver, reaction: GiftReaction, key:
 }
 
 /** 一位友邻能收的每样东西，好的在前 */
-function options(receiver: Receiver, supply: GiftSupply): Option[] {
+function options(receiver: Receiver, supply: GiftSupply, goal: GiftGoal): Option[] {
   const found: Option[] = [];
   for (const [name, opinion] of opinionsOf(receiver)) {
     if (!worthGiving(opinion) || receiver.skipped.has(name)) continue;
     const { match, fresh, doubtful, lowerPriority } = hopedFor(receiver, name)!;
-    const base = GIVEN + (fresh ? FRESH : 0) - (lowerPriority ? DOUBT : 0) + (match.reaction === 'love' ? LOVED : 0);
+    const gain = goal === 'bond' ? receiver.bonds?.get(name)?.points ?? 0 : 0;
+    const base = GIVEN + (fresh ? FRESH : 0) - (lowerPriority ? DOUBT : 0)
+      + gain * BOND + (match.reaction === 'love' ? LOVED : 0);
     const add = (source: GiftSource, cost: number | null, count: number, untried = false, weight = cost) => {
       if (count <= 0) return;
       const value = base - (untried ? DOUBT : 0) + HANDY[source] - COIN * Math.min(UNKNOWN_COST, weight ?? UNKNOWN_COST);
@@ -480,7 +487,7 @@ export function planGifts(receivers: readonly Receiver[], supply: GiftSupply, go
   let waiting = receivers;
   if (receivers.length > TOGETHER) {
     // 分批算时不一定是最优：前一批先挑，所以能发现新喜好的排在前面
-    const best = new Map(receivers.map((receiver) => [receiver, options(receiver, supply)[0]?.value ?? -Infinity]));
+    const best = new Map(receivers.map((receiver) => [receiver, options(receiver, supply, goal)[0]?.value ?? -Infinity]));
     waiting = [...receivers].sort((a, b) => best.get(b)! - best.get(a)! || 0);
   }
   for (let left = supply; waiting.length; waiting = waiting.slice(TOGETHER)) {
@@ -489,8 +496,17 @@ export function planGifts(receivers: readonly Receiver[], supply: GiftSupply, go
     left = leftAfter([...gifts.values()], left);
   }
   const gifts = new Map(receivers.flatMap(({ id }) => (chosen.has(id) ? [[id, chosen.get(id)!] as const] : [])));
+  const bond = { points: 0, unknown: 0 };
+  for (const receiver of receivers) {
+    const gift = gifts.get(receiver.id);
+    if (!gift) continue;
+    const points = receiver.bonds?.get(gift.name)?.points;
+    if (points == null) bond.unknown++;
+    else bond.points += points;
+  }
   return {
     gifts,
+    bond,
     visits: new Set([...gifts.values()].filter(({ source }) => source === 'shop').map(({ name }) => name)).size,
     cost: [...gifts.values()].reduce((sum, { cost }) => sum + (cost ?? 0), 0),
   };
@@ -498,7 +514,7 @@ export function planGifts(receivers: readonly Receiver[], supply: GiftSupply, go
 
 /** 几位一起算，返回友邻 id → 送什么 */
 function planTogether(receivers: readonly Receiver[], supply: GiftSupply, goal: GiftGoal): Map<string, GiftChoice> {
-  let menus = receivers.map((receiver) => options(receiver, supply));
+  let menus = receivers.map((receiver) => options(receiver, supply, goal));
   let result = assign(menus, goal, supply.purchases);
   // 每一轮都从一位的名单里划掉几样，所以一定会停
   for (let short = shortage(result.gifts, supply); short; short = shortage(result.gifts, supply)) {
