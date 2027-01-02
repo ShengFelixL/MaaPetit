@@ -135,6 +135,10 @@
 | 「获得物品」页 | `agent/shared/reward_page.py`：`RewardPage` 按图认，不用读字；`shows_reward` 按它写的字认，繁体和日文也认得 | `tests/test_layers.py` 的 `OWNERS` 会提醒 |
 | 有没有开着对话，它在等什么：选一个回答、按键，还是只能等它走完 | `agent/shared/dialogue.py` 的 `DialogueDetector`；只想知道有没有的，问 `shows_dialogue` | 评审人 |
 | 一格物品的件数和星级 | `agent/shared/item_cell.py` | 评审人 |
+| 多帧读数如何合并 | `agent/shared/readings.py` · `agreed`。翻页时同一个位置出现多次，先确认行列和页签，再让每种读数判断什么算没看清。有效值冲突不靠重复次数决定。普通选料优先看完整格，自由烹饪按页签与行列区分同样的两堆。背包只对不确定的生物名尝试其他视图，不用其他格的名字覆盖当前格。 | `tests/test_backpack_scan.py` · `tests/test_cooking_inventory_scan.py` · `tests/test_cooking_recipe_scan.py` |
+| 同帧识别与扫描统计 | `layers/l1/ops.py` 的 `Observation.ocr` 只复用同一次观察、同一个读取器、相同区域和参数的结果，空结果也复用，每帧最多 32 个区域组合。另裁或缩放的图片单独读。是否还能按这张图点击仍由 L1 判断。 | `tests/test_scan_views.py` |
+| 扫描时显示进度和待核对的小图 | 客户端 `runs/scanRun.ts` 在启动时读取开关。各任务 L4 从已有读数决定显示内容，`agent/shared/l4/scan_progress.py` 管窗口生命周期、合并刷新和图片数量，`layers/l1/overlay.py` 只负责绘制。L3 只回传扫描过程中已有的读数和格图，显示不能增加截图、OCR 或写报告。 | `tests/test_scan_progress.py` · 各任务扫描测试 |
+| 复核哪一格、留哪张图 | 位置和完整度由各页判断。`shared/scan_views.py` 的 `Alternate` 只在原图外保留一张符合条件的候选图。`shared/readings.py` 的 `Agreement` 保留已读出的冲突。每个字段每格结算一次，`logs/performance` 的 `scan.*` 只计直接读出、补读成功、冲突和未读清的次数，复核次数另计。背包名称按点开详情卡之前的识别统计。 | `tests/test_scan_views.py` · `tests/test_cooking_inventory_scan.py` |
 | 随程序带的图标 | `agent/shared/item_icons.py` | `tests/test_layers.py`：别的模块打开图片文件会报 |
 | 游戏里有哪些物品，编号、品质和图标 | `agent/shared/item_lists.py` 的 `ListedItems` | `tests/test_layers.py`：别的模块打开图片文件会报 |
 | 读到的名字是哪样东西 | `agent/shared/item_names.py`，编号是 `ListedItems` 的 `number`；客户端 `records/album/albumSync.ts` 用 `nameLookup` 匹配万象收藏的扫描结果，手动填写和历史更正共用 `albumReviewChecker` 按页签核对名称、编号和重复项；菜谱和灶台上的食材：`cooking/names.py` | 评审人 |
@@ -143,6 +147,7 @@
 | 翻页，接上各屏，看全了没有 | `layers/l3/coverage.py` 的 `ListReader`：整份读下来用 `read`，每一屏上都有事要做用 `pages`；交出 `Whole` 或 `Part`。每一行有名字、自己说得出是哪一行的清单用 `Walk` 就够：两头看到没有记在它的 `Coverage` 里，由 `Coverage.of` 说是哪一种 | 类型检查：`Whole` 和 `Part` 不分开处理通不过，也都不能当成「是」或「不是」。`tests/test_layers_coverage.py`：自己翻清单、自己说看到底了会报 |
 | 背包有没有打开，打开的是哪个页签 | `agent/shared/backpack_tabs.py` 的 `backpack_tab`；格连商店的出售页和友邻的赠礼页也有这个面板，它不当成背包 | 评审人 |
 | 背包的面板：页签、格子、翻页、点选一样物品读它的说明 | `agent/shared/l2/backpack_panel.py` 的 `BackpackPanel`，格子在图上的位置在 `agent/shared/backpack_grid.py` | 评审人。别的任务里还有自己的三份：`action/open_meteors.py`、`agent/glenn_food.py`、`glenn_sell_vision.py` |
+| 背包何时点开详情卡 | `agent/backpack/l3/backpack.py` 按页签共用一份失败记录。非排序页签走 `ListReader.pages(fail_on_gap=True)`，保留点卡前的读数画面，点完由 L2 核对页签、目标和列表位置。家具和服装整栏识别。位置有歧义时不采信临时卡名或数量，最终覆盖仍由 `reader.of` 判定。 | `tests/test_backpack_scan.py` · `tests/test_layers_coverage.py` |
 | 点开的说明连着几张读不到名字就停 | `layers/l3/cards.py` 的 `UnreadCards` | 评审人 |
 | 认过的图片留到下次用，放在哪 | `agent/shared/kept_pictures.py` | `tests/test_layers.py`：别的模块打开图片文件会报 |
 
@@ -171,6 +176,7 @@
 | 自动做菜和自动探索的清单收哪些菜，一道菜算不算还没学会 | 客户端 `records/cookingPlan/autoCookDishes.ts` | 评审人 |
 | 自动做菜按现在的设置会不会做一道菜，做得了几份 | 客户端 `records/cookingPlan/autoCookServings.ts` | 客户端 `layers.test.ts` 的 `OWNERS` |
 | 往制作队列、自动做菜的清单里加东西 | 客户端两个 store 的 `atLeast`：`records/craftQueue/craftQueueStore.ts`、`records/cookingPlan/cookingAutoCookPlanStore.ts`。只说至少要多少，不到才补，够了不动 | 客户端 `craftQueue.test.ts`、`cookingAutoCookPlan.test.ts`。先看了有几件再自己加，评审人才看得出 |
+| 常驻足迹的档位、进度与推荐 | `resource/data/footprints.json` 定义目标与奖励，`agent/footprints/` 仅报告观察结果，`maapetit-account/src/footprints.rs` 核对阶段与账号记录，`records/footprints/` 算缺口及排序 | `tests/fixtures/tasks/footprint_scan.json`、`footprints.test.ts` |
 | 从愿望单或预设导入制作队列 | `features/furniture-clothing/CraftImport.tsx` 只保留弹窗草稿。`flows/craftImport.ts` 核对账号并衔接背包、愿望单与队列。`records/craftQueue/` 检查容量并在写入前核对队列 | 客户端 `wishlist.test.ts`、`craftQueue.test.ts`，两处入口都要先预览，确认只改队列 |
 | 家具和服饰的来源、清单和成品库存 | 客户端 `catalog/livingCatalog.ts` 定来源分组，`records/wishlist/` 保存目标、按来源合计费用。`records/living/` 的 `livingNeed` 通过 `countedLevels` 取同款成品确认数。愿望单、材料合计和制作导入共用缺口，底数未知时显示上限 | 客户端 `wishlist.test.ts`、`craftQueue.test.ts` |
 | 制作预设 | 客户端 `records/craftQueue/craftPresetStore.ts` 存本机预设，按名字核对再更新或删除。本次制作只减队列 | 客户端 `savedFiles.test.ts`、`twoPages.test.ts`、`craftQueue.test.ts` |
