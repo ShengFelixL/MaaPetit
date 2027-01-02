@@ -1530,6 +1530,58 @@ mod tests {
     }
 
     #[test]
+    fn the_fence_uses_the_table_reading_not_the_outdated_bag_and_replays_once() {
+        let root = make_temp_root("craft_held");
+        edit(&root, json!({"30104":[558], "1836":[5]})).unwrap();
+        let start = stored(&root, "balances")["calibrated_us"]["30104"][0].as_u64().unwrap() + 1;
+        let fence = || {
+            let mut report = workbench("fence", &[start]);
+            report.fields["queue"] = json!([{"id":"1836","name":"旷野木栅栏","made":2,"count":2,"state":"done"}]);
+            report.fields["batches"] = json!([{"id":"1836","made":2,"start_us":start,"end_us":start+1,
+                "materials":[["碎木",3,669]]}]);
+            report
+        };
+        for _ in 0..2 {
+            assert!(keep_crafts(&root, fence()).unwrap().lost().is_none());
+            let now = told_of(&root, ACCOUNT).unwrap();
+            assert_eq!(held(&now, "30104"), json!([663]));
+            assert_eq!(held(&now, "1836"), json!([7]));
+            assert_eq!(stored(&root, "balances")["calibrated_us"]["30104"][0], start);
+        }
+        edit(&root, json!({"30104":[700]})).unwrap();
+        keep_crafts(&root, fence()).unwrap();
+        assert_eq!(held(&told_of(&root, ACCOUNT).unwrap(), "30104"), json!([700]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn repeated_materials_and_single_level_ingredients_use_the_latest_confirmed_reading() {
+        let root = make_temp_root("craft_each");
+        let report = |rounds: usize| {
+            let mut report = workbench("straw", &[10, 20][..rounds]);
+            report.fields["queue"] = json!([{"id":"1411","name":"守耕稻草人","made":rounds,"count":2,"state":"done"}]);
+            for (i, batch) in report.fields["batches"].as_array_mut().unwrap().iter_mut().enumerate() {
+                batch["id"] = json!("1411");
+                batch["materials"] = if i == 0 {
+                    json!([["小麦",5,15],["碎木",10,100]])
+                } else {
+                    json!([["碎木",10,83],["小麦",5,5]])
+                };
+            }
+            report
+        };
+        for (rounds, wood, wheat) in [(1, 90, 10), (2, 73, 0), (2, 73, 0)] {
+            assert!(keep_crafts(&root, report(rounds)).unwrap().lost().is_none());
+            let now = told_of(&root, ACCOUNT).unwrap();
+            assert_eq!(held(&now, "30104"), json!([wood]));
+            assert_eq!(held(&now, "30215"), json!([wheat]));
+            assert_eq!(held(&now, "1411"), json!([rounds]));
+        }
+        assert_eq!(stored(&root, INGREDIENTS)["calibrated_us"]["30215"][0], 20);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn confirmed_batches_survive_replay_recalibration_and_account_switches() {
         let root = make_temp_root("craft_batches");
         let other = "CN:500000002";
@@ -1630,7 +1682,7 @@ mod tests {
         edit(&root, json!({"30104":[10]})).unwrap();
         let at = stored(&root, "balances")["calibrated_us"]["30104"][0].as_u64().unwrap() + 10;
         let mut wrong = workbench("bad", &[at]);
-        wrong.fields["batches"][0]["materials"][0][1] = json!(4);
+        wrong.fields["batches"][0]["materials"][0] = json!(["碎木", 4, 888]);
         assert!(keep_crafts(&root, wrong).unwrap().lost().is_some());
         assert_eq!(held(&told_of(&root, ACCOUNT).unwrap(), "1101"), json!([1]));
         let mut malformed = workbench("bad_count", &[at + 2]);
@@ -1654,27 +1706,30 @@ mod tests {
     fn only_unambiguous_stacks_are_debited_in_a_mixed_recipe() {
         let root = make_temp_root("craft_levels");
         edit(&root, json!({"30104":[20],"30128":[15],"41006":[1,2,0]})).unwrap();
-        let fish = |session: &str| {
+        let fish = |session: &str, fish_total: u64, wood: u64| {
             let start = chrono::Utc::now().timestamp_micros() + 10;
             let fields = json!({
                 "queue":[{"id":"1977","name":"鱼形沙包","made":1,"count":1,"state":"done"}],
                 "crafted":[], "carried":[],
                 "batches":[{"id":"1977","made":1,"start_us":start,"end_us":start+1,
-                    "materials":[["碎木",5],["碎石",5],["食蚊鱼",1]]}]
+                    "materials":[["碎木",5,wood],["碎石",5],["食蚊鱼",1,fish_total]]}]
             });
             let mut scan = Found::now(ACCOUNT, true, fields.as_object().unwrap().clone());
             scan.session = session.into();
             keep_crafts(&root, scan).unwrap()
         };
-        assert!(fish("mixed").lost().is_some());
+        assert!(fish("mixed", 3, 40).lost().is_some());
         let now = told_of(&root, ACCOUNT).unwrap();
         assert_eq!(held(&now, "41006"), json!([1,2,0]));
-        assert_eq!(held(&now, "30104"), json!([15]));
+        assert_eq!(held(&now, "30104"), json!([35]));
         edit(&root, json!({"41006":[0,2,0]})).unwrap();
-        assert!(fish("known").lost().is_none());
+        assert!(fish("changed", 4, 35).lost().is_some());
+        assert_eq!(held(&told_of(&root, ACCOUNT).unwrap(), "41006"), json!([0,2,0]));
+        assert!(fish("known", 2, 30).lost().is_none());
         let now = told_of(&root, ACCOUNT).unwrap();
         assert_eq!(held(&now, "41006"), json!([0,1,0]));
-        assert_eq!(held(&now, "30128"), json!([5]));
+        assert_eq!(held(&now, "30128"), json!([0]));
+        assert_eq!(held(&now, "30104"), json!([25]));
         std::fs::remove_dir_all(root).unwrap();
     }
 

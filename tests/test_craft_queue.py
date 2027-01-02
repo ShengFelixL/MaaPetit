@@ -262,6 +262,7 @@ def test_the_queue_is_made_in_order_and_reported(view, report):
     assert states(result) == [("家具辛五", 4, "done"), ("家具甲二", 3, "short"), ("家具辛六", 0, "short"),
                               ("家具乙一", 1, "done")]
     assert table.made == {"家具辛五": 4, "家具甲二": 3, "家具乙一": 1}
+    assert result["batches"][1]["materials"] == [["碎木", 5, 40], ["树胶", 3, 9]]
     assert result["queue"][1]["lacking"] == {"树胶": 6}  # 碎木 was enough for the two others
     assert result["queue"][2]["lacking"] == {"月石": 1}
     assert result["lines"][-1] == "家具制作结束：共做了 8 件，2 种全部做完，2 种没做完。"
@@ -273,8 +274,10 @@ def test_more_than_the_game_makes_at_once_takes_several_rounds(report):
     assert done and states(result) == [("家具甲一", 210, "done")]
     assert table.confirms == 3 and table.made == {"家具甲一": 210}
     assert [batch["made"] for batch in result["batches"]] == [99, 99, 12]
-    assert all(batch["materials"] == [["碎木", 5]] and 0 < batch["start_us"] <= batch["end_us"]
-               for batch in result["batches"])
+    assert [batch["materials"] for batch in result["batches"]] == [
+        [["碎木", 5, 1250]], [["碎木", 5, 755]], [["碎木", 5, 260]],
+    ]
+    assert all(0 < batch["start_us"] <= batch["end_us"] for batch in result["batches"])
 
 
 @pytest.mark.parametrize("want, enough, rounds", [(200, 150, 2), (105, 102, 2), (200, 250, 3), (99, 99, 1), (100, 99, 1)])

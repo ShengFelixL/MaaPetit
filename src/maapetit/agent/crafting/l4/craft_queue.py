@@ -163,7 +163,8 @@ def craft_order(macros: CraftMacros, order: CraftOrder, report: CraftReport) -> 
             # Only a confirmed result goes into the cumulative report, before leaving the result page.
             report.batches.append({
                 "id": order.id, "made": crafted.made, "start_us": start, "end_us": end,
-                "materials": [[m.name, m.need] for m in crafted.materials],
+                # The detail was stable before confirmation. Report what it showed, never a computed balance.
+                "materials": [[m.name, m.need, m.held] for m in crafted.materials],
             })
             report.publish(f"{order.name} · 做好 {crafted.made} 件，共 {order.made}/{order.count}", required=True)
             macros.back()

@@ -37,6 +37,13 @@ pub struct Inventory {
     pub touched: Touched,
 }
 
+/// A confirmed cost. The source may also have observed the total before spending.
+pub struct Debit<'a> {
+    pub id: &'a str,
+    pub units: u64,
+    pub held: Option<u64>,
+}
+
 /// What a scan saw on one tab.
 pub struct Seen {
     /// What was recognized, by id.
@@ -62,8 +69,12 @@ impl Inventory {
     /// A gift, its undo and confirmed spending all invalidate earlier observations.
     /// Unlike a replacement these must not cancel other spending.
     fn adjust(&mut self, id: &str, levels: BTreeSet<usize>) {
+        self.adjust_at(id, levels, now_us());
+    }
+
+    fn adjust_at(&mut self, id: &str, levels: BTreeSet<usize>, when: u64) {
         if let Some(balances) = self.balances.as_mut().filter(|_| !levels.is_empty()) {
-            calibrate(&mut balances.adjusted_us, BTreeMap::from([(id.to_owned(), levels.clone())]), now_us());
+            calibrate(&mut balances.adjusted_us, BTreeMap::from([(id.to_owned(), levels.clone())]), when);
             self.changed.insert(BALANCES);
         }
         touch(&mut self.touched, id, levels);
@@ -96,25 +107,40 @@ impl Inventory {
         Ok(())
     }
 
-    /// Apply an observed consumption once. An uncertain quantity stays unknown,
-    /// and a later replacement already includes the operation.
-    pub(crate) fn consume(&mut self, id: &str, units: u64, start: u64, end: u64, at: &str) -> Order {
+    /// A newer replacement covers the debit. A newer delta (e.g. a gift) only
+    /// invalidates the observed total: still subtract the confirmed cost once.
+    pub(crate) fn consume(&mut self, debit: &Debit<'_>, start: u64, end: u64, at: &str) -> Order {
+        let Debit { id, units, held } = *debit;
+        let Some(balances) = &self.balances else { return Order::Review };
         let material = MATERIALS.get(id);
         let ingredient = material.is_some_and(Material::is_ingredient);
-        let marks = if ingredient {
-            self.ingredients.as_ref().ok().and_then(Option::as_ref).map(|stock| &stock.calibrated_us)
-        } else {
-            self.balances.as_ref().map(|balances| &balances.calibrated_us)
-        };
-        let Some(marks) = marks else { return Order::Review };
         let levels = material.map_or(1, Material::levels);
+        let marks = if ingredient {
+            let Ok(stock) = &self.ingredients else { return Order::Review };
+            stock.as_ref().map(|stock| &stock.calibrated_us)
+        } else {
+            Some(&balances.calibrated_us)
+        };
+        let empty = BTreeMap::new();
+        let marks = marks.unwrap_or(&empty);
         let decision = decide(marks, None, id, 0..levels, start, end, false);
         if decision != Order::Apply {
             return decision;
         }
-        let level = if ingredient {
+        let valid = held.filter(|n| (units..=MAX_COUNT).contains(n));
+        let observed = valid.filter(|_| {
+            decide(marks, Some(&balances.adjusted_us), id, 0..levels, start, end, false) == Order::Apply
+        });
+        // The detail describes the pre-batch balance. Keep the observation and the spend
+        // on the action clock, not the later time the cumulative report reaches the host.
+        let level = if let Some(total) = observed.filter(|_| levels == 1) {
+            if !self.replace_total(id, total - units, start, at, ingredient) {
+                return Order::Review;
+            }
+            0
+        } else if ingredient {
             let Ok(Some(stock)) = &mut self.ingredients else { return Order::Review };
-            let Some(level) = stock.consume(id, units) else { return Order::Review };
+            let Some(level) = stock.consume(id, units, observed) else { return Order::Review };
             self.changed.insert(INGREDIENTS);
             level
         } else {
@@ -128,8 +154,28 @@ impl Inventory {
             self.put_on_tab(name, id, number);
             0
         };
-        self.adjust(id, BTreeSet::from([level]));
-        Order::Apply
+        self.adjust_at(id, BTreeSet::from([level]), end);
+        if valid != held { Order::Review } else { Order::Apply }
+    }
+
+    /// Only an item with a single balance can be replaced from an aggregate reading.
+    fn replace_total(&mut self, id: &str, left: u64, start: u64, at: &str, ingredient: bool) -> bool {
+        if ingredient {
+            let Ok(section) = self.ingredients_mut() else { return false };
+            let stock = section.get_or_insert_default();
+            if !stock.observed(id, &BTreeMap::from([(0, left)]), Some(at)) {
+                return false;
+            }
+            stock.note_balance(id, std::iter::once(0), start);
+        } else {
+            let place = self.place_of(id);
+            if self.broken.contains(&place) {
+                return false;
+            }
+            self.replace_counts(Touched::from([(id.to_owned(), BTreeSet::from([0]))]), start);
+            self.put_on_tab(place, id, Number::typed(left, at));
+        }
+        true
     }
 
     /// Credit a confirmed non-ingredient output. Only a fresh number or a
@@ -317,7 +363,7 @@ impl Inventory {
             }
             if to_its_end && doubt == 0 {
                 if let Some(balances) = self.balances.as_mut().filter(|_| LIVING.contains_key(name)) {
-                    balances.whole_us.insert(name.into(), calibration_time());
+                    balances.whole_us.insert(name.into(), over);
                     self.changed.insert(BALANCES);
                 }
                 for (id, material) in MATERIALS.iter() {

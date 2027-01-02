@@ -8,7 +8,7 @@ use serde::de::IgnoredAny;
 use serde::Deserialize;
 
 use super::{inventory_in, save, FILES, FORM};
-use maapetit_inventory::{Change, Changes, SettlementError};
+use maapetit_inventory::{Change, Changes, Debit, SettlementError};
 use crate::reading::{Found, Kept, NotKept, Unsaved, BAD_REPORT};
 
 const SOURCE: &str = "craft";
@@ -40,8 +40,12 @@ struct Batch {
     start_us: u64,
     end_us: u64,
     made: u64,
-    materials: Vec<(String, u64)>,
+    materials: Vec<Material>,
 }
+
+/// [name, per-piece cost, observed pre-batch total]. A missing reading still allows a debit.
+#[derive(Deserialize)]
+struct Material(String, u64, #[serde(default)] Option<u64>);
 
 #[derive(Deserialize)]
 struct Piece {
@@ -66,11 +70,18 @@ static NAMES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
 });
 
 impl Batch {
-    fn recipe(&self, piece: &'static Piece) -> Option<&'static BTreeMap<String, u64>> {
-        let matches = piece.craft.iter().all(|(id, need)| {
-            self.materials.iter().any(|(label, n)| NAMES.get(id) == Some(label) && n == need)
-        });
-        (matches && self.materials.len() == piece.craft.len()).then_some(&piece.craft)
+    fn costs(&self, piece: &'static Piece) -> Option<Vec<Debit<'static>>> {
+        if self.materials.len() != piece.craft.len() {
+            return None;
+        }
+        // Match the complete recipe by name and cost, not the OCR order. Never reuse a reading.
+        let mut remaining: Vec<_> = self.materials.iter().collect();
+        piece.craft.iter().map(|(id, need)| {
+            let label = NAMES.get(id)?;
+            let index = remaining.iter().position(|Material(name, n, _)| name == label && n == need)?;
+            let Material(_, _, held) = remaining.swap_remove(index);
+            Some(Debit { id, units: need * self.made, held: *held })
+        }).collect()
     }
 }
 
@@ -102,9 +113,7 @@ pub(crate) fn keep_crafts(root: &Path, mut scan: Found) -> Result<Kept, NotKept>
             start: batch.start_us,
             end: batch.end_us,
             produced: piece.map(|_| (batch.id.as_str(), batch.made)),
-            used: piece.and_then(|piece| batch.recipe(piece)).map(|recipe| {
-                recipe.iter().map(|(id, need)| (id.as_str(), need * batch.made)).collect()
-            }),
+            used: piece.and_then(|piece| batch.costs(piece)),
         }
     }).collect();
     let mut record = scan.open_changes(root, &FILES, &FORM)?;

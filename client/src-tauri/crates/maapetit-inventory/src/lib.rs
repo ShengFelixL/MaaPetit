@@ -12,6 +12,6 @@ mod snapshot;
 mod tab;
 
 pub use ingredients::{Ingredients, Reading};
-pub use inventory::{Inventory, Seen, INGREDIENTS};
+pub use inventory::{Debit, Inventory, Seen, INGREDIENTS};
 pub use number::{Touched, MAX_COUNT};
 pub use settlement::{Change, Changes, SettlementError};
