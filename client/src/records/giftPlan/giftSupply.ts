@@ -5,10 +5,11 @@ import { craftsFromStock } from '@/records/crafts';
 import { craftProfit } from '@/catalog/craftProfit';
 import { dishesFromStock } from '@/records/recipeStatus';
 import { entryOf, heldCount, type Inventory } from '@/records/inventory';
-import { observedOverlap, possibleLikes, type GiftLike, type GiftUnlockHint, type GiftSupply, type HeldGift, type MadeGift, type Receiver } from './giftPlan';
+import { observedOverlap, opinionsOf, possibleLikes, type GiftLike, type GiftUnlockHint, type GiftSupply, type HeldGift, type MadeGift, type Receiver } from './giftPlan';
 import { giftPrice } from '@/catalog/handbookGiftItems';
 import { giftPreferenceItems } from '@/catalog/handbookGiftTags';
-import type { neighbors } from '@/catalog/handbookNeighbors';
+import { estimateGiftBond, type GiftBond } from '@/catalog/giftBond';
+import { neighborById, type neighbors } from '@/catalog/handbookNeighbors';
 import type { LivingItem } from '@/catalog/livingCatalog';
 import type { LivingEntries } from '@/catalog/livingLookup';
 import { getMaterialById, getMaterialSellPrice } from '@/catalog/materialPrices';
@@ -41,6 +42,54 @@ export function giftReceiver(neighbor: Neighbor, found: FoundGifts | undefined, 
   };
 }
 
+/** 只取不随账号变化的匹配结果。缓存跟随两份图鉴；切换账号时不复用库存、解锁或送礼记录。 */
+interface GiftEstimates {
+  bonds: ReadonlyMap<string, GiftBond>;
+  dislikes: ReadonlySet<string>;
+}
+
+const estimatesByCatalog = new WeakMap<LivingEntries, Map<string, GiftEstimates>>();
+const emptyEstimates: GiftEstimates = { bonds: new Map(), dislikes: new Set() };
+
+function estimates(neighborId: string, living: LivingEntries): GiftEstimates {
+  const neighbor = neighborById.get(neighborId);
+  if (!neighbor || !living.size) return emptyEstimates;
+  let cache = estimatesByCatalog.get(living);
+  if (!cache) {
+    cache = new Map();
+    estimatesByCatalog.set(living, cache);
+  }
+  const previous = cache.get(neighborId);
+  if (previous) return previous;
+
+  const receiver = giftReceiver(neighbor, undefined, living);
+  const bonds = new Map<string, GiftBond>();
+  const dislikes = new Set<string>();
+  for (const [name, opinion] of opinionsOf(receiver)) {
+    if (opinion === 'both') bonds.set(name, { points: null, basis: 'conflict' });
+    if (opinion === 'dislikes') dislikes.add(name);
+    if (opinion !== 'likes') continue;
+    const match = possibleLikes(receiver.likes, name).find(like => like.items.has(name));
+    if (match) bonds.set(name, estimateGiftBond(neighborId, name, match.reaction, living.get(name)));
+  }
+  const result = { bonds, dislikes };
+  cache.set(neighborId, result);
+  return result;
+}
+
+export const giftBonds = (neighborId: string, living: LivingEntries) => estimates(neighborId, living).bonds;
+
+export function giftResponse(neighborId: string, name: string, living: LivingEntries) {
+  const { bonds, dislikes } = estimates(neighborId, living);
+  return dislikes.has(name) ? 'dislike' : bonds.get(name);
+}
+
+/** 分值相同保持原顺序，资料不足放在已知条目之后。只用于点名最爱。 */
+export function orderLovedGifts(gifts: readonly Gift[], bonds: ReadonlyMap<string, GiftBond>) {
+  const points = (gift: Gift) => bonds.get(gift.name)?.points ?? -1;
+  return [...gifts].sort((a, b) => points(b) - points(a));
+}
+
 export type PreferenceStock = Pick<GiftStock, 'inventory' | 'living'> & { ids: BackpackItemIds | null };
 
 /** 实测只改变清单的第一排序条件，仍保留多重匹配提示。 */
@@ -58,7 +107,8 @@ export function orderPreferenceItems(
 ) {
   return items.map(name => {
     const item = living.get(name);
-    const plain = ids?.get(name);
+    // Until both catalogs arrive a player's outfit must never stand in for the gift.
+    const plain = living.size ? ids?.get(name) : undefined;
     const id = plain === undefined ? undefined : givenId(plain, item);
     const hint = hints?.get(name);
     return {

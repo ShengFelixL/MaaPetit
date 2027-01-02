@@ -17,6 +17,7 @@ import { LivingWays } from './LivingWays';
 import { RecordLine } from './RecordLine';
 
 interface Props {
+  children?: import('react').ReactNode;
   /** 要看的物品；传 null 表示不显示 */
   entry: LivingEntry | null;
   onClose: () => void;
@@ -29,7 +30,7 @@ export function LivingPeekCard({ entry, ...props }: Props) {
   return entry && <PeekCard key={entry.item.id} entry={entry} {...props} />;
 }
 
-function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift = false }: Props & { entry: LivingEntry }) {
+function PeekCard({ children, entry: { catalog, item }, onClose, onSearchAggregator, gift = false }: Props & { entry: LivingEntry }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const { marked, notice, toggle } = useHandbookMarks(catalog, true);
@@ -84,6 +85,7 @@ function PeekCard({ entry: { catalog, item }, onClose, onSearchAggregator, gift 
         </p>
       )}
       <RecordLine notice={notice} />
+      {children}
     </PeekDialog>
   );
 }

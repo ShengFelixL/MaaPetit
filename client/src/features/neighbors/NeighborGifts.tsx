@@ -2,6 +2,10 @@
  * 友邻详情里的「送礼偏好」：最喜爱、喜欢、不喜欢三栏。每条右边的小按钮写着解锁了没有，点一下切换；
  * 确定没解锁的图标变灰。
  */
+import { useState } from 'react';
+import { giftBonds, orderLovedGifts } from '@/records/giftPlan';
+import type { GiftBond } from '@/catalog/giftBond';
+import { BondBadge } from './GiftBond';
 import clsx from 'clsx';
 import { useDetailTrigger } from '@/hooks/useDetailTrigger';
 import { useTranslation } from 'react-i18next';
@@ -38,6 +42,9 @@ const LOCKED = 'grayscale opacity-40';
 
 export function NeighborGifts({ compact, neighbor, living, found, tagLabel, itemLabel, onOpenTag, opener, onToggle }: Props) {
   const { t } = useTranslation();
+  const [byBond, setByBond] = useState(false);
+  const bonds = giftBonds(neighbor.id, living);
+  const loved = byBond ? orderLovedGifts(neighbor.gifts.love, bonds) : neighbor.gifts.love;
   return (
     <div className={clsx('grid gap-3', compact ? 'sm:grid-cols-2' : 'md:grid-cols-3')}>
       {GIFT_REACTIONS.map((reaction) => (
@@ -46,8 +53,17 @@ export function NeighborGifts({ compact, neighbor, living, found, tagLabel, item
           className={clsx('grid min-w-0 grid-cols-1 content-start gap-2 rounded-md border border-border bg-bg-canvas p-3',
             compact && reaction === 'like' && 'sm:col-start-2 sm:row-span-2 sm:row-start-1')}
         >
-          <h4 className="text-sm font-semibold">{t(`handbook.${reaction}`)}</h4>
-          {neighbor.gifts[reaction].map((gift) => gift.kind === 'tag' ? (
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <h4 className="text-sm font-semibold">{t(`handbook.${reaction}`)}</h4>
+            {reaction === 'love' && (
+              <button type="button" aria-pressed={byBond} data-gift-order
+                onClick={() => setByBond(!byBond)}
+                className={clsx('mp-btn mp-btn-xs', byBond && 'mp-btn-selected')}>
+                {t('handbook.bondFirst')}
+              </button>
+            )}
+          </div>
+          {(reaction === 'love' ? loved : neighbor.gifts[reaction]).map((gift) => gift.kind === 'tag' ? (
             <TagGift
               key={gift.name}
               tag={gift}
@@ -60,6 +76,7 @@ export function NeighborGifts({ compact, neighbor, living, found, tagLabel, item
             />
           ) : (
             <ItemGift
+              bond={bonds.get(gift.name)}
               key={gift.name}
               name={gift.name}
               label={itemLabel(gift.name)}
@@ -115,7 +132,8 @@ const CARD = 'relative w-full rounded-sm border border-border bg-bg-elevated p-2
 const NAME = 'min-w-min flex-1 basis-16 text-left break-words';
 const OPEN = `${NAME} after:absolute after:inset-0 after:rounded-sm`;
 
-function ItemGift({ name, label, state, onOpen, onToggle }: {
+function ItemGift({ name, label, state, onOpen, onToggle, bond }: {
+  bond?: GiftBond;
   name: string;
   label: string;
   state: FoundState;
@@ -125,7 +143,10 @@ function ItemGift({ name, label, state, onOpen, onToggle }: {
   return (
     <div className={clsx(CARD, 'flex flex-wrap items-center gap-2', onOpen && 'transition-colors hover:border-accent/60')} data-named-gift={name}>
       <span className={clsx('shrink-0', state === 'locked' && LOCKED)}><HandbookItemIcon name={name} size={28} /></span>
-      {onOpen ? <button type="button" onClick={onOpen} className={OPEN}><strong>{label}</strong> ›</button> : <strong className={NAME}>{label}</strong>}
+      <div className="min-w-0 flex-1 basis-20">
+        {onOpen ? <button type="button" aria-haspopup="dialog" onClick={onOpen} className={OPEN}><strong>{label}</strong> ›</button> : <strong>{label}</strong>}
+        {bond && <div className="mt-0.5"><BondBadge bond={bond} /></div>}
+      </div>
       {onToggle && <FoundToggle state={state} label={label} onToggle={onToggle} />}
     </div>
   );

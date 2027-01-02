@@ -187,7 +187,7 @@ interface Option extends GiftChoice {
 const worthGiving = (opinion: Opinion): boolean => opinion === 'likes';
 
 /** 一位友邻对每样写到的东西怎么看；按花色推测的花算对得上 */
-function opinionsOf({ likes, dislikes }: Receiver): Map<string, Opinion> {
+export function opinionsOf({ likes, dislikes }: Receiver): Map<string, Opinion> {
   const reactions = new Map<string, GiftReaction[]>();
   const note = (names: Iterable<string>, reaction: GiftReaction) => {
     for (const name of names) reactions.set(name, [...reactions.get(name) ?? [], reaction]);

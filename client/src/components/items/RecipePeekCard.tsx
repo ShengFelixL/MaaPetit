@@ -26,6 +26,7 @@ import { plannable } from '@/records/cookingPlan';
 import { HandbookItemIcon } from './HandbookItemIcon';
 
 interface Props {
+  children?: import('react').ReactNode;
   /** 要预览的料理 ID；传 null 表示不显示 */
   recipeId: string | null;
   onClose: () => void;
@@ -35,7 +36,7 @@ interface Props {
 
 const chip = 'inline-flex items-center gap-1 rounded-md bg-bg-tertiary px-2 py-0.5 text-xs text-text-primary';
 
-export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench }: Props) {
+export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench, children }: Props) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
   const open = Boolean(recipeId);
@@ -71,7 +72,7 @@ export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench }: Props) {
           aria-modal="true"
           aria-label={name}
           tabIndex={-1}
-          className="mxu-overlay-surface w-full max-w-md space-y-3 rounded-xl border border-border bg-bg-elevated p-4 text-text-primary shadow-[var(--mp-shadow-dialog)] outline-none"
+          className="mxu-overlay-surface max-h-[80vh] w-full max-w-md overflow-y-auto space-y-3 rounded-xl border border-border bg-bg-elevated p-4 text-text-primary shadow-[var(--mp-shadow-dialog)] outline-none"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
@@ -90,6 +91,7 @@ export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench }: Props) {
             </button>
           </div>
 
+          {children}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className={chip}><Flame className="h-3 w-3 text-accent" />{getApplianceLabel(recipe.appliance)}</span>
             <span className={chip}>{getCategoryLabel(recipe.category)}</span>

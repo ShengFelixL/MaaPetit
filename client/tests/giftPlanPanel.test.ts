@@ -183,9 +183,16 @@ describe('what to give today', () => {
     await show();
     const reason = marked('data-gift-reason', '苹果', card('yunguo'))!;
     expect(reason.textContent).toContain('最喜爱 · 苹果');
+    expect(marked('data-gift-bond', '3', card('yunguo'))).toBeDefined();
     await click(reason);
     const peek = () => marked('data-gift-tag-peek', '苹果')!;
     expect(peek().elements('li')).toHaveLength(1);
+    expect(marked('data-gift-bond', '3', peek())).toBeDefined();
+    await click(peek().elements('li')[0].elements('button')[0] as WorkbenchElement);
+    const detail = marked('data-gift-item-peek', '30161')!;
+    expect(marked('data-gift-for', 'yunguo', detail)).toBeDefined();
+    expect(marked('data-gift-bond', '3', detail)).toBeDefined();
+    await click(marked('aria-label', i18n.t('handbook.close'), detail)!);
     expect(marked('data-gift-tag-found', undefined, peek())?.getAttribute('data-gift-state')).toBe('found');
     expect(marked('data-gift-unlock', 'clear', peek())).toBeDefined();
     expect(marked('data-testid', 'gift-preferences')).toBeUndefined();
