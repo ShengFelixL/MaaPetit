@@ -1267,17 +1267,16 @@ export default {
       '向 Sentry 发送崩溃、任务统计及失败任务的相关日志与错误截图，帮助排查问题。日志和截图可能包含游戏账号信息，可随时关闭。',
     helpImproveDiagnostics: '错误与崩溃诊断',
     helpImproveDiagnosticsHint:
-      '上报崩溃堆栈、任务链路及失败任务的日志与错误截图（自动遮罩右下角 UID），用于快速定位故障。',
+      '上报崩溃堆栈、任务链路及失败任务的日志与错误截图（自动遮罩右下角与游戏内手机标题处 UID），用于快速定位故障。',
     helpImproveUsageTelemetry: '匿名功能与性能统计',
     helpImproveUsageTelemetryHint:
       '上报不含 UID、路径或聊天内容的任务成败、钓鱼/砍树效率与分辨率/推理后端统计（每台设备每日最多 40 条），用于衡量版本质量。',
     helpImproveCoastalSamples: '视觉场景采样',
     helpImproveCoastalSamplesHint:
-      '在钓鱼与白线路线任务中低频上传已遮罩右下角 UID 的关键帧截图（每台设备每日最多 8 张，优先异常与暗光场景），用于持续优化鱼影与白线识别模型。',
+      '在钓鱼与白线路线任务中低频上传已遮罩右下角与游戏内手机标题处 UID 的关键帧截图（每台设备每日最多 8 张，优先异常与暗光场景），用于持续优化鱼影与白线识别模型。',
     helpImproveCardHint:
-      '所有上报均不含账号或明文敏感信息、截图自动遮罩右下角 UID，可一键全部关闭或分项独立开关。',
+      '默认全部关闭；所有上报均不含账号或明文敏感信息，截图自动遮罩右下角与游戏内手机标题处 UID，可逐项按需开启或一键全部关闭。',
     helpImproveDisableAll: '一键全部关闭',
-    helpImproveEnableAll: '一键全部开启',
     helpImproveSoftwareDisabledHint: '当前为调试 / 开发版本，已禁用匿名数据上报',
     maxLogsPerInstance: '每个自动流保留的日志上限',
     maxLogsPerInstanceHint: '超过上限会自动丢弃最旧的日志（建议 500～2000）',
@@ -3028,6 +3027,17 @@ export default {
   // 首次启动向导
   firstRun: {
     stepNotice: '使用须知',
+    stepPrivacy: '隐私与数据',
+    privacyTitle: '隐私与可选数据上报',
+    privacySubtitle: '以下三项均默认关闭。仅在你明确开启并确认后，软件才会按所选项目上传匿名数据。',
+    privacyUpgradeBanner:
+      '根据隐私政策 v{{version}}，旧版本的可选遥测与采样开关已重置为默认关闭。你可以按需逐项开启，或全部保持关闭直接继续。',
+    privacyScreenshotBadge: '含截图 · 自动遮挡 UID',
+    privacyContributionNote: 'MaaPetit 的进步离不开用户的遥测数据贡献。无论如何，我们尊重您的决定。',
+    privacyFooterNote: '拒绝遥测或随时在「设置 › 隐私与保护」中关闭不影响任何本地自动化功能。',
+    privacyPolicyLink: '查看完整隐私政策',
+    privacyConfirmContinue: '确认并继续',
+    privacyChangeLaterHint: '可在「设置 › 隐私与保护」中随时更改',
     stepGoals: '你想用它做什么',
     stepPrepare: '准备游戏',
     freeNoticeTitle: '免费开源防骗声明',
@@ -3038,7 +3048,7 @@ export default {
     freeNoticeMirrorNote:
       '注：Mirror酱 仅为可选第三方高速下载通道，软件本体 100% 免费，与任何收费商家无关。',
     disclaimerBody:
-      'MaaPetit 是非官方的开源工具，与游戏开发商无关。它只通过截图和模拟键鼠操作《星布谷地》，不修改游戏文件，也不读写内存，但第三方工具仍可能不符合游戏规则。',
+      'MaaPetit 是非官方的开源工具，与游戏开发商无关。默认仅通过截图和模拟键鼠操作《星布谷地》，不修改游戏文件、不读写内存且不读取游戏本地缓存（仅当你在设置中主动开启高级只读缓存选项时才会读取本地地图缓存），但第三方工具仍可能不符合游戏规则。',
     disclaimerRisk: '使用风险由你自行承担。',
     acceptNotice: '我已知晓本软件完全免费开源及上述使用风险，继续使用',
     goalsPrompt: '选择想让 MaaPetit 处理的内容，之后也可以随时在任务列表中增减或调整。',

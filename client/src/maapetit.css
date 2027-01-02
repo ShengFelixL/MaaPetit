@@ -2363,7 +2363,8 @@ html.dark select:not([multiple]):not([size]) {
   }
 }
 
-[data-mp-origin] {
+/* Keep the real control visible when only the dialog surface moves. */
+[data-mp-origin="true"] {
   opacity: 0 !important;
 }
 
@@ -2843,7 +2844,6 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
     display: none;
   }
   .mp-cook-list-rows {
-    padding: 8px 8px 0 0;
     gap: 14px;
   }
   .mp-cook-list-row {
@@ -2908,7 +2908,6 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
     display: none;
   }
   .mp-cook-list-rows {
-    padding: 8px 8px 0 0;
     gap: 14px;
   }
   .mp-cook-list-row {
