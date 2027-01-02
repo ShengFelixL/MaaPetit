@@ -39,11 +39,6 @@ function PeekCard({ item, onClose, onSearchAggregator, onShowRecipes }: Omit<Pro
       name={cookingMaterialName(item.id, item.name, language)}
       icon={<HandbookItemIcon name={item.name} size={56} />}
       note={bought && t('cookingWorkbench.buyPrice', { price: material.buyPrice })}
-      actions={onShowRecipes && (
-        <button type="button" className="mp-btn mp-btn-sm" onClick={() => onShowRecipes(item.id)}>
-          {t('cookingWorkbench.ingredientRecipes')}
-        </button>
-      )}
       onClose={onClose}
       data-ingredient-peek={item.id}
     >
@@ -58,6 +53,11 @@ function PeekCard({ item, onClose, onSearchAggregator, onShowRecipes }: Omit<Pro
       </ul>
       {/* 肉、蛋、奶在杂货店买，不能寄售 */}
       <HowToGet item={item} onSearchAggregator={bought ? undefined : onSearchAggregator} />
+      {onShowRecipes && (
+        <button type="button" className="mp-btn mp-btn-sm" onClick={() => onShowRecipes(item.id)}>
+          {t('cookingWorkbench.ingredientRecipes')}
+        </button>
+      )}
     </PeekDialog>
   );
 }
