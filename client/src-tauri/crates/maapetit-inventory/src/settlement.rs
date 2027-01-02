@@ -5,6 +5,8 @@ use crate::inventory::Inventory;
 pub struct Change<'a> {
     pub start: u64,
     pub end: u64,
+    /// Confirmed product, independent of how many of its inputs can be reconciled.
+    pub produced: Option<(&'a str, u64)>,
     /// None means the materials could not be identified with confidence.
     pub used: Option<Vec<(&'a str, u64)>>,
 }
@@ -48,6 +50,9 @@ impl Changes<'_> {
         }
         if skip < changes.len() {
             for change in &changes[skip..] {
+                if let Some((id, units)) = change.produced {
+                    review |= inventory.produce(id, units, change.start, change.end, at) == Order::Review;
+                }
                 let Some(used) = &change.used else {
                     review = true;
                     continue;
@@ -79,7 +84,7 @@ mod tests {
 
     fn apply(inventory: &mut Inventory, session: &str, starts: &[u64]) -> Result<bool, SettlementError> {
         let changes = starts.iter().map(|&start| Change {
-            start, end: start + 1, used: Some(vec![("30104", 3)]),
+            start, end: start + 1, produced: Some(("1101", 1)), used: Some(vec![("30104", 3)]),
         }).collect();
         Changes { source: "sample", changes, review: false }.apply(inventory, session, "2026-12-25T00:00:01Z")
     }
@@ -101,6 +106,25 @@ mod tests {
         assert_eq!(left(&reloaded), 14);
         assert_eq!(apply(&mut reloaded, "earlier", &[102]), Err(SettlementError::Outdated));
         assert_eq!(left(&reloaded), 14);
+    }
+
+    #[test]
+    fn stale_counts_are_not_added_and_overflow_requires_review() {
+        for (before, count, sure, review) in [
+            (json!({"carried":{"1101":9},"carried_at":"2026-12-24T00:00:00Z","items":{},"unknown":1}), 1, false, false),
+            (json!({"items":{"1101":null},"unknown":0}), 2, false, false),
+            (json!({"items":{"1101":999999},"unknown":0}), 999999, true, true),
+        ] {
+            let mut sections = json!({"furniture":before});
+            sections["furniture"]["updated_at"] = json!("2026-12-25T00:00:00Z");
+            let mut inventory = Inventory::read(sections.as_object().unwrap(), Ok(None));
+            let change = Change { start: 10, end: 11, produced: Some(("1101", 1)), used: Some(vec![]) };
+            let batch = Changes { source: "sample", changes: vec![change], review: false };
+            assert_eq!(batch.apply(&mut inventory, "one", "2026-12-25T00:00:01Z"), Ok(review));
+            let level = &inventory.view()["items"]["1101"]["levels"][0];
+            assert_eq!(level["count"], count);
+            assert_eq!(level["sure"], sure);
+        }
     }
 
     #[test]

@@ -14,7 +14,7 @@ use super::balance::{calibrate, decide, now_us, over_us, Balances, Cursor, Order
 use super::ingredients::{Ingredients, Item, Reading};
 use super::number::{which_tab_counts, Level, Number, Shown, Summary, Touched, MAX_COUNT};
 use super::tab::{number_of, things, Tab, Tabs};
-use crate::materials::{tabs, valid_material_id, Material, MATERIALS};
+use crate::materials::{home_tab, tabs, valid_material_id, Material, LIVING, MATERIALS};
 
 /// The part that has the ingredients. The others have the names of the `tabs`.
 pub const INGREDIENTS: &str = "ingredients";
@@ -84,7 +84,7 @@ impl Inventory {
         }
     }
 
-    /// The cursor and all debits go through the same locked save. A scan can replace
+    /// The cursor and all stock changes go through the same locked save. A scan can replace
     /// counts, but cannot make a previously applied run eligible for replay.
     pub(crate) fn cursor(&self, source: &str) -> Result<Option<&Cursor>, String> {
         Ok(self.balances.as_ref().ok_or(BAD_TAB)?.applied.get(source))
@@ -129,6 +129,41 @@ impl Inventory {
             0
         };
         self.adjust(id, BTreeSet::from([level]));
+        Order::Apply
+    }
+
+    /// Credit a confirmed non-ingredient output. Only a fresh number or a
+    /// complete look that established zero can give an exact new total.
+    pub(crate) fn produce(&mut self, id: &str, units: u64, start: u64, end: u64, at: &str) -> Order {
+        let (Some(balances), Some(tab)) = (&self.balances, home_tab(id)) else { return Order::Review };
+        if self.broken.contains(&tab) || MATERIALS.get(id).is_some_and(Material::is_ingredient) {
+            return Order::Review;
+        }
+        let decision = balances.addition(id, tab, start, end);
+        if decision != Order::Apply {
+            return decision;
+        }
+        let mut number = match number_of(&self.tabs, id) {
+            Some((_, held)) if !held.old => held.clone(),
+            held => Number {
+                minimum: held.is_some() || !self.tabs.get(tab).is_some_and(Tab::whole),
+                ..Number::typed(0, at)
+            },
+        };
+        if number.count.is_none() {
+            number.minimum = true;
+            number.count = Some(u64::from(number.used == 0));
+            number.used = 0;
+        }
+        let count = number.count.unwrap_or_default().saturating_add(units);
+        if count > MAX_COUNT || units == 0 {
+            return Order::Review;
+        }
+        number.count = Some(count);
+        number.typed = true;
+        number.at = Some(at.into());
+        self.put_on_tab(tab, id, number);
+        self.adjust(id, BTreeSet::from([0]));
         Order::Apply
     }
 
@@ -238,7 +273,7 @@ impl Inventory {
 
     /// Where a number that is typed in goes: to the tab that shows all things of its kind, else to the one that has it.
     fn place_of(&self, id: &str) -> &'static str {
-        let home = MATERIALS.get(id).and_then(Material::tab);
+        let home = home_tab(id);
         home.or_else(|| Some(number_of(&self.tabs, id)?.0)).unwrap_or("planting")
     }
 
@@ -276,11 +311,15 @@ impl Inventory {
             let others = others.into_iter().filter(|(id, _)| !touched.contains_key(id));
             let others: BTreeMap<_, _> = others.map(|(id, reading)| (id, reading.total())).collect();
             for (id, count) in &others {
-                if count.is_some() {
+                if count.is_some() || LIVING.contains_key(name) {
                     replaced.insert(id.clone(), BTreeSet::from([0]));
                 }
             }
             if to_its_end && doubt == 0 {
+                if let Some(balances) = self.balances.as_mut().filter(|_| LIVING.contains_key(name)) {
+                    balances.whole_us.insert(name.into(), calibration_time());
+                    self.changed.insert(BALANCES);
+                }
                 for (id, material) in MATERIALS.iter() {
                     if !material.is_ingredient() && material.shown_at(name) && !touched.contains_key(id) && !others.contains_key(id) {
                         replaced.insert(id.clone(), BTreeSet::from([0]));
@@ -299,7 +338,7 @@ impl Inventory {
         self.replace_counts(replaced, over);
         for (id, name, number) in stand {
             // A look at the tab that shows all of its kind says more than any other tab, so it has to stand there.
-            let home = MATERIALS.get(id).and_then(Material::tab).filter(|home| scanned.contains(home));
+            let home = home_tab(id).filter(|home| scanned.contains(home));
             self.put_on_tab(home.unwrap_or(name), id, number);
         }
         let found = shown.into_iter().filter_map(|(id, shown)| {

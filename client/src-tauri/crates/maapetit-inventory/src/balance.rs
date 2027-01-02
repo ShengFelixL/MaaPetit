@@ -38,6 +38,10 @@ pub(super) struct Balances {
     /// A late count must not undo a newer delta. Another independent debit still applies.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub adjusted_us: Calibrations,
+    /// A clean, complete tab also establishes zero for unlisted items. Keep one
+    /// timestamp instead of writing the entire furniture catalog into the save.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub whole_us: BTreeMap<String, u64>,
     /// Runs of one source are serial. Keep one cursor per source, independent of later scans.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub applied: BTreeMap<String, Cursor>,
@@ -53,6 +57,9 @@ impl Balances {
             if table.len() > MAX_MATERIALS || !table.keys().all(|id| valid_material_id(id)) {
                 return None;
             }
+        }
+        if !saved.whole_us.keys().all(|name| crate::materials::tabs().any(|tab| tab == name)) {
+            return None;
         }
         Some(saved)
     }
@@ -98,13 +105,24 @@ pub(super) fn decide(
     }
     let replaced = balances.get(id).copied().unwrap_or_default();
     let adjusted = adjustments.and_then(|rows| rows.get(id)).copied().unwrap_or_default();
-    let mut marks = levels.map(|i| replaced[i].max(adjusted[i]));
+    order(levels.map(|i| replaced[i].max(adjusted[i])), start, end, cached)
+}
+
+fn order(mut marks: impl Iterator<Item = u64> + Clone, start: u64, end: u64, cached: bool) -> Order {
     if marks.clone().all(|mark| mark < start || (cached && mark == end)) {
         Order::Apply
     } else if marks.all(|mark| mark > end) {
         Order::Covered
     } else {
         Order::Review
+    }
+}
+
+impl Balances {
+    pub fn addition(&self, id: &str, tab: &str, start: u64, end: u64) -> Order {
+        let item = self.calibrated_us.get(id).map_or(0, |marks| marks[0]);
+        let whole = self.whole_us.get(tab).copied().unwrap_or_default();
+        order(std::iter::once(item.max(whole)), start, end, false)
     }
 }
 

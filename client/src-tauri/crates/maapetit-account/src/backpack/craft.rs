@@ -66,12 +66,11 @@ static NAMES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
 });
 
 impl Batch {
-    fn recipe(&self, name: &str) -> Option<&'static BTreeMap<String, u64>> {
-        let piece = PIECES.get(&self.id)?;
+    fn recipe(&self, piece: &'static Piece) -> Option<&'static BTreeMap<String, u64>> {
         let matches = piece.craft.iter().all(|(id, need)| {
             self.materials.iter().any(|(label, n)| NAMES.get(id) == Some(label) && n == need)
         });
-        (name == piece.name && matches && self.materials.len() == piece.craft.len()).then_some(&piece.craft)
+        (matches && self.materials.len() == piece.craft.len()).then_some(&piece.craft)
     }
 }
 
@@ -97,12 +96,16 @@ pub(crate) fn keep_crafts(root: &Path, mut scan: Found) -> Result<Kept, NotKept>
     }
 
     let review = queue.iter().any(|line| matches!(line.state.as_str(), "unknown" | "working"));
-    let changes = batches.iter().map(|batch| Change {
-        start: batch.start_us,
-        end: batch.end_us,
-        used: batch.recipe(&lines[batch.id.as_str()].name).map(|recipe| {
-            recipe.iter().map(|(id, need)| (id.as_str(), need * batch.made)).collect()
-        }),
+    let changes = batches.iter().map(|batch| {
+        let piece = PIECES.get(&batch.id).filter(|piece| piece.name == lines[batch.id.as_str()].name);
+        Change {
+            start: batch.start_us,
+            end: batch.end_us,
+            produced: piece.map(|_| (batch.id.as_str(), batch.made)),
+            used: piece.and_then(|piece| batch.recipe(piece)).map(|recipe| {
+                recipe.iter().map(|(id, need)| (id.as_str(), need * batch.made)).collect()
+            }),
+        }
     }).collect();
     let mut record = scan.open_changes(root, &FILES, &FORM)?;
     let mut inventory = inventory_in(root, &record.account, &record.entries);

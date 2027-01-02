@@ -65,7 +65,7 @@ import { removeWishes, useWishlistStore } from '@/records/wishlist/wishlistStore
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { groupWishes, wishGroups, wishMaterials, wishPrices } from '@/records/wishlist';
-import { livingShortfall } from '@/records/living';
+import { livingNeed } from '@/records/living';
 
 const byName = (name: string) => furnitureCatalog.items.find((item) => item.name === name)!;
 const id = (name: string) => String(byName(name).id);
@@ -131,11 +131,15 @@ describe('the sums of the wishlist', () => {
 
   it('counts only current, readable finished pieces', () => {
     const row = { id: id(POST), count: 3 };
-    expect(livingShortfall(inventoryOf({ [row.id]: [4] }), row)).toBe(0);
-    expect(livingShortfall(inventoryOf({ [row.id]: [1] }), row)).toBe(2);
-    expect(livingShortfall(inventoryOf({ [row.id]: [{ old: 9 }] }), row)).toBeNull();
-    expect(livingShortfall(inventoryOf({ [row.id]: [null] }), row)).toBeNull();
-    expect(livingShortfall(null, row)).toBeNull();
+    expect(livingNeed(inventoryOf({ [row.id]: [4] }), row)).toEqual({ need: 0, exact: true });
+    expect(livingNeed(inventoryOf({ [row.id]: [1] }), row)).toEqual({ need: 2, exact: true });
+    for (const bag of [inventoryOf({ [row.id]: [{ old: 9 }] }), inventoryOf({ [row.id]: [null] }), null]) {
+      expect(livingNeed(bag, row)).toEqual({ need: 3, exact: false });
+    }
+    const lower = inventoryOf({ [row.id]: [2] });
+    lower.items[row.id].levels[0].sure = false;
+    expect(livingNeed(lower, row)).toEqual({ need: 1, exact: false });
+    expect(livingNeed(lower, { ...row, count: 2 })).toEqual({ need: 0, exact: true });
   });
 
   it('adds up what is bought elsewhere by currency', () => {
@@ -363,6 +367,24 @@ describe('the furniture and clothing pages', () => {
     expect(at('data-wish-subtotal', 'glenn').textContent).toContain('price=600');
     expect(row()).toBeUndefined();
     expect(Object.keys(disk.wishes).sort()).toEqual([id(BENCH), id(POST)].sort());
+  });
+
+  it('keeps the target after crafting, giving and undoing, and sizes materials and queue by the gap', async () => {
+    const key = id(POST);
+    disk.wishes = { [key]: { count: 5 } };
+    await show(FurnitureWorkbenchModal);
+    await click(at('data-tab', 'wishlist'));
+    for (const [held, gap] of [[1, 4], [3, 2], [5, 0], [4, 1], [5, 0], [3, 2]]) {
+      const record = readRecord({ inventory: afterScans({ furniture: { [key]: held } }) });
+      await React.act(async () => useBackpack.setState({ record: { ...record, accountKey: 'CN:1' } }));
+      expect(at('data-wish-need')?.getAttribute('data-wish-need')).toBe(gap ? String(gap) : undefined);
+      expect(Boolean(at('data-wish-enough'))).toBe(!gap);
+      expect(Boolean(at('data-wish-materials'))).toBe(Boolean(gap));
+      if (gap) expect(at('data-wish-materials').textContent).toContain('×' + Object.values(byName(POST).craft!)[0] * gap);
+      expect(disk.wishes[key]).toEqual({ count: 5 });
+    }
+    await click(at('data-craft-toggle'));
+    expect(useCraftQueueStore.getState().entries).toEqual([{ id: key, count: 2 }]);
   });
 
   it('only imports DIY pieces, opens the queue and leaves the wishlist intact', async () => {

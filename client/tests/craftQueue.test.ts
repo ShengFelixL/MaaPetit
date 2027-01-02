@@ -557,6 +557,8 @@ describe('the tab', () => {
     useBackpack.setState({ record: readRecord({ inventory: afterScans({ furniture: { [chair]: 2 } }) }) });
     await show();
     await React.act(async () => at('data-craft-from-wishes').click());
+    expect(at('data-craft-covered').textContent).toContain('craftQueue.covered');
+    await React.act(async () => at('data-craft-deduct').click());
     await React.act(async () => at('data-craft-pick', chair).click());
     expect(at('data-craft-covered')).toBeUndefined();
     await React.act(async () => at('data-craft-deduct').click());
@@ -573,6 +575,8 @@ describe('the tab', () => {
     await React.act(async () => at('data-craft-from-wishes').click());
     expect(at('data-craft-current')).toBeUndefined();
     expect(text()).not.toContain('craftQueue.mergeNote');
+    expect(at('data-craft-selected').textContent).toContain('pieces=1');
+    await React.act(async () => at('data-craft-deduct').click());
     expect(at('data-craft-selected').textContent).toContain('pieces=6');
     await React.act(async () => amount(sofa).input('7'));
     await React.act(async () => at('data-craft-deduct').click());
@@ -588,6 +592,17 @@ describe('the tab', () => {
     await React.act(async () => at('data-craft-merge').click());
     expect(useCraftQueueStore.getState().entries).toEqual([{ id: sofa, count: 2 }]);
     expect(useWishlistStore.getState().record?.wishes).toEqual(wishes);
+  });
+
+  it('rejects an open draft when the confirmed gap changes', async () => {
+    useWishlistStore.setState({ record: readRecord({ wishes: { [chair]: { count: 5 } } }) });
+    const stock = (count: number) => useBackpack.setState({ record: readRecord({ inventory: afterScans({ furniture: { [chair]: count } }) }) });
+    stock(1);
+    await show();
+    await React.act(async () => at('data-craft-from-wishes').click());
+    await React.act(async () => stock(3));
+    await React.act(async () => at('data-craft-merge').click());
+    expect(useCraftQueueStore.getState().entries).toEqual([]);
   });
 
   it('fills an empty queue from the wishlist and shows what is short', async () => {

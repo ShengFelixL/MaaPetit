@@ -1567,6 +1567,64 @@ mod tests {
     }
 
     #[test]
+    fn confirmed_output_survives_reload_replay_gifts_and_recounts() {
+        let root = make_temp_root("craft_products");
+        edit(&root, json!({"1101":[1],"30104":[30]})).unwrap();
+        let count = |id| held(&told_of(&root, ACCOUNT).unwrap(), id);
+        let start = stored(&root, "balances")["calibrated_us"]["1101"][0].as_u64().unwrap() + 10;
+        let report = |rounds: usize| {
+            let mut scan = workbench("make", &[start, start + 2][..rounds]);
+            for batch in scan.fields["batches"].as_array_mut().unwrap() {
+                batch["made"] = json!(2);
+            }
+            scan.fields["queue"][0]["count"] = json!(5);
+            scan.fields["queue"][0]["made"] = json!(2 * rounds);
+            scan
+        };
+        for (rounds, finished) in [(1, 1), (1, 1), (2, 2), (1, 2), (2, 2)] {
+            assert!(keep_crafts(&root, report(rounds)).unwrap().lost().is_none());
+            assert_eq!(stored(&root, "balances")["applied"]["craft"]["batches"], finished);
+            assert_eq!(count("1101"), json!([1 + 2 * finished]));
+            assert_eq!(count("30104"), json!([30 - 10 * finished]));
+        }
+        assert_eq!(count("1101"), json!([5]));
+        assert!(give(&root, "tika", json!({"1101":1})));
+        assert_eq!(count("1101"), json!([4]));
+        assert_eq!(count("30104"), json!([10]));
+        keep_crafts(&root, workbench("more", &[start + 4])).unwrap();
+        take_back(&root, "tika");
+        assert_eq!(count("1101"), json!([6]));
+        assert_eq!(count("30104"), json!([5]));
+        save(&root, json!({"furniture":{"unknown":0,"items":{}}})).unwrap();
+        let observed = stored(&root, "balances")["whole_us"]["furniture"].as_u64().unwrap();
+        keep_crafts(&root, workbench("late", &[start + 6, observed + 1])).unwrap();
+        assert_eq!(count("1101"), json!([1]));
+        assert_eq!(told_of(&root, ACCOUNT).unwrap()["inventory"]["items"]["1101"]["levels"][0]["sure"], true);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_verified_products_are_added_and_an_unknown_start_stays_a_lower_bound() {
+        let root = make_temp_root("craft_minimum");
+        let level = || told_of(&root, ACCOUNT).unwrap()["inventory"]["items"]["1101"]["levels"][0].clone();
+        let mut wrong = workbench("wrong", &[1]);
+        wrong.fields["queue"][0]["name"] = json!("别的家具");
+        assert!(keep_crafts(&root, wrong).unwrap().lost().is_some());
+        assert!(level().is_null());
+        for end in [1, 2, 2] {
+            assert!(keep_crafts(&root, workbench("known", &[3, 5][..end])).unwrap().lost().is_some());
+            assert_eq!(level()["count"], end);
+            assert_eq!(level()["sure"], false);
+        }
+        edit(&root, json!({"1101":[7]})).unwrap();
+        let at = stored(&root, "balances")["calibrated_us"]["1101"][0].as_u64().unwrap();
+        keep_crafts(&root, workbench("recount", &[7, at, at + 2])).unwrap();
+        assert_eq!(level()["count"], 8);
+        assert_eq!(level()["sure"], true);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn mismatched_recipe_or_count_never_debits_and_earlier_scans_cannot_restore_units() {
         let root = make_temp_root("craft_review");
         edit(&root, json!({"30104":[10]})).unwrap();
@@ -1574,16 +1632,21 @@ mod tests {
         let mut wrong = workbench("bad", &[at]);
         wrong.fields["batches"][0]["materials"][0][1] = json!(4);
         assert!(keep_crafts(&root, wrong).unwrap().lost().is_some());
+        assert_eq!(held(&told_of(&root, ACCOUNT).unwrap(), "1101"), json!([1]));
         let mut malformed = workbench("bad_count", &[at + 2]);
         malformed.fields["queue"][0]["made"] = json!(2);
         assert!(keep_crafts(&root, malformed).is_err());
         assert_eq!(held(&told_of(&root, ACCOUNT).unwrap(), "30104"), json!([10]));
         keep_crafts(&root, workbench("good", &[at + 4])).unwrap();
-        let fields = json!({"results":{"planting":{"cells":1,"unknown":0,"items":[cell("30104", Some(10), 0)]}}});
+        let fields = json!({"results":{
+            "planting":{"cells":1,"unknown":0,"items":[cell("30104", Some(10), 0)]},
+            "furniture":{"cells":1,"unknown":0,"items":[cell("1101", Some(9), 0)]}
+        }});
         let mut scan = Found::now(ACCOUNT, true, fields.as_object().unwrap().clone());
         scan.since = BEFORE.into();
         keep_scan(&root, scan).unwrap();
         assert_eq!(held(&told_of(&root, ACCOUNT).unwrap(), "30104"), json!([5]));
+        assert_eq!(held(&told_of(&root, ACCOUNT).unwrap(), "1101"), json!([2]));
         std::fs::remove_dir_all(root).unwrap();
     }
 

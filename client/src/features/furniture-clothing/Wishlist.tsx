@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { removeWishes, useWishlistStore } from '@/records/wishlist/store';
 import { isMarked, type Marked } from '@/records/marks';
-import { livingShortfall, livingSummary } from '@/records/living';
+import { livingNeed, livingSummary, missingLiving } from '@/records/living';
 import { COINS, groupWishes, hasTwoWays, MAX_WISH_COUNT, wishGroups, wishMaterials, wishPrice, type Wishes, type WishPrice, type WishRow, type WishSection } from '@/records/wishlist';
 import { TV_BOX_PRICE, fromTvBox, livingItemName, livingLabel, livingWays, type LivingCatalog } from '@/catalog/livingCatalog';
 import { ShopSearchButton } from '@/components/items/ShopSearchButton';
@@ -39,7 +39,7 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
   const change = useWishlistStore((state) => state.change);
   const wished = useMemo(() => new Set(Object.keys(wishes)), [wishes]);
   const groups = useMemo(() => groupWishes(catalog, wishes), [catalog, wishes]);
-  const materials = useMemo(() => wishMaterials(catalog, groups.craft), [catalog, groups]);
+  const materials = useMemo(() => wishMaterials(catalog, missingLiving(groups.craft, inventory)), [catalog, groups, inventory]);
   const sections = useMemo(() => wishGroups(catalog, groups), [catalog, groups]);
   const rows = sections.flatMap(section => section.rows);
   const collected = rows.filter(({ id }) => isMarked(owned, id));
@@ -59,12 +59,12 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
     const { id, item, count } = entry;
     const cost = wishPrice(section, entry);
     const held = entryOf(inventory, id);
-    const enough = livingShortfall(inventory, entry) === 0;
+    const { need, exact } = livingNeed(inventory, entry);
     const name = livingItemName(item, language);
     const set = (next: number) => void change({ [id]: { ...wishes[id], count: next } });
     const note = section === 'other' && fromTvBox(item) ? t('handbook.living.tvBox', { price: TV_BOX_PRICE })
       : section === 'craft'
-      ? materialText(catalog, id, count, language)
+      ? (need ? materialText(catalog, id, need, language) : '')
       : section === 'other'
         ? livingWays(item).filter(way => way !== source).map(way => livingWayLabel(way, language, t)).join(' · ')
         : '';
@@ -83,8 +83,12 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
               </span>
             )}
             <BackpackCount entry={held} />
-            {enough && (
+            {need === 0 ? (
               <span className="mp-pill mp-pill-sm mp-pill-ok" data-wish-enough>{t('handbook.living.wishEnough')}</span>
+            ) : (
+              <span className="text-caption font-medium tabular-nums text-text-secondary" data-wish-need={need}>
+                {t(exact ? 'handbook.living.wishNeed' : 'handbook.living.wishAtMost', { count: need })}
+              </span>
             )}
           </div>
           {note && <p className="text-caption text-text-secondary">{note}</p>}
@@ -100,7 +104,7 @@ export function Wishlist({ catalog, wishes, browseLabel, owned, inventory, onOpe
             options={(['craft', 'glenn'] as const).map((value) => ({ value, label: titles[value] }))}
           />
         )}
-        {section === 'craft' && <CraftButton item={item} name={name} />}
+        {section === 'craft' && <CraftButton item={item} name={name} count={need} />}
         {cost && <span className={`ml-auto text-sm font-semibold tabular-nums ${GOLD_CLASS}`} data-wish-price>{amountOf(cost)}</span>}
         {section === 'glenn' && onSearchAggregator && <ShopSearchButton name={item.name} onSearch={onSearchAggregator} />}
         <div className="inline-flex w-[144px] shrink-0 items-center justify-end gap-1">

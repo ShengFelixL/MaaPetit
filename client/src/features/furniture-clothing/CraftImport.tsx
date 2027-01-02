@@ -63,7 +63,7 @@ export function BatchDialog({ catalog, source, onClose, onImported }: {
   const { entries, locked } = useCraftQueueStatus();
   const { seen, missing } = source;
   // 切换扣库存时保留两种模式下各自填写的件数。取消勾选再选回也保留。
-  const [deduct, setDeduct] = useState(false);
+  const [deduct, setDeduct] = useState(missing !== undefined);
   const [full, setFull] = useState(source.entries);
   const [shortfall, setShortfall] = useState(missing ?? []);
   const setRows = deduct ? setShortfall : setFull;
