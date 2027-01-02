@@ -23,9 +23,12 @@ import {
 import { ModalPortal, useModalFocusTrap } from '@/components/ui/Modal';
 import { PlanButton } from './PlanButton';
 import { plannable } from '@/records/cookingPlan';
+import type { Entry } from '@/records/inventory';
+import { BackpackBadge } from './BackpackControls';
 import { HandbookItemIcon } from './HandbookItemIcon';
 
 interface Props {
+  bag?: Entry | null;
   children?: import('react').ReactNode;
   /** 要预览的料理 ID；传 null 表示不显示 */
   recipeId: string | null;
@@ -36,7 +39,7 @@ interface Props {
 
 const chip = 'inline-flex items-center gap-1 rounded-md bg-bg-tertiary px-2 py-0.5 text-xs text-text-primary';
 
-export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench, children }: Props) {
+export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench, children, bag }: Props) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
   const open = Boolean(recipeId);
@@ -46,6 +49,7 @@ export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench, children }:
   const recipe = recipeById.get(recipeId);
   if (!recipe) return null;
   const name = getRecipeName(recipe);
+  const icon = <HandbookItemIcon name={recipe.name} size={40} rounded />;
 
   const qualitySuffix = (slot: IngredientSlot) =>
     slot.quality === 'purple'
@@ -76,7 +80,7 @@ export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench, children }:
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
-              <HandbookItemIcon name={recipe.name} size={40} rounded />
+              {bag ? <BackpackBadge entry={bag}>{icon}</BackpackBadge> : icon}
               <div className="min-w-0">
                 <p className="truncate font-bold">{name}</p>
               </div>

@@ -4,6 +4,8 @@
  */
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { neighborVersionId } from '@/catalog/neighborVersion';
+import { BackpackBadge, useBackpackEntry } from './BackpackControls';
 import { loadBackpack } from '@/records/inventory/store';
 import { countMarked, isMarked } from '@/records/marks';
 import { useHandbookMarks } from '@/records/marks/store';
@@ -48,16 +50,15 @@ function PeekCard({ children, entry: { catalog, item }, onClose, onSearchAggrega
 
   const neighborVersion = gift && catalog.id === 'clothing';
   const giving = gift && catalog.id === 'furniture' ? furnitureGiving(item) : 'can';
-  useEffect(() => {
-    if (neighborVersion) void loadBackpack();
-  }, [neighborVersion]);
+  const inBag = useBackpackEntry(neighborVersion ? neighborVersionId(id) : id);
+  useEffect(() => { void loadBackpack(); }, []);
 
   return (
     <PeekDialog
       name={name}
       icon={neighborVersion
-        ? <HandbookItemIcon name={item.name} size={56} />
-        : <LivingThumb item={item} size={56} checked={isOwned} onToggle={() => toggle(id)} />}
+        ? <BackpackBadge entry={inBag}><HandbookItemIcon name={item.name} size={56} /></BackpackBadge>
+        : <LivingThumb item={item} size={56} checked={isOwned} onToggle={() => toggle(id)} bag={inBag} />}
       note={[
         ...(neighborVersion ? [t('handbook.living.neighborOutfits')] : []),
         ...(isOwned === null ? [] : [t(neighborVersion
@@ -76,7 +77,7 @@ function PeekCard({ children, entry: { catalog, item }, onClose, onSearchAggrega
 
       <div className="space-y-1.5">
         <p className="text-xs font-semibold text-text-secondary">{t('handbook.living.howToGet')}</p>
-        <LivingWays catalog={catalog} item={item} onSearchAggregator={onSearchAggregator} />
+        <LivingWays catalog={catalog} item={item} onSearchAggregator={onSearchAggregator} showNeighborCount={!neighborVersion} />
       </div>
 
       {!neighborVersion && item.set && members.length > 1 && collected !== null && (

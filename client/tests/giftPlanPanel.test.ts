@@ -201,11 +201,41 @@ describe('what to give today', () => {
     await click(marked('data-gift-name', 'yunguo')!);
     const named = marked('data-named-gift', '苹果', marked('data-testid', 'gift-preferences'))!;
     expect(marked('data-gift-order')).toBeUndefined();
-    expect(marked('data-bag-count', '3', named)).toBeDefined();
+    expect(marked('data-bag-count', '3', named)?.className).toContain('mp-inline-count');
+    expect(named.textContent).toContain('+3×3');
+    const bamboo = marked('data-named-gift', '竹子', marked('data-testid', 'gift-preferences'))!;
+    expect(marked('data-bag-count', undefined, bamboo)).toBeUndefined();
+    expect(bamboo.textContent).not.toContain('—');
     await click(named.elements('button')[0] as WorkbenchElement);
     expect(marked('data-gift-unlock', 'clear', peek())).toBeDefined();
     expect(host.asked).toEqual([]);
     expect(host.sent).toEqual({});
+  });
+
+  it.each([
+    ['玩偶', '拼布狗狗玩偶', '1796', '10'],
+    ['眠月睡袍', '眠月睡袍', '60515', '2'],
+  ])('shows the correct stock once in the %s detail icon', async (tag, name, id, count) => {
+    Object.assign(host, {
+      settled: { medowlyn: true }, found: { medowlyn: allBut('medowlyn', []) },
+      bag: { furniture: { 1796: 10 }, clothing: { 60515: 7, 1160515: 2 } },
+    });
+    await show();
+    await click(marked('data-gift-name', 'medowlyn')!);
+    const prefs = marked('data-testid', 'gift-preferences')!;
+    const trigger = marked('data-gift-tag', tag, prefs)
+      ?? marked('data-named-gift', tag, prefs)!.elements('button')[0] as WorkbenchElement;
+    await click(trigger);
+    const list = marked('data-gift-tag-peek', tag)!;
+    expect(list.getAttribute('data-mp-expand')).toBe('surface');
+    const choice = elements(list).find(el => el.localName === 'button' && el.textContent.includes(name))!;
+    expect(marked('data-bag-count', count, choice)?.className).toContain('mp-inline-count');
+    await click(choice);
+    const detail = marked('data-living-peek', id)!;
+    expect(detail.getAttribute('data-mp-expand')).toBe('surface');
+    const badges = elements(detail).filter(el => el.getAttribute('data-bag-count') !== null);
+    expect(badges.map(b => b.textContent)).toEqual(['×' + count]);
+    expect(badges[0].className).toContain('mp-icon-count');
   });
 
   it('suggests the observed bathtub for Heyu and waits for confirmation after giving it', async () => {

@@ -425,7 +425,6 @@ export default {
     "giftsOpen": "› の付いた項目は開けます。",
     "giftTagMarket": "コミュニティ市場で検索可能",
     "bondOrder": "バッグにあるものを優先し、各グループで推定親密度の高い順に並べます。",
-    "giftStockUnknown": "バッグの所持数は不明",
     "bondParts": "基本 +{{base}} · 好み +{{bonus}}",
     "bondUnknown": "未確認",
     "bondEstimate": "包装前の親密度の目安 +{{points}}",

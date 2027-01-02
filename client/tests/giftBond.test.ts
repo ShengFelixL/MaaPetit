@@ -86,12 +86,12 @@ it('ranks stock presence before Bond, never by the number held, and reads the gi
   const mixed = order({ 2121: [0], 1584: [1], 1666: [42], 60371: [9], 1528: [1] });
   expect(mixed.map(row => row.gift.name)).toEqual(['拾穗麦草垛', '手作虎斑猫玩偶', '黄花仙人球盆栽', '落日原风滚草', '骄阳橙运动鞋']);
   expect(mixed.map(row => row.stocked)).toEqual([true, true, true, false, false]);
-  expect(mixed[3].entry?.count).toBe(0);
+  expect(mixed[3].entry).toBeNull();
   expect(mixed[4].entry).toBeNull();
   const available = order({ 2121: [1], 1584: [30], 60371: [9], 1160371: [2], 1666: [{ old: 8 }] });
   expect(available.map(x => x.gift.name).slice(0, 3)).toEqual(['落日原风滚草', '拾穗麦草垛', '骄阳橙运动鞋']);
   expect(available[2].entry?.count).toBe(2);
-  expect(available[3].entry).toMatchObject({ old: true, count: 8 });
+  expect(available[3].entry).toBeNull();
   expect(available[3].stocked).toBe(false);
   expect(orderLovedGifts(gifts, bonds, null).every(row => row.entry === null)).toBe(true);
 });

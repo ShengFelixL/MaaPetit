@@ -301,7 +301,6 @@ export default {
     "giftsOpen": "Mục có dấu › có thể mở.",
     "giftTagMarket": "Tìm được trong Chợ cộng đồng",
     "bondOrder": "Ưu tiên vật phẩm có sẵn, sau đó xếp theo độ thân mật dự kiến giảm dần.",
-    "giftStockUnknown": "Chưa rõ số lượng trong túi",
     "bondParts": "Cơ bản +{{base}} · Sở thích +{{bonus}}",
     "bondUnknown": "Chưa rõ",
     "bondEstimate": "Độ thân mật dự kiến trước khi gói +{{points}}",

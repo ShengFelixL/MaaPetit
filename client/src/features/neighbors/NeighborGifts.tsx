@@ -12,7 +12,7 @@ import { BondBadge } from './GiftBond';
 import clsx from 'clsx';
 import { useDetailTrigger } from '@/hooks/useDetailTrigger';
 import { useTranslation } from 'react-i18next';
-import { Backpack, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
 import type { FoundGifts } from '@/records/neighbors';
 import { giftTagCount, giftTagItems, giftTagSamples } from '@/catalog/handbookGiftTags';
 import type { Gift, neighbors } from '@/catalog/handbookNeighbors';
@@ -139,23 +139,15 @@ function ItemGift({ name, label, state, onOpen, onToggle, bond, entry }: {
   onOpen: (() => void) | undefined;
   onToggle: (() => void) | undefined;
 }) {
-  const { t } = useTranslation();
   return (
     <div className={clsx(CARD, 'flex flex-wrap items-center gap-2', onOpen && 'transition-colors hover:border-accent/60')} data-named-gift={name}>
       <span className={clsx('shrink-0', state === 'locked' && LOCKED)}><HandbookItemIcon name={name} size={28} /></span>
       <div className="min-w-0 flex-1 basis-20">
         {onOpen ? <button type="button" aria-haspopup="dialog" onClick={onOpen} className={OPEN}><strong>{label}</strong> ›</button> : <strong>{label}</strong>}
-        {(bond || entry !== undefined) && (
+        {(bond || entry) && (
           <div className="mt-0.5 flex flex-wrap items-center gap-1">
-            {entry !== undefined && (
-              <span className={clsx('inline-flex items-center gap-0.5 text-caption text-text-secondary', entry?.count === 0 && 'opacity-65')}>
-                <Backpack className="h-3.5 w-3.5" aria-hidden="true" />
-                {entry
-                  ? <BackpackCount entry={entry} compact={!entry.old} />
-                  : <span aria-label={t('handbook.giftStockUnknown')} data-mp-tooltip={t('handbook.giftStockUnknown')}>—</span>}
-              </span>
-            )}
             <BondBadge bond={bond} />
+            {entry && <BackpackCount entry={entry} compact />}
           </div>
         )}
       </div>

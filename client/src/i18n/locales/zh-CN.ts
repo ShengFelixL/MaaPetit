@@ -425,7 +425,6 @@ export default {
     "giftsOpen": "带 › 的可以点开。",
     "giftTagMarket": "支持跳转聚合站",
     "bondOrder": "背包有货的排在前面，同组按预计好感度从高到低排列。",
-    "giftStockUnknown": "背包数量未知",
     "bondParts": "基础 +{{base}} · 喜好 +{{bonus}}",
     "bondUnknown": "待核",
     "bondEstimate": "未包装预计好感度 +{{points}}",

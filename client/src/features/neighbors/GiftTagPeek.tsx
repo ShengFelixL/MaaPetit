@@ -108,7 +108,7 @@ export function GiftTagPeek({ tag, suggested, neighborId, label, tagLabel = labe
         <div
           ref={dialog}
           role="dialog"
-          data-mp-expand=""
+          data-mp-expand="surface"
           aria-modal="true"
           aria-label={title}
           tabIndex={-1}

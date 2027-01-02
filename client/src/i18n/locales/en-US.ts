@@ -425,7 +425,6 @@ export default {
     "giftsOpen": "Entries with › can be opened.",
     "giftTagMarket": "Can open in the Community market",
     "bondOrder": "In stock first, then highest estimated Bond within each group.",
-    "giftStockUnknown": "Backpack count unknown",
     "bondParts": "Base +{{base}} · Preference +{{bonus}}",
     "bondUnknown": "Unverified",
     "bondEstimate": "Estimated Bond +{{points}} before wrapping",

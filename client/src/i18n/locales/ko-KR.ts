@@ -425,7 +425,6 @@ export default {
     "giftsOpen": "› 표시가 있는 항목은 열어 볼 수 있습니다.",
     "giftTagMarket": "커뮤니티 마켓에서 검색 가능",
     "bondOrder": "가방에 있는 물품 먼저, 같은 그룹은 예상 친밀도가 높은 순서입니다.",
-    "giftStockUnknown": "가방 수량 미확인",
     "bondParts": "기본 +{{base}} · 선호 +{{bonus}}",
     "bondUnknown": "미확인",
     "bondEstimate": "포장 전 예상 친밀도 +{{points}}",

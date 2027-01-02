@@ -8,6 +8,8 @@ import { GiftItemPeek } from '@/components/items/GiftItemPeek';
 import { LivingPeekCard } from '@/components/items/LivingPeekCard';
 import { gameItemName } from '@/catalog/itemNames';
 import type { SearchAggregator } from '@/components/items/ShopSearchButton';
+import { useBackpackEntry } from '@/components/items/BackpackControls';
+import { useBackpackItemIds } from './useBackpackItemIds';
 import { GiftContext } from './GiftBond';
 import { giftTarget } from '@/catalog/giftTarget';
 
@@ -29,6 +31,9 @@ export function useGiftPeeks({ living, language, onJumpToRecipe, onSearchAggrega
   } | null>(null);
   const target = peek?.target;
   const recipient = peek?.recipient;
+  const dish = target?.type === 'recipe' ? recipient?.name : undefined;
+  const ids = useBackpackItemIds(Boolean(dish));
+  const dishStock = useBackpackEntry(dish ? ids?.get(dish) ?? null : null);
   const close = () => setPeek(null);
 
   const itemLabel = (text: string) => {
@@ -50,6 +55,7 @@ export function useGiftPeeks({ living, language, onJumpToRecipe, onSearchAggrega
   const peeks = (
     <>
       <RecipePeekCard
+        bag={dishStock}
         recipeId={target?.type === 'recipe' ? target.id : null}
         onClose={close}
         onOpenWorkbench={onJumpToRecipe && ((id) => leave(() => onJumpToRecipe(id)))}
