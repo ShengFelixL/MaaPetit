@@ -122,7 +122,22 @@ describe('what to give the neighbors today', () => {
     expect(names([fresh, known], have)).toEqual({ a: '睡袍', b: '石头', 花费: 800, 家数: 0 });
   });
 
-  it('never gives what is disliked, even when it is loved too', () => {
+  it('gives a named favorite over a disliked tag and never tries it for a refusal', () => {
+    const name = '果果乐实验箱';
+    const friend = person('tika', [
+      like(name, [name], { key: '2244', reaction: 'love' }), like('木制', [name]),
+    ], { dislikes: [{ key: '#学术用品', name: '学术用品', found: false, items: new Set([name]) }] });
+    const have = supply({ bag: { [name]: [1, 108] } });
+    expect(planGifts([friend], have, 'cost').gifts.get('tika')).toMatchObject({
+      name, fresh: true, match: { key: '2244' },
+    });
+    expect(dislikeTests(friend, have)).toEqual([]);
+    expect(giftUnlockHints(friend, 'love', '2244').get(name)).toEqual({ kind: 'clear' });
+    expect(giftUnlockHints(friend, 'dislike', '#学术用品').get(name)).toEqual({ kind: 'blocked', by: name });
+    expect(giftUnlockHints(friend, 'like', '#木制').get(name)).toEqual({ kind: 'blocked', by: name });
+  });
+
+  it('does not let a broad tag override a dislike', () => {
     const heyu = person('heyu', [like('绿色', ['斗笠', '盆栽'], { reaction: 'love' })], { dislikes: [{ key: '#古典', name: '古典', found: false, items: new Set(['斗笠']) }] });
     expect(names([heyu], supply({ bag: { 斗笠: [1, 1], 盆栽: [1, 50] } }))).toMatchObject({ heyu: '盆栽' });
     expect(planGifts([heyu], supply({ bag: { 斗笠: [1, 1] } }), 'cost').gifts.size).toBe(0);

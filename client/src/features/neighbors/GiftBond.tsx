@@ -6,8 +6,17 @@ import { neighborById } from '@/catalog/handbookNeighbors';
 import { giftResponse, type GiftUnlockHint } from '@/records/giftPlan';
 import type { LivingEntries } from '@/catalog/livingLookup';
 
+function useBondBasis(bond?: GiftBond) {
+  const { t } = useTranslation();
+  if (!bond) return '';
+  return bond.breakdown
+    ? t('handbook.bondParts', bond.breakdown)
+    : t(`handbook.bondBasis.${bond.basis}`);
+}
+
 export function BondBadge({ bond }: { bond?: GiftBond }) {
   const { t } = useTranslation();
+  const detail = useBondBasis(bond);
   if (!bond) return null;
   const { points, basis } = bond;
   const text = points == null
@@ -20,7 +29,7 @@ export function BondBadge({ bond }: { bond?: GiftBond }) {
           : points == null ? 'bg-bg-tertiary text-text-secondary' : 'bg-emerald-500/10 text-success'}`}
       aria-label={text}
       data-gift-bond={points ?? 'unknown'}
-      data-mp-tooltip={`${text} · ${t(`handbook.bondBasis.${basis}`)}`}
+      data-mp-tooltip={`${text} · ${detail}`}
     >
       {points == null ? text : <><Heart className="h-3 w-3" fill="currentColor" aria-hidden="true" />+{points}</>}
     </span>
@@ -38,6 +47,7 @@ export function GiftContext({ id, name, living, hint, label }: {
   const { t, i18n } = useTranslation();
   const neighbor = neighborById.get(id);
   const bond = giftResponse(id, name, living);
+  const detail = useBondBasis(bond === 'dislike' ? undefined : bond);
   if (!neighbor || !bond) return null;
   const language = i18n.resolvedLanguage ?? i18n.language;
   if (bond === 'dislike') {
@@ -48,7 +58,7 @@ export function GiftContext({ id, name, living, hint, label }: {
       <div className="flex flex-wrap items-center gap-2">
         <strong className="text-sm text-text-primary">{handbookName(neighbor.names, language)}</strong>
         <BondBadge bond={bond} />
-        <span>{t(`handbook.bondBasis.${bond.basis}`)}</span>
+        <span>{detail}</span>
       </div>
       {hint && hint.kind !== 'clear' && <UnlockHint hint={hint} label={label} tagLabel={value => neighborText(value, language)} />}
       {bond.points != null && <p>{t('handbook.giftWrapping')}</p>}

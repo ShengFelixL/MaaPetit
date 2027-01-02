@@ -7,6 +7,7 @@ import { getMaterialById } from './materialPrices';
 export interface GiftBond {
   /** 有明确送礼对象但基础档资料不足时为 null。 */
   points: number | null;
+  breakdown?: { base: number; bonus: number };
   basis: 'reported' | 'quality' | 'usual' | 'unknown' | 'conflict';
 }
 
@@ -19,14 +20,15 @@ const reported: Readonly<Record<string, number>> = {
 /** 家具服饰的品质从 1 起，材料从 0 起。普通家具未包含在已核对的基础值表中。 */
 export function estimateGiftBond(neighborId: string, name: string, reaction: 'love' | 'like' | 'neutral', living?: LivingEntry): GiftBond {
   const bonus = reaction === 'love' ? 2 : reaction === 'like' ? 1 : 0;
+  const byQuality = (base: number): GiftBond => ({ points: base + bonus, basis: 'quality', breakdown: { base, bonus } });
   if (living) {
     const quality = living.item.quality;
     return quality >= 2 && quality <= 4
-      ? { points: quality - 1 + bonus, basis: 'quality' }
+      ? byQuality(quality - 1)
       : { points: null, basis: 'unknown' };
   }
   const recipe = cookingDetails[name];
-  if (recipe?.favor != null) return { points: recipe.favor + bonus, basis: 'quality' };
+  if (recipe?.favor != null) return byQuality(recipe.favor);
   const item = giftItem(name);
   if (!item) return { points: null, basis: 'unknown' };
   const total = reported[`${neighborId}:${item.id}`];
@@ -37,5 +39,5 @@ export function estimateGiftBond(neighborId: string, name: string, reaction: 'lo
   }
   const material = getMaterialById(Number(item.id));
   if (!material) return { points: null, basis: 'unknown' };
-  return { points: (material.quality === 3 ? 2 : 1) + bonus, basis: material.quality === 0 ? 'usual' : 'quality' };
+  return material.quality === 0 ? { points: 1 + bonus, basis: 'usual' } : byQuality(material.quality === 3 ? 2 : 1);
 }

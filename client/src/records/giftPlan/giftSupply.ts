@@ -4,8 +4,8 @@ import type { BackpackItemIds, ItemId } from '@/catalog/backpackItemIds';
 import { craftsFromStock } from '@/records/crafts';
 import { craftProfit } from '@/catalog/craftProfit';
 import { dishesFromStock } from '@/records/recipeStatus';
-import { entryOf, heldCount, type Inventory } from '@/records/inventory';
-import { observedOverlap, opinionsOf, possibleLikes, type GiftLike, type GiftUnlockHint, type GiftSupply, type HeldGift, type MadeGift, type Receiver } from './giftPlan';
+import { certainCount, entryOf, heldCount, type Entry, type Inventory } from '@/records/inventory';
+import { namedFavorite, observedOverlap, opinionsOf, possibleLikes, type GiftLike, type GiftUnlockHint, type GiftSupply, type HeldGift, type MadeGift, type Receiver } from './giftPlan';
 import { giftPrice } from '@/catalog/handbookGiftItems';
 import { giftPreferenceItems } from '@/catalog/handbookGiftTags';
 import { estimateGiftBond, type GiftBond } from '@/catalog/giftBond';
@@ -84,10 +84,19 @@ export function giftResponse(neighborId: string, name: string, living: LivingEnt
   return dislikes.has(name) ? 'dislike' : bonds.get(name);
 }
 
-/** 分值相同保持原顺序，资料不足放在已知条目之后。只用于点名最爱。 */
-export function orderLovedGifts(gifts: readonly Gift[], bonds: ReadonlyMap<string, GiftBond>) {
-  const points = (gift: Gift) => bonds.get(gift.name)?.points ?? -1;
-  return [...gifts].sort((a, b) => points(b) - points(a));
+/**
+ * The handbook already gives the actual gift ID, including the neighbor's version of an outfit.
+ * A previous count can be shown but never makes an item available. Unknown is different from zero.
+ */
+export function orderLovedGifts(gifts: readonly Gift[], bonds: ReadonlyMap<string, GiftBond>, inventory: Inventory | null) {
+  return gifts.map(gift => {
+    const id = gift.itemId === undefined ? null : String(gift.itemId);
+    const held = id && inventory ? heldCount(inventory, id) : null;
+    const entry: Entry | null = id && held
+      ? entryOf(inventory, id) ?? (certainCount(held) === 0 ? { count: 0, old: false, at: null } : null)
+      : null;
+    return { gift, entry, stocked: (held?.known ?? 0) > 0, points: bonds.get(gift.name)?.points ?? -1 };
+  }).sort((a, b) => Number(b.stocked) - Number(a.stocked) || b.points - a.points);
 }
 
 export type PreferenceStock = Pick<GiftStock, 'inventory' | 'living'> & { ids: BackpackItemIds | null };
@@ -205,7 +214,8 @@ export function outfitsToPrepare({ id, likes, dislikes }: Receiver, { bag }: Gif
     const has = (item: LivingItem) => owned.has(String(item.id));
     const outfits = [...items].flatMap((outfit) => {
       const possible = possibleLikes(likes, outfit);
-      if (!possible.includes(like) || dislikes.some((dislike) => dislike.items.has(outfit))) return [];
+      if (!possible.includes(like)) return [];
+      if (!namedFavorite(likes, outfit) && dislikes.some(dislike => dislike.items.has(outfit))) return [];
       const seen = observedOverlap(id, outfit, possible);
       if (seen?.other === like) return [];
       const { item } = living.get(outfit)!;

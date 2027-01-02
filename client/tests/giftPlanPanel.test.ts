@@ -200,6 +200,8 @@ describe('what to give today', () => {
     expect(peek()).toBeUndefined();
     await click(marked('data-gift-name', 'yunguo')!);
     const named = marked('data-named-gift', '苹果', marked('data-testid', 'gift-preferences'))!;
+    expect(marked('data-gift-order')).toBeUndefined();
+    expect(marked('data-bag-count', '3', named)).toBeDefined();
     await click(named.elements('button')[0] as WorkbenchElement);
     expect(marked('data-gift-unlock', 'clear', peek())).toBeDefined();
     expect(host.asked).toEqual([]);

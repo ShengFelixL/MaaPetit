@@ -3,8 +3,8 @@
  *
  * 先后：能发现新喜好的最多 → 有东西送的最多 → 花费最少或跑得最少（选的那个在前，另一个分平手）→ 最喜爱的优先。
  *
- * 两条规则是玩家试出来的：
- * - 同时对上喜爱和反感时算反感，会被退回。所以只送喜欢的，又喜欢又不喜欢的不送（`worthGiving`）。
+ * 赠礼规则：
+ * - 先按点名最喜爱判断，其次看反感。普通喜欢与反感同时命中时仍不推荐。
  * - 每次赠送只计入一条喜好，同时符合几条时无法确定计入哪一条，见 `possibleLikes`。
  *
  * 做法：每一组友邻用二进制的一位表示一位，把所有分法都算完，得到的是确切的最优。友邻太多时算不完，分批算（`TOGETHER`）。
@@ -183,7 +183,11 @@ interface Option extends GiftChoice {
   value: number;
 }
 
-/** 推荐送哪些：喜不喜欢是一回事，送不送是另一回事。又喜欢又不喜欢的会被退回，名单里没有写的不知道 */
+// Only a named favorite may override a dislike. Never infer one from a tag or sample.
+export function namedFavorite(likes: readonly GiftLike[], item: string) {
+  return likes.find(like => like.reaction === 'love' && !like.key.startsWith('#') && like.items.has(item));
+}
+
 const worthGiving = (opinion: Opinion): boolean => opinion === 'likes';
 
 /** 一位友邻对每样写到的东西怎么看；按花色推测的花算对得上 */
@@ -194,7 +198,10 @@ export function opinionsOf({ likes, dislikes }: Receiver): Map<string, Opinion> 
   };
   for (const { reaction, items, inferred } of likes) note([...items, ...inferred], reaction);
   for (const { items } of dislikes) note(items, 'dislike');
-  return new Map([...reactions].map(([name, all]) => [name, opinionOf(all)]));
+  return new Map([...reactions].map(([name, all]) => {
+    const opinion = opinionOf(all);
+    return [name, opinion === 'both' && namedFavorite(likes, name) ? 'likes' : opinion];
+  }));
 }
 
 export type GiftUnlockHint =
@@ -203,9 +210,17 @@ export type GiftUnlockHint =
   | { kind: 'possible'; by: string; observed?: 'hit' | 'miss' }
   | { kind: 'blocked'; by: string; reaction?: 'dislike' };
 
-/** 对照打开的这一条看。每次只计一条，另一条解没解锁都可能计到它。反感会退回，点名的最喜爱优先。 */
+/** 对照打开的这一条看。每次只计一条，另一条解没解锁都可能计到它。点名最喜爱优先于反感，反感优先于一般喜欢。 */
 export function giftUnlockHints(receiver: Receiver, reaction: GiftReaction, key: GiftKey): ReadonlyMap<string, GiftUnlockHint> {
   const hints = new Map<string, GiftUnlockHint>();
+  if (reaction === 'dislike') {
+    const dislike = receiver.dislikes.find(entry => entry.key === key);
+    for (const item of dislike?.items ?? []) {
+      const favorite = namedFavorite(receiver.likes, item);
+      if (favorite) hints.set(item, { kind: 'blocked', by: favorite.name });
+    }
+    return hints;
+  }
   const target = receiver.likes.find(like => like.reaction === reaction && like.key === key);
   if (!target) return hints;
   const opinions = opinionsOf(receiver);
@@ -502,7 +517,7 @@ export function dislikeTests({ likes, dislikes }: Receiver, supply: GiftSupply):
   // 我们的资料有误时，对得上喜爱的可能会被收下：先用对不上的
   const liked = new Set(likes.flatMap(({ items, inferred }) => [...items, ...inferred]));
   return dislikes.filter(({ found }) => !found).flatMap(({ key, name, items }) => {
-    const held = [...items].filter((item) => supply.bag.has(item))
+    const held = [...items].filter((item) => supply.bag.has(item) && !namedFavorite(likes, item))
       .sort((a, b) => Number(liked.has(a)) - Number(liked.has(b)) || (supply.bag.get(a)!.value ?? UNKNOWN_COST) - (supply.bag.get(b)!.value ?? UNKNOWN_COST));
     return held.length ? [{ key, name, item: held[0] }] : [];
   });
