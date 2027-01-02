@@ -4225,7 +4225,7 @@ export default {
     saleProfit: '食材值 {{cost}} 碎钱，收益 {{profit}}',
     saleBought: '{{names}}按买价 {{buy}} 碎钱算成本，按回收价 {{sell}} 碎钱算售价。',
     buyPrice: '买价 {{price}} 碎钱',
-    ingredientRecipes: '可用菜谱',
+    ingredientRecipes: '使用该食材的菜谱 ›',
     priceLabel: '{{price}} 碎钱',
     slotPickerSearchPlaceholder: '搜索材料（中文名 / 全拼 / 首字母）',
     slotPickerEmpty: '没有匹配的材料',

@@ -4244,7 +4244,7 @@ export default {
     saleProfit: '재료 {{cost}} 코인, 이익 {{profit}}',
     saleBought: '{{names}}: 원가는 구매가 {{buy}} 코인, 요리 판매가는 매입가 {{sell}} 코인으로 계산합니다.',
     buyPrice: '구매가 {{price}} 코인',
-    ingredientRecipes: '사용 가능 레시피',
+    ingredientRecipes: '이 재료를 쓰는 요리 ›',
     priceLabel: '{{price}} 코인',
     slotPickerSearchPlaceholder: '재료 검색 (중국어명/병음/이니셜)',
     slotPickerEmpty: '일치하는 재료가 없습니다',

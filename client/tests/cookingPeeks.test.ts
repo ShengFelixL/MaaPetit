@@ -106,7 +106,7 @@ describe('an ingredient in the details of a dish', () => {
     await show(PIZZA);
     await click(inside(dom.document.body as unknown as WorkbenchElement, '草鱼'));
     expect(marked('data-cooking-card')).toBeUndefined();
-    await click(inside(marked('data-ingredient-peek'), '可用菜谱'));
+    await click(inside(marked('data-ingredient-peek'), '使用该食材的菜谱'));
     expect(marked('data-ingredient-peek')).toBeUndefined();
     const shown = all().flatMap((element) => element.getAttribute('data-cooking-card') ?? []);
     expect(shown).toEqual(expect.arrayContaining([PIZZA.id]));

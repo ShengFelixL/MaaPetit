@@ -4164,7 +4164,7 @@ export default {
     saleProfit: 'Nguyên liệu {{cost}} xu, lãi {{profit}}',
     saleBought: '{{names}}: chi phí tính theo giá mua {{buy}} Xu, giá bán món tính theo giá thu lại {{sell}} Xu.',
     buyPrice: 'Giá mua {{price}} Xu',
-    ingredientRecipes: 'Công thức phù hợp',
+    ingredientRecipes: 'Món dùng nguyên liệu này ›',
     priceLabel: '{{price}} Xu',
     slotPickerSearchPlaceholder: 'Tìm tên nguyên liệu...',
     slotPickerEmpty: 'Không có nguyên liệu phù hợp',

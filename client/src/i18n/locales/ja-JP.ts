@@ -4256,7 +4256,7 @@ export default {
     saleProfit: '食材 {{cost}} コイン、利益 {{profit}}',
     saleBought: '{{names}}は、原価を買値 {{buy}} コイン、料理の売値を買取価格 {{sell}} コインで計算しています。',
     buyPrice: '買値 {{price}} コイン',
-    ingredientRecipes: '対応レシピ',
+    ingredientRecipes: 'この食材を使う料理 ›',
     priceLabel: '{{price}} コイン',
     slotPickerSearchPlaceholder: '素材を検索（中国語名・ピンイン・頭文字）',
     slotPickerEmpty: '一致する素材がありません',

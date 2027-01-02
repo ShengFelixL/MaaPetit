@@ -4212,7 +4212,7 @@ export default {
     saleProfit: '食材值 {{cost}} 碎錢，收益 {{profit}}',
     saleBought: '{{names}}按買價 {{buy}} 碎錢算成本，按回收價 {{sell}} 碎錢算售價。',
     buyPrice: '買價 {{price}} 碎錢',
-    ingredientRecipes: '可用食譜',
+    ingredientRecipes: '使用該食材的料理 ›',
     priceLabel: '{{price}} 碎錢',
     slotPickerSearchPlaceholder: '搜尋材料（中文名／全拼／首字母）',
     slotPickerEmpty: '沒有符合的材料',

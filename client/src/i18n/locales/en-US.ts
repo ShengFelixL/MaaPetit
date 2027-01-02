@@ -4288,7 +4288,7 @@ export default {
     saleProfit: 'Ingredients {{cost}} Dough, profit {{profit}}',
     saleBought: '{{names}}: cost uses the shop price of {{buy}} Dough each, and the dish price uses the sell-back price of {{sell}} Dough.',
     buyPrice: 'Costs {{price}} Dough',
-    ingredientRecipes: 'Matching recipes',
+    ingredientRecipes: 'Recipes using this ingredient ›',
     priceLabel: '{{price}} Dough',
     slotPickerSearchPlaceholder: 'Search materials (Chinese / pinyin / initials)',
     slotPickerEmpty: 'No matching materials',
