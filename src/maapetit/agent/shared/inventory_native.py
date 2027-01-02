@@ -43,6 +43,8 @@ def _library() -> ctypes.PyDLL:
     # Keep the GIL during short calls. Rust holds no file lock and never calls back into Python.
     try:
         lib = ctypes.PyDLL(str(library_path()))
+        lib.maapetit_inventory_now.argtypes = []
+        lib.maapetit_inventory_now.restype = ctypes.c_uint64
         lib.maapetit_inventory_new.argtypes = []
         lib.maapetit_inventory_new.restype = ctypes.c_void_p
         lib.maapetit_inventory_call.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
@@ -53,6 +55,11 @@ def _library() -> ctypes.PyDLL:
         return lib
     except (OSError, AttributeError) as exc:
         raise InventoryError("库存组件无法加载，请检查安装。开发环境请先构建 maapetit-inventory。") from exc
+
+
+def now_us() -> int:
+    """UTC microseconds by the clock of the host, and never the same twice."""
+    return int(_library().maapetit_inventory_now())
 
 
 class Snapshot:

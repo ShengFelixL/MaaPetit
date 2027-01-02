@@ -1,8 +1,10 @@
 //! Replacements establish a balance. Deltas (consuming, giving, undoing) never move it.
 //! All callers compare the original action interval with the same per-level markers.
 use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::number::Touched;
 use crate::materials::{valid_material_id, MAX_MATERIALS};
@@ -10,22 +12,31 @@ use crate::materials::{valid_material_id, MAX_MATERIALS};
 pub(super) const MAX_STARS: usize = 3;
 pub(super) type Calibrations = BTreeMap<String, [u64; MAX_STARS]>;
 
+/// Now, in UTC microseconds, and never the same twice in one process: what was read first and used then has to be told apart.
+/// The host and the agent compare their times with each other, so both take them from here. The clock that Python has on Windows
+/// stands still for 15 ms at a time.
+pub(super) fn now_us() -> u64 {
+    static TOLD: Mutex<u64> = Mutex::new(0);
+    let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
+    *told = (*told + 1).max(chrono::Utc::now().timestamp_micros().max(0) as u64);
+    *told
+}
+
 /// Tab items have one level. Ingredient markers stay in the ingredient section for the agent.
 #[derive(Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct Balances {
     #[serde(default)]
     pub calibrated_us: Calibrations,
     /// A late count must not undo a newer delta. Another independent debit still applies.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub adjusted_us: Calibrations,
-    /// Runs of one source are serial. Keep one cursor per source, independent of later scans.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub applied: BTreeMap<String, Cursor>,
+    /// What a later version has put there. It stays in the file.
+    #[serde(flatten)]
+    left: Map<String, Value>,
 }
 
 impl Balances {
-    pub fn parse(value: &serde_json::Value) -> Option<Self> {
+    pub fn parse(value: &Value) -> Option<Self> {
         let saved: Self = serde_json::from_value(value.clone()).ok()?;
         for table in [&saved.calibrated_us, &saved.adjusted_us] {
             if table.len() > MAX_MATERIALS || !table.keys().all(|id| valid_material_id(id)) {
@@ -34,14 +45,6 @@ impl Balances {
         }
         Some(saved)
     }
-}
-
-#[derive(Deserialize, Serialize)]
-pub(super) struct Cursor {
-    pub session: String,
-    pub batches: usize,
-    pub end_us: u64,
-    pub review: bool,
 }
 
 pub(super) fn calibrate(table: &mut Calibrations, replaced: Touched, at_us: u64) {
@@ -83,5 +86,31 @@ pub(super) fn decide(
         Order::Covered
     } else {
         Order::Review
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn no_two_moments_are_the_same_whoever_asks() {
+        let ask = || (0..2_000).map(|_| now_us()).collect::<Vec<_>>();
+        let others: Vec<_> = (0..4).map(|_| std::thread::spawn(ask)).collect();
+        let mine = ask();
+        assert!(mine.windows(2).all(|pair| pair[0] < pair[1]));
+        let mut all: Vec<_> = others.into_iter().flat_map(|other| other.join().unwrap()).chain(mine).collect();
+        let asked = all.len();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), asked);
+    }
+
+    #[test]
+    fn what_a_later_version_has_put_there_stays() {
+        let saved = json!({ "calibrated_us": { "41002": [1, 0, 0] }, "later": { "craft": 3 } });
+        assert_eq!(json!(Balances::parse(&saved).unwrap()), saved);
+        assert!(Balances::parse(&json!({ "adjusted_us": { "41002": [1] } })).is_none());
     }
 }

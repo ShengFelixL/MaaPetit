@@ -7,11 +7,12 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
 from maapetit.agent.cooking import record
-from maapetit.agent.shared.inventory import Inventory, InventoryError, Observation
+from maapetit.agent.shared.inventory import Inventory, InventoryError, Observation, stock_time
 from maapetit.agent.shared.inventory_native import Snapshot, library_path
 
 FISH = "41002"
@@ -33,6 +34,18 @@ def test_preview_and_locked_snapshot_use_identical_decisions_without_sharing_sta
     assert Inventory.parse(STOCK).standing(FISH) == 10
     with pytest.raises(InventoryError):
         preview.commit(400)
+
+
+def test_no_two_moments_are_the_same_however_coarse_the_clock_of_python_is(monkeypatch):
+    monkeypatch.setattr(time, "time_ns", lambda: 1)
+    monkeypatch.setattr(time, "time", lambda: 0.0)
+    told = [stock_time() for _ in range(1000)]
+    assert told == sorted(set(told))
+    # What was read at one moment and used at the next is taken off, not put up for review.
+    stock = Inventory.parse({**STOCK, "calibrated_us": {FISH: [told[-1], 0, 0]}})
+    receipt = Observation({FISH: (stock_time(), stock_time())}, stock_time())
+    stock.apply("used", {FISH: {1: 2}}, observation=receipt)
+    assert receipt.result.done == {FISH: 2} and not receipt.result.review
 
 
 def test_unseen_levels_are_not_marked_changed_and_repeated_preview_cannot_write():

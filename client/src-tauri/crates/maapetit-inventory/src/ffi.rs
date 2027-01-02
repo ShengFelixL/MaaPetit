@@ -3,7 +3,14 @@
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+use crate::balance::now_us;
 use crate::snapshot::Snapshot;
+
+/// The time that an operation is noted with. Also without a handle.
+#[no_mangle]
+extern "C" fn maapetit_inventory_now() -> u64 {
+    now_us()
+}
 
 #[no_mangle]
 extern "C" fn maapetit_inventory_new() -> *mut Snapshot {

@@ -137,7 +137,7 @@
 
 ### 账号记录
 
-- 存放在 `config/cuisine/`：每个账号一个文件 `CN/<UID>.json`，和 `config/accounts/` 的账号键一致；还没有账号时用 `default.json`。客户端（`maapetit-account` 的 `maapetit-account/src/cooking.rs`）和智能体（`cooking/record.py`）共用同一格式和锁文件 `store.lock`。智能体在 Windows 上只锁这个文件的第一个字节，不往里写内容；客户端占用超过约 10 秒时，智能体这次不写入并报错。
+- 存放在 `config/cuisine/`：每个账号一个文件 `CN/<UID>.json`，和 `config/accounts/` 的账号键一致；还没有账号时用 `default.json`。客户端（`maapetit-account/src/cooking.rs`）和智能体（`cooking/record.py`）共用同一格式和锁文件 `store.lock`。智能体在 Windows 上只锁这个文件的第一个字节，不往里写内容；客户端占用超过约 10 秒时，智能体这次不写入并报错。
 - 内容：烹饪等级、菜谱状态（未解锁、已解锁）和熟练度、库存（材料编号和各星级数量）、图鉴收集的菜（`collected_recipes`，`since` 里写着每道从什么时候起标着；旧记录没有这个字段时读作未记录）。以前的版本还把已收集的食材抄在这里（`collected`），现在没有人写它，留在文件里的那份只在账号还没有收集标记时有用（智能体的 `cooking/collected.py`）。每条带记录时间和来源（扫描或手动修改）。
 - 库存单独存放在同一账号的背包文件 `config/backpack/CN/<UID>.json`（没有账号时用 `default.json`），料理记录里没有它：页面两份都要时，各问各的，问的是同一个账号；智能体读料理记录时才把食材合并成 `inventory` 字段。两个文件共用锁文件 `store.lock`。背包分节（`sections`）：食材是 `ingredients` 一节，不管由哪种扫描、从背包的哪个页签读到，都只记在这里，所以一种食材只有一个数量；其余物品按背包的六个页签各一节。旧记录里的库存在第一次写入时搬进背包：先写背包，写好就算存下，再从料理记录里去掉；这时去不掉也算存下了，留到下次写入时再去，不然同一次用掉的会扣两遍；两边都有时以背包为准。读写在主机端的 `backpack.rs` 和智能体的 `backpack_record.py`；智能体里只有做菜读它，别的任务要按背包里有几件来做，开始时当参数收进来。页签这几节（`consumables`、`planting`、`creatures`、`clothing`、`furniture`、`others`）由「扫描背包」写入：智能体逐格报读到的物品编号、件数和星级，任务一结束主机端就存进来，食材由它分出来，和页签一次写进文件（`maapetit-inventory/src/inventory.rs`、`maapetit-inventory/src/tab.rs`），同时记下这是哪一次扫描（`last_scan`），同一次不会存两遍；没看清的件数是空值，`unknown` 是没认准的格数，不能确认整栏都看全时多算一格，还有这样的格子时，这次没看到的物品在 `carried` 里沿用旧件数。
 - `maapetit-inventory` 统一处理食材的数量、星级和可信度。存档保留各星级数量、没读清的格子以及每个地方最后一次盘点的范围（`item_places.json`）。完整盘点未看到的算零，部分盘点未看到的保留旧数或未知。开火后没看到结果时，暂扣可能用掉的量，余量标为不确定。手填和盘点建立新的余量，后续消耗仍要扣。校准与操作时间重叠时保留对应数量并提示核对。

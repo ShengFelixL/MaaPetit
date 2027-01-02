@@ -3,15 +3,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from time import time_ns
 from typing import Any, Literal, Self, cast
 
-from maapetit.agent.shared.inventory_native import InventoryError as InventoryError, Snapshot
+from maapetit.agent.shared.inventory_native import InventoryError as InventoryError, Snapshot, now_us
 
 
 def stock_time() -> int:
-    """UTC microseconds at the original observation or action."""
-    return time_ns() // 1000
+    """The time of an observation or action, to be taken when it happens. The host compares it with its own, so it is the host's clock."""
+    return now_us()
 
 
 @dataclass(frozen=True, slots=True)
