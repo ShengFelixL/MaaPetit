@@ -75,47 +75,47 @@ impl Opened<'_> {
 impl Found {
     /// Open the record of the account whose game it was, unless something speaks against taking it in there.
     pub fn open<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form) -> Result<Opened<'a>, NotKept> {
-        self.open_for(root, files, form, false)
-    }
-
-    /// Deltas carry their own batch receipts and are checked against per-item balances.
-    /// They never replace the scan receipt or expire protection against concurrent scans.
-    pub fn open_changes<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form) -> Result<Opened<'a>, NotKept> {
-        self.open_for(root, files, form, true)
-    }
-
-    fn open_for<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form, changes: bool) -> Result<Opened<'a>, NotKept> {
-        let locked = files.lock(root)?;
-        let account = files.changed_key(root, &self.account)?;
-        let mut entries = files.open(&locked, &account, form)?;
-        if changes {
-            if !self.certain || self.account == DEFAULT_KEY || account == DEFAULT_KEY {
-                return Err(NotKept::Unsure);
-            }
-            return Ok(Opened { account, entries, at: now(), unsaved: Vec::new(), marked: 0, new: true, locked, files });
-        }
-        let new = entries.last_scan.as_ref() != Some(&self.session);
-        if new {
+        let mut record = self.opened(root, files, form)?;
+        let entries = &mut record.entries;
+        record.new = entries.last_scan.as_ref() != Some(&self.session);
+        if record.new {
             self.may_go_in(root, entries.updated_at.as_deref())?;
         }
         entries.last_scan = Some(self.session.clone());
-        let at = self.at();
-        entries.keep_touched(|changed| during(changed, &self.since, &at));
-        Ok(Opened { account, entries, at, unsaved: Vec::new(), marked: 0, new, locked, files })
+        record.at = self.at();
+        entries.keep_touched(|changed| during(changed, &self.since, &record.at));
+        Ok(record)
     }
 
-    /// Into a record that was changed last at this time.
-    ///
-    /// What a scan found takes the place of what is there. So it has to be certain whose it is: the game showed that, or there is no other account
-    /// it could be. With several the one that the client goes on with is a guess, and it is known here for no more than that.
+    /// The same for what a task has done in the game, one confirmed thing after the other, also when it was stopped. Each of them has its own
+    /// time and is taken in once: that is for the record to see to. It is no look at anything, so what the player has changed stays noted.
+    pub fn open_changes<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form) -> Result<Opened<'a>, NotKept> {
+        let record = self.opened(root, files, form)?;
+        if self.is_known(root) { Ok(record) } else { Err(NotKept::Unsure) }
+    }
+
+    fn opened<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form) -> Result<Opened<'a>, NotKept> {
+        let locked = files.lock(root)?;
+        let account = files.changed_key(root, &self.account)?;
+        let entries = files.open(&locked, &account, form)?;
+        Ok(Opened { account, entries, at: now(), unsaved: Vec::new(), marked: 0, new: true, locked, files })
+    }
+
+    /// Whether anybody can say whose it is: the game showed that, or there is no other account it could be. With several the one that the client
+    /// goes on with is a guess, and it is known here for no more than that.
+    fn is_known(&self, root: &Path) -> bool {
+        let somebody_else = || certain_key(root).as_deref().unwrap_or(DEFAULT_KEY) != self.account;
+        self.certain || !(several_known(root) || self.left_at.is_some() && somebody_else())
+    }
+
+    /// Into a record that was changed last at this time. What a scan found takes the place of what is there.
     fn may_go_in(&self, root: &Path, updated_at: Option<&str>) -> Result<(), NotKept> {
-        let left_over = self.left_at.is_some();
         // In seconds: of a change in the same one nobody knows whether it came before.
-        if left_over && updated_at >= self.left_at.as_deref() {
+        if self.left_at.is_some() && updated_at >= self.left_at.as_deref() {
             return Err(NotKept::Outdated);
         }
-        let somebody_else = || certain_key(root).as_deref().unwrap_or(DEFAULT_KEY) != self.account;
-        if !self.certain && (self.broke_off || several_known(root) || left_over && somebody_else()) {
+        // It looks for the UID once more when it is done, and one that broke off has not.
+        if !self.is_known(root) || !self.certain && self.broke_off {
             return Err(NotKept::Unsure);
         }
         Ok(())

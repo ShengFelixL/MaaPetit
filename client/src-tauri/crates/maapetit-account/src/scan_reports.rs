@@ -631,6 +631,36 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// The same rule as for a scan, and no stricter: not to take off what was used makes the stock wrong as well.
+    #[test]
+    fn what_was_crafted_without_a_uid_comes_off_the_only_account_and_off_none_of_several() {
+        let (session, other) = ("0123456789abcdef0123456789abcdef", "CN:100000002");
+        for (others, certain, left) in [(false, false, 10), (true, false, 15), (true, true, 10)] {
+            let root = make_temp_root("crafted_without_uid");
+            sign_in(&root, ACCOUNT);
+            let stock = AccountRecord::backpack;
+            stock.update(&root, ACCOUNT, json!({ "50195": [15], "1742": [0] }).as_object().unwrap()).unwrap();
+            if others {
+                stock.update(&root, other, json!({ "50195": [15] }).as_object().unwrap()).unwrap();
+            }
+            let start = chrono::Utc::now().timestamp_micros() + 100;
+            let report = json!({
+                "session": session, "status": "stopped", "account": ACCOUNT, "account_certain": certain,
+                "started_at": "2026-12-24T09:59:00Z", "kept": null, "lines": [], "crafted": [], "carried": [],
+                "queue": [{ "id": "1742", "name": "百合盆栽", "made": 1, "count": 2, "state": "failed" }],
+                "batches": [{ "id": "1742", "made": 1, "start_us": start, "end_us": start + 1, "materials": [["白百合", 5]] }]
+            });
+            std::fs::create_dir_all(root.join("cache")).unwrap();
+            std::fs::write(root.join("cache/craft-queue.json"), report.to_string()).unwrap();
+            let told = keep_in(&root, Some((session, true))).lost;
+            assert_eq!(told.as_deref(), (left == 15).then_some("家具制作的结果没有存下来：没有读到 UID，说不准是哪个账号的。"));
+            let view = |key| stock.read(&root, Some(key)).unwrap()["inventory"]["items"]["50195"]["levels"][0]["count"].clone();
+            assert_eq!(view(ACCOUNT), left, "{others}, {certain}");
+            assert!(!others || view(other) == 15);
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
     #[test]
     fn what_was_found_is_kept_once_without_any_page() {
         let root = make_temp_root("scan_report_kept");
