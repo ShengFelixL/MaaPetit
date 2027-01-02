@@ -272,8 +272,9 @@ def load_tiers(data_dir: Path | None = None) -> Mapping[str, tuple[Tier, ...]]:
 
 
 @cache
-def proficiency_portions() -> Mapping[str, int | None]:
-    """Effective portions to fill a day or reach 掌握 by dish quality. Purple is not known yet."""
+def proficiency_portions() -> Mapping[str, Mapping[str, int]]:
+    """How many portions count for the proficiency of a dish, by its quality: ``to_mastered`` from the first one to 掌握, ``daily`` in
+    one day, and ``daily_from_skilled`` in one day once the dish is at 熟练. The client reads the same table."""
     path = app_root() / "resource" / "data" / "cuisine_proficiency.json"
     return MappingProxyType(json.loads(path.read_text(encoding="utf-8-sig")))
 

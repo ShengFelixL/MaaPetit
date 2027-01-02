@@ -151,6 +151,20 @@ def test_what_a_run_does_goes_into_the_record_of_the_one_whose_game_it_is(two_ac
     assert [line for line in said if UNSURE in line] == ([] if goes_to else lost)
 
 
+@pytest.mark.parametrize("uids, goes_to", [([FIRST], FIRST), ([*[None] * 7, OTHER], OTHER), ([None], None)], ids=["from the start", "late, and another", "never"])
+def test_the_proficiency_that_the_game_shows_goes_into_the_record(two_accounts, uids, goes_to):
+    for key in (FIRST, OTHER):
+        record.mark_unlocked(key, [FISH_SOUP], shown=2)
+    said = []
+    with playing(*uids, said=said) as account:
+        for shown in (2, 3, 3):
+            account.saw_proficiency(FISH_SOUP, shown, said.append)
+            assert account.proficiency(FISH_SOUP) == shown  # the run goes by it, written or not
+    assert [record.read_record(key)["recipes"][FISH_SOUP]["proficiency"] for key in (FIRST, OTHER)] == [3 if key == goes_to else 2 for key in (FIRST, OTHER)]
+    assert sum("熟练度是熟练" in line for line in said) == (goes_to is not None)
+    assert not any("学会的菜没有记下" in line for line in said), "the next cook reads it again"
+
+
 @pytest.mark.parametrize("edited,expected", [(FIRST, [6, 6]), (OTHER, [9, 6])])
 def test_late_uid_checks_the_calibration_of_the_actual_account(two_accounts, edited, expected):
     said = []

@@ -215,7 +215,9 @@ export function useDropdownPosition({
     // showModal() makes everything outside the dialog inert, including body portals.
     setPortalDialog(triggerEl.closest('dialog[open]'));
     setHasWallpaper(Boolean(triggerEl.closest('.has-background-image')));
-    setPortalZClass(triggerEl.closest('[data-mp-blocking-modal="true"]') ? 'z-[160]' : 'z-[145]');
+    // 小卡（PeekDialog）在 z-[165]，里面的菜单要压在它上面
+    setPortalZClass(triggerEl.closest('[data-mp-peek]') ? 'z-[170]'
+      : triggerEl.closest('[data-mp-blocking-modal="true"]') ? 'z-[160]' : 'z-[145]');
   }, [triggerRef, minWidth, maxMenuHeight, preferredHeight, align, onClose]);
 
   useLayoutEffect(() => {

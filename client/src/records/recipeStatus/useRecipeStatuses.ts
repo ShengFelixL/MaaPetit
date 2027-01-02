@@ -5,7 +5,7 @@ import { wholeRecipeMarks, type CookingRecord } from '@/records/cooking';
 import { useCookingRecordStore } from '@/records/cooking/store';
 import type { Inventory } from '@/records/inventory';
 import { useIngredientStock } from '@/records/inventory/store';
-import { hasIngredientsFor, getRecipeStatus, uncookedReason } from './recipeStatus';
+import { hasIngredientsFor, getRecipeStatus, isUncooked } from './recipeStatus';
 
 /** Every dish as the cooking record has it, and whether the ingredients are there */
 function recipeStatuses(record: CookingRecord | null, inventory: Inventory | null) {
@@ -18,7 +18,7 @@ function recipeStatuses(record: CookingRecord | null, inventory: Inventory | nul
       info,
       /** Whether the stock makes one; null when it does not tell */
       cookable: hasIngredientsFor(recipe, inventory),
-      uncooked: uncookedReason(info, owned.has(recipe.id), collected !== null),
+      uncooked: isUncooked(info, owned.has(recipe.id), collected !== null),
     }] as const;
   }));
   return {

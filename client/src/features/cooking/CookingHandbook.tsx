@@ -16,6 +16,7 @@ import type { RecipeStatuses } from '@/records/recipeStatus';
 import { CookingRecipeFilters } from './CookingRecipeFilters';
 import { RecipeStatusControl } from './CookingRecipeStatus';
 import { RecipeGridCard, RecipeList, type HighlightedValue } from './RecipeCards';
+import type { RecipePeeks } from './useCookingPeeks';
 import type { RecipeFilterState } from './useRecipeFilters';
 
 /** The number a card stresses while the list is sorted by it */
@@ -40,10 +41,11 @@ function ExploreAllButton({ recipes }: { recipes: readonly Recipe[] }) {
   );
 }
 
-export function CookingHandbook({ filterState, statuses, known, onOpen, onToggleOwned }: {
+export function CookingHandbook({ filterState, statuses, known, peeks, onOpen, onToggleOwned }: {
   filterState: RecipeFilterState;
   statuses: RecipeStatuses;
   known: boolean;
+  peeks: RecipePeeks;
   onOpen: (recipeId: string) => void;
   onToggleOwned: (recipeId: string) => void;
 }) {
@@ -80,6 +82,7 @@ export function CookingHandbook({ filterState, statuses, known, onOpen, onToggle
             <RecipeGridCard
               key={recipe.id}
               recipe={recipe}
+              peeks={peeks}
               onOpen={() => onOpen(recipe.id)}
               collection={collection}
               statusSlot={statusControl(recipe.id)}
@@ -93,6 +96,7 @@ export function CookingHandbook({ filterState, statuses, known, onOpen, onToggle
         <RecipeList
           recipes={recipes}
           highlight={highlight}
+          peeks={peeks}
           onOpen={onOpen}
           collection={collection}
           renderStatus={(recipeId) => (

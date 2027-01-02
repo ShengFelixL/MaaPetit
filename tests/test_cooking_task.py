@@ -63,6 +63,9 @@ class Stove:
         self.looked_up.append(set(wanted))
         return {name: self.lists[name] for name in wanted}
 
+    def selected_proficiency(self):
+        return None
+
     def cook(self, order, rules, *, stock, listener):
         self.asked.append({**vars(order), "best_quality": order.best_quality, **vars(rules),
                            "lists": {name: stock.shown(name) for name in self.lists if stock.shown(name)}})

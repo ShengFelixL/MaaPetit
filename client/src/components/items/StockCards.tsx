@@ -50,7 +50,7 @@ export function compareStock(sort: StockSort, editing: boolean) {
  * 一个星级的数量，四种状态：读到或填的数量；没读清（×?）；最后一次查看没看到、又说不准用完没有的，
  * 显示以前的数量（斜体变淡）；没人看过（变淡的 ×?）。读到了数量、同一级还有没读清的格子时写成「×5+?」。
  */
-function LevelCount({ level }: { level: ShownLevel }) {
+export function LevelCount({ level }: { level: ShownLevel }) {
   const { t } = useTranslation();
   if (level.is === 'counted') {
     return (

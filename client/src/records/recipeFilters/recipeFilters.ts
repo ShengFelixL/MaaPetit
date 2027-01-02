@@ -27,7 +27,7 @@ export function recipeStatusTags(
     progress: progressOf(marked),
     unlock: known ? [info.status] : undefined,
     proficiency: known ? info.status === 'unlocked' ? [String(info.proficiency ?? 'none')] : [] : undefined,
-    uncooked: flag(known ? uncooked !== null : undefined),
+    uncooked: flag(known ? uncooked : undefined),
     stock: flag(hasStock ? isCookableNow(info, cookable) : undefined),
   };
 }

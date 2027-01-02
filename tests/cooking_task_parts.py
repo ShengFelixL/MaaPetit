@@ -41,6 +41,9 @@ class FakeAccount(Account):
     def consume(self, used, log):
         return []
 
+    def saw_proficiency(self, name, shown, log):
+        pass
+
     def mark_learned(self, name, category, log, *, explored):
         if explored:
             self._taught.add(name)

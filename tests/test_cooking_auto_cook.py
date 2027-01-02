@@ -742,8 +742,8 @@ class DayRuntime(BarRuntime):
     奇迹盛宴 and do not count; ``counted`` is what the day had before. ``mastered_after`` counted
     portions bring a dish that starts without batch controls to 掌握."""
 
-    def __init__(self, menu, cutscene, *, lost=(), counted=0, mastered_after=None, dish="和煦花果茶", full=5, **kwargs):
-        self.dish, self.full = dish, full
+    def __init__(self, menu, cutscene, *, lost=(), counted=0, mastered_after=None, dish="和煦花果茶", level="掌握", full=5, **kwargs):
+        self.dish, self.level, self.full = dish, level, full
         super().__init__(menu, cutscene, **kwargs)
         self.lost, self.counted, self.mastered_after = set(lost), counted, mastered_after
 
@@ -759,6 +759,8 @@ class DayRuntime(BarRuntime):
     def ocr(self, *, roi, frame, anchor="world"):
         if tuple(roi) == (450, 173, 230, 51):
             return [SimpleNamespace(text=self.dish, score=0.95)]
+        if tuple(roi) == (510, 252, 130, 28):
+            return [SimpleNamespace(text=self.level, score=0.95)] if self.level else []
         if self.counted >= self.full and frame.shape[0] >= 100 and tuple(roi) != BACKPACK_TOAST_ROI:
             return [SimpleNamespace(text="今日熟练度已满", score=0.95)]
         return super().ocr(roi=roi, frame=frame, anchor=anchor)
@@ -790,12 +792,23 @@ class FillTheDayTest(unittest.TestCase):
         self.assertFalse(any("之后每轮只做 1 份" in text for text in rt.logs), rt.logs)
 
     def test_selected_dish_uses_its_recipe_quality(self):
-        for dish, full, lost, batches in (("梦幻双色升鱼筵", 3, {0, 3}, [3, 1, 1]),
-                                          ("四时蔬果汤", 7, set(), [1] * 7), ("读不清", 3, set(), [1] * 3)):
-            with self.subTest(dish=dish):
-                rt = self.runtime(dish=dish, full=full, lost=lost)
+        for dish, level, full, lost, batches in (("梦幻双色升鱼筵", "掌握", 3, {0, 3}, [3, 1, 1]), ("梦幻双色升鱼筵", "熟练", 2, {0}, [2, 1]),
+                                                 ("梦幻双色升鱼筵", "", 3, set(), [2, 1]), ("四时蔬果汤", "掌握", 5, {1}, [5, 1]),
+                                                 ("读不清", "掌握", 3, set(), [1] * 3)):
+            with self.subTest(dish=dish, level=level):
+                rt = self.runtime(dish=dish, level=level, full=full, lost=lost)
                 run = self.run_single(rt)
                 self.assertEqual((rt.cooked, run.stop_reason), (batches, "daily_proficiency_full"))
+
+    def test_a_perfect_dish_has_no_day_to_fill(self):
+        """It gains nothing more, so 不限份数 means just that."""
+        for level, after in ((4, None), (3, 2), (2, 3), (None, 2)):
+            with self.subTest(level=level):
+                stove = Mock()
+                stove.cook.return_value = CookRun()
+                stove.selected_dish.return_value, stove.selected_proficiency.return_value = "梦幻双色升鱼筵", level
+                cook_selected(stove, lambda *args, **kwargs: None, settings_from({"plan": "", "stop_when_daily_full": True}), FakeAccount())
+                self.assertEqual(stove.cook.call_args.args[0].singles_after, after)
 
     def test_an_explicit_gold_target_still_cooks_five_at_a_time(self):
         rt = self.runtime(dish="梦幻双色升鱼筵", full=3, lost=set(range(6)))
@@ -998,6 +1011,9 @@ class FakeStove:
         self.logs: list[str] = []
 
     def account_key(self):
+        return None
+
+    def selected_proficiency(self):
         return None
 
     def cook(self, order, rules, *, stock, listener):
@@ -1283,6 +1299,7 @@ class FakeKitchen:
         self.ready = True
         self.clicks = []
         self.tab = 5  # the list opens on the tab used last (谷物, say)
+        self.proficiency = None  # of the selected dish, as the cooking screen shows it
         self.tab_trail = []
         self.tab_of = {"蓝带荷包鱼": 3, "鲑鱼": 3, "黄脚立": 3}  # 水生生物
         self.bar = 5  # the batch bar
@@ -1330,6 +1347,9 @@ class FakeKitchen:
                                       for center, units in ((self.SLOT, self.slot), (self.OTHER, self.other))
                                       if units or (self.open and units is self.active)],
                                allowed=True, blocked_reason="")
+
+    def selected_proficiency(self, observation):
+        return self.proficiency
 
     def button(self, observation):
         return None if self.open else SimpleNamespace(enabled=True, dimmed=False, kind="start", click_point=(1154, 668))
@@ -2680,7 +2700,7 @@ class FillTheDayWithinALimitTest(unittest.TestCase):
     KEEP = {"鲑鱼": Reserve((0, 3, 0, 0))}  # 乙 has no slot for it
     LINE = "无法确认本轮份数，已停止这道菜"
 
-    def cook(self, kitchen, *, stock=None, chosen=(), dishes="甲乙"):
+    def cook(self, kitchen, *, stock=None, chosen=(), dishes="甲乙", account=None):
         """The plan over ``kitchen``. ``stock``: 鲑鱼 is kept back, and 甲 may make so many portions of the 蓝带荷包鱼 that
         the game put in; ``chosen``: the ingredients for the first slot of 甲."""
         class RecipeList(FakeRecipeList):
@@ -2690,7 +2710,7 @@ class FillTheDayWithinALimitTest(unittest.TestCase):
 
         choices = {"甲": (SlotPick(0, chosen),) if chosen else ()}
         settings = Settings(CookRules(stop_when_daily_full=True), limits=Limits({} if stock is None else self.KEEP))
-        account = FakeAccount(count=lambda name, rank: stock, proficiency=lambda dish: 2)
+        account = account or FakeAccount(count=lambda name, rank: stock, proficiency=lambda dish: 2)
         return plan_run(RecipeList(), KitchenMacros(kitchen), self.RECIPES, settings, account=account).run(
             [PlanEntry(dish, 0, choices.get(dish, ())) for dish in dishes])
 
@@ -2727,11 +2747,23 @@ class FillTheDayWithinALimitTest(unittest.TestCase):
                 result = self.cook(kitchen, dishes="甲", **how)
                 self.assertEqual((kitchen.made, result.endings), ([[5]], ["batch_unsafe"]))
 
-    def test_purple_in_a_list_keeps_making_singles_until_the_game_says_full(self):
+    def test_purple_in_a_list_is_cooked_like_a_normal_dish(self):
         self.RECIPES = Recipes({"甲": "simple"}, self.RECIPES.slots, dish_quality={"甲": "purple"})
         kitchen = DayKitchen(lost=2)
         result = self.cook(kitchen, dishes="甲")
-        self.assertEqual((kitchen.made, result.endings), ([[1] * 7], ["daily_proficiency_full"]))
+        self.assertEqual((kitchen.made, result.endings), ([[5, 1, 1]], ["daily_proficiency_full"]))
+
+    def test_the_level_on_the_screen_goes_before_the_one_on_record(self):
+        """A gold dish at 熟练 fills its day with 2. The record still has the 掌握 of the last scan, and hears of it."""
+        heard = []
+        for shown, first in ((3, 2), (2, 3), (None, 3)):
+            with self.subTest(shown=shown):
+                kitchen = DayKitchen(lost=99)
+                kitchen.proficiency = shown
+                account = FakeAccount(proficiency={"甲": 2, "乙": 2}.get, saw_proficiency=lambda name, level, log: heard.append((name, level)))
+                self.cook(kitchen, dishes="乙", account=account)
+                self.assertEqual(kitchen.made, [[first] + [1] * 5])
+        self.assertEqual(heard, [("乙", 3), ("乙", 2)])
 
     def test_missing_daily_message_does_not_end_the_plan(self):
         kitchen = DayKitchen(lost=99)

@@ -12,6 +12,7 @@ from maapetit.agent.cooking.stock.units import NO_STARS, STAR_LEVELS
 
 LISTED = ("simple", "signature", "banquet", "secret")  # the recipe list's tabs
 FREE_ONLY = "free"  # dishes made only in free cooking
+SKILLED = 3  # proficiency 熟练 (``names.PROFICIENCY_NAMES``): from here on fewer portions of a gold dish count in a day
 
 
 @dataclass(frozen=True)
@@ -42,8 +43,14 @@ class Recipes:
                    frozenset(material.name for material in materials if len(material.sell_prices) == len(STAR_LEVELS)),
                    quality, dish_quality={name: recipe.quality for name, recipe in catalog.recipes.items()})
 
-    def daily_portions(self, dish: str) -> int | None:
-        return proficiency_portions().get(self.dish_quality.get(dish, ""))
+    def daily_portions(self, dish: str, proficiency: int | None) -> int | None:
+        """How many portions of the dish count for its proficiency in a day, at the level it has. With a level that nobody knows the
+        fewer: what the day still lacks is made up for one by one, but one too many is lost. None for a dish that nobody knows."""
+        quality, portions = self.dish_quality.get(dish, ""), proficiency_portions()
+        daily, skilled = portions["daily"].get(quality), portions["daily_from_skilled"].get(quality)
+        if daily is None or skilled is None:
+            return None
+        return min(daily, skilled) if proficiency is None else skilled if proficiency >= SKILLED else daily
 
     def names(self, category: str) -> set[str]:
         return {name for name, tab in self.category.items() if tab == category}

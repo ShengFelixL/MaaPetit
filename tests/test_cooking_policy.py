@@ -24,7 +24,7 @@ def test_daily_portions_follow_the_same_recipe_quality_as_the_plan():
     recipes = Recipes.load()
     for case in json.loads((Path(__file__).parent / "fixtures/cooking/proficiency.json").read_text(encoding="utf-8")):
         assert case["dish"] in recipes.dish_quality
-        assert recipes.daily_portions(case["dish"]) == case["daily"]
+        assert [recipes.daily_portions(case["dish"], level) for level in (None, 1, 2, 3, 4)] == case["daily"]
 
 
 def policy(rounds=0, portions=0, rules=None, **order):

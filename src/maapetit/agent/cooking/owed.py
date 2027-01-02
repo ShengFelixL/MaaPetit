@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from maapetit.agent.cooking import record
+from maapetit.agent.cooking.names import PROFICIENCY_NAMES
 from maapetit.agent.shared.inventory import Applied, Inventory, Observation, stock_time
 
 Log = Callable[[str], None]
@@ -85,12 +86,23 @@ def _told(changes: Iterable[StockChange]) -> Iterator[str]:
         yield f"最后一轮不知道做没做成，可能用掉的{_quoted(done['maybe'])}在库存记录里先算拿不准，下次扫描库存或选料时重新数。"
 
 
+@dataclass(frozen=True)
+class _Dish:
+    """A dish that the game knows. ``explored``: a cook of this run taught it. ``free_only``: it is made only in free cooking.
+    ``shown``: its proficiency as the game shows it, when that is what there is to tell."""
+
+    name: str
+    explored: bool = False
+    free_only: bool = False
+    shown: int | None = None
+
+
 class Owed:
     """What one run owes to the record."""
 
     def __init__(self) -> None:
         self._stock: list[StockChange] = []
-        self._dishes: list[tuple[str, bool, bool]] = []  # as ``add_dish`` was told of them
+        self._dishes: list[_Dish] = []
         self._said = False  # that the stock could not be written
 
     def __bool__(self) -> bool:
@@ -101,7 +113,11 @@ class Owed:
 
     def add_dish(self, name: str, *, explored: bool, free_only: bool) -> None:
         """The game knows this dish. ``explored``: a cook of this run taught it. ``free_only``: it is made only in free cooking."""
-        self._dishes.append((name, explored, free_only))
+        self._dishes.append(_Dish(name, explored, free_only))
+
+    def add_proficiency(self, name: str, shown: int) -> None:
+        """The game shows the dish at this proficiency, and the record has another."""
+        self._dishes.append(_Dish(name, shown=shown))
 
     def reckon(self, inventory: Inventory) -> set[str]:
         """Change the running estimate, without committing an outcome for the later write."""
@@ -113,7 +129,7 @@ class Owed:
 
     def collects(self, dish: str) -> bool:
         """The handbook collection is going to have it."""
-        return any(dish == name and (explored or free_only) for name, explored, free_only in self._dishes)
+        return any(dish == known.name and (known.explored or known.free_only) for known in self._dishes)
 
     @property
     def has_used(self) -> bool:
@@ -123,7 +139,7 @@ class Owed:
         """Put it into the record of ``key``. The stock stays owed when that cannot be written, and what is wrong goes on up. A dish that
         cannot be written is only said. ``fresh`` is what was done just now: whoever used it says so himself."""
         while self._dishes:
-            self._write_dish(key, *self._dishes.pop(0), log)
+            self._write_dish(key, self._dishes.pop(0), log)
         if not self._stock:
             return set()
         with record.changing_inventory(key) as inventory:
@@ -140,15 +156,17 @@ class Owed:
         return invalid
 
     @staticmethod
-    def _write_dish(key: str, name: str, explored: bool, free_only: bool, log: Log) -> None:
+    def _write_dish(key: str, dish: _Dish, log: Log) -> None:
         """One made only in free cooking goes into the handbook collection, any other is noted as learned."""
         try:
-            if not free_only:
-                record.mark_unlocked(key, [name], explored=explored)
-            elif not record.mark_collected(key, [name]):
-                log(f"料理记录还没有图鉴收集（没同步过万象收藏），「{name}」没有记进去。")
+            if not dish.free_only:
+                record.mark_unlocked(key, [dish.name], explored=dish.explored, shown=dish.shown)
+                if dish.shown is not None:
+                    log(f"「{dish.name}」的熟练度是{PROFICIENCY_NAMES[dish.shown]}，已更新料理记录。")
+            elif not record.mark_collected(key, [dish.name]):
+                log(f"料理记录还没有图鉴收集（没同步过万象收藏），「{dish.name}」没有记进去。")
         except record.RECORD_ERRORS as error:
-            log(f"「{name}」没有记下：{error}")
+            log(f"「{dish.name}」没有记下：{error}")
 
     def not_written(self, error: Exception, log: Log) -> None:
         """Say why the stock is still owed, once until it can be written again."""
@@ -157,8 +175,9 @@ class Owed:
             log(f"{NOT_WRITTEN[self._stock[-1].how]}：{error}")
 
     def drop(self) -> str:
-        """It goes into no record. Gives what that means for the player; nothing when there were only numbers that were read."""
-        used, learned = self.has_used, bool(self._dishes)
+        """It goes into no record. Gives what that means for the player; nothing when there was only what the game shows anew each time:
+        numbers of the stock, and the proficiency of a dish."""
+        used, learned = self.has_used, any(dish.shown is None for dish in self._dishes)
         self._stock, self._dishes = [], []
         lost = [text for text, there in (("用掉的食材没有从库存里扣", used), ("学会的菜没有记下", learned)) if there]
         again = [text for text, there in (("库存", used), ("菜谱", learned)) if there]

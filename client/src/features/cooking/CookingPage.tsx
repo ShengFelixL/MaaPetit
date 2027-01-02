@@ -4,13 +4,14 @@ import { CookingWorkbenchModal } from './CookingWorkbenchModal';
 
 /** Opened at a recipe */
 export default function CookingPage({ target, ...page }: PageProps<string>) {
-  const { openPage } = useShell();
+  const { openPage, openAggregatorSearch } = useShell();
   return (
     <CookingWorkbenchModal
       {...page}
       variant="page"
       initialRecipeId={target}
       onJumpToNeighbor={(id) => openPage('neighbor', id)}
+      onSearchAggregator={openAggregatorSearch}
     />
   );
 }

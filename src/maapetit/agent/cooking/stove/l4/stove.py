@@ -6,8 +6,9 @@ Targets are portions (份): each round is set to at most 5 on the batch bar and 
 round to what is left, so 12 portions cook as 5 + 5 + 2.
 
 Without a target and with 今日熟练度已满时停止 on, a dish is cooked to fill the day's proficiency:
-the daily portions for its quality, then up to five singles (a strange dish or miracle feast
-does not count). With no known threshold, make singles until the game says it is full.
+the daily portions for its quality and proficiency, then up to five singles (a strange dish or
+miracle feast does not count). For a dish whose name does not read, make singles until the game
+says it is full.
 """
 
 from __future__ import annotations
@@ -31,8 +32,9 @@ PERFECT = 4  # proficiency 完美: nothing left to raise
 
 def fills_day(rules: CookRules, limited: bool, proficiency: int | None = None) -> bool:
     """Whether a dish is cooked only until 今日熟练度 is full: it stops there and has no other limit
-    (``limited``). Not one the record puts at 完美, which gains nothing more and is cooked for the
-    dish itself, nor with the batch left as the game shows it."""
+    (``limited``). Not one at 完美, which gains nothing more and is cooked for the dish itself (the
+    cooking level still gains by it, up to a daily limit of its own), nor with the batch left as the
+    game shows it."""
     return rules.stop_when_daily_full and rules.auto_max and not limited and proficiency != PERFECT
 
 
@@ -80,6 +82,15 @@ class Stove:
         """Another dish is selected now. The stock is what it was, but what is known of the slots was of the dish before."""
         self._slots = ()
         self.account.stock.forget_badges()
+
+    def proficiency(self, dish: str) -> int | None:
+        """How well the game has the selected dish by now: what the cooking screen shows, which goes into the record, or what the record
+        says when that does not read."""
+        shown = self.macros.selected_proficiency()
+        if shown is None:
+            return self.account.proficiency(dish)
+        self.account.saw_proficiency(dish, shown, self.task.log)
+        return shown
 
     def read_stock(self, choices: Sequence[SlotChoice], names: Collection[str], say: Callable[[str], None], *, plain: Collection[str] = (),
                    again: bool = False, believe: Callable[[str, Survey], Survey] | None = None) -> Mapping[str, Covered[Survey]]:

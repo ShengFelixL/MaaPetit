@@ -115,28 +115,15 @@ export function hasIngredientsFor(
 }
 
 /**
- * 「未烹饪」的依据：熟练度是待掌握（pending）、图鉴里是黑白的（album），或两者都是（both）。
- * 不烹饪也能得到菜（图鉴会变彩色），待掌握也只覆盖已解锁的菜，所以两者都只是真正未烹饪的子集，
- * 取并集后仍是子集，可能有极少数漏掉的。
- */
-export type UncookedReason = 'pending' | 'album' | 'both';
-
-/**
- * 判断一道菜是不是「未烹饪」。`albumKnown` 表示本机有没有图鉴数据：从没同步或勾选过图鉴时，
+ * 判断一道菜是不是「未烹饪」：熟练度是待掌握，或者图鉴里是黑白的。不烹饪也能得到菜（图鉴会变彩色），
+ * 待掌握也只覆盖已解锁的菜，所以两者都只是真正未烹饪的子集，取并集后仍是子集，可能有极少数漏掉的。
+ *
+ * `albumKnown` 表示本机有没有图鉴数据：从没同步或勾选过图鉴时，
  * 图鉴那一半不参与，只看待掌握，不会把所有菜都当成未烹饪。
  * 不适用的菜（奇迹盛宴、什锦菜、神秘的菜）和未解锁的菜没有熟练度，只按图鉴判断。
  */
-export function uncookedReason(
-  info: RecipeStatusInfo,
-  collected: boolean,
-  albumKnown: boolean,
-): UncookedReason | null {
-  const pending = info.status === 'unlocked' && info.proficiency === 0;
-  const album = albumKnown && !collected;
-  if (pending && album) return 'both';
-  if (pending) return 'pending';
-  if (album) return 'album';
-  return null;
+export function isUncooked(info: RecipeStatusInfo, collected: boolean, albumKnown: boolean): boolean {
+  return (info.status === 'unlocked' && info.proficiency === 0) || (albumKnown && !collected);
 }
 
 /** 库存里的食材够做一份；不管解锁状态，未解锁的菜也能看出「只差解锁」 */

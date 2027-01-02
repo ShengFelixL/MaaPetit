@@ -8,7 +8,7 @@ import { cookingDetails } from '@/catalog/handbookCooking';
 import { browse, emptySelection, replaceRow } from '@/records/handbookFilters';
 import { recipeStatusTags } from '@/records/recipeFilters/recipeFilters';
 import type { RecipeStatusInfo } from '@/records/recipeStatus';
-import { hasIngredientsFor, getRecipeStatus, uncookedReason } from '@/records/recipeStatus/recipeStatus';
+import { hasIngredientsFor, getRecipeStatus, isUncooked } from '@/records/recipeStatus/recipeStatus';
 
 const recipe = (name: string) => RECIPES.find((entry) => entry.name === name)!;
 const record = (overrides: Partial<CookingRecord> = {}): CookingRecord => ({
@@ -27,7 +27,7 @@ function matchesStatusFilters(
   collected: boolean,
   albumKnown = false,
 ): boolean {
-  const uncooked = uncookedReason(info, collected, albumKnown);
+  const uncooked = isUncooked(info, collected, albumKnown);
   const tags = recipeStatusTags({ info, cookable, uncooked }, collected, cookable !== null);
   const value = Object.entries(filters).reduce((s, [key, ids]) => replaceRow(s, key, ids), emptySelection());
   return browse([{ item: info, tags, gifts: {} }], value, () => true).found.length === 1;
@@ -178,29 +178,29 @@ describe('not cooked', () => {
     );
 
   it('joins To master and dishes still black and white in the collection', () => {
-    expect(uncookedReason(tier(0), true, true)).toBe('pending');
-    expect(uncookedReason(tier(0), false, true)).toBe('both');
-    expect(uncookedReason(tier(2), false, true)).toBe('album');
-    expect(uncookedReason(tier(2), true, true)).toBeNull();
+    expect(isUncooked(tier(0), true, true)).toBe(true);
+    expect(isUncooked(tier(0), false, true)).toBe(true);
+    expect(isUncooked(tier(2), false, true)).toBe(true);
+    expect(isUncooked(tier(2), true, true)).toBe(false);
     // unlocked without a tier says nothing about cooking
-    expect(uncookedReason(tier(null), true, true)).toBeNull();
+    expect(isUncooked(tier(null), true, true)).toBe(false);
   });
 
   it('leaves the collection out when this device has no collection data', () => {
-    expect(uncookedReason(tier(2), false, false)).toBeNull();
-    expect(uncookedReason(tier(0), false, false)).toBe('pending');
+    expect(isUncooked(tier(2), false, false)).toBe(false);
+    expect(isUncooked(tier(0), false, false)).toBe(true);
     const unknown = getRecipeStatus(recipe('竹香苹果冰'), record());
-    expect(uncookedReason(unknown, false, false)).toBeNull();
+    expect(isUncooked(unknown, false, false)).toBe(false);
   });
 
   it('judges locked and N/A dishes by the collection alone', () => {
     const locked = getRecipeStatus(recipe('乡蔬小麦面'), record({ cooking_level: 1 }));
-    expect(uncookedReason(locked, false, true)).toBe('album');
-    expect(uncookedReason(locked, false, false)).toBeNull();
+    expect(isUncooked(locked, false, true)).toBe(true);
+    expect(isUncooked(locked, false, false)).toBe(false);
     const feast = getRecipeStatus(recipe('奇迹盛宴丰年饭'), null);
-    expect(uncookedReason(feast, false, true)).toBe('album');
-    expect(uncookedReason(feast, true, true)).toBeNull();
-    expect(uncookedReason(feast, false, false)).toBeNull();
+    expect(isUncooked(feast, false, true)).toBe(true);
+    expect(isUncooked(feast, true, true)).toBe(false);
+    expect(isUncooked(feast, false, false)).toBe(false);
   });
 
   it('filters on the same rule', () => {

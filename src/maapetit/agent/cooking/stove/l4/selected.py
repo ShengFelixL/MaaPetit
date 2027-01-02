@@ -25,7 +25,9 @@ def run_single(stove: Stove, show: Callable[[str], None], limits: Allowances, *,
     fill = fills_day(rules, bool(portions or rounds))
     recipes = Recipes.load() if fill or limits.kept else None
     name = (stove.macros.selected_dish(recipes.category) or "") if recipes else ""
-    daily = recipes.daily_portions(name) if recipes and fill else None
+    proficiency = stove.proficiency(name) if name and fill else None
+    fill = fill and fills_day(rules, False, proficiency)
+    daily = recipes.daily_portions(name, proficiency) if recipes and fill else None
     if portions:
         limit = f"做 {portions} 份"
         batch = "每轮按剩下的份数调量，最多 5 份，没有数量条时每轮 1 份"
@@ -33,7 +35,7 @@ def run_single(stove: Stove, show: Callable[[str], None], limits: Allowances, *,
         limit = f"最多 {rounds} 轮" if rounds else "不限份数"
         batch = "每轮自动拉满数量" if rules.auto_max else "保持当前数量"
         if fill:
-            batch = f"先做 {daily} 份，之后每轮 1 份，最多补做 {MAKE_UP_PORTIONS} 份" if daily else "未确认每日有效份数，每轮只做 1 份"
+            batch = f"先做 {daily} 份，之后每轮 1 份，最多补做 {MAKE_UP_PORTIONS} 份" if daily else "没有认出这道菜，每轮只做 1 份"
     stove.task.log(f"自动做菜已启动（{limit}；{batch}；{QUALITY_DESC[limits.max_rank]}）。")
     title = t("自动做菜") + " · " + t("当前选中的菜")
     show(title)

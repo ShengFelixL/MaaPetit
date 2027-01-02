@@ -20,7 +20,7 @@ from typing import Literal
 import unicodedata
 
 from maapetit.agent.cooking.vision.batch import MAX_BATCH, BarState, Batch
-from maapetit.agent.cooking.screen.l2.selected_dish import DishStatus, dish_status, selected_dish
+from maapetit.agent.cooking.screen.l2.selected_dish import DishStatus, dish_status, selected_dish, selected_proficiency
 from maapetit.agent.cooking.start.l2.start import StartVision
 from maapetit.agent.cooking.vision import CookStartButton, Question
 from maapetit.agent.game_view import hud_x
@@ -89,6 +89,10 @@ class CookingStoveVision(StartVision):
     def selected_dish(self, observation: Observation, names: Collection[str]) -> str | None:
         """Which of ``names`` the cooking screen says is selected; None when that does not read."""
         return selected_dish(self._ops, observation, names)
+
+    def selected_proficiency(self, observation: Observation) -> int | None:
+        """The proficiency that the cooking screen shows for the selected dish, 1 入门 to 4 完美; None when it does not read."""
+        return selected_proficiency(self._ops, observation)
 
     def _count_bubble(self, observation: Observation, button: CookStartButton) -> tuple[int, int, int, int, int] | None:
         """Locate the bright yellow count bubble, retaining faint controls as evidence of a bar."""

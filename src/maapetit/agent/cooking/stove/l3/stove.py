@@ -78,6 +78,10 @@ class StoveMacros:
         """Which of ``names`` is selected at the stove; None when that does not read."""
         return self._stove.selected_dish(self._stove.observe(), names)
 
+    def selected_proficiency(self) -> int | None:
+        """Its proficiency as the cooking screen shows it, 1 入门 to 4 完美; None when that does not read."""
+        return self._stove.selected_proficiency(self._stove.observe())
+
     # ── macros ──────────────────────────────────────────────────────────
     def cook(self, order: CookOrder, rules: CookRules, *, listener: CookListener, stock: Ledger) -> CookRun:
         """Cook the selected dish. A slot whose list was read before is filled by what ``stock`` knows of it, and what the rounds take

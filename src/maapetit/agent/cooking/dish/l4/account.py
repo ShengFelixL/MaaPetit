@@ -45,6 +45,7 @@ class _Known:
         self.key = key
         self.asked = False  # the record had something to say, and the run went by it
         self.stock = Ledger(self._inventory)
+        self.shown: dict[str, int] = {}  # the proficiency of the dishes that the game showed in this run
         self._owed = owed
 
     def read(self, part: str) -> Any:
@@ -198,12 +199,22 @@ class Account:
     def proficiency(self, name: str) -> int | None:
         """The dish's proficiency in the record (0 待掌握 to 4 完美); None when it is not recorded
         as unlocked with a proficiency, or the record cannot be read. One that this run has just taught the game
-        is at the beginning, whatever the record says."""
+        is at the beginning, whatever the record says. What the game has shown in this run goes before both."""
+        if (shown := self._known.shown.get(name)) is not None:
+            return shown
         if name in self._taught:
             return 0
         entry = self._recipe(name)
         proficiency = entry.get("proficiency") if entry is not None else None
         return proficiency if _is_number(proficiency) and proficiency in record.PROFICIENCY_LEVELS else None
+
+    def saw_proficiency(self, name: str, shown: int, log: Log) -> None:
+        """The game shows the dish at this proficiency. Nothing else keeps the record up with what cooking does to it, until the next
+        scan of the recipes."""
+        if self.proficiency(name) != shown:
+            self._owed.add_proficiency(name, shown)
+        self._known.shown[name] = shown
+        self._write(log)
 
     def collected(self, name: str) -> bool | None:
         """The record's handbook collection has the dish, or will. None when that is not known: the record
@@ -217,6 +228,7 @@ class Account:
         collection, any other as learned. ``explored``: a cook of this run taught it."""
         if explored:
             self._taught.add(name)
+            self._known.shown.pop(name, None)
         self._owed.add_dish(name, explored=explored, free_only=category == FREE_ONLY)
         self._write(log)
 

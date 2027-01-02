@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from maapetit.agent.cooking.dish.l4.cooker import DishOrder, Made, NotCooked
 from maapetit.agent.cooking.dish.l4.endings import stop_text
@@ -36,7 +36,7 @@ MASTERED = 2  # proficiency 掌握 (0 待掌握, 1 入门): from here the cookin
 
 
 def bar_expected(proficiency: int | None) -> bool | None:
-    """What the record says of a dish's batch controls: False below 掌握, True at 掌握 or above, None when nothing is known."""
+    """What its proficiency says of a dish's batch controls: False below 掌握, True at 掌握 or above, None when nothing is known."""
     return None if proficiency is None else proficiency >= MASTERED
 
 
@@ -57,7 +57,7 @@ class _Dish:
     limits: Allowances
     say: Callable[[str], None]  # shows how it is going
     bar_expected: bool | None
-    fills_day: bool
+    daily: int | Literal["always"] | None  # cooked to fill the day: the portions that count in one, "always" singles when nobody knows
 
 
 def _limited(choice: SlotChoice) -> str:
@@ -96,9 +96,10 @@ class StoveCooker:
             self._log(f"「{order.recipe}」指定食材：" + "、".join(
                 f"第 {choice.index + 1} 格从{listed(choice.names)}里选，一种用完换下一种" if choice.others else
                 f"第 {choice.index + 1} 格用{choice.name}{_limited(choice)}" for choice in choices))
-        proficiency = self._account.proficiency(order.recipe)
+        proficiency = self._stove.proficiency(order.recipe)
+        fill = fills_day(self._stove.rules, order.portions > 0, proficiency)
         return self._cook_dish(_Dish(order, choices, limits, say, bar_expected(proficiency),
-                                     fills_day(self._stove.rules, order.portions > 0, proficiency)))
+                                     (self._recipes.daily_portions(order.recipe, proficiency) or "always") if fill else None))
 
     # ── one dish ────────────────────────────────────────────────────────
     def _cook_dish(self, dish: _Dish) -> Cooked:
@@ -128,9 +129,8 @@ class StoveCooker:
             so_far = replace(run, rounds=made.rounds + run.rounds, portions=made.portions + run.portions)
             dish.say(made_text(so_far, target, t=self._stove.text))
 
-        daily = self._recipes.daily_portions(dish.order.recipe)
         order = CookOrder(
-            portions, singles_after=(daily - made.portions if daily is not None else "always") if dish.fills_day else None,
+            portions, singles_after=dish.daily - made.portions if isinstance(dish.daily, int) else dish.daily,
             choices=choices,
             # A plan's portion count is an upper bound. Apply the stove's per-stack limit
             # to a single choice too, even when there is no replacement to rotate to.
@@ -144,7 +144,7 @@ class StoveCooker:
         run = self.cook_with(dish, choices, portions, target=portions, made=CookRun())
         if portions != dish.order.portions and run.stop_reason == "portions_reached":
             run.stop_reason = "reserve_held"
-        return Cooked(run, (run.portions if dish.fills_day else portions) > 0)
+        return Cooked(run, (run.portions if dish.daily else portions) > 0)
 
     def _rotation(self, dish: _Dish, unread: set[str], in_slots: set[str]) -> Rotation:
         """What the slots use in turn. ``unread`` was not known before this dish; ``in_slots`` was

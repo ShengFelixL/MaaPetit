@@ -1,7 +1,8 @@
 /**
- * 友邻喜欢的东西里，不是料理、家具和服饰的那些：材料、果子和生物。点开小卡要写的内容从这里取。
+ * 不是料理、家具和服饰的那些东西：材料、作物、鲜花和生物，友邻喜欢的和做菜用的都在内。点开小卡要写的内容从这里取。
  *
- * 材料的售价用材料价格表，怎么获得对照 gameta.gg 的材料页和树木页；生物用生物图鉴。没有资料的返回 null，不做假链接。
+ * 材料的售价用材料价格表，怎么获得对照 gameta.gg 的材料页和树木页；生物用生物图鉴。没有资料的返回 null，不做假链接；
+ * 查不到怎么获得的（如竹笋）不带 `material`，小卡里不写。
  * 迎客松种子没有售价资料，来源是玩家在沐雪季星区开箱得到的（不知道是哪几座星屿，所以只写到星区）。
  */
 import { creatures, type Creature } from './handbookCreatures';
@@ -12,7 +13,7 @@ import type { LivingEntry } from './livingLookup';
 import { flowerDetails } from './handbookFlowers';
 import { CROP_CATALOG } from './cropPlantingData';
 import { FERTILIZER_TYPES, type FertilizerTypeDef } from './fertilizer';
-import { recipeByName } from './handbookCooking';
+import { cookingItems, recipeByName } from './handbookCooking';
 import { recipeValue } from './recipeValue';
 
 /** 材料怎么获得：游戏物品 id → `handbook.giftWays` 下的键。「竹子」有两样，友邻要的是砍下来的材料，不是种在地里的植株（50270） */
@@ -25,6 +26,13 @@ const MATERIAL_WAYS: Readonly<Record<number, string>> = {
   30267: 'fruit',
   30265: 'avocadoTree',
   50000: 'gather',
+  50130: 'mushroom',
+  50131: 'mushroom',
+  50132: 'mushroom',
+  50138: 'mushroom',
+  2000050: 'shop',
+  2000051: 'shop',
+  2000052: 'shop',
 };
 
 export interface GiftItem {
@@ -42,15 +50,22 @@ export interface GiftItem {
 }
 
 const items = new Map<string, GiftItem>();
+// 食材先放进来，下面各类有更多资料的再盖上
+for (const [id, { name, price }] of Object.entries(cookingItems)) items.set(name, { id, name, price });
+for (const { fruits } of CROP_CATALOG) {
+  for (const fruit of fruits) {
+    items.set(fruit.name, { id: String(fruit.id), name: fruit.name, price: fruit.price, material: { way: 'crop', places: [] } });
+  }
+}
 for (const creature of creatures) {
   const name = creature.names['zh-CN'];
   items.set(name, { id: creature.id, name, price: creature.price, creature });
 }
 for (const [id, way] of Object.entries(MATERIAL_WAYS)) {
-  const entry = getMaterialById(Number(id));
+  const entry = getMaterialById(Number(id)) ?? cookingItems[id];
   if (!entry) continue;
-  const places = islets.filter((islet) => islet.specialties.some(({ itemId }) => itemId === entry.id)).map(({ names }) => names);
-  items.set(entry.name, { id, name: entry.name, price: entry.sellPrices[0], material: { way, places } });
+  const places = islets.filter((islet) => islet.specialties.some(({ itemId }) => itemId === Number(id))).map(({ names }) => names);
+  items.set(entry.name, { id, name: entry.name, price: 'sellPrices' in entry ? entry.sellPrices[0] : entry.price, material: { way, places } });
 }
 for (const [name, flower] of Object.entries(flowerDetails)) {
   items.set(name, { id: String(flower.itemId), name, price: flower.price, flower, material: { way: 'flower', places: [] } });
@@ -67,6 +82,9 @@ items.set('迎客松种子', {
 });
 
 export const giftItem = (name: string): GiftItem | null => items.get(name) ?? null;
+
+/** 做菜用的食材，按编号 */
+export const ingredientItem = (id: string): GiftItem | null => giftItem(cookingItems[id]?.name ?? '');
 
 /** 单件礼物售价。友邻服饰没有回收价，沿用友邻衣橱的价格。料理按完美熟练度估算。 */
 export function giftPrice(name: string, id: string | undefined, living: LivingEntry | undefined): number | null {

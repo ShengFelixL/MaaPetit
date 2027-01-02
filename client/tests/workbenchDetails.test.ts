@@ -1124,6 +1124,7 @@ describe('cooking ingredient card reverse lookup', () => {
   ] as const)('filters by an ingredient in %s and clears back to all recipes', { timeout: 20_000 }, async (recipe, ingredient, included, excluded) => {
     await render(React.createElement(CookingWorkbenchModal, { open: true, onClose, initialRecipeId: recipe }));
     await click(button(new RegExp(`^${ingredient} · \\d+$`)));
+    await click(button(new RegExp(`^${i18n.t('cookingWorkbench.ingredientRecipes')}$`)));
     expectBackCount(0);
     const cards = () => dom.document.body.elements('article').map(text);
     for (const name of included) expect(cards().some((card) => card.includes(name)), name).toBe(true);

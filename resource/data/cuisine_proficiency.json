@@ -1,5 +1,17 @@
 {
-  "normal": 5,
-  "purple": null,
-  "gold": 3
+  "to_mastered": {
+    "normal": 5,
+    "purple": 5,
+    "gold": 3
+  },
+  "daily": {
+    "normal": 5,
+    "purple": 5,
+    "gold": 3
+  },
+  "daily_from_skilled": {
+    "normal": 5,
+    "purple": 5,
+    "gold": 2
+  }
 }

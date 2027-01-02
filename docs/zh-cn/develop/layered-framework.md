@@ -170,8 +170,9 @@
 | 一次做哪些菜，为了什么 | `cooking/plans/l4/auto_cook.py` 的 `asked_for` 选一种 `Plan` | `tests/test_plan_cases.py`：任务的选项有一项没在这里读 |
 | 料理工作台的扫描、自动做菜和料理店同时只跑一个，每一页都说得出在跑的是哪个，点哪里的停止都停它 | 客户端 `flows/cookingRun.ts`，几个任务各一个文件，都从它开始。两种扫描只有这一点特别（`scanHere`），别的和所有扫描一样走 `runs/scanRun.ts` | 客户端 `cookingRun.test.ts` |
 | 灶台一轮里怎么定：做几份、能不能点「开始烹饪」、确认框怎么答、要不要再试、算不算做成 | `cooking/stove/l3/cook_policy.py` 的 `CookPolicy`；自由烹饪一次一份，在 `cooking/free/l3/free_tray.py`、`cooking/free/l3/free_cook.py` | `tests/test_cooking_policy.py`：改了哪个决定，表里那一行会报 |
+| 一道菜每天计入几份熟练度、几份做到「掌握」；它现在熟练到哪 | 规则是共用表 `resource/data/cuisine_proficiency.json`，智能体问 `cooking/recipe_facts.py` 的 `daily_portions`，客户端问 `records/cookingPlan/cookingPlanStock.ts` 的 `recipeRounds`。选中的菜问 `cooking/stove/l4/stove.py` 的 `Stove.proficiency`：先看烹饪界面，和料理记录不同时由 `cooking/dish/l4/account.py` 写回 | 两边读同一份 `tests/fixtures/cooking/proficiency.json`。写回：`tests/test_run_account.py` |
 | 一道菜怎么结束、怎么说、清单接着怎么走 | `cooking/dish/l4/endings.py` | `tests/test_cooking_auto_cook.py`：停止原因没写明结果会报 |
-| 一道菜在这个账号下怎样：解锁没有、熟练到哪、是记下的还是推出来的、算不算「未烹饪」 | 客户端 `records/recipeStatus/recipeStatus.ts` 的 `getRecipeStatus`、`uncookedReason`，记了什么归 `records/cooking`；智能体 `cooking/dish/l4/account.py` 的 `learned`、`proficiency` | 客户端 `layers.test.ts` 的 `OWNERS`。用例 `tests/fixtures/records/cooking.json`：只改一边会报 |
+| 一道菜在这个账号下怎样：解锁没有、熟练到哪、是记下的还是推出来的、算不算「未烹饪」 | 客户端 `records/recipeStatus/recipeStatus.ts` 的 `getRecipeStatus`、`isUncooked`，记了什么归 `records/cooking`；智能体 `cooking/dish/l4/account.py` 的 `learned`、`proficiency` | 客户端 `layers.test.ts` 的 `OWNERS`。用例 `tests/fixtures/records/cooking.json`：只改一边会报 |
 | 自动流里「自动做菜」的菜谱清单和单独保留两个选项：写得对不对，在任务列表里怎么说 | 客户端 `records/cookingOption/cookingOption.ts`，只看形状，不认识菜谱。里面每一项是什么意思，归 `records/cookingPlan` | 客户端 `cookingPlanOption.test.ts`。主界面一打开就去问带着一串别的模块的，`layers.test.ts` 会提醒 |
 | 自动做菜和自动探索的清单收哪些菜，一道菜算不算还没学会 | 客户端 `records/cookingPlan/autoCookDishes.ts` | 评审人 |
 | 自动做菜按现在的设置会不会做一道菜，做得了几份 | 客户端 `records/cookingPlan/autoCookServings.ts` | 客户端 `layers.test.ts` 的 `OWNERS` |
@@ -213,6 +214,7 @@
 | 背包有哪几个页签，哪里能看全哪几类东西 | `resource/data/item_places.json`，三种语言都读它：灶台的列表在最前，后面从上到下是背包的页签；空着的，是那里的东西我们的名单里没有全。一个页签在游戏里叫什么、图标在哪、上面的东西怎么显示，在智能体 `agent/shared/backpack_tabs.py` | 读的是同一份。智能体少写了一个页签：用例 `tests/fixtures/tasks/backpack_scan.json`；页面少了它的名字：类型检查 |
 | 哪几件家具和服饰，背包的哪个页签看得全 | 客户端 `catalog/backpackTabs.ts` 的 `homeTab`，读 `scripts/sync_living_catalog.py` 从两份资料写出来的 `livingTabs.json`。发型、眼睛这些图鉴里算服饰，哪个页签都不列 | `tests/test_living_catalog.py`：资料更新了没有重写会报，多了一类没说在不在背包里也会报 |
 | 一整类食材有哪些、叫什么 | `resource/data/ingredient_kinds.json`，智能体和客户端都读它 | 两边读的是同一份，没有第二份可错。另写一份，评审人才看得出 |
+| 点开一种食材、一格能放的食材、一道菜的售价试算 | 怎么获得和售价在 `catalog/handbookGiftItems.ts` 的 `ingredientItem`，一格能放哪些在 `catalog/handbookCooking.ts` 的 `slotIngredients`。小卡是 `components/items/IngredientPeek.tsx`、`SlotIngredientsPeek.tsx`，料理页面由 `features/cooking/useCookingPeeks.tsx` 管开着哪张 | 客户端 `cookingPeeks.test.ts`：有一种食材查不到会报 |
 | 页面上问一样东西有几件，是确定的还是可能有，是不是肯定没有 | 客户端 `records/inventory/inventory.ts` 的 `heldCount`，只问主机端算好的，不自己判断；说得准时是几件用 `certainCount`。家具、礼物和灶台问的是同一份库存，改也只有 `setMaterialCount` 一处；灶台从 `useIngredientStock` 拿，从没记过食材时是 null。它该在的页签整页看过、没有它，才是没有；主机端说什么、客户端怎么答，两边读同一份 `tests/fixtures/cooking/inventory_answers.json` | 类型检查：页面拿到的库存里没有原始数字。用例：只改一边会报。`layers.test.ts` 的 `OWNERS` 提示：自己比了确定的和可能的 |
 | 食材够不够做一份菜，够做哪些菜 | 客户端 `records/recipeStatus/recipeStatus.ts` 的 `ingredientsFor`，`records/recipeStatus/dishesFromStock.ts` | 评审人 |
 | 材料够做几件家具，还差什么 | 客户端 `records/crafts/craftsFromStock.ts` 的 `checkCrafts`，制作队列、礼物推荐都问它，愿望单要写也问它。前面的说不准做得了几件时，后面的也按最少、最多说。灶台有一叠没认出来时，和做菜一样答说不准，不说不够（`heldFor`） | 客户端 `craftsFromStock.test.ts`：不管没数清的到底有几个，真做得了几件都在它说的范围里。另算一遍，`layers.test.ts` 的 `OWNERS` 会提醒 |

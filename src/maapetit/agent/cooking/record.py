@@ -210,14 +210,15 @@ def _valid_recipe_id(name: str) -> bool:
         unicodedata.category(ch) == "Cc" for ch in name)
 
 
-def mark_unlocked(key: str, names: Iterable[str], *, explored: bool = False,
+def mark_unlocked(key: str, names: Iterable[str], *, explored: bool = False, shown: int | None = None,
                   root: Path | None = None) -> dict[str, Any]:
     """Record recipes the game was just seen to have learned (a first cook, or 开始烹饪 on the
     selected card). A recorded proficiency of 入门 or above is kept; 待掌握 (never cooked) no longer
     holds, so it becomes unknown. ``explored``: a first cook just taught them, so the proficiency is
     入门 and the handbook has them collected (added to ``collected_recipes`` when the record
     keeps that list; a record that never had one stays unrecorded, since one entry would read as
-    the only collected dish). Everything else in the record stays untouched."""
+    the only collected dish). ``shown``: the proficiency that the game shows for them now, which
+    goes before the recorded one. Everything else in the record stays untouched."""
     names = list(dict.fromkeys(names))
     if any(not _valid_recipe_id(name) for name in names):
         raise CookingRecordError("菜谱编号无效。")
@@ -233,6 +234,8 @@ def mark_unlocked(key: str, names: Iterable[str], *, explored: bool = False,
             proficiency = proficiency if proficiency in PROFICIENCY_LEVELS and proficiency != 0 else None
             if explored:
                 proficiency = 1  # 入门: the first cook
+            if shown in PROFICIENCY_LEVELS:
+                proficiency = shown
             recipes[name] = {"state": "unlocked", "proficiency": proficiency, "source": "scan", "updated_at": stamp}
         if len(recipes) > MAX_RECIPES:
             raise CookingRecordError("料理记录条目过多。")

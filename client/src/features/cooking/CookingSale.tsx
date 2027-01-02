@@ -15,11 +15,13 @@ import {
 } from '@/catalog/materialPrices';
 import { CookingSlotIngredients, SlotQualityTag } from '@/components/items/CookingSlotIngredients';
 
-/** 完美熟练度售价试算：每格选一种食材和星级，按回收价算这道菜卖多少 */
-export function CookingSale({ recipe }: { recipe: Recipe }) {
+const NO_PICKS: SlotSelections = {};
+
+/** 完美熟练度售价试算：每格选一种食材和星级，按回收价算这道菜卖多少。`initial` 是打开时每格先选好的 */
+export function CookingSale({ recipe, initial = NO_PICKS }: { recipe: Recipe; initial?: SlotSelections }) {
   const { t, i18n } = useTranslation();
   const lang = uiLanguage(i18n.resolvedLanguage ?? i18n.language);
-  const [selections, setSelections] = useState<SlotSelections>({});
+  const [selections, setSelections] = useState(initial);
   const [stars, setStars] = useState<Record<string, MaterialStar>>({});
   // 回收价从低到高，同价按拼音
   const options = useMemo(
@@ -43,6 +45,8 @@ export function CookingSale({ recipe }: { recipe: Recipe }) {
   const total = prices.reduce<number>((sum, price) => sum + (price ?? 0), 0);
   const { tenths, sale, adjustment } = perfectSale(total);
   const cost = items.reduce((sum, item, slot) => sum + (item ? getMaterialCookingCost(item, starOf(slot)) : 0), 0);
+  // 要买的食材（肉、蛋、奶）买价和回收价不同：成本按买价，成菜的售价按回收价
+  const bought = items.flatMap((item) => (item?.buyPrice === undefined ? [] : [item]));
   const pick = (slot: number, id: string | undefined) =>
     setSelections((previous) => {
       const next = { ...previous };
@@ -87,8 +91,8 @@ export function CookingSale({ recipe }: { recipe: Recipe }) {
           </div>
         );
       })}
-      {Object.keys(selections).length > 0 && (
-        <button type="button" onClick={() => { setSelections({}); setStars({}); }}
+      {(selections !== initial || Object.keys(stars).length > 0) && (
+        <button type="button" onClick={() => { setSelections(initial); setStars({}); }}
           className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
           <RotateCcw className="h-3 w-3" />
           {t('cookingWorkbench.resetDishCustom')}
@@ -102,6 +106,14 @@ export function CookingSale({ recipe }: { recipe: Recipe }) {
             <span data-mp-tooltip={roundsUpFish ? t('cookingWorkbench.saleFish') : undefined}>{t('cookingWorkbench.saleRound', { delta: signed(adjustment) })}</span>
             <span data-sale-profit>{t('cookingWorkbench.saleProfit', { cost, profit: signed(sale - cost) })}</span>
           </div>
+          {bought.length > 0 && (
+            <p className="leading-relaxed" data-sale-bought>
+              {t('cookingWorkbench.saleBought', {
+                names: new Intl.ListFormat(lang).format([...new Set(bought.map(({ id, name }) => cookingMaterialName(id, name, lang)))]),
+                buy: getMaterialCookingCost(bought[0]), sell: getMaterialSellPrice(bought[0]),
+              })}
+            </p>
+          )}
           <p className="leading-relaxed text-text-muted">{t('cookingWorkbench.saleRule')}</p>
         </>
       )}

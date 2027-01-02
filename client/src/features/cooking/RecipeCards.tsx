@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { useDetailTrigger } from '@/hooks/useDetailTrigger';
+import type { RecipePeeks } from './useCookingPeeks';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { uiLanguage } from '@/i18n';
@@ -90,13 +90,8 @@ function CookingApplianceCell({
   );
 }
 
-function StaticIngredientChips({
-  recipe,
-  onOpen,
-}: {
-  recipe: Recipe;
-  onOpen: () => void;
-}) {
+/** 每格放什么食材，点开看这一格 */
+function IngredientChips({ recipe, onSlot }: { recipe: Recipe; onSlot: RecipePeeks['openSlot'] }) {
   const { t } = useTranslation();
   if (recipe.ingredients.length === 0) {
     return (
@@ -117,19 +112,20 @@ function StaticIngredientChips({
             })
           : undefined;
         return (
-          <span
+          <button
             key={`${recipe.id}-slot-${idx}`}
+            type="button"
             data-mp-tooltip={title}
-            onClick={isRare ? onOpen : undefined}
+            data-recipe-slot={idx}
+            onClick={() => onSlot(recipe, idx)}
             className={clsx(
-              'mp-cook-ing-chip',
-              isRare && 'relative z-10 cursor-pointer',
+              'mp-cook-ing-chip relative z-10',
               slot.quality === 'gold' && 'is-gold',
               slot.quality === 'purple' && 'is-purple',
             )}
           >
             {slotText}
-          </span>
+          </button>
         );
       })}
     </>
@@ -188,11 +184,11 @@ function valueHint({ sale, slots }: RecipeValue, language: string, t: TFunction)
 /** 正按哪一项排序，那一项用强调色 */
 export type HighlightedValue = 'efficiency' | 'profit' | null;
 
-/** 材料价、性价比（力气/碎钱）和做好卖掉的收益；没有固定食材的菜不显示 */
-function ValueReadout({ recipe, highlight = null, onOpen, className }: {
+/** 材料价、性价比（力气/碎钱）和做好卖掉的收益，点开试算售价；没有固定食材的菜不显示 */
+function ValueReadout({ recipe, highlight = null, onSale, className }: {
   recipe: Recipe;
   highlight?: HighlightedValue;
-  onOpen: () => void;
+  onSale: RecipePeeks['openSale'];
   className?: string;
 }) {
   const { t, i18n } = useTranslation();
@@ -206,11 +202,12 @@ function ValueReadout({ recipe, highlight = null, onOpen, className }: {
     { key: 'profit', label: t('cookingWorkbench.valueProfit'), text: signed(profit) },
   ];
   return (
-    <div
+    <button
+      type="button"
       data-cooking-value={recipe.id}
       data-mp-tooltip={valueHint(value, uiLanguage(i18n.resolvedLanguage ?? i18n.language), t)}
-      onClick={onOpen}
-      className={clsx('relative z-10 flex cursor-pointer flex-wrap gap-x-3 gap-y-0.5 text-caption text-text-secondary tabular-nums', className)}
+      onClick={() => onSale(recipe)}
+      className={clsx('relative z-10 flex flex-wrap gap-x-3 gap-y-0.5 text-left text-caption text-text-secondary tabular-nums hover:text-text-primary', className)}
     >
       {parts.map(({ key, label, text }) => (
         <span key={key} data-value-highlight={key === highlight ? key : undefined}
@@ -219,13 +216,15 @@ function ValueReadout({ recipe, highlight = null, onOpen, className }: {
           <strong className={clsx('font-semibold', key !== highlight && 'text-text-primary')}>{text}</strong>
         </span>
       ))}
-    </div>
+    </button>
   );
 }
 
 interface RecipeCardProps {
   recipe: Recipe;
   onOpen: () => void;
+  /** 点食材、点价格时打开的小卡 */
+  peeks: RecipePeeks;
   collection?: { owned: Marked; onToggle: (id: string) => void };
   /** 当前账号下的菜谱状态（解锁、熟练度），可点击修改 */
   statusSlot?: ReactNode;
@@ -263,6 +262,7 @@ function RecipeIcon({ recipe, collection, list = false }: Pick<RecipeCardProps, 
 export function RecipeGridCard({
   recipe,
   onOpen,
+  peeks,
   collection,
   statusSlot,
   giftSlot,
@@ -270,7 +270,6 @@ export function RecipeGridCard({
   highlight,
 }: RecipeCardProps) {
   const displayName = getRecipeName(recipe);
-  const { trigger, openFromContent } = useDetailTrigger();
 
   return (
     <article
@@ -283,7 +282,7 @@ export function RecipeGridCard({
 
         <div className="flex-1 min-w-0 min-h-[72px] pt-[1px] flex flex-col gap-[5px]">
           <button
-            ref={trigger} data-mp-title-trigger=""
+            data-mp-title-trigger=""
             type="button"
             onClick={onOpen}
             className="self-start max-w-[calc(100%-14px)] text-left text-heading font-bold text-text-primary truncate after:absolute after:inset-0 after:rounded-panel"
@@ -309,7 +308,7 @@ export function RecipeGridCard({
       <div className="grid grid-cols-[minmax(80px,max-content)_minmax(0,1fr)] items-start gap-y-3 gap-x-2">
         <CookingApplianceCell appliance={recipe.appliance} size="card" />
         <div className="flex min-w-0 flex-wrap items-center gap-[5px]">
-          <StaticIngredientChips recipe={recipe} onOpen={openFromContent} />
+          <IngredientChips recipe={recipe} onSlot={peeks.openSlot} />
         </div>
         <StaminaReadout stamina={recipe.stamina} className="h-[24px]" />
         <div className="flex min-w-0 items-center gap-2">
@@ -318,7 +317,7 @@ export function RecipeGridCard({
         </div>
       </div>
 
-      <ValueReadout recipe={recipe} highlight={highlight} onOpen={openFromContent} className="mt-auto justify-between border-t border-border/60 pt-2" />
+      <ValueReadout recipe={recipe} highlight={highlight} onSale={peeks.openSale} className="mt-auto justify-between border-t border-border/60 pt-2" />
     </article>
   );
 }
@@ -327,12 +326,12 @@ export function RecipeGridCard({
 function RecipeListRow({
   recipe,
   onOpen,
+  peeks,
   collection,
   statusSlot,
   highlight,
 }: RecipeCardProps) {
   const displayName = getRecipeName(recipe);
-  const { trigger, openFromContent } = useDetailTrigger();
 
   return (
     <article
@@ -345,7 +344,7 @@ function RecipeListRow({
         <div className="mp-cook-row-info">
           <div className="mp-cook-row-title-line">
             <button
-              ref={trigger} data-mp-title-trigger=""
+            data-mp-title-trigger=""
               type="button"
               onClick={onOpen}
               className="mp-cook-row-name text-left font-bold text-text-primary truncate after:absolute after:inset-0 after:rounded-panel"
@@ -365,9 +364,9 @@ function RecipeListRow({
         <CookingApplianceCell appliance={recipe.appliance} size="list" />
       </div>
 
-      {/* 3. 静态食材芯片 */}
+      {/* 3. 每格的食材 */}
       <div className="mp-cook-row-ings">
-        <StaticIngredientChips recipe={recipe} onOpen={openFromContent} />
+        <IngredientChips recipe={recipe} onSlot={peeks.openSlot} />
       </div>
 
       {/* 4–6. 力气 / Buff / 材料价与收益（L1 下 display:contents 直入网格，L2 组成底栏，手机各占一行） */}
@@ -380,7 +379,7 @@ function RecipeListRow({
             <CatalogBuffBadge recipe={recipe} />
           </div>
         </div>
-        <ValueReadout recipe={recipe} highlight={highlight} onOpen={openFromContent} className="mp-cook-row-value" />
+        <ValueReadout recipe={recipe} highlight={highlight} onSale={peeks.openSale} className="mp-cook-row-value" />
       </div>
     </article>
   );
@@ -389,12 +388,14 @@ function RecipeListRow({
 export function RecipeList({
   recipes,
   onOpen,
+  peeks,
   collection,
   renderStatus,
   highlight,
 }: {
   recipes: readonly Recipe[];
   onOpen: (recipeId: string) => void;
+  peeks: RecipePeeks;
   collection?: RecipeCardProps['collection'];
   renderStatus?: (recipeId: string) => ReactNode;
   highlight?: HighlightedValue;
@@ -417,6 +418,7 @@ export function RecipeList({
             <RecipeListRow
               key={recipe.id}
               recipe={recipe}
+              peeks={peeks}
               onOpen={() => onOpen(recipe.id)}
               collection={collection}
               statusSlot={renderStatus?.(recipe.id)}

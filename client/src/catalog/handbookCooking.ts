@@ -5,7 +5,7 @@ import {
   type CookingApplianceId, type Recipe, type CookingTag,
 } from './recipes';
 import { creatureById } from './handbookCreatures';
-import { getMaterialById, isMaterialAllowedForAppliance } from './materialPrices';
+import { getMaterialById, getSlotCandidateMaterials, isMaterialAllowedForAppliance } from './materialPrices';
 import type { HandbookNames } from './gameNames';
 
 interface RecipeDetails {
@@ -60,6 +60,15 @@ export function recipeUsesItem(recipe: Recipe, itemId: string) {
   const pantry = pantryForItem(itemId, item.name, recipe.appliance);
   return recipe.ingredients.some((slot) =>
     item.quality >= minimumQuality[slot.quality] && slot.accepts.some((accepted) => pantry.has(accepted)));
+}
+
+/** 一格能放的食材的编号，便宜的在前。自由烹饪的菜没有整理好的清单，按这一格收什么食材来找 */
+export function slotIngredients(recipe: Recipe, index: number): readonly string[] {
+  const listed = cookingDetails[recipe.name]?.slotItems[index];
+  if (listed?.length) return listed;
+  return getSlotCandidateMaterials(recipe.ingredients[index], recipe.appliance)
+    .map(({ id }) => String(id)).filter((id) => id in cookingItems)
+    .sort((a, b) => cookingItems[a].price - cookingItems[b].price);
 }
 
 export function relatedRecipes(recipe: Recipe) {

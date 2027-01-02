@@ -231,8 +231,7 @@ export function recipeRounds(
   if ((proficiency !== null && proficiency >= BATCH_PROFICIENCY) || portions <= 1) {
     return { rounds: roundsFor(portions) ?? 0, bound: 'exact' };
   }
-  const threshold = proficiencyPortions[recipe.quality];
-  if (threshold == null) return { rounds: portions, bound: 'about' };
+  const threshold = proficiencyPortions.to_mastered[recipe.quality];
   const single = Math.min(portions, threshold);
   const rounds = single + Math.ceil((portions - single) / PORTIONS_PER_ROUND);
   return { rounds, bound: portions > threshold ? 'about' : 'most' };

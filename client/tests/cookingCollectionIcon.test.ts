@@ -163,7 +163,7 @@ describe('the collection icon on a recipe', () => {
 
   it('disables the icon while the account record is unavailable', async () => {
     const onToggle = vi.fn();
-    await React.act(async () => root!.render(React.createElement(RecipeList, {
+    await React.act(async () => root!.render(React.createElement(RecipeList, { peeks: { openSlot: () => {}, openSale: () => {} },
       recipes: [unlocked], onOpen: vi.fn(), collection: { owned: null, onToggle },
     })));
     const button = icon(unlocked.id);

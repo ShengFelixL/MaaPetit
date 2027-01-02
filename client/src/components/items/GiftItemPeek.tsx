@@ -26,16 +26,33 @@ export function GiftItemPeek({ item, ...props }: Props) {
   return item && <PeekCard key={item.id} item={item} {...props} />;
 }
 
+/** 怎么获得，和去寄售物品里搜；两样都没有时不写 */
+export function HowToGet({ item: { name, creature, material }, onSearchAggregator }: Pick<Props, 'onSearchAggregator'> & { item: GiftItem }) {
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  const info = creature && creatureCardInfo(creature, language, t);
+  const places = info ? [info.locText, info.seasonPart, info.timePart]
+    : (material?.places ?? []).map((names) => handbookName(names, language));
+  if (!material && !places.length && !onSearchAggregator) return null;
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-semibold text-text-secondary">{t('handbook.living.howToGet')}</p>
+      <div className="flex flex-wrap items-center gap-1.5 text-sm">
+        {material && <span className="font-semibold">{t(`handbook.giftWays.${material.way}`)}</span>}
+        {places.map((place) => <span key={place} className="mp-badge mp-badge-neutral">{place}</span>)}
+        {onSearchAggregator && <ShopSearchButton name={name} onSearch={onSearchAggregator} channel="consignment" />}
+      </div>
+    </div>
+  );
+}
+
 function PeekCard({ children, item, label, onClose, onSearchAggregator }: Props & { item: GiftItem }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const inBag = useBackpackEntry(item.id);
   useEffect(() => { void loadBackpack(); }, []);
-  const { creature, material, flower, fertilizer } = item;
+  const { flower, fertilizer } = item;
   const colors = flower ? flowerGiftColors(flower.itemId) : [];
-  const info = creature && creatureCardInfo(creature, language, t);
-  const places = info ? [info.locText, info.seasonPart, info.timePart]
-    : (material?.places ?? []).map((names) => handbookName(names, language));
   return (
     <PeekDialog
       name={label(item.name)}
@@ -44,14 +61,7 @@ function PeekCard({ children, item, label, onClose, onSearchAggregator }: Props 
       onClose={onClose}
       data-gift-item-peek={item.id}
     >
-      <div className="space-y-1.5">
-        <p className="text-xs font-semibold text-text-secondary">{t('handbook.living.howToGet')}</p>
-        <div className="flex flex-wrap items-center gap-1.5 text-sm">
-          {material && <span className="font-semibold">{t(`handbook.giftWays.${material.way}`)}</span>}
-          {places.map((place) => <span key={place} className="mp-badge mp-badge-neutral">{place}</span>)}
-          {onSearchAggregator && <ShopSearchButton name={item.name} onSearch={onSearchAggregator} channel="consignment" />}
-        </div>
-      </div>
+      <HowToGet item={item} onSearchAggregator={onSearchAggregator} />
       {colors.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <strong>{t('handbook.giftColors')}</strong>

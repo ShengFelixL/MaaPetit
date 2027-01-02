@@ -5,6 +5,7 @@ import {
   getMaterialSellPrice,
   getSlotCandidateMaterials,
   type MaterialPriceEntry,
+  type SlotSelections,
 } from './materialPrices';
 
 export interface RecipeValue {
@@ -41,6 +42,13 @@ function calculate(recipe: Recipe): RecipeValue | null {
   // 同样便宜的食材卖价可能不同（要买的按买价算）：取卖价高的
   const resale = slots.reduce((sum, { materials }) => sum + Math.max(...materials.map((material) => getMaterialSellPrice(material))), 0);
   return { cost: slots.reduce((sum, { price }) => sum + price, 0), sale: perfectSale(resale).sale, slots };
+}
+
+/** 材料价和卖价是按哪几种食材算的，每格一种 */
+export function cheapestPicks(recipe: Recipe): SlotSelections {
+  return Object.fromEntries((recipeValue(recipe)?.slots ?? []).map(({ materials }, index) => [
+    index, materials.reduce((best, material) => (getMaterialSellPrice(material) > getMaterialSellPrice(best) ? material : best)).id,
+  ]));
 }
 
 /** 性价比：每花 1 碎钱的材料恢复多少力气 */

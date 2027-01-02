@@ -21,6 +21,7 @@ import {
   handbookSelected,
 } from '@/components/ui/HandbookUI';
 import { PlanButton } from '@/components/items/PlanButton';
+import type { SearchAggregator } from '@/components/items/ShopSearchButton';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { useModalFocusTrap } from '@/components/ui/Modal';
 import { PageFrame, PageHeader, PageHeaderTabs } from '@/components/ui/PageFrame';
@@ -33,6 +34,7 @@ import { CookingInventoryPanel } from './CookingInventoryPanel';
 import { CookingHandbook } from './CookingHandbook';
 import { CookingRecipeCollection } from './CookingRecipeCollection';
 import { RecipeStatusControl } from './CookingRecipeStatus';
+import { useCookingPeeks } from './useCookingPeeks';
 import { useRecipeFilters } from './useRecipeFilters';
 import { DishShopPanel } from './DishShopPanel';
 import { useRecipeNavigation, type CookingTab } from './useRecipeNavigation';
@@ -158,6 +160,7 @@ interface CookingWorkbenchModalProps {
   initialRecipeId?: string | null;
   jumpSeq?: number;
   onJumpToNeighbor?: (id: string) => void;
+  onSearchAggregator?: SearchAggregator;
 }
 
 export function CookingWorkbenchModal({
@@ -168,6 +171,7 @@ export function CookingWorkbenchModal({
   initialRecipeId,
   jumpSeq,
   onJumpToNeighbor,
+  onSearchAggregator,
 }: CookingWorkbenchModalProps) {
   const { t } = useTranslation();
   const isPage = variant === 'page';
@@ -195,6 +199,14 @@ export function CookingWorkbenchModal({
   const [cookingNotice, stockNotice, groupsNotice] = [useRecordNotice(useCookingRecordStore), useStockNotice(), useRecordNotice(useIngredientGroupStore)];
   const autoCookCount = useAutoCookPlanStore((state) => state.plan.entries.length);
   const exploreCount = useExplorePlanStore((state) => state.plan.entries.length);
+
+  const cookingPeeks = useCookingPeeks({
+    onShowRecipes: (id) => {
+      filterState.byIngredient(id);
+      openTab('recipes');
+    },
+    onSearchAggregator,
+  });
 
   useModalFocusTrap({
     active: open && !isPage,
@@ -230,10 +242,7 @@ export function CookingWorkbenchModal({
       actionSlot={known && <PlanButton recipe={detailRecipe} info={statusById.get(detailRecipe.id)} />}
       onRecipe={pushDetail}
       onNeighbor={onJumpToNeighbor}
-      onIngredient={(id) => {
-        filterState.byIngredient(id);
-        openTab('recipes');
-      }}
+      onIngredient={cookingPeeks.openIngredient}
     />
   );
 
@@ -283,7 +292,7 @@ export function CookingWorkbenchModal({
                 <AlbumControls />
               </div>
             )}
-            <CookingHandbook filterState={filterState} statuses={statuses} known={known} onOpen={openDetail} onToggleOwned={toggleOwned} />
+            <CookingHandbook filterState={filterState} statuses={statuses} known={known} peeks={cookingPeeks} onOpen={openDetail} onToggleOwned={toggleOwned} />
           </div>
         )}
 
@@ -307,6 +316,7 @@ export function CookingWorkbenchModal({
           {detail}
         </DialogFrame>
       )}
+      {cookingPeeks.peeks}
     </>
   );
 

@@ -774,6 +774,9 @@ class FakeStove:
     def account_key(self):
         return self.recipe_list.account_key()
 
+    def selected_proficiency(self):
+        return None
+
     def cook(self, order, rules, *, stock, listener):
         self.cooked.append((self.recipe_list.current, order.max_portions))
         run = CookRun(rounds=1, stop_reason="portions_reached", portions=order.max_portions)
