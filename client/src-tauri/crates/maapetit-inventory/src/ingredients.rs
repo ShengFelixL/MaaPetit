@@ -175,6 +175,21 @@ impl Ingredients {
         self.uncounted.retain(|id, number| number.used > 0 && stacks.iter().any(|stack| stack["material"] == *id));
     }
 
+    /// A workbench names no star level. Only one possible stack may supply it.
+    pub(super) fn consume(&mut self, id: &str, units: u64) -> Option<usize> {
+        let item = self.item(id);
+        if item.starless || item.levels.len() != MATERIALS.get(id)?.levels()
+            || item.levels.iter().any(|level| !level.sure || level.maybe) {
+            return None;
+        }
+        let mut positive = item.levels.iter().enumerate().filter(|(_, level)| level.count > 0);
+        let (level, _) = positive.next()?;
+        if positive.next().is_some() {
+            return None;
+        }
+        self.numbers.get_mut(id)?.get_mut(level)?.as_mut()?.consume(units).then_some(level)
+    }
+
     /// Put in what a scan read on some tabs of the backpack: the names of those that show all of a category,
     /// each with whether nothing stayed open there, and what was read, wherever it was. What was `touched` since the scan
     /// began stays as it is (`leave`). Returns the levels replaced by this scan.

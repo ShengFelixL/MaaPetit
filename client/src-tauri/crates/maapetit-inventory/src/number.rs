@@ -49,7 +49,12 @@ impl Number {
         Self { old: true, ..self }
     }
 
-    /// Subtract without replacing the observation or the undoable gifts: a cook knows what was spent even when the recorded stack was smaller.
+    /// Subtract from a known balance without replacing its observation or undoable gifts.
+    pub(super) fn consume(&mut self, units: u64) -> bool {
+        !self.old && self.count.is_some_and(|count| count >= units) && self.take_up_to(units) == units
+    }
+
+    /// A cook knows what was spent even when the recorded stack was smaller.
     pub(super) fn take_up_to(&mut self, units: u64) -> u64 {
         let Some(count) = self.count.as_mut() else { return 0 };
         let taken = units.min(*count);

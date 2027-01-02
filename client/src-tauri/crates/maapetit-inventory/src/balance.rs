@@ -38,6 +38,9 @@ pub(super) struct Balances {
     /// A late count must not undo a newer delta. Another independent debit still applies.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub adjusted_us: Calibrations,
+    /// Runs of one source are serial. Keep one cursor per source, independent of later scans.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub applied: BTreeMap<String, Cursor>,
     /// What a later version has put there. It stays in the file.
     #[serde(flatten)]
     left: Map<String, Value>,
@@ -53,6 +56,14 @@ impl Balances {
         }
         Some(saved)
     }
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct Cursor {
+    pub session: String,
+    pub batches: usize,
+    pub end_us: u64,
+    pub review: bool,
 }
 
 pub(super) fn calibrate(table: &mut Calibrations, replaced: Touched, at_us: u64) {

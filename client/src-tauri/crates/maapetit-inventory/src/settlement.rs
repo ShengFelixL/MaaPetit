@@ -1,0 +1,116 @@
+//! Idempotent settlement of cumulative operation reports on an inventory snapshot.
+use crate::balance::{Cursor, Order};
+use crate::inventory::Inventory;
+
+pub struct Change<'a> {
+    pub start: u64,
+    pub end: u64,
+    /// None means the materials could not be identified with confidence.
+    pub used: Option<Vec<(&'a str, u64)>>,
+}
+
+pub struct Changes<'a> {
+    pub source: &'static str,
+    pub changes: Vec<Change<'a>>,
+    pub review: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum SettlementError {
+    Invalid,
+    Outdated,
+    Unreadable(String),
+}
+
+impl Changes<'_> {
+    /// Apply the new suffix to a locked snapshot. The result indicates whether a rescan is needed.
+    pub fn apply(self, inventory: &mut Inventory, session: &str, at: &str) -> Result<bool, SettlementError> {
+        let Self { source, changes, mut review } = self;
+        let Some(first) = changes.first() else { return Err(SettlementError::Invalid) };
+        let mut end_us = 0;
+        for change in &changes {
+            if change.start == 0 || change.start < end_us || change.end < change.start {
+                return Err(SettlementError::Invalid);
+            }
+            end_us = change.end;
+        }
+        let mut skip = 0;
+        if let Some(cursor) = inventory.cursor(source).map_err(SettlementError::Unreadable)? {
+            if cursor.session == session {
+                review |= cursor.review;
+                skip = cursor.batches;
+                if skip == 0 || (skip <= changes.len() && changes[skip - 1].end != cursor.end_us) {
+                    return Err(SettlementError::Invalid);
+                }
+            } else if first.start <= cursor.end_us {
+                return Err(SettlementError::Outdated);
+            }
+        }
+        if skip < changes.len() {
+            for change in &changes[skip..] {
+                let Some(used) = &change.used else {
+                    review = true;
+                    continue;
+                };
+                for &(id, units) in used {
+                    review |= inventory.consume(id, units, change.start, change.end, at) == Order::Review;
+                }
+            }
+            inventory
+                .applied(source, Cursor { session: session.into(), batches: changes.len(), end_us, review })
+                .map_err(SettlementError::Unreadable)?;
+        }
+        Ok(review)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    fn stock() -> Inventory {
+        let sections = json!({
+            "planting": {"items": {"30104": 20}, "source": "scan", "unknown": 0, "updated_at": "2026-12-25T00:00:00Z"},
+            "balances": {"calibrated_us": {"30104": [100, 0, 0]}}
+        });
+        Inventory::read(sections.as_object().unwrap(), Ok(None))
+    }
+
+    fn apply(inventory: &mut Inventory, session: &str, starts: &[u64]) -> Result<bool, SettlementError> {
+        let changes = starts.iter().map(|&start| Change {
+            start, end: start + 1, used: Some(vec![("30104", 3)]),
+        }).collect();
+        Changes { source: "sample", changes, review: false }.apply(inventory, session, "2026-12-25T00:00:01Z")
+    }
+
+    fn left(inventory: &Inventory) -> Value {
+        inventory.view()["items"]["30104"]["levels"][0]["count"].clone()
+    }
+
+    #[test]
+    fn a_reloaded_snapshot_only_spends_the_new_suffix() {
+        let mut inventory = stock();
+        assert_eq!(apply(&mut inventory, "one", &[10, 105]), Ok(false));
+        assert_eq!(left(&inventory), 17);
+        let saved = json!(inventory.changed());
+        let mut reloaded = Inventory::read(saved.as_object().unwrap(), Ok(None));
+        assert_eq!(apply(&mut reloaded, "one", &[10, 105]), Ok(false));
+        assert!(reloaded.changed().is_empty());
+        assert_eq!(apply(&mut reloaded, "one", &[10, 105, 110]), Ok(false));
+        assert_eq!(left(&reloaded), 14);
+        assert_eq!(apply(&mut reloaded, "earlier", &[102]), Err(SettlementError::Outdated));
+        assert_eq!(left(&reloaded), 14);
+    }
+
+    #[test]
+    fn overlapping_calibration_is_flagged_and_invalid_batch_order_changes_nothing() {
+        let mut inventory = stock();
+        assert_eq!(apply(&mut inventory, "bad", &[109, 101]), Err(SettlementError::Invalid));
+        assert!(inventory.changed().is_empty());
+        assert_eq!(apply(&mut inventory, "one", &[99, 104]), Ok(true));
+        assert_eq!(left(&inventory), 17);
+        assert_eq!(apply(&mut inventory, "one", &[99, 104]), Ok(true));
+        assert_eq!(left(&inventory), 17);
+    }
+}

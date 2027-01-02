@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
-use super::balance::{calibrate, now_us, over_us, Balances};
+use super::balance::{calibrate, decide, now_us, over_us, Balances, Cursor, Order};
 use super::ingredients::{Ingredients, Item, Reading};
 use super::number::{which_tab_counts, Level, Number, Shown, Summary, Touched, MAX_COUNT};
 use super::tab::{number_of, things, Tab, Tabs};
@@ -59,7 +59,8 @@ fn touch(touched: &mut Touched, id: &str, levels: BTreeSet<usize>) {
 }
 
 impl Inventory {
-    /// A gift and its undo invalidate earlier observations. Unlike a replacement these must not cancel other spending.
+    /// A gift, its undo and confirmed spending all invalidate earlier observations.
+    /// Unlike a replacement these must not cancel other spending.
     fn adjust(&mut self, id: &str, levels: BTreeSet<usize>) {
         if let Some(balances) = self.balances.as_mut().filter(|_| !levels.is_empty()) {
             calibrate(&mut balances.adjusted_us, BTreeMap::from([(id.to_owned(), levels.clone())]), now_us());
@@ -81,6 +82,54 @@ impl Inventory {
             self.balances = Some(Balances::default());
             self.changed.insert(BALANCES);
         }
+    }
+
+    /// The cursor and all debits go through the same locked save. A scan can replace
+    /// counts, but cannot make a previously applied run eligible for replay.
+    pub(crate) fn cursor(&self, source: &str) -> Result<Option<&Cursor>, String> {
+        Ok(self.balances.as_ref().ok_or(BAD_TAB)?.applied.get(source))
+    }
+
+    pub(crate) fn applied(&mut self, source: &str, cursor: Cursor) -> Result<(), String> {
+        self.balances.as_mut().ok_or(BAD_TAB)?.applied.insert(source.into(), cursor);
+        self.changed.insert(BALANCES);
+        Ok(())
+    }
+
+    /// Apply an observed consumption once. An uncertain quantity stays unknown,
+    /// and a later replacement already includes the operation.
+    pub(crate) fn consume(&mut self, id: &str, units: u64, start: u64, end: u64, at: &str) -> Order {
+        let material = MATERIALS.get(id);
+        let ingredient = material.is_some_and(Material::is_ingredient);
+        let marks = if ingredient {
+            self.ingredients.as_ref().ok().and_then(Option::as_ref).map(|stock| &stock.calibrated_us)
+        } else {
+            self.balances.as_ref().map(|balances| &balances.calibrated_us)
+        };
+        let Some(marks) = marks else { return Order::Review };
+        let levels = material.map_or(1, Material::levels);
+        let decision = decide(marks, None, id, 0..levels, start, end, false);
+        if decision != Order::Apply {
+            return decision;
+        }
+        let level = if ingredient {
+            let Ok(Some(stock)) = &mut self.ingredients else { return Order::Review };
+            let Some(level) = stock.consume(id, units) else { return Order::Review };
+            self.changed.insert(INGREDIENTS);
+            level
+        } else {
+            let Some((name, held)) = number_of(&self.tabs, id) else { return Order::Review };
+            let mut number = held.clone();
+            if !number.consume(units) {
+                return Order::Review;
+            }
+            number.typed = true;
+            number.at = Some(at.into());
+            self.put_on_tab(name, id, number);
+            0
+        };
+        self.adjust(id, BTreeSet::from([level]));
+        Order::Apply
     }
 
     /// What is recorded under the names of the tabs, and the ingredients. One part that makes no sense costs nobody the others.
